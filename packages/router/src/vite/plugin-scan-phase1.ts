@@ -7,7 +7,9 @@
  * declarations, and regenerate/sync the entry descriptor.
  */
 
-import { join } from 'pathe';
+import { basename, dirname, isAbsolute, join, relative } from 'pathe';
+import { createHash } from 'node:crypto';
+import { orderAdapters, type AdapterContext } from './adapter.ts';
 import type { RouteEntry } from './framework.ts';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
@@ -53,6 +55,76 @@ export async function scanRoutesAndStaticComponents(
     includeSource: state.produceMode === 'serve',
     sources,
   });
+  const adapters = orderAdapters(state.resolvedOptions.adapters);
+  const root = projectRoot(state);
+  const routeRoot = isAbsolute(state.resolvedOptions.routesDir!)
+    ? state.resolvedOptions.routesDir!
+    : join(root, state.resolvedOptions.routesDir!);
+  const watchFiles = state.adapterWatchFiles;
+  watchFiles.clear();
+  const context: AdapterContext = {
+    root,
+    base: state.ctx.phase3.base || '/',
+    command: state.produceMode,
+    addWatchFile(path) {
+      watchFiles.add(isAbsolute(path) ? path : join(root, path));
+    },
+  };
+  const identities = new Set(
+    routes.filter((r) => !r.special).map((r) => r.path.replace(/:[a-zA-Z0-9_]+/g, ':param')),
+  );
+  for (const adapter of adapters) {
+    for (const declaration of (await adapter.virtualRoutes?.(context)) ?? []) {
+      const path = declaration.path;
+      if (
+        !path.startsWith('/') ||
+        /[?#\\]/.test(path) ||
+        path.includes('//') ||
+        path.split('/').some((part) => part === '.' || part === '..')
+      ) {
+        throw new Error(`Invalid route path from adapter ${adapter.name}: ${path}`);
+      }
+      const identity = path.replace(/:[a-zA-Z0-9_]+/g, ':param');
+      if (identities.has(identity))
+        throw new Error(`Duplicate route from adapter ${adapter.name}: ${path}`);
+      identities.add(identity);
+      if (!state.resolveModule) throw new Error('Adapter routes require a Vite resolver');
+      const resolved = await state.resolveModule.resolve(
+        declaration.moduleId,
+        join(root, '__adapter__.tsx'),
+      );
+      if (!resolved || resolved.external || !isAbsolute(resolved.id) || resolved.id.includes('?')) {
+        throw new Error(
+          `Adapter ${adapter.name} must resolve to a source file: ${declaration.moduleId}`,
+        );
+      }
+      const file = resolved.id;
+      context.addWatchFile(file);
+      const scanned = await scanRoutes(dirname(file), '', {
+        onlyFile: basename(file),
+        diagnostics: state.routeScanDiagnostics,
+        includeSource: state.produceMode === 'serve',
+        sources,
+      });
+      const source = scanned.find((entry) => entry.filePath === basename(file) && !entry.special);
+      if (!source) throw new Error(`Adapter route module is not a route source: ${file}`);
+      const staticPaths = await adapter.staticPaths?.(path, context);
+      routes.push({
+        ...source,
+        path,
+        filePath: relative(routeRoot, file),
+        type: declaration.type ?? 'page',
+        varName:
+          'Route_Adapter_' +
+          createHash('sha256')
+            .update(adapter.name + ':' + path)
+            .digest('hex')
+            .slice(0, 16),
+        params: [...path.matchAll(/:([a-zA-Z0-9_]+)/g)].map((match) => match[1]!),
+        ...(staticPaths === undefined ? {} : { adapterStaticPaths: staticPaths }),
+      } as typeof source);
+    }
+  }
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
   // the build log; the advisory class (the normal no-tagName-export note)

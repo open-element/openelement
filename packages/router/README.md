@@ -172,15 +172,17 @@ that assemble the same server seams by hand.
 
 ## Route Mode subpaths
 
-Route Mode is consumable without Element or a renderer through three
+Route Mode is consumable without Element or a renderer through framework-neutral
 subpaths.
 
 ```ts
 import { URLPatternRouter } from '@openelement/router/router'; // route records + matching
-// Browser navigation entry (compiled matcher + router instance):
-import { createRouter } from '@openelement/router/router/client';
+// Browser navigation and matching entry (no build tooling, Element, or polyfill side effects):
+import { createRouter, matchRoute, compileRouteMatcher } from '@openelement/router/client';
 // Optional thin WinterCG fetch middleware for Route Mode, and its method policy:
 import { createRouteMiddleware } from '@openelement/router/http';
+// WinterCG fetch middleware composition and built-in security headers/CORS/logging:
+import { composeMiddleware, cors, csp, securityHeaders, requestId, logger } from '@openelement/router/middleware';
 ```
 
 ## Lit T2 DSD SSR subpaths

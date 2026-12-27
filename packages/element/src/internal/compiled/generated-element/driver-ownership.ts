@@ -1,5 +1,8 @@
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import type { CompiledStyleScope } from '../../../open-element-styles.ts';
+import { recoverGeneratedClaim, type ClaimRecoveryLedger } from './claim-recovery.ts';
+import { getClaimMismatchInfo, LEAF_CLAIM_MISMATCH } from '../runtime/claim-invariants.ts';
+import { isNestedClaimRegionError } from '../runtime/recipe.ts';
 import { LifetimeScope } from '../lifetime-scope.ts';
 import { claimRecipe, insertRecipe, type Recipe, type Projection } from '../runtime/recipe.ts';
 import {
@@ -101,16 +104,66 @@ export function observeGeneratedRegion(
   }
 }
 
+const everProjectedStates = new WeakSet<object>();
+
+export interface GeneratedRegionProjectionOptions {
+  readonly allowRecovery?: boolean;
+  readonly instance?: LifetimeScope | null;
+  readonly ledger?: ClaimRecoveryLedger;
+}
+
+function isRecoverableInitialClaimMismatch(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if (!('code' in error) || error.code !== LEAF_CLAIM_MISMATCH) return false;
+  if (isNestedClaimRegionError(error)) return false;
+  const info = getClaimMismatchInfo(error);
+  return (
+    info?.kind === 'element-tag' &&
+    info.expectedTag !== undefined &&
+    info.expectedTag !== '' &&
+    info.where !== undefined &&
+    info.where !== '/0'
+  );
+}
+
 export function projectGeneratedRegion(
   state: { regionState: RegionState },
   owner: LifetimeScope,
   recipe: Recipe<Record<string, unknown>>,
   parent: HTMLElement | ShadowRoot,
+  options?: GeneratedRegionProjectionOptions,
 ): Projection<Record<string, unknown>> {
   if (state.regionState === 'present' || state.regionState === 'mounted-only') {
-    return claimRecipe(owner, recipe, parent);
+    try {
+      const projection = claimRecipe(owner, recipe, parent);
+      everProjectedStates.add(state);
+      return projection;
+    } catch (error) {
+      if (
+        options?.allowRecovery !== true ||
+        state.regionState !== 'present' ||
+        recipe.claim === undefined ||
+        everProjectedStates.has(state) ||
+        !parent.isConnected ||
+        !isRecoverableInitialClaimMismatch(error)
+      ) {
+        throw error;
+      }
+      const info = getClaimMismatchInfo(error);
+      const projection = recoverGeneratedClaim(parent, error, {
+        recipe,
+        owner,
+        instance: options.instance ?? null,
+        ledger: options.ledger,
+        expectedTag: info?.expectedTag ?? '',
+      });
+      everProjectedStates.add(state);
+      state.regionState = 'present';
+      return projection;
+    }
   }
   const projection = insertRecipe(owner, recipe, parent);
+  everProjectedStates.add(state);
   state.regionState = recipe.claim === undefined ? 'mounted-only' : 'present';
   return projection;
 }

@@ -29,11 +29,11 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
 
   switch (mw.kind) {
     case 'requestId':
-      lines.push("app.useHono('*', __requestId())");
+      lines.push("app.use('*', __requestId())");
       break;
 
     case 'logger':
-      lines.push("app.useHono('*', __logger())");
+      lines.push("app.use('*', __logger())");
       break;
 
     case 'cors': {
@@ -53,12 +53,10 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             corsOriginModule,
           )};`,
         );
-        lines.push(
-          `app.useHono('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`,
-        );
+        lines.push(`app.use('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`);
       } else if (corsOrigin !== undefined) {
         const originStr = renderCorsOrigin(corsOrigin);
-        lines.push(`app.useHono('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
+        lines.push(`app.use('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
       } else {
         // #1411: the advisory is a production concern, so the dev server
         // (warnOnDefaultCors: false) generates the same handler silently.
@@ -72,7 +70,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
               'cross-origin access.',
           );
         }
-        lines.push("app.useHono('*', __cors({ origin: (origin) => {");
+        lines.push("app.use('*', __cors({ origin: (origin) => {");
         lines.push(
           '  if (origin && /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin)) return origin',
         );
@@ -84,7 +82,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
     }
 
     case 'securityHeaders':
-      lines.push("app.useHono('*', __secureHeaders())");
+      lines.push("app.use('*', __secureHeaders())");
       break;
 
     case 'csp': {
@@ -137,17 +135,20 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
   lines.push('');
 }
 
+const API_HTTP_METHOD_NAMES = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+
 /**
- * Render an API route. Two authoring forms (api.md):
- * - a function `(ctx) => Response` receiving `{ request, params, env, platform }`
- *   (every method reaches the function after the path wins), or
- * - method-keyed WinterCG handlers (`{ GET: (request, context) => Response, ... }`,
- *   the HttpRouteRecord shape from @openelement/router/http), joined into the
- *   shared route middleware with 405/Allow semantics.
+ * Render an API route. Supported authoring forms:
+ * - named uppercase HTTP method exports (`export function GET(...)`, Beta 3),
+ *   with or without `default`, joined with 405/Allow semantics;
+ * - a function `(ctx) => Response` default export receiving `{ request, params, env, platform }`
+ *   (every method reaches the function after the path wins);
+ * - method-keyed WinterCG handlers default export (`export default { GET, ... }`).
  */
 export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
   const pathLiteral = quoteGeneratedJavaScriptValue(route.path);
   const record = `id: ${quoteGeneratedJavaScriptValue(route.filePath)}, path: ${pathLiteral}`;
+  const methodsArray = JSON.stringify(API_HTTP_METHOD_NAMES);
   lines.push(`// API: ${route.path} (${route.filePath})`);
   lines.push(`if (typeof ${route.varName}.default === 'function') {`);
   lines.push(`  __apiRouteRecords.push({ ${record}, handlers: async (request, { params }) => {`);
@@ -165,15 +166,25 @@ export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
     `} else if (${route.varName}.default && typeof ${route.varName}.default.fetch === 'function') {`,
   );
   lines.push(
-    `  throw new Error('API route ' + ${pathLiteral} + ' must not default-export a framework app (dialect form removed); default-export method-keyed WinterCG handlers or a function (ctx) => Response')`,
+    `  throw new Error('API route ' + ${pathLiteral} + ' must not default-export a framework app (dialect form removed); export uppercase HTTP methods, method-keyed WinterCG handlers or a function (ctx) => Response')`,
   );
   lines.push(
     `} else if (${route.varName}.default && typeof ${route.varName}.default === 'object') {`,
   );
   lines.push(`  __apiRouteRecords.push({ ${record}, handlers: ${route.varName}.default })`);
+  lines.push(
+    `} else if (${methodsArray}.some((m) => typeof ${route.varName}[m] === 'function')) {`,
+  );
+  lines.push(`  const __namedHandlers = {};`);
+  lines.push(`  for (const __m of ${methodsArray}) {`);
+  lines.push(
+    `    if (typeof ${route.varName}[__m] === 'function') __namedHandlers[__m] = ${route.varName}[__m];`,
+  );
+  lines.push(`  }`);
+  lines.push(`  __apiRouteRecords.push({ ${record}, handlers: __namedHandlers });`);
   lines.push(`} else {`);
   lines.push(
-    `  throw new Error('API route ' + ${pathLiteral} + ' must default-export method-keyed WinterCG handlers or a function (ctx) => Response')`,
+    `  throw new Error('API route ' + ${pathLiteral} + ' must export at least one uppercase HTTP method (GET/POST/...), method-keyed WinterCG handlers or a function (ctx) => Response')`,
   );
   lines.push(`}`);
   lines.push('');

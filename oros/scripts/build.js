@@ -11,7 +11,10 @@ async function compile(name) {
   const file = name + '.tsx';
   const source = await readFile(join(product, 'src/renderer', file), 'utf8');
   const { code } = compileServerComponentModule(source, file);
-  return (await transformWithOxc(code, name + '.ts')).code;
+  return (await transformWithOxc(code, name + '.ts')).code.replaceAll(
+    '@openelement/element/server',
+    '@openelement/element/html',
+  );
 }
 
 // Only the bundled client and Element server views belong in the package.

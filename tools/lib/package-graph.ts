@@ -260,12 +260,14 @@ export function releasePublishOrder(packages: PackageInfo[]): PackageInfo[] {
   // (tools/lib/release-roster.ts -> docs/release/release-state.json), whose
   // declaration order IS the publish-priority permutation: dependency-lean
   // packages first. A new retained package enters in release-state.json and
-  // is ranked there; a name outside the roster publishes last, and the
-  // dependency check below still throws if that puts a dependent before its
-  // dependency (#828).
+  // is ranked there. Workspace-only packages outside the roster are private
+  // source inputs and are not part of the publish sequence.
   const releasePriority: readonly string[] = RETAINED_PACKAGE_NAMES;
-  const topological = sortPackages(packages);
   const rank = new Map(releasePriority.map((name, index) => [name, index]));
+  // Only retained release-line packages are published; private workspace-only
+  // source packages (e.g. compiler/protocol/ui) are inlined, never published.
+  const publishable = packages.filter((pkg) => rank.has(pkg.name));
+  const topological = sortPackages(publishable);
   const ordered = [...topological].sort(
     (a, b) =>
       (rank.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.name) ?? Number.MAX_SAFE_INTEGER),

@@ -3,6 +3,18 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 
+/** Simulate a browser's same-origin write for tests unrelated to CSRF. */
+export function sameOriginFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (init?.method && !['GET', 'HEAD', 'OPTIONS'].includes(init.method.toUpperCase())) {
+    const headers = new Headers(init.headers);
+    if (!headers.has('origin')) headers.set('origin', new URL(input).origin);
+    return globalThis.fetch(input, { ...init, headers });
+  }
+  return globalThis.fetch(input, init);
+}
+
+const fetch = sameOriginFetch;
+
 export function formBody(
   fields: Record<string, string>,
   headers?: Record<string, string>,
@@ -347,7 +359,7 @@ export function registerRequestTimeParityCases(
         // Native (no-JS) multipart form navigation.
         const multipart = new FormData();
         multipart.set('message', 'cross-site-probe');
-        const html = await fetch(`${base}/form`, {
+        const html = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: browserEvidence,
           body: multipart,
@@ -364,7 +376,7 @@ export function registerRequestTimeParityCases(
         // Same shape on the fetch channel speaks RFC 9457 problem+json.
         const form = new FormData();
         form.set('message', 'cross-site-probe');
-        const json = await fetch(`${base}/form`, {
+        const json = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: { ...browserEvidence, 'x-openelement-action': 'true' },
           body: form,
@@ -382,7 +394,7 @@ export function registerRequestTimeParityCases(
         );
 
         // The urlencoded shape is covered by the same rule.
-        const urlencoded = await fetch(`${base}/form`, {
+        const urlencoded = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: {
             ...browserEvidence,
@@ -401,7 +413,7 @@ export function registerRequestTimeParityCases(
     for (const [name, base] of Object.entries(both)) {
       const multipart = new FormData();
       multipart.set('message', 'same-origin-upload');
-      const response = await fetch(`${base}/form`, {
+      const response = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
         headers: {
           origin: new URL(base).origin,
@@ -423,7 +435,7 @@ export function registerRequestTimeParityCases(
       // above deliberately only fires when the header is absent).
       const opaque = new FormData();
       opaque.set('message', 'no-referrer-upload');
-      const opaqueResponse = await fetch(`${base}/form`, {
+      const opaqueResponse = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
         headers: {
           origin: 'null',
@@ -434,31 +446,20 @@ export function registerRequestTimeParityCases(
         body: opaque,
         redirect: 'manual',
       });
-      expect(opaqueResponse.status, `${name}: #938 opaque-origin status`).toEqual(303);
+      expect(opaqueResponse.status, `${name}: opaque-origin status`).toEqual(403);
       await opaqueResponse.body?.cancel();
     }
   });
 
-  test('non-browser POST without Origin stays allowed (#1382 trade-off)', async () => {
-    // The allowance this rule deliberately preserves: a client that omits
-    // browser navigation evidence (curl, health probes, API tooling) is
-    // not a browser-shaped form post, so it is still let through even
-    // with a urlencoded body and no Origin. Pinned so the compatibility
-    // promise documented in docs/architecture keeps holding.
+  test('non-browser POST without Origin is rejected', async () => {
     for (const [name, base] of Object.entries(both)) {
-      const response = await fetch(`${base}/form`, {
+      const response = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          accept: '*/*',
-        },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' },
         body: 'message=scripted-client',
         redirect: 'manual',
       });
-      expect(response.status, `${name}: tool-shaped POST status`).toEqual(303);
-      expect(response.headers.get('location'), `${name}: tool-shaped POST location`).toEqual(
-        '/form?echoed=scripted-client',
-      );
+      expect(response.status, `${name}: tool-shaped POST status`).toEqual(403);
       await response.body?.cancel();
     }
   });

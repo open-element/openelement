@@ -328,7 +328,10 @@ test('the entry registers the strict table alone: one app.route line, no third a
   for (const [kind, code] of Object.entries(entries)) {
     expect(occurrences(code, 'app.route('), `${kind}: exactly one route layer`).toEqual(1);
     expect(
-      occurrences(code, 'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });'),
+      occurrences(
+        code,
+        'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed, csrfForRoute:',
+      ),
       `${kind}: the no-fallback registration line`,
     ).toEqual(1);
     expect(

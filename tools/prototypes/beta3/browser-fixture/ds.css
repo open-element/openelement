@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@source "./index.html";
+@source "./client.js";
+@theme {
+  --color-brand: #123456;
+}

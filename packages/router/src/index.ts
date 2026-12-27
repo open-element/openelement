@@ -14,6 +14,7 @@ export {
   redirect,
 } from './authoring.ts';
 export type {
+  ActionFailure,
   ActionOutcome,
   FunctionPageComponent,
   IslandConfig,
@@ -35,10 +36,8 @@ export type {
 // Re-export route data types from protocol for convenience
 export type {
   Action,
-  ActionContext,
   ActionResult,
   Loader,
-  LoaderContext,
   ProblemDetails,
   ServerRouteContext,
   ServerRouteMetadata,
@@ -70,3 +69,17 @@ export type {
   OpenElementI18nConfig,
   OpenElementUserConfig,
 } from './config.ts';
+
+export { json } from './page-api.ts';
+export type {
+  ActionContext,
+  ActionData,
+  LoaderContext,
+  LoaderData,
+  PageProps,
+  RouteRequestContext,
+} from './page-api.ts';
+
+export { Form } from './form.ts';
+export type { FormProps } from './form.ts';
+export { errorCodes } from './error-catalog.ts';

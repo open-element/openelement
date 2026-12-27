@@ -1,0 +1,31 @@
+{
+  "name": "no-pm-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "oe dev",
+    "build": "oe build",
+    "start": "oe start",
+    "test": "node --test",
+    "fmt": "oxfmt",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openelement/element": ">=1.0.0-beta.3",
+    "@openelement/router": ">=1.0.0-beta.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "26.5.0",
+    "oxfmt": "0.76.0",
+    "oxlint": "1.91.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "6.0.3",
+    "vite": "8.1.7"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

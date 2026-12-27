@@ -66,6 +66,7 @@ function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
   expect(plugins.map((plugin) => plugin.name)).toEqual([
     'open:browser-entry-boundary',
     'open:compiled-element',
+    'open:direct-page',
     'open:core',
     // ADR-0164: the dev half of the island style asset protocol — serves the
     // sheet adapters for the requests the open:core compiled-element

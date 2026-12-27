@@ -53,6 +53,10 @@ export function generateEntry(
     // The dev route -> document stylesheet fact, derived in the async scan phase
     // through the SAME carrier and builder the build uses (F16).
     routeDocumentStyleLinks: routeDocumentStyleLinks(state.ctx),
+    ...(state.resolvedOptions.csrf !== undefined ? { csrf: state.resolvedOptions.csrf } : {}),
+    ...(phase1.globalMiddlewareModule !== undefined
+      ? { globalMiddlewareModule: phase1.globalMiddlewareModule }
+      : {}),
   });
   const code = renderEntry(descriptor, state.produceMode === 'serve' ? DEV_PAGE_CLIENT : undefined);
   state.entryDescriptor = descriptor;

@@ -66,7 +66,10 @@ test('route scan: a file vanished before stat (dangling symlink) is race-toleran
   try {
     const routesDir = join(root, 'app', 'routes');
     await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'index.tsx'), 'export const x = 1;\n');
+    await writeFile(
+      join(routesDir, 'index.tsx'),
+      'export const x = 1;\nexport default function Index() { return null; }\n',
+    );
     // A dangling symlink appears in the directory listing but stats ENOENT —
     // the same shape the listing/stat race produces.
     await symlink(join(root, 'ghost-target'), join(routesDir, 'ghost.tsx'));

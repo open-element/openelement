@@ -1,3 +1,4 @@
+import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router/cli/dev - CLI: Vite dev server (SSR + HMR)
  *
@@ -218,6 +219,6 @@ export async function runDevCli(argv: string[] = []): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runDevCli(process.argv.slice(2));
 }

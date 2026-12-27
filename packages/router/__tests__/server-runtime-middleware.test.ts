@@ -30,7 +30,7 @@ function appWith(middleware: (app: WinterCgApp) => void, terminal: () => Respons
 
 test('requestId honors a well-formed inbound id and regenerates anything else', async () => {
   const honored = appWith(
-    (app) => void app.useHono('*', createRequestIdMiddleware()),
+    (app) => void app.use('*', createRequestIdMiddleware()),
     () => new Response('ok'),
   );
   const kept = await honored.fetch(
@@ -39,7 +39,7 @@ test('requestId honors a well-formed inbound id and regenerates anything else', 
   expect(kept.headers.get('X-Request-Id')).toEqual('client-id_1');
 
   const regenerated = appWith(
-    (app) => void app.useHono('*', createRequestIdMiddleware()),
+    (app) => void app.use('*', createRequestIdMiddleware()),
     () => new Response('ok'),
   );
   const fresh = await regenerated.fetch(
@@ -50,7 +50,7 @@ test('requestId honors a well-formed inbound id and regenerates anything else', 
   expect(freshId).not.toEqual('bad id!/path');
 
   const absent = appWith(
-    (app) => void app.useHono('*', createRequestIdMiddleware()),
+    (app) => void app.use('*', createRequestIdMiddleware()),
     () => new Response('ok'),
   );
   const generated = await absent.fetch(new Request('https://app.test/'));
@@ -60,7 +60,7 @@ test('requestId honors a well-formed inbound id and regenerates anything else', 
 test('requestId exposes the id as the requestId scope variable', async () => {
   const app = createWinterCgApp();
   let seen: unknown;
-  app.useHono('*', createRequestIdMiddleware());
+  app.use('*', createRequestIdMiddleware());
   app.use('*', (request) => {
     seen = boundRequestScope(request)!.get('requestId');
     return new Response('ok');
@@ -72,7 +72,7 @@ test('requestId exposes the id as the requestId scope variable', async () => {
 test('logger emits the two-line request format with status and elapsed', async () => {
   const lines: string[] = [];
   const app = appWith(
-    (a) => void a.useHono('*', createLoggerMiddleware({ print: (line) => lines.push(line) })),
+    (a) => void a.use('*', createLoggerMiddleware({ print: (line) => lines.push(line) })),
     () => new Response('ok'),
   );
   await app.fetch(new Request('https://app.test/some/path?x=1'));
@@ -84,7 +84,7 @@ test('logger emits the two-line request format with status and elapsed', async (
 test('cors reflects allowed origins and appends Vary on non-wildcard responses', async () => {
   const app = appWith(
     (a) =>
-      void a.useHono(
+      void a.use(
         '*',
         createCorsMiddleware({
           origin: ['https://allowed.test'],
@@ -112,7 +112,7 @@ test('cors reflects allowed origins and appends Vary on non-wildcard responses',
 test('cors answers an OPTIONS preflight with 204 and the full allow set', async () => {
   const app = appWith(
     (a) =>
-      void a.useHono(
+      void a.use(
         '*',
         createCorsMiddleware({
           origin: 'https://allowed.test',
@@ -152,7 +152,7 @@ test('cors answers an OPTIONS preflight with 204 and the full allow set', async 
 
 test('secureHeaders set the security set post-response and strip X-Powered-By', async () => {
   const app = appWith(
-    (a) => void a.useHono('*', createSecureHeadersMiddleware()),
+    (a) => void a.use('*', createSecureHeadersMiddleware()),
     () =>
       new Response('ok', {
         headers: { 'X-Powered-By': 'something', 'Content-Type': 'text/plain' },
@@ -179,8 +179,8 @@ test('secureHeaders set the security set post-response and strip X-Powered-By', 
 
 test('cors/requestId headers land on the terminal response through the scope channel', async () => {
   const app = createWinterCgApp();
-  app.useHono('*', createRequestIdMiddleware());
-  app.useHono('*', createCorsMiddleware({ origin: 'https://allowed.test', credentials: true }));
+  app.use('*', createRequestIdMiddleware());
+  app.use('*', createCorsMiddleware({ origin: 'https://allowed.test', credentials: true }));
   app.all('/', () => new Response('ok'));
   const response = await app.fetch(
     new Request('https://app.test/', { headers: { origin: 'https://allowed.test' } }),
@@ -215,7 +215,7 @@ test('withMutableHeaders edits a mutable answer in place, rebuilds an immutable 
 
 test('secureHeaders answer a redirect and a proxied fetch() response instead of a 500 (V3-M1)', async () => {
   const redirecting = appWith(
-    (app) => void app.useHono('*', createSecureHeadersMiddleware()),
+    (app) => void app.use('*', createSecureHeadersMiddleware()),
     () => Response.redirect('https://app.test/next'),
   );
   const redirect = await redirecting.fetch(new Request('https://app.test/'));
@@ -227,7 +227,7 @@ test('secureHeaders answer a redirect and a proxied fetch() response instead of 
   // Undici's fetch() answers carry an immutable header guard and a real body
   // stream; the rebuild must keep the body (a data: URL needs no upstream).
   const proxying = appWith(
-    (app) => void app.useHono('*', createSecureHeadersMiddleware()),
+    (app) => void app.use('*', createSecureHeadersMiddleware()),
     () => fetch('data:text/plain,proxied'),
   );
   const proxied = await proxying.fetch(new Request('https://app.test/'));
@@ -255,7 +255,7 @@ test('the emitted CSP header application rebuilds an immutable answer (V3-M1)', 
 
 test('CORS and the action channel preserve both Vary fields at dispatch', async () => {
   const app = createWinterCgApp();
-  app.useHono('*', createCorsMiddleware({ origin: ['https://app.test'] }));
+  app.use('*', createCorsMiddleware({ origin: ['https://app.test'] }));
   app.use('*', (request) => {
     const scope = boundRequestScope(request)!;
     scope.header('Vary', 'X-OpenElement-Action');
@@ -269,9 +269,9 @@ test('the generated built-in chain composes through Hono on one raw answer', asy
   // The generated entry registers requestId, logger, cors, securityHeaders
   // and the CSP middleware in this order through `app.useHono`/`app.use`.
   const app = createWinterCgApp();
-  app.useHono('*', createRequestIdMiddleware());
-  app.useHono('*', createCorsMiddleware({ origin: ['https://allowed.test'], credentials: true }));
-  app.useHono('*', createSecureHeadersMiddleware());
+  app.use('*', createRequestIdMiddleware());
+  app.use('*', createCorsMiddleware({ origin: ['https://allowed.test'], credentials: true }));
+  app.use('*', createSecureHeadersMiddleware());
   app.use('*', async (_request, next) => {
     const response = await next();
     return withMutableHeaders(response, (headers) =>

@@ -1,6 +1,6 @@
 {
   "name": "@openelement/router",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
   "keywords": [
     "openelement",
@@ -25,7 +25,9 @@
     "./vite/http": "./src/vite/http.ts",
     "./nitro-mount": "./src/nitro-mount.ts",
     "./cli/build": "./src/cli/build.ts",
-    "./cli/start": "./src/cli/start.ts"
+    "./cli/start": "./src/cli/start.ts",
+    "./client": "./src/router-client.ts",
+    "./middleware": "./src/middleware.ts"
   },
   "bin": {
     "openelement": "./src/cli/cli.ts",
@@ -45,11 +47,14 @@
     "@openelement/element": "workspace:*",
     "@openelement/protocol": "workspace:*",
     "@openelement/url-pattern-list": "0.6.7",
+    "es-module-lexer": "2.3.2",
     "exsolve": "1.1.3",
     "hono": "5.0.0",
     "mime": "^4.1.0",
+    "parse5": "8.1.1",
     "pathe": "^2.0.3",
     "srvx": "1.0.11",
+    "urlpattern-polyfill": "10.1.0",
     "vite": "8.1.7"
   },
   "peerDependencies": {
@@ -84,5 +89,8 @@
     "@types/node": "26.5.0",
     "lit": "3.3.3",
     "tailwindcss": "4.3.3"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

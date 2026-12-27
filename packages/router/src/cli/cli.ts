@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router - the `openelement` lifecycle CLI.
  *
@@ -148,6 +149,6 @@ async function main(): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await main();
 }

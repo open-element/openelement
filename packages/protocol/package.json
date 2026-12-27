@@ -1,6 +1,6 @@
 {
   "name": "@openelement/protocol",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Cross-system contracts and tiny pure predicates for the OpenElement framework.",
   "keywords": [
     "openelement",
@@ -44,5 +44,6 @@
     "src",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "private": true
 }

@@ -33,3 +33,4 @@ export {
   ComponentPackageBuildError,
   type ComponentPackageBuildDiagnosticCode,
 } from './internal/compiler/component-package-build/diagnostics.ts';
+export type { ComponentManifest } from '@openelement/protocol/manifest';

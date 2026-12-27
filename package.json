@@ -4,12 +4,12 @@
   "type": "module",
   "packageManager": "pnpm@12.30.1",
   "engines": {
-    "node": ">=24.2"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown tools/repo/check-examples.ts tools/repo/check-release-consistency.ts",
     "test": "vp run --no-cache site:build && vp run --no-cache test:node",
-    "test:node": "vitest run \"--project=!element-browser*\"",
+    "test:node": "vitest run \"--project=!element-browser*\" \"--project=!www-legacy\"",
     "test:e2e": "node tools/repo/gate.ts site:build @openelement/www#e2e:browsers @openelement/fixture-router-native-framework#gate",
     "verify": "node tools/repo/gate.ts --descriptor verify",
     "release:check": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed:publish-dry-run",

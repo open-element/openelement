@@ -109,7 +109,18 @@ export class RenderError extends OpenElementError implements ProtocolRenderError
 
 // ─── Error Telemetry ────────────────────────────────────────────────
 
-let telemetryRegistration: { readonly hook: ErrorTelemetryHook } | undefined;
+/** Public telemetry view of a runtime failure (spec 05). */
+export interface RuntimeErrorEvent {
+  readonly code: string;
+  readonly phase: 'ssr' | 'claim' | 'mount' | 'update' | 'navigation';
+  readonly message: string;
+  readonly cause?: unknown;
+  readonly recoverable: boolean;
+}
+
+let telemetryRegistration:
+  | { readonly hook: (error: OpenElementError | RuntimeErrorEvent) => void }
+  | undefined;
 
 /**
  * Install the process-wide error telemetry hook (replaceable for tests, HMR, multi-app pages).
@@ -120,8 +131,16 @@ let telemetryRegistration: { readonly hook: ErrorTelemetryHook } | undefined;
  * registrations use the same callback. Disposing twice or after a reset is a
  * no-op.
  */
-export function setErrorTelemetryHook(hook: ErrorTelemetryHook): () => void {
-  const registration = { hook };
+export function setErrorTelemetryHook(hook: (error: RuntimeErrorEvent) => void): () => void;
+export function setErrorTelemetryHook(hook: ErrorTelemetryHook): () => void;
+export function setErrorTelemetryHook(
+  hook: ((error: RuntimeErrorEvent) => void) | ErrorTelemetryHook,
+): () => void {
+  const registration = {
+    hook: (error: OpenElementError | RuntimeErrorEvent): void => {
+      (hook as (value: unknown) => void)(error);
+    },
+  };
   telemetryRegistration = registration;
   return () => {
     if (telemetryRegistration === registration) telemetryRegistration = undefined;
@@ -144,5 +163,16 @@ export function reportError(error: OpenElementError): void {
     }
   } else {
     console.error(`[openElement:${error.code}] ${error.message}`);
+  }
+}
+
+/** Report a spec `RuntimeErrorEvent` to the hook without turning a handled recovery into console noise. */
+export function reportRuntimeErrorEvent(event: RuntimeErrorEvent): void {
+  const hook = telemetryRegistration?.hook;
+  if (hook === undefined) return;
+  try {
+    hook(event);
+  } catch {
+    /* must not throw */
   }
 }

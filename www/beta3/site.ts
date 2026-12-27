@@ -1,0 +1,96 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('./', import.meta.url));
+const labels = {
+  en: { Start: 'Start', Core: 'Core', Guides: 'Guides', Reference: 'Reference' },
+  zh: { Start: '开始', Core: '核心', Guides: '指南', Reference: '参考' },
+};
+type Group = keyof typeof labels.en;
+
+function classification(path: string): { group: Group; destination: string; archived: boolean } {
+  const slug = path.replace(/\.zh$/, '').replace(/^\//, '');
+  const first = slug.split('/')[0];
+  const groups: Record<string, Group> = {
+    start: 'Start',
+    core: 'Core',
+    guides: 'Guides',
+    reference: 'Reference',
+  };
+  if (first && groups[first]) return { group: groups[first]!, destination: slug, archived: false };
+  if (!slug.includes('/'))
+    return { group: 'Guides', destination: 'guides/updates/' + slug, archived: false };
+  return { group: 'Guides', destination: 'guides/migration/beta2/' + slug, archived: true };
+}
+
+export function mapSitePath(path: string, lang: string): string {
+  return (lang === 'zh' ? '/zh' : '') + '/' + classification(path).destination;
+}
+
+function walk(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? walk(path) : entry.name.endsWith('.md') ? [path] : [];
+  });
+}
+
+export function siteNavigation() {
+  const result: Record<string, { group: string; label: string; href: string }[]> = {
+    en: [],
+    zh: [],
+  };
+  for (const [directory, archived] of [
+    [join(root, 'content'), false],
+    [join(root, '../content/docs'), true],
+    [join(root, '../content/blog'), false],
+  ] as const) {
+    for (const file of walk(directory).sort()) {
+      const lang = file.endsWith('.zh.md') ? 'zh' : 'en';
+      const path = '/' + relative(directory, file).split(sep).join('/').replace(/\.md$/, '');
+      const { group } = classification(path);
+      const source = readFileSync(file, 'utf8');
+      const title = /^title:\s*['"]?(.+?)['"]?\s*$/m.exec(source)?.[1] ?? file;
+      result[lang]!.push({
+        group: archived ? (lang === 'zh' ? 'Beta 2 归档' : 'Beta 2 archive') : labels[lang][group],
+        label: title,
+        href: mapSitePath(path, lang),
+      });
+    }
+  }
+  for (const lang of ['en', 'zh'] as const) {
+    result[lang].push(
+      ...['element', 'router'].map((name) => ({
+        group: labels[lang].Reference,
+        label: name === 'element' ? 'Element API' : 'Router API',
+        href: (lang === 'zh' ? '/zh' : '') + '/reference/' + name,
+      })),
+    );
+    result[lang].push({
+      group: labels[lang].Reference,
+      label: lang === 'zh' ? '错误代码' : 'Error codes',
+      href: (lang === 'zh' ? '/zh' : '') + '/reference/errors',
+    });
+    const order = Object.values(labels[lang]);
+    const rank = (group: string) => (order.includes(group) ? order.indexOf(group) : order.length);
+    result[lang].sort(
+      (a, b) => rank(a.group) - rank(b.group) || a.label.localeCompare(b.label, lang),
+    );
+  }
+  return result;
+}
+
+export function historicalText(text: string): string {
+  const values: Record<string, string> = {
+    OPENELEMENT_VERSION: '1.0.0-beta.2',
+    INSTALL_COMMAND: 'npm create @openelement@1.0.0-beta.2 my-app',
+    SOURCE_LINE_NOTE: 'Archived Beta 2 instructions. See the Beta 3 migration guide.',
+    QUICKSTART_COMMAND_COUNT: '3',
+    PACKAGE_COUNT: '6',
+    UI_COMPONENT_COUNT: 'the Beta 2 component library',
+    HOME_COUNTER_DATE: 'the Beta 2 release',
+    HOME_COUNTER_RAW: 'historical',
+    HOME_COUNTER_GZIP: 'historical',
+  };
+  return text.replace(/\{\{([A-Z_]+)\}\}/g, (match, key: string) => values[key] ?? match);
+}

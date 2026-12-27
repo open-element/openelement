@@ -29,6 +29,7 @@ import {
   isOpenElementNotFound,
   isOpenElementRedirect,
   notFound,
+  OpenElementRedirect,
   projectPageProps,
   redirect,
 } from '../src/index.ts';
@@ -300,16 +301,18 @@ test('classifyActionResult() is the shared success, validation, and invalid-Resp
 });
 
 test('redirect() and notFound() expose typed lifecycle control errors', () => {
-  let redirectError: unknown;
-  try {
-    redirect('/login', 307);
-  } catch (error) {
-    redirectError = error;
-  }
+  // Beta 3 (spec 05): redirect() returns a 3xx Response; both `return` and
+  // `throw` are accepted by loaders and actions.
+  const redirectResponse = redirect('/login', 307);
+  expect(redirectResponse).toBeInstanceOf(Response);
+  expect(redirectResponse.status).toEqual(307);
+  expect(redirectResponse.headers.get('Location')).toEqual('/login');
+  expect(redirect('/login').status).toEqual(302);
 
+  // The exception-channel class remains exported for `throw new OpenElementRedirect()`.
+  const redirectError = new OpenElementRedirect('/login', 307);
   expect(isOpenElementRedirect(redirectError)).toEqual(true);
-  expect((redirectError as { location: string }).location).toEqual('/login');
-  expect((redirectError as { status: number }).status).toEqual(307);
+  expect(redirectError.location).toEqual('/login');
   expect(redirectError).toBeInstanceOf(OpenElementError);
 
   let notFoundError: unknown;
@@ -326,10 +329,10 @@ test('redirect() and notFound() expose typed lifecycle control errors', () => {
 
 test('framework error boundary catches redirect/notFound via OpenElementError (ADR-0053)', () => {
   // #898: one `catch (e: OpenElementError)` must be the single boundary for
-  // the exception-channel error classes.
+  // the exception-channel error classes (`OpenElementRedirect`, thrown form).
   let caught: OpenElementError | null = null;
   try {
-    redirect('/teapot', 302);
+    throw new OpenElementRedirect('/teapot', 302);
   } catch (error) {
     if (error instanceof OpenElementError) caught = error;
   }
@@ -347,15 +350,11 @@ test('framework error boundary catches redirect/notFound via OpenElementError (A
 });
 
 test('redirect() validates the 3xx whitelist at construction (ADR-0121 §3)', () => {
-  // Valid statuses construct fine.
+  // Valid statuses construct a redirect Response with the matching status.
   for (const status of [301, 302, 303, 307, 308]) {
-    let err: unknown;
-    try {
-      redirect('/target', status);
-    } catch (error) {
-      err = error;
-    }
-    expect(isOpenElementRedirect(err), `status ${status} must be accepted`).toEqual(true);
+    const response = redirect('/target', status);
+    expect(response.status, `status ${status} must be accepted`).toEqual(status);
+    expect(response.headers.get('Location')).toEqual('/target');
   }
   // A non-3xx "redirect" is a response the browser never follows — reject it.
   for (const status of [200, 201, 204, 400, 404, 418, 500]) {

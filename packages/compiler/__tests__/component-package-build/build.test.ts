@@ -13,6 +13,7 @@ import {
   validateStagedPackage,
   type PublishedModule,
 } from '../../src/internal/compiler/component-package-build/publish-manifest.ts';
+import { runtimeVersionRange } from '../../src/internal/compiler/semantic-ir/generated-element/component-package-manifest.ts';
 import {
   MANAGED_PEER_PACKAGES,
   managedPeerDependencies,
@@ -202,7 +203,7 @@ export default A;
       'export declare function Badge',
     );
     expect(readStaged(built.packageRoot, 'dist/manifest.d.ts')).toContain(
-      "import type { ComponentManifest } from '@openelement/protocol/manifest';",
+      "import type { ComponentManifest } from '@openelement/element/package';",
     );
   });
 
@@ -219,9 +220,12 @@ export default A;
     expect(pkg['files']).toEqual(['dist', 'styles']);
     expect(pkg['dependencies']).toEqual({ 'acme-shared': '^1.0.0' });
     const peers = pkg['peerDependencies'] as Record<string, string>;
-    expect(peers['@openelement/element']).toBe(elementVersion());
-    expect(peers['@openelement/protocol']).toBe(elementVersion());
+    expect(Object.keys(peers)).toEqual(['@openelement/element']);
+    expect(peers['@openelement/element']).toBe(runtimeVersionRange(elementVersion()));
+    expect(peers).not.toHaveProperty('@openelement/protocol');
     expect(pkg['dependencies']).not.toHaveProperty('@openelement/element');
+    expect(pkg['dependencies']).not.toHaveProperty('@openelement/protocol');
+    expect(pkg['dependencies']).not.toHaveProperty('@openelement/compiler');
     const exportsMap = pkg['exports'] as Record<string, unknown>;
     expect(exportsMap['./leaf']).toEqual({
       types: './dist/leaf.d.ts',
@@ -243,19 +247,20 @@ export default A;
   test('T7b the generated peerDependencies block derives its keys from the ONE managed-peer set (S3-10)', () => {
     // peerDependencies side of the ONE-set contract. A hand-written second list
     // drifted: the import rule admitted a peer the generated manifest did not
-    // pin (or the reverse). The generated block derives its KEYS from the
-    // constant — the import-rule side is pinned behaviourally by T7c and
-    // structurally by managed-peers-owner.test.ts.
-    expect([...MANAGED_PEER_PACKAGES].sort()).toEqual([
-      '@openelement/element',
-      '@openelement/protocol',
-    ]);
+    // declare (or the reverse). The generated block derives its KEYS from the
+    // constant and its RANGES from `runtimeVersionRange` — the import-rule side
+    // is pinned behaviourally by T7c and structurally by managed-peers-owner.test.ts.
+    expect([...MANAGED_PEER_PACKAGES]).toEqual(['@openelement/element']);
     expect(
       managedPeerDependencies({
         '@openelement/element': '1.2.3',
-        '@openelement/protocol': '4.5.6',
       }),
-    ).toEqual({ '@openelement/element': '1.2.3', '@openelement/protocol': '4.5.6' });
+    ).toEqual({ '@openelement/element': '>=1.2.3 <2.0.0' });
+    expect(
+      managedPeerDependencies({
+        '@openelement/element': '1.0.0-beta.3',
+      }),
+    ).toEqual({ '@openelement/element': '>=1.0.0-beta.3 <1.0.0' });
     const library = createLibrary(defaultLibraryFiles());
     const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
     const peers = built.packageJson['peerDependencies'] as Record<string, string>;
@@ -266,7 +271,7 @@ export default A;
     // import-rule side of the ONE-set contract: validateModuleImports consults
     // MANAGED_PEER_PACKAGES, so a bare import of a managed peer is legal even
     // though the authored package.json never declares it (the generated
-    // package pins it exactly). The type-only form is the shape the recipe
+    // package declares it as a peer range). The type-only form is the shape the recipe
     // lane can compile (value imports of non-component helpers are outside the
     // B2 slice), and it exercises the same bare-specifier admission branch.
     const managed = withFile(

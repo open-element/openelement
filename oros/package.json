@@ -3,7 +3,7 @@
   "version": "0.2.1",
   "homepage": "https://oros.openelement.org/",
   "engines": {
-    "node": ">=24.2"
+    "node": ">=22.12"
   },
   "description": "Oros by openElement — Doc Kit HTML and offline package manual targets",
   "repository": {
@@ -36,7 +36,7 @@
   "dependencies": {
     "@markdoc/markdoc": ">=0.7.0",
     "@mdx-js/mdx": ">=3.1.1",
-    "@openelement/element": ">=1.0.0-alpha.19",
+    "@openelement/element": "workspace:*",
     "@tailwindcss/vite": ">=4.3.3",
     "exsolve": "1.1.3",
     "hast-util-from-html": ">=2.0.3",

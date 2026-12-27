@@ -33,7 +33,7 @@ export const COMPONENT_PACKAGE_BUILD_DIAGNOSTIC = {
   RUNTIME_UNRESOLVED: 'OE_COMPONENT_PACKAGE_BUILD_RUNTIME_UNRESOLVED',
   /** A component module carries a relative VALUE import; v1 packages are self-contained leaves (type-only relative imports are supported). */
   RUNTIME_IMPORT_UNSUPPORTED: 'OE_COMPONENT_PACKAGE_BUILD_RUNTIME_IMPORT_UNSUPPORTED',
-  /** A component module imports a bare package that the source `package.json` does not declare and that is not a managed `@openelement/*` peer. */
+  /** A component module imports a bare package that the source `package.json` does not declare and that is not a managed peer (`@openelement/element`). */
   DEPENDENCY_UNDECLARED: 'OE_COMPONENT_PACKAGE_BUILD_DEPENDENCY_UNDECLARED',
   /** A stylesheet import, resource reference or generated CSS export is invalid. */
   STYLE_INVALID: 'OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID',

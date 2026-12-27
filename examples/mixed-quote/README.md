@@ -21,10 +21,10 @@ root="$PWD"
 demo="$(mktemp -d)"
 cp -R examples/mixed-quote "$demo/quote"
 cd "$demo/quote/author"
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/compiler/openelement-compiler-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz"
 node build.js
 cd ../app
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
 npm run dev
 ```
 

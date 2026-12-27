@@ -1,3 +1,4 @@
+import { directPagePlugin } from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: SSG Build
  *
@@ -231,6 +232,10 @@ async function buildSSG(
         },
       },
       plugins: [
+        directPagePlugin(
+          () => root,
+          () => ctx.phase3.routesDir,
+        ),
         // The component stylesheet URLs (alpha15 S lane): the generated entry
         // imports this module, which hands the emitted asset addresses to the
         // element runtime before the render pass (and at request-time startup,

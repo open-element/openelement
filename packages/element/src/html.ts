@@ -21,3 +21,7 @@ export type { DocumentStyleResources } from './internal/core/html-escape.ts';
 export { trustedHtml } from './internal/core/security.ts';
 export type { TrustedHtml } from './internal/core/security.ts';
 export type { SafeHtml, UnsafeHtml } from '@openelement/protocol/framework';
+
+export { renderToString } from './internal/compiled/server/render-pipeline.ts';
+/** Constructors used by compiled server templates. */
+export { __h, __t } from './server.ts';

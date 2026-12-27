@@ -307,7 +307,7 @@ describe('request-time admission parity: one observable winner across the corpus
         // 2. Server semantics: the entry's Hono app picks the SAME winner.
         const response = await hono.request(
           `http://parity.test${probe.pathname}${probe.search ?? ''}`,
-          { method },
+          { method, headers: { origin: 'http://parity.test' } },
         );
         if (probe.winner === null) {
           expect(

@@ -44,6 +44,19 @@ class Phase1Meta {
   /** Cached routes from buildStart() for virtual entry regeneration */
   cachedRoutes: RouteEntry[] = [];
 
+  /** Resolved module specifier of global `app/middleware.ts` when present. */
+  globalMiddlewareModule: string | undefined = undefined;
+
+  /**
+   * Module ids (and query/clean variants) of adapter virtual `type: 'page'`
+   * routes, so `directPagePlugin({ isAdapterPage })` lowers them in dev, SSG
+   * and client inline builds outside `routesDir` or behind `virtual:` ids.
+   */
+  adapterPageModuleIds: string[] = [];
+
+  /** Resolved module ids of every adapter virtual route (for dev SSR invalidation). */
+  adapterRouteModuleIds: string[] = [];
+
   /** Compiled non-island components reachable from local page imports. */
   staticComponents: StaticComponentDecl[] = [];
 

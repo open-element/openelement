@@ -174,6 +174,13 @@ export function buildEntryDescriptor(
   });
 
   // --- Routes ---
+  // Adapter-declared / virtual / outside-routesDir modules carry an explicit
+  // Vite-resolvable `importPath` (e.g. `virtual:oros/...` or an absolute path
+  // with query). Disk routes under routesDir keep the historical root-relative
+  // `/<routesDir>/<filePath>` spelling.
+  const routeImportPath = (r: ScannedRouteEntry): string =>
+    r.importPath ?? `/${routesDir}/${r.filePath}`;
+
   const apiRoutes: ApiRouteDecl[] = routes
     .filter((r) => r.type === 'api' && !r.special)
     .map((r) => ({
@@ -181,7 +188,7 @@ export function buildEntryDescriptor(
       path: r.path,
       varName: `$${r.varName}`,
       filePath: r.filePath,
-      importPath: `/${routesDir}/${r.filePath}`,
+      importPath: routeImportPath(r),
     }));
 
   const pageRoutes: PageRouteDecl[] = routes
@@ -210,6 +217,7 @@ export function buildEntryDescriptor(
         varName: `$${r.varName}`,
         filePath: r.filePath,
         defaultTagName: pageTag ?? fallbackTagName,
+        ...(r.hasPageMiddleware === true ? { hasMiddleware: true } : {}),
         // #960 (registration decoupling, Option 2) + #1276 (B1.3-F1): a
         // definePage route's tagName export only names a content element and
         // never drives registration. For every page route the generated entry
@@ -219,7 +227,7 @@ export function buildEntryDescriptor(
         // no compiled program.
         tagName:
           pageTag ?? (r.definePage === true ? fallbackTagName : r.tagName || fallbackTagName),
-        importPath: `/${routesDir}/${r.filePath}`,
+        importPath: routeImportPath(r),
         isDynamic,
         paramNames,
         // alpha15 server lane: a server function page carries no element
@@ -242,13 +250,14 @@ export function buildEntryDescriptor(
   const renderers: RendererDecl[] = specialRoutes
     .filter((r) => r.special === 'renderer')
     .map((r) => {
-      const scope = r.path.replace(/\/?_renderer$/, '') || '/';
+      const scope = r.path.replace(/\/?(?:_renderer|_layout)$/, '') || '/';
       const depth = scope === '/' ? 0 : scope.split('/').filter(Boolean).length;
       return {
         varName: `$${r.varName}`,
         scope,
-        importPath: `/${routesDir}/${r.filePath}`,
+        importPath: routeImportPath(r),
         depth,
+        ...(r.hasPageMiddleware === true ? { hasMiddleware: true } : {}),
       };
     })
     .sort((a, b) => b.depth - a.depth);
@@ -321,6 +330,23 @@ export function buildEntryDescriptor(
     // entry stays byte-identical to pre-i18n output.
     ...(options.i18n ? { i18n: options.i18n } : {}),
   };
+  const adapterStaticPaths = Object.fromEntries(
+    routes
+      .filter((route) => 'adapterStaticPaths' in route)
+      .map((route) => [
+        route.path,
+        (route as ScannedRouteEntry & { adapterStaticPaths: unknown }).adapterStaticPaths,
+      ]),
+  );
+  if (Object.keys(adapterStaticPaths).length > 0) Object.assign(descriptor, { adapterStaticPaths });
+  if (options.csrf !== undefined || options.globalMiddlewareModule !== undefined) {
+    Object.assign(descriptor, {
+      ...(options.csrf !== undefined ? { csrf: options.csrf } : {}),
+      ...(options.globalMiddlewareModule !== undefined
+        ? { globalMiddlewareModule: options.globalMiddlewareModule }
+        : {}),
+    });
+  }
   // Build-only side channel (task12): never part of the public protocol shape.
   attachRouteDocumentStyleLinks(descriptor, options.routeDocumentStyleLinks);
   return descriptor;

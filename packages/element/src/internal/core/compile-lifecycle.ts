@@ -29,7 +29,15 @@
  * points and the handler list, and the compiler only registers the callback.
  */
 
+import type { ReadonlySignal } from '@openelement/protocol/signal';
 import { FacadeErrorCode, OpenElementError } from './errors.ts';
+import type { Context } from './signal-context.ts';
+
+export interface LifecycleEnv {
+  readonly host: HTMLElement;
+  readonly signal: AbortSignal;
+  readonly states: CustomStateSet;
+}
 
 export function jsxOutsideCompiler(): never {
   throw new OpenElementError(
@@ -63,13 +71,7 @@ function outsideCompiler(intrinsic: string): never {
  * parameter's type is the author-facing contract only — the compiler erases it
  * and passes the value from the connection scope the callback runs in.
  */
-export function onConnect(
-  callback: (env: {
-    readonly host: HTMLElement;
-    readonly signal: AbortSignal;
-    readonly states: CustomStateSet;
-  }) => void | (() => void),
-): void {
+export function onConnect(callback: (env: LifecycleEnv) => void | (() => void)): void {
   void callback;
   outsideCompiler('onConnect');
 }
@@ -85,13 +87,7 @@ export function onConnect(
  * aborted at the start of teardown, before this and every other disposal
  * callback runs, so `env.signal.aborted` is `true` inside the callback.
  */
-export function onDispose(
-  callback: (env: {
-    readonly host: HTMLElement;
-    readonly signal: AbortSignal;
-    readonly states: CustomStateSet;
-  }) => void,
-): void {
+export function onDispose(callback: (env: LifecycleEnv) => void): void {
   void callback;
   outsideCompiler('onDispose');
 }
@@ -109,13 +105,7 @@ export function onDispose(
  * committed value. The callback may keep the zero-argument form.
  */
 export function onPropertyChange(
-  callback: (event: {
-    readonly host: HTMLElement;
-    readonly signal: AbortSignal;
-    readonly states: CustomStateSet;
-    readonly name: string;
-    readonly value: unknown;
-  }) => void,
+  callback: (event: LifecycleEnv & { readonly name: string; readonly value: unknown }) => void,
 ): void {
   void callback;
   outsideCompiler('onPropertyChange');
@@ -149,14 +139,7 @@ export function onPropertyChange(
  * runs during `__ssr` (a server render has no element, no connection scope and
  * no handler registry; a producer throw fails the render, exactly as before).
  */
-export function onError(
-  callback: (env: {
-    readonly host: HTMLElement;
-    readonly signal: AbortSignal;
-    readonly states: CustomStateSet;
-    readonly error: unknown;
-  }) => void,
-): void {
+export function onError(callback: (env: LifecycleEnv & { readonly error: unknown }) => void): void {
   void callback;
   outsideCompiler('onError');
 }
@@ -194,10 +177,7 @@ export function onError(
  */
 export function ref<T extends globalThis.Element = globalThis.Element>(
   callback?: (element: T | null) => void | (() => void),
-): {
-  (element: globalThis.Element | null): void;
-  readonly current: T | null;
-} {
+): ((element: globalThis.Element | null) => void) & { readonly current: T | null } {
   void callback;
   outsideCompiler('ref');
 }
@@ -255,13 +235,7 @@ export function useHost(): HTMLElement {
  *
  * Erased by the compiler; calling it at runtime fails closed.
  */
-export function provideContext<T>(
-  context: {
-    readonly key: symbol;
-    readonly defaultValue: T;
-  },
-  read: () => T,
-): void {
+export function provideContext<T>(context: Context<T>, read: () => T): void {
   void context;
   void read;
   outsideCompiler('provideContext');
@@ -290,10 +264,7 @@ export function provideContext<T>(
  *
  * Erased by the compiler; calling it at runtime fails closed.
  */
-export function useContext<T>(context: { readonly key: symbol; readonly defaultValue: T }): {
-  readonly value: T;
-  subscribe(fn: (value: T) => void): () => void;
-} {
+export function useContext<T>(context: Context<T>): ReadonlySignal<T> {
   void context;
   outsideCompiler('useContext');
 }

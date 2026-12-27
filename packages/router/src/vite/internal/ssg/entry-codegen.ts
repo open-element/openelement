@@ -63,7 +63,21 @@ export function routeHeadExtrasStatements(headExtrasExpr: string, indent: string
   ];
 }
 
-interface RenderRouteHandlerOptions {
+/** Compile-time CSRF policy for page actions (`openElement({ csrf })`). */
+export type RouteCsrfConfig = false | { readonly allowedOrigins?: readonly string[] };
+
+/** Extra per-entry route handler options (CSRF policy, route middleware chain). */
+export interface RouteHandlerRouteOptions {
+  csrf?: RouteCsrfConfig;
+  /** True when `app/middleware.ts` global middleware is imported as `__globalMiddleware`. */
+  hasGlobalMiddleware?: boolean;
+  /** Outer-to-inner matching `_layout` namespaces (`$Special_...` variable names). */
+  layoutMiddlewareVars?: readonly string[];
+  /** True when this page's module namespace (`route.varName`) may export `middleware`. */
+  hasPageMiddleware?: boolean;
+}
+
+interface RenderRouteHandlerOptions extends RouteHandlerRouteOptions {
   method: 'get' | 'post';
   route: PageRouteDecl;
   renderers: RendererDecl[];
@@ -87,6 +101,40 @@ export interface RouteHandlerEmitContext {
   headExtrasExpr: string;
   /** True when this route has a build-only document stylesheet seed (task12). */
   routeStyleLinksSeed: boolean;
+  csrf?: RouteCsrfConfig;
+  hasGlobalMiddleware: boolean;
+  layoutMiddlewareVars: readonly string[];
+  hasPageMiddleware: boolean;
+}
+
+function hasRouteMiddleware(ctx: RouteHandlerEmitContext): boolean {
+  return ctx.hasGlobalMiddleware || ctx.layoutMiddlewareVars.length > 0 || ctx.hasPageMiddleware;
+}
+
+/** Route middleware list expression: global -> outer-to-inner layout -> page. */
+export function routeMiddlewareListExpression(ctx: {
+  hasGlobalMiddleware: boolean;
+  layoutMiddlewareVars: readonly string[];
+  hasPageMiddleware: boolean;
+  routeVarName: string;
+}): string {
+  const parts: string[] = [];
+  if (ctx.hasGlobalMiddleware) {
+    parts.push(
+      '...(Array.isArray(__globalMiddleware.default) ? __globalMiddleware.default : __globalMiddleware.default ? [__globalMiddleware.default] : [])',
+    );
+  }
+  for (const varName of ctx.layoutMiddlewareVars) {
+    parts.push(
+      `...(Array.isArray(${varName}.middleware) ? ${varName}.middleware : ${varName}.middleware ? [${varName}.middleware] : [])`,
+    );
+  }
+  if (ctx.hasPageMiddleware) {
+    parts.push(
+      `...(Array.isArray(${ctx.routeVarName}.middleware) ? ${ctx.routeVarName}.middleware : ${ctx.routeVarName}.middleware ? [${ctx.routeVarName}.middleware] : [])`,
+    );
+  }
+  return `[${parts.join(', ')}].filter((fn) => typeof fn === "function")`;
 }
 
 /**
@@ -141,11 +189,28 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
   // The WinterCG route middleware resolved the winner; the bound request
   // scope owns request/response mechanics inside the handler body.
   lines.push(`    __params = __route.params`);
+  if (hasRouteMiddleware(ctx)) {
+    const listExpr = routeMiddlewareListExpression({
+      hasGlobalMiddleware: ctx.hasGlobalMiddleware,
+      layoutMiddlewareVars: ctx.layoutMiddlewareVars,
+      hasPageMiddleware: ctx.hasPageMiddleware,
+      routeVarName: route.varName,
+    });
+    lines.push(`    return await __composeRouteMiddleware(${listExpr}, async () => {`);
+  }
   requestLoadContextLines(lines, '    ');
   if (!isAction) {
     lines.push(
       `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
     );
+    // `return redirect(...)` from a GET loader: keep the author's status.
+    lines.push(
+      `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status) && __data.headers.get("Location")) {`,
+    );
+    lines.push(
+      `      return new Response(__data.body, { status: __data.status, headers: __data.headers });`,
+    );
+    lines.push(`    }`);
   }
 }
 
@@ -233,6 +298,9 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(`      ${optionLine}`);
   }
   lines.push(`    })${isAction ? ', __actionStatus' : ''})`);
+  if (hasRouteMiddleware(ctx)) {
+    lines.push(`    })(request);`);
+  }
 
   lines.push(`  } catch (err) {`);
   lines.push(`    if (__isOpenElementRedirect(err)) {`);
@@ -244,6 +312,17 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(`      return __actionRedirectResponse(c, err.location, __actionState.isFetch);`);
   } else {
     lines.push(`      return c.redirect(err.location, err.status)`);
+  }
+  lines.push(`    }`);
+  lines.push(
+    `    if (err instanceof Response && [301, 302, 303, 307, 308].includes(err.status) && err.headers.get("Location") && !/^[\\\\/]{2}/.test(err.headers.get("Location"))) {`,
+  );
+  if (isAction) {
+    lines.push(
+      `      return __actionRedirectResponse(c, err.headers.get("Location"), __actionState.isFetch);`,
+    );
+  } else {
+    lines.push(`      return err;`);
   }
   lines.push(`    }`);
   lines.push(`    if (__isOpenElementNotFound(err)) {`);
@@ -354,12 +433,17 @@ export function renderRouteHandler(
     docConfig,
     isSSG,
     routeDocumentStyleLinks,
+    csrf,
+    hasGlobalMiddleware = false,
+    layoutMiddlewareVars = [],
+    hasPageMiddleware = false,
   }: RenderRouteHandlerOptions,
 ): void {
+  const matchingRenderers = renderers.filter((r) => rendererScopeMatches(route.path, r.scope));
   const ctx: RouteHandlerEmitContext = {
     isAction: method === 'post',
     route,
-    matchingRenderers: renderers.filter((r) => rendererScopeMatches(route.path, r.scope)),
+    matchingRenderers,
     docConfig,
     pathLiteral: quoteGeneratedJavaScriptValue(route.path),
     // C08 (2026-11-24): the tag binding is a build fact for every page kind.
@@ -372,6 +456,10 @@ export function renderRouteHandler(
       route.filePath,
     )} }`,
     headExtrasExpr: isSSG ? '__headExtras' : quoteGeneratedJavaScriptValue(docConfig.headExtras),
+    ...(csrf === undefined ? {} : { csrf }),
+    hasGlobalMiddleware,
+    layoutMiddlewareVars,
+    hasPageMiddleware,
   };
 
   renderRouteHandlerPreamble(lines, ctx);
@@ -389,6 +477,7 @@ export function renderPageRoute(
   docConfig: RouteHandlerDocConfig,
   isSSG: boolean,
   routeDocumentStyleLinks?: RouteDocumentStyleLinks,
+  extraOptions?: RouteHandlerRouteOptions,
 ): void {
   renderRouteHandler(lines, {
     method: 'get',
@@ -397,6 +486,7 @@ export function renderPageRoute(
     docConfig,
     isSSG,
     ...(routeDocumentStyleLinks === undefined ? {} : { routeDocumentStyleLinks }),
+    ...(extraOptions ?? {}),
   });
 }
 
@@ -407,6 +497,7 @@ export function renderActionRoute(
   docConfig: RouteHandlerDocConfig,
   isSSG: boolean,
   routeDocumentStyleLinks?: RouteDocumentStyleLinks,
+  extraOptions?: RouteHandlerRouteOptions,
 ): void {
   renderRouteHandler(lines, {
     method: 'post',
@@ -415,5 +506,6 @@ export function renderActionRoute(
     docConfig,
     isSSG,
     ...(routeDocumentStyleLinks === undefined ? {} : { routeDocumentStyleLinks }),
+    ...(extraOptions ?? {}),
   });
 }

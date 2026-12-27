@@ -17,6 +17,7 @@
  */
 
 import type { Environment, Plugin } from 'vite';
+import { normalizeDefinedElement } from './defined-element.ts';
 import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
@@ -399,6 +400,8 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
 
     async transform(code, id) {
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
+      const definition = normalizeDefinedElement(code, moduleId);
+      if (definition) code = definition.source;
       const observeTypes = propsTypeWatch.begin(this.environment, id);
       let typeModules: ReturnType<typeof moduleTypes> | undefined;
       const projectModule = () =>
@@ -415,10 +418,9 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         const clientBundle = options.clientBundle === true;
         // Host-resolved islands are generated components; recipe modules run before
         // server components, and dual role admission fails closed.
-        const site =
-          options.generatedElementSite === undefined
-            ? null
-            : options.generatedElementSite(moduleId);
+        const site = definition
+          ? { tag: definition.tag, root: definition.root }
+          : (options.generatedElementSite?.(moduleId) ?? null);
         const recipeModule =
           options.generatedRecipeModule === undefined
             ? null
@@ -554,6 +556,19 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // M09-1b adds to the packed manifest.
         if (generated !== null) {
           emitWarnings(generated.warnings);
+          if (definition) {
+            const binding = /export default (\w+);/.exec(generated.code)?.[1];
+            if (!binding) throw new Error('Missing generated element export');
+            const registration = `\nif (typeof customElements !== 'undefined') {\n  const previous = customElements.get(${JSON.stringify(definition.tag)});\n  if (previous && previous !== ${binding}) throw new Error('Custom element tag already registered: ${definition.tag}');\n  if (!previous) customElements.define(${JSON.stringify(definition.tag)}, ${binding});\n}\n`;
+            const alreadyExported =
+              definition.named !== undefined &&
+              new RegExp('\\bas\\s+' + definition.named + '\\s*}').test(generated.code);
+            const named =
+              definition.named && !alreadyExported
+                ? `export { ${binding} as ${definition.named} };\n`
+                : '';
+            return { code: generated.code + registration + named, map: generated.map };
+          }
           return { code: generated.code, map: generated.map };
         }
         // The recipe module is the content-only leaf plus its frozen entries:

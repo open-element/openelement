@@ -50,6 +50,7 @@ export function openPipeline(config: OpenPipelineConfig = {}): Plugin[] {
 export { buildApp } from './build-app.ts';
 
 export { openElement, type OpenElementOptions } from './app-vite.ts';
+export { httpApp, type HttpAppOptions } from './http.ts';
 
 export type {
   FrameworkOptions,
@@ -77,3 +78,11 @@ export { openPipeline as default };
 
 export { finalizeStaticOutput } from './internal/publish-manifest.ts';
 export { IMMUTABLE_CACHE_CONTROL, REVALIDATE_CACHE_CONTROL } from './internal/static-cache.ts';
+
+export type {
+  AdapterContext,
+  BuildLedger,
+  OpenElementAdapter,
+  RouteHeadContext,
+  VirtualRouteDecl,
+} from './adapter.ts';

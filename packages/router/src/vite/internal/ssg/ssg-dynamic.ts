@@ -63,6 +63,12 @@ function failurePolicy(options: SsgRenderOptions): 'fail' | 'warn' {
  * 'fail' aborts the build; 'warn' logs and skips the page.
  */
 function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: unknown): void {
+  // Authoring contract violations (OE-ROUTE-*) keep their exact code and are
+  // never downgraded to a warning by dynamicRouteFailure: 'warn'.
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && code.startsWith('OE-ROUTE-')) {
+    throw error;
+  }
   if (policy === 'fail') {
     throw buildError(
       SsgDynamicErrorCode.RENDER_FAILED,
@@ -70,6 +76,28 @@ function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: un
     );
   }
   log.warn(`${context} - skipped: ${formatError(error)}`);
+}
+
+/** OE-ROUTE-005: staticPaths() must not return duplicate parameter sets. */
+function assertUniqueStaticPathParams(
+  route: RouteInfoItem,
+  paramsList: Array<Record<string, string>>,
+): void {
+  if (!Array.isArray(paramsList)) return;
+  const seen = new Set<string>();
+  for (const params of paramsList) {
+    const entries = Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const key = JSON.stringify(entries);
+    if (seen.has(key)) {
+      throw buildError(
+        'OE-ROUTE-005',
+        `[OE-ROUTE-005] Duplicate staticPaths params on dynamic route "${route.path}": ${JSON.stringify(
+          params,
+        )}. Each staticPaths() entry must produce distinct route params (or set render = 'dynamic').`,
+      );
+    }
+    seen.add(key);
+  }
 }
 
 async function writeRenderedPage(
@@ -192,6 +220,7 @@ export async function expandDynamicRoutes(
       let paramsList: Array<Record<string, string>>;
       try {
         paramsList = await getStaticPaths(route.path);
+        assertUniqueStaticPathParams(route, paramsList);
       } catch (e) {
         handleRenderFailure(policy, `getStaticPaths for ${route.path} failed`, e);
         continue;
@@ -312,6 +341,7 @@ export async function expandI18nLocales(
       } else if (getStaticPaths) {
         try {
           paramsList = await getStaticPaths(route.path);
+          assertUniqueStaticPathParams(route, paramsList);
         } catch (e) {
           // #672: getStaticPaths failures follow the same dynamicRouteFailure
           // policy as render failures (see expandDynamicRoutes).

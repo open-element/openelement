@@ -1,3 +1,4 @@
+import { directPagePlugin } from './internal/page-source.ts';
 /**
  * This is the core build plugin implementation. It is NOT part of the
  * public API. Use `openPipeline()` from the main entry instead.
@@ -105,6 +106,10 @@ export function createOpenPlugin(
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
     compilerProjectPlugin,
+    directPagePlugin(
+      () => state.viteRoot ?? process.cwd(),
+      () => state.resolvedOptions.routesDir || 'app/routes',
+    ),
     corePlugin,
     // the dev half of the island style asset protocol — the
     // compiled-element transform above activates the protocol, and this plugin

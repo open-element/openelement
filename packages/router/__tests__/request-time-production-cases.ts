@@ -7,7 +7,7 @@ import {
   BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   evaluateBrowserEntryGraphArtifact,
 } from '../src/vite/internal/browser-entry-graph-artifact.ts';
-import { formBody } from './request-time-parity-cases.ts';
+import { formBody, sameOriginFetch } from './request-time-parity-cases.ts';
 import type { ServerHandle } from './request-time-parity-testlib.ts';
 
 export const PROOF_TOKEN = 'fixture-node-token';
@@ -36,7 +36,10 @@ async function readNonce(response: Response) {
 }
 
 function submitForm(base: string, message: string, headers?: Record<string, string>) {
-  return fetch(`${base}/form`, formBody({ message }, headers));
+  return (headers === undefined ? sameOriginFetch : fetch)(
+    `${base}/form`,
+    formBody({ message }, headers),
+  );
 }
 
 async function expectRedirect(response: Response, message: string) {
@@ -76,18 +79,16 @@ export function registerProductionRequestTimeCases(
     });
   });
 
-  test('same-origin and non-browser POSTs pass the floor (303 PRG)', async () => {
+  test('same-origin POST passes and a write without origin is rejected', async () => {
     const sameOrigin = await submitForm(origin(), 'same-origin-ok', {
       origin: origin(),
       'sec-fetch-site': 'same-origin',
     });
     await expectRedirect(sameOrigin, 'same-origin-ok');
 
-    const noOrigin = await submitForm(origin(), 'no-origin-ok');
-    await expectRedirect(noOrigin, 'no-origin-ok');
-    const target = await get(noOrigin.headers.get('location')!);
-    expect(target.status).toBe(200);
-    expect(await target.text()).toContain('echo=no-origin-ok');
+    const noOrigin = await submitForm(origin(), 'no-origin', {});
+    expect(noOrigin.status).toBe(403);
+    expect(await noOrigin.text()).toBe('Forbidden');
   });
 
   test('OPEN_ELEMENT_DISABLE_CSRF=1 opts the floor out', async () => {
@@ -103,14 +104,13 @@ export function registerProductionRequestTimeCases(
     }
   }, 20_000);
 
-  test('Origin null + Sec-Fetch-Site same-origin passes the floor (#938)', async () => {
-    await expectRedirect(
-      await submitForm(origin(), 'opaque-origin-ok', {
-        origin: 'null',
-        'sec-fetch-site': 'same-origin',
-      }),
-      'opaque-origin-ok',
-    );
+  test('Origin null is rejected even with same-origin fetch metadata', async () => {
+    const response = await submitForm(origin(), 'opaque-origin', {
+      origin: 'null',
+      'sec-fetch-site': 'same-origin',
+    });
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Forbidden');
   });
 
   test('Sec-Fetch-Site same-site without a usable Origin is rejected (#921)', async () => {
@@ -125,16 +125,15 @@ export function registerProductionRequestTimeCases(
     }
   });
 
-  test('loopback hostname alias counts as same-origin (#937)', async () => {
+  test('loopback hostname aliases require explicit authorization', async () => {
     const alias = new URL(origin());
     alias.hostname = 'localhost';
-    await expectRedirect(
-      await submitForm(origin(), 'alias-ok', {
-        origin: alias.origin,
-        'sec-fetch-site': 'same-origin',
-      }),
-      'alias-ok',
-    );
+    const response = await submitForm(origin(), 'alias', {
+      origin: alias.origin,
+      'sec-fetch-site': 'same-origin',
+    });
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Forbidden');
   });
 
   test('refuses the build private artifacts and keeps the site serving', async () => {

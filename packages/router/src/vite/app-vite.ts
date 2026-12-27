@@ -6,6 +6,7 @@
  */
 
 import type { Plugin } from 'vite';
+import { orderAdapters } from './adapter.ts';
 import type { FrameworkOptions } from './framework.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import type { OpenElementHeadConfig } from '../config.ts';
@@ -50,7 +51,9 @@ export function openElement(options: OpenElementOptions = {}): Plugin[] {
   // #1411: options passed here are user input and must be stated as such, so
   // the plugin can fail closed when `openelement.config.ts` also carries
   // options. `options` is forwarded verbatim, so its own values answer it.
+  const adapters = orderAdapters(options.adapters);
   return [
+    ...adapters.flatMap((adapter) => adapter.vitePlugins?.() ?? []),
     ...createOpenPlugin(options, ctx, {
       inlineOptionsPresent: hasInlineFrameworkOptions(options as Record<string, unknown>),
     }),

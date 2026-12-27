@@ -101,8 +101,8 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
 
     // The page, renderer and JSON route are one shared implementation; only
     // the server entry selects Hono / thin WinterCG / plain fetch.
-    expect(files['page.ts']).toContain('createPageHandler(page');
-    expect(files['page.ts']).toContain('definePage(HomePage');
+    expect(files['page.ts']).toContain('@openelement/router/http');
+    expect(files['page.ts']).toContain('new Response(');
     expect(files['page.ts']).not.toContain('toHonoHandler');
     expect(files['page.ts']).toContain('export const pageHandler');
     expect(files['render.ts']).toContain('renderDocument');
@@ -112,8 +112,6 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
     expect(files['public/app.css']).toContain('--brand');
     expect(files['tests/render.test.ts']).toContain('renderDocument');
     expect(files['tests/render.test.ts']).toContain('escapeHtml');
-    expect(files['README.md']).toContain('one shared template');
-    expect(files['README.md']).toContain('swaps only `server.ts`');
     for (const expected of ['wintercg', 'hono', 'fetch', '--template http', '--http=<mode>']) {
       expect(files['README.md'], expected).toContain(expected);
     }
@@ -152,7 +150,7 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
     ]);
     expect(manifest.scripts.dev).toEqual('oe dev');
     expect(manifest.scripts.test).toEqual('node --test');
-    expect(manifest.engines).toEqual({ node: '>=24.2' });
+    expect(manifest.engines).toEqual({ node: '>=22.12' });
 
     const tsconfig = json<TemplateTsconfig>(files['tsconfig.json']!);
     expect(tsconfig.compilerOptions.types).toEqual(['node']);
@@ -171,16 +169,10 @@ test('one HTTP template: the file map is shared and only server.ts changes by mo
     HTTP_MODES.map((mode, index) => [mode, byMode[index]!['server.ts']!]),
   ) as Record<HttpMode, string>;
   expect(serverByMode.wintercg).toContain('import { Hono } from "hono"');
-  expect(serverByMode.wintercg).toContain(
-    'import { toFetchHandler, toHonoHandler } from "@openelement/router/hono"',
-  );
-  expect(serverByMode.wintercg).toContain('toHonoHandler(pageHandler)');
-  expect(serverByMode.wintercg).toContain('export default toFetchHandler(app);');
-
+  expect(serverByMode.wintercg).toContain('return app.fetch(request)');
   expect(serverByMode.hono).toContain('new Hono()');
-  expect(serverByMode.hono).toContain('toHonoHandler(pageHandler)');
   expect(serverByMode.hono).toContain('export default app;');
-  expect(serverByMode.hono).not.toContain('toFetchHandler');
+  expect(serverByMode.hono).not.toContain('router/hono');
 
   expect(serverByMode.fetch).toContain('createRouteMiddleware');
   expect(serverByMode.fetch).toContain('pageHandler');
@@ -269,7 +261,7 @@ test('CLI scaffolds all three HTTP server entries with --no-install and no share
         expect(normalized, `${mode} ${path} must match ${DEFAULT_HTTP_MODE}`).toEqual(baseContent);
       }
     }
-    expect(scaffolds.wintercg!['server.ts']).toContain('export default toFetchHandler(app);');
+    expect(scaffolds.wintercg!['server.ts']).toContain('return app.fetch(request)');
     expect(scaffolds.hono!['server.ts']).toContain('export default app;');
     expect(scaffolds.fetch!['server.ts']).toContain('createRouteMiddleware');
     expect(scaffolds.fetch!['server.ts']).not.toMatch(/from ["']hono["']/);
@@ -293,7 +285,7 @@ test('--http implies the HTTP template, a bare --template http defaults to winte
       '--no-git',
     );
     expect(defaultOut).toContain('template: http, http: wintercg');
-    expect(readServer('template-http')).toContain('export default toFetchHandler(app);');
+    expect(readServer('template-http')).toContain('return app.fetch(request)');
 
     const impliedOut = await runCreateOk(
       executable,
@@ -318,7 +310,7 @@ test('--http implies the HTTP template, a bare --template http defaults to winte
       '--no-git',
     );
     expect(bareOut).toContain('template: http, http: wintercg');
-    expect(readServer('bare-http')).toContain('export default toFetchHandler(app);');
+    expect(readServer('bare-http')).toContain('return app.fetch(request)');
 
     const spaceOut = await runCreateOk(
       executable,

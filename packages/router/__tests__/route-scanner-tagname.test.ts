@@ -87,7 +87,7 @@ export default definePage({
   expect(entries, 'definePage routes must not trigger the note').toEqual([]);
 });
 
-test('scanRoutes notes a plain route without tagName once across path spellings', async () => {
+test('direct page functions do not require a tagName across path spellings', async () => {
   // A plain function route: no definePage, no tagName.
   const routesDir = await writeRoute(
     'plain.tsx',
@@ -101,8 +101,7 @@ test('scanRoutes notes a plain route without tagName once across path spellings'
   await scanRoutes(routesDir); // absolute spelling
   await scanRoutes(relRoutesDir); // relative spelling — same files
   const notes = missingTagNotes();
-  expect(notes.length, 'same file must be noted exactly once').toEqual(1);
-  expect(notes[0].severity, 'the advisory is info-classed, never a warning').toEqual('info');
+  expect(notes.length, 'direct pages have no tag requirement').toEqual(0);
 });
 
 // ─── #960: registration decoupling (definePage flag + ignored-tagName note) ──

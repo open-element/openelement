@@ -42,6 +42,12 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   }
 
   const lines: string[] = [];
+  const adapterStaticPaths =
+    (
+      desc as EntryDescriptor & {
+        adapterStaticPaths?: Record<string, readonly Record<string, string>[]>;
+      }
+    ).adapterStaticPaths ?? {};
   // task12: build-only route → document stylesheet facts. Empty means no seed
   // lines at all, keeping a project without light-root generated styles
   // byte-identical.
@@ -77,7 +83,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
         .map(quoteGeneratedJavaScriptValue)
         .join(
           ', ',
-        )}], rendering: (__pageDefinition(${r.varName}).renderIntent?.mode || "static"), hasAction: (typeof ${r.varName}.action === "function" || (typeof ${r.varName}.actions === "object" && ${r.varName}.actions !== null))${pageKindField} },`,
+        )}], rendering: (${r.varName}.render || __pageDefinition(${r.varName}).renderIntent?.mode || "static"), hasAction: (typeof ${r.varName}.action === "function" || (typeof ${r.varName}.actions === "object" && ${r.varName}.actions !== null))${pageKindField} },`,
     );
   }
   lines.push('];');
@@ -114,7 +120,14 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('  const routeMeta = __routeMeta(info.module);');
   lines.push('  const loadContext = {');
   lines.push('    params,');
-  lines.push('    request: options.request,');
+  lines.push(
+    '    request: options.request || new Request(new URL(routePath, "http://localhost")),',
+  );
+  lines.push('    url: new URL(options.request?.url || routePath, "http://localhost"),');
+  lines.push(
+    '    searchParams: new URL(options.request?.url || routePath, "http://localhost").searchParams,',
+  );
+  lines.push('    locale: locale || lang || "en",');
   // At build time there is no per-request response to merge into;
   // the channel exists so loader code can write to it without crashing.
   lines.push('    responseHeaders: new Headers(),');
@@ -130,6 +143,13 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(
     '    const data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
   );
+  lines.push(
+    '    if (data instanceof Response && [301, 302, 303, 307, 308].includes(data.status) && data.headers.get("Location")) {',
+  );
+  lines.push(
+    '      return { html: "", status: data.status, redirect: { location: data.headers.get("Location"), status: data.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+  );
+  lines.push('    }');
   // #1326: one render-scoped context object feeds both the props projector
   // and the resolved-Document seam — the head resolver never sees a second,
   // divergent view of the render.
@@ -229,6 +249,13 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('      renderTimeMs,');
   lines.push('    };');
   lines.push('  } catch (error) {');
+  lines.push(
+    '    if (error instanceof Response && [301, 302, 303, 307, 308].includes(error.status) && error.headers.get("Location")) {',
+  );
+  lines.push(
+    '      return { html: "", status: error.status, redirect: { location: error.headers.get("Location"), status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+  );
+  lines.push('    }');
   lines.push('    if (__isOpenElementRedirect(error)) {');
   lines.push(
     '      const html = wrapInDocument(__statusHtml("Redirect", "Redirecting to " + error.location), {',
@@ -391,6 +418,12 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     lines.push("  // Dispatch to the route module's getStaticPaths()");
     for (const r of dynamicRoutes) {
       lines.push(`  if (routePath === ${quoteGeneratedJavaScriptValue(r.path)}) {`);
+      if (Object.hasOwn(adapterStaticPaths, r.path)) {
+        lines.push(`    return ${JSON.stringify(adapterStaticPaths[r.path])};`);
+      }
+      lines.push(
+        `    if (typeof ${r.varName}.staticPaths === 'function') return await ${r.varName}.staticPaths();`,
+      );
       lines.push(`    if (typeof ${r.varName}.getStaticPaths === 'function') {`);
       lines.push(`      return await ${r.varName}.getStaticPaths();`);
       lines.push(`    }`);

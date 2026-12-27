@@ -49,7 +49,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { ComponentManifest } from '@openelement/protocol/manifest';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { emitPackageDeclarations } from './declarations.ts';
-import { resolveProtocolVersion, resolveRuntimeFromLibrary } from './installed-package.ts';
+import { resolveRuntimeFromLibrary } from './installed-package.ts';
 import {
   compileModule,
   parseAuthoredModule,
@@ -240,7 +240,6 @@ export function buildComponentPackage(
   const stagingPath = guardOutputDirectory(root, outDir);
   const source = readSourceInput(root);
   const runtime = resolveRuntimeFromLibrary(root);
-  const protocolVersion = resolveProtocolVersion();
   const tsconfig =
     options.tsconfig ?? (existsSync(join(root, 'tsconfig.json')) ? 'tsconfig.json' : undefined);
   const compiled: CompiledModule[] = [];
@@ -318,7 +317,6 @@ export function buildComponentPackage(
       published: sheet.published,
     })),
     runtimeVersion: runtime.version,
-    protocolVersion,
     dependencies: source.dependencies,
   });
   const manifestModule = renderManifestModule(manifest);

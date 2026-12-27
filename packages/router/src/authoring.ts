@@ -21,6 +21,7 @@ export {
   isOpenElementRedirect,
   notFound,
   redirect,
+  type ActionFailure,
   type ActionOutcome,
 } from './authoring-signals.ts';
 export {

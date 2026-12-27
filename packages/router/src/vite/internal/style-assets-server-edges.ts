@@ -1,3 +1,4 @@
+import { normalizeFormSource, normalizePageSource } from './page-source.ts';
 /**
  * style-assets — the server-rendered style-edge discovery pass.
  */
@@ -122,6 +123,7 @@ export function serverRenderedStyleEdgesPlugin(
    * stylesheet).
    */
   generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  isDirectPage?: (file: string) => boolean,
 ): Plugin {
   let admitted = false;
   /**
@@ -183,6 +185,7 @@ export function serverRenderedStyleEdgesPlugin(
           project,
           scanSources,
           generatedElementSite,
+          isDirectPage,
         )
         .catch((error: unknown) => {
           // Preserve the same source diagnostics as the Compiler's transform
@@ -239,6 +242,7 @@ async function discoverServerRenderedModules(
   /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
   passSources?: ModuleScanSources,
   generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  isDirectPage?: (file: string) => boolean,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -316,6 +320,10 @@ async function discoverServerRenderedModules(
       continue;
     }
     if (source === undefined) continue;
+    if (isDirectPage?.(file)) {
+      source = normalizeFormSource(source, file);
+      source = normalizePageSource(source, file) ?? source;
+    }
     // The generated-element lane: an island module the scan declared carries the
     // function component + policy sidecar, so its class candidates are a SHADOW
     // fact exactly when the declared root is a shadow root. Registered here (and

@@ -42,6 +42,11 @@ export function buildEntryImports(
       names: ['mergeChannelHeaders'],
       alias: '__mergeChannelHeaders',
     });
+    imports.push({
+      from: '@openelement/router/server-runtime',
+      names: ['composeRouteMiddleware'],
+      alias: '__composeRouteMiddleware',
+    });
     if (pageRoutes.some(isFunctionPage)) {
       imports.push({
         from: '@openelement/router/server-runtime',
@@ -141,6 +146,19 @@ export function buildEntryImports(
     });
   }
 
+  if (options.globalMiddlewareModule !== undefined) {
+    imports.push({
+      from: '@openelement/router/server-runtime',
+      names: ['wrapHttpRouteHandlers'],
+      alias: '__wrapHttpRouteHandlers',
+    });
+    imports.push({
+      from: '@openelement/router/server-runtime',
+      names: ['wrapHttpRouteFunction'],
+      alias: '__wrapHttpRouteFunction',
+    });
+  }
+
   return imports;
 }
 
@@ -221,6 +239,10 @@ export interface EntryDescriptorOptions {
   warnOnDefaultCors?: boolean;
   /** Declared project locales; absent keeps the single-locale descriptor shape. */
   i18n?: { locales: string[]; defaultLocale: string };
+  /** Compile-time CSRF policy from `openElement({ csrf })`. */
+  csrf?: false | { readonly allowedOrigins?: readonly string[] };
+  /** Resolved module specifier of global `app/middleware.ts` when present. */
+  globalMiddlewareModule?: string;
   /**
    * Build-only route → document stylesheet facts (task12), obtained by the
    * build from the router's internal carrier getter. Rides the descriptor as

@@ -233,7 +233,11 @@ function buildGeneratedElementClass<P extends object>(
         // Reconnect claims retained regions and mounts after an owned range
         // was detached. The decision uses region ownership, so foreign nodes
         // can remain in the root after a detach.
-        projected = projectGeneratedRegion(state, connection, recipe, parent);
+        projected = projectGeneratedRegion(state, connection, recipe, parent, {
+          allowRecovery: !hadInstance,
+          instance,
+          ledger: features.ledger,
+        });
         if (normalized.properties.length > 0) {
           // Capture delivered updates after the projection's subscriptions.
           bindSignalWrites(connection, state.tracked.version, 'generated host props', () => {

@@ -36,6 +36,7 @@ test('an unbounded generic server route reports its authored Phase 2 diagnostic 
   await write(
     join(genericApp, 'app/routes/index.tsx'),
     `export function Unknown<T>(props: { label: T }) { return <p>{String(props.label)}</p>; }
+export default function DefaultPage() { return <main />; }
 `,
   );
   const result = await runBuild(genericApp, '--diagnostics=json');

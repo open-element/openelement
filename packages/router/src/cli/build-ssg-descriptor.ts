@@ -209,6 +209,10 @@ export function buildSsgEntryDescriptor(
     renderer: inputs.renderer,
     i18n: inputs.i18n,
     routeDocumentStyleLinks: inputs.routeDocumentStyleLinks,
+    ...(ctx.options.csrf !== undefined ? { csrf: ctx.options.csrf } : {}),
+    ...(ctx.phase1.globalMiddlewareModule !== undefined
+      ? { globalMiddlewareModule: ctx.phase1.globalMiddlewareModule }
+      : {}),
   });
   ctx.phase1.ssrAdmissionPlan = descriptor.ssrAdmissionPlan;
   return descriptor;

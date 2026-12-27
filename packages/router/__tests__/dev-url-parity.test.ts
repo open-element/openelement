@@ -111,7 +111,9 @@ test('the page URL variants are GET-only records inside the one strict table', (
   expect(strictTable).not.toContain('path: "/zh/docs", handlers: __pageHandlers[');
   // One strict table, registered with no fallback: no third argument.
   expect(code.split('app.route(').length - 1, 'exactly one route layer').toEqual(1);
-  expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });');
+  expect(code).toContain(
+    'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed, csrfForRoute:',
+  );
   expect(code).not.toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed },');
 });
 
@@ -343,12 +345,12 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
     ['GET', 'probe-api-get'],
     ['POST', 'probe-api-post'],
   ]) {
-    const exact = await fetch(`${origin}/api/probe`, { method });
+    const exact = await fetch(`${origin}/api/probe`, { method, headers: { origin } });
     expect(exact.status, `${method} /api/probe`).toEqual(200);
     expect(exact.headers.get('x-scope')).toBe('api');
     expect(await exact.text()).toEqual(body);
     for (const path of ['/api/probe/', '/zh/api/probe', '/zh/api/probe/']) {
-      const response = await fetch(`${origin}${path}`, { method });
+      const response = await fetch(`${origin}${path}`, { method, headers: { origin } });
       expect(response.status, `${method} ${path}`).toEqual(404);
       expect(await response.text()).toContain('probe-404');
     }
@@ -370,7 +372,7 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
   const action = (path: string) =>
     fetch(`${origin}${path}`, {
       method: 'POST',
-      headers: { 'x-openelement-action': 'true' },
+      headers: { 'x-openelement-action': 'true', origin },
       body: new URLSearchParams({ value: 'probe' }),
     });
   const canonicalAction = await action('/docs');
@@ -394,7 +396,7 @@ test('dev answers non-GET/HEAD requests at a page variant spelling with 405, not
       'POST (action)',
       {
         method: 'POST',
-        headers: { 'x-openelement-action': 'true' },
+        headers: { 'x-openelement-action': 'true', origin },
         body: new URLSearchParams({ value: 'probe' }),
       },
     ],
@@ -497,6 +499,7 @@ test('a streamed body reaches the client progressively through the dev server', 
     released = true;
     const response = await fetch(`${base}/api/stream`, {
       method: 'POST',
+      headers: { origin: base },
       signal: AbortSignal.timeout(DEADLINE_MS),
     });
     expect(await response.text()).toBe('released');

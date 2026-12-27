@@ -1,6 +1,4 @@
-import { definePage } from "@openelement/router";
-
-export function NotFoundPage() {
+export default function NotFoundPage() {
   return (
     <div class="page-content">
       <div>
@@ -14,7 +12,5 @@ export function NotFoundPage() {
   );
 }
 
-export default definePage(NotFoundPage, {
-  renderIntent: { mode: "dynamic" },
-  head: { title: "404 — openElement" },
-});
+export const head = { title: "404 — openElement" };
+export const render = "dynamic";

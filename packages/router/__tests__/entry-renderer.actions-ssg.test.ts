@@ -69,7 +69,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   expect(code).toContain('const __doc = __resolvePageDocument(page.head, __pageContext);');
   expect(code).toContain('filePath: "index.ts"');
   expect(code).toContain(
-    'rendering: (__pageDefinition($pageIndex).renderIntent?.mode || "static")',
+    'rendering: ($pageIndex.render || __pageDefinition($pageIndex).renderIntent?.mode || "static")',
   );
   expect(code).toContain('title: title || __doc.title || "openElement"');
   // #1217: ISR semantics were removed in v0.44 — generated route metadata
@@ -217,7 +217,9 @@ test('renderEntry: ADR-0121 hardening wiring is present in the action codegen', 
   expect(code).toContain('documentResponse: __documentResponse,');
   // #572: non-GET/POST methods on page routes are a defined 405.
   expect(code).toContain('const __routeRecords = [');
-  expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });');
+  expect(code).toContain(
+    'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed, csrfForRoute:',
+  );
   // The Hono↔WinterCG bridge is the factory's own bridge, destructured once
   // (ADR-0160 rule a, #1470 block e — the bridge creation moved into
   // createGeneratedApp; the 405 responder is the factory-bound dispatch
@@ -352,7 +354,7 @@ test('renderEntry: middleware.corsOriginModule is imported and referenced, never
   const code = renderEntry(desc);
 
   expect(code).toContain('import * as __cors_origin_module from "/app/cors-origin.ts";');
-  expect(code).toContain("app.useHono('*', __cors({ origin: __cors_origin_module.default,");
+  expect(code).toContain("app.use('*', __cors({ origin: __cors_origin_module.default,");
 });
 
 test('renderEntry: no middleware.use keeps the single composed handler export', () => {

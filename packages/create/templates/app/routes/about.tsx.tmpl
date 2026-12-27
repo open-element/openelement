@@ -1,6 +1,4 @@
-import { definePage } from "@openelement/router";
-
-export function AboutPage() {
+export default function AboutPage() {
   return (
     <div class="page-content">
       <div>
@@ -45,9 +43,7 @@ export function AboutPage() {
   );
 }
 
-export default definePage(AboutPage, {
-  head: {
-    title: "About",
-    description: "A prerendered route with no client islands of its own.",
-  },
-});
+export const head = {
+  title: "About",
+  description: "A prerendered route with no client islands of its own.",
+};

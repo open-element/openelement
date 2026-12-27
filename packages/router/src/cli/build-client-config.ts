@@ -1,3 +1,4 @@
+import { directPagePlugin, isDirectPageFile } from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: Client Island Build — inline Vite configuration
  *
@@ -334,6 +335,10 @@ export function createClientBuildConfig(
       // browser. Registered first and `enforce: 'pre'` so it sees the raw
       // specifier before the core resolver rewrites it.
       browserEntryBoundaryPlugin(),
+      directPagePlugin(
+        () => root,
+        () => ctx.phase3.routesDir,
+      ),
       // The engine's graph half (stage 2B): the document entry module and the
       // official peer that compiles it, both inert until the entry is reached.
       ...styleGraphPlugins,
@@ -394,6 +399,7 @@ export function createClientBuildConfig(
         mountedProject,
         scanSources,
         generatedElementSite,
+        (file) => isDirectPageFile(file, root, ctx.phase3.routesDir),
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

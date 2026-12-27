@@ -1,42 +1,15 @@
 /**
- * @openelement/router/server-runtime — thin wrappers over Hono's upstream
- * built-in middleware.
+ * Built-in middleware for the generated WinterCG server runtime.
  *
- * The generated entry mounts the built-ins through Hono (`app.useHono`); the
- * implementations live upstream in `hono/cors`, `hono/secure-headers`,
- * `hono/request-id` and `hono/logger`. The wrappers here only bridge the
- * differences between Hono's own `c.res`-based middleware contract and the
- * WinterCG author contract this runtime keeps:
- *
- * - `requestId`: Hono 5.0.0's upstream middleware prepares the response
- *   header with `c.header()` before `next()`, which Hono only folds into
- *   responses built through `c.text()`/`c.json()`. WinterCG handlers return
- *   raw `Response` objects, so the header is applied after `next()` when the
- *   answer does not already carry it, and the id is also exposed through the
- *   per-request WinterCG scope.
- * - `cors` / `secureHeaders`: the upstream middleware mutates
- *   `c.res.headers` directly after `next()`, which throws on an immutable
- *   header guard (`Response.redirect()`, a proxied `fetch()` answer) and on
- *   an opaque answer (`Response.error()`, status 0). The wrapper makes the
- *   finalized answer mutable through {@linkcode withMutableHeaders} before
- *   the upstream middleware runs its post-response phase; an opaque answer
- *   cannot carry headers and passes through untouched.
- * - `logger`: the upstream logger reads `process.env` for its color policy
- *   and may color the status; the generated runtime's documented two-line
- *   format is uncolored (P3: no `process.env` in shipped runtime code), so
- *   the wrapper strips ANSI sequences before printing.
- *
- * No header values, CORS negotiation rules, request-id validation or log
- * formatting are duplicated here — the upstream middleware owns them.
+ * Pure WinterCG `(request, next) => Promise<Response>` middleware with no HTTP
+ * framework dependency. Every built-in post-response header write goes through
+ * `withMutableHeaders` so immutable (`Response.redirect()`, proxied `fetch()`)
+ * and opaque (`Response.error()`, status 0) answers are preserved.
  */
 
-import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
-import { requestId } from 'hono/request-id';
-import { secureHeaders } from 'hono/secure-headers';
-import type { Context, MiddlewareHandler, Next } from 'hono';
 import { withMutableHeaders } from './response-channel.ts';
 import { boundRequestScope } from './wintercg.ts';
+import type { WinterCgFetchMiddleware } from './wintercg.ts';
 
 // ── request-id ────────────────────────────────────────────────────────────
 
@@ -50,35 +23,28 @@ export interface RequestIdOptions {
   generator?: (request: Request) => string;
 }
 
+const SAFE_REQUEST_ID = /^[\w\-=]+$/;
+
 /**
- * Hono's upstream `requestId` middleware, wrapped for the WinterCG response
- * boundary: the response header lands on raw handler responses too and the id
- * is exposed as the `requestId` scope variable for the rest of the chain.
+ * Request id middleware: honors a well-formed inbound id (bounded by
+ * `limitLength` and `[\\w\\-=]+`), otherwise generates one; exposes the id as
+ * the `requestId` scope variable and sets the response header when absent.
  */
-export function createRequestIdMiddleware(options: RequestIdOptions = {}): MiddlewareHandler {
+export function createRequestIdMiddleware(options: RequestIdOptions = {}): WinterCgFetchMiddleware {
   const headerName = options.headerName ?? 'X-Request-Id';
-  const upstream = requestId({
-    limitLength: options.limitLength,
-    headerName,
-    generator: options.generator
-      ? (c) => options.generator!(boundRequestScope(c.req.raw)?.req.raw ?? c.req.raw)
-      : undefined,
-  });
-  return async (c, next) => {
-    await upstream(c, async () => {
-      const scope = boundRequestScope(c.req.raw);
-      const id = c.get('requestId');
-      if (scope && typeof id === 'string') scope.set('requestId', id);
-      await next();
+  const limitLength = options.limitLength ?? 255;
+  return async (request, next) => {
+    const inbound = headerName ? request.headers.get(headerName) : null;
+    const valid =
+      inbound !== null && inbound.length <= limitLength && SAFE_REQUEST_ID.test(inbound);
+    const id = valid ? inbound : (options.generator?.(request) ?? globalThis.crypto.randomUUID());
+    const scope = boundRequestScope(request);
+    if (scope) scope.set('requestId', id);
+    const response = await next();
+    if (!headerName) return response;
+    return withMutableHeaders(response, (headers) => {
+      if (!headers.has(headerName)) headers.set(headerName, id);
     });
-    const id = c.get('requestId');
-    if (!headerName || typeof id !== 'string') return;
-    const response = c.res;
-    // Opaque answers cannot carry headers and must keep their identity.
-    if (response.status === 0 || response.headers.has(headerName)) return;
-    // Hono rebuilds an immutable header guard (redirect / proxied fetch)
-    // inside c.header(); a mutable answer is edited in place.
-    c.header(headerName, id);
   };
 }
 
@@ -90,17 +56,32 @@ export interface LoggerOptions {
   print?: (line: string) => void;
 }
 
+function formatElapsed(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
+}
+
 /**
- * Hono's upstream `logger` middleware with its status coloring stripped: the
- * documented `<-- METHOD /path` / `--> METHOD /path 200 12ms` two-line format
- * is uncolored regardless of the host environment's color policy.
+ * Two-line uncolored request logger: `<-- METHOD /path?query` before `next()`,
+ * `--> METHOD /path?query STATUS elapsed` after.
  */
-export function createLoggerMiddleware(options: LoggerOptions = {}): MiddlewareHandler {
+export function createLoggerMiddleware(options: LoggerOptions = {}): WinterCgFetchMiddleware {
   const print = options.print ?? ((line: string) => console.log(line));
-  // Intentional ANSI SGR stripping: the generated runtime format is uncolored.
-  // oxlint-disable-next-line no-control-regex
-  const ansiSgr = /\x1b\[[0-9;]*m/g;
-  return logger((line) => print(line.replace(ansiSgr, '')));
+  return async (request, next) => {
+    const start = performance.now();
+    const url = new URL(request.url);
+    const target = `${url.pathname}${url.search}`;
+    print(`<-- ${request.method} ${target}`);
+    try {
+      const response = await next();
+      print(
+        `--> ${request.method} ${target} ${response.status} ${formatElapsed(performance.now() - start)}`,
+      );
+      return response;
+    } catch (error) {
+      print(`--> ${request.method} ${target} 500 ${formatElapsed(performance.now() - start)}`);
+      throw error;
+    }
+  };
 }
 
 // ── cors ──────────────────────────────────────────────────────────────────
@@ -121,57 +102,108 @@ export interface CorsOptions {
   maxAge?: number;
 }
 
-/**
- * Hono's upstream `cors` middleware, wrapped so its post-response header
- * writes survive immutable (`Response.redirect()`, proxied `fetch()`) and
- * opaque (`Response.error()`) answers. A preflight is answered upstream
- * before the chain runs; every other request runs the chain first and then
- * lets upstream apply the allow set and `Vary` to the finalized answer.
- */
-export function createCorsMiddleware(options: CorsOptions = {}): MiddlewareHandler {
-  const upstream = cors(options);
-  return async (c, next) => {
-    if (c.req.method === 'OPTIONS') return upstream(c, next);
-    await runUpstreamAfter(c, next, upstream);
+function appendVary(headers: Headers, ...tokens: readonly string[]): void {
+  const current = headers.get('Vary');
+  if (current && current.split(',').some((token) => token.trim() === '*')) return;
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const part of [...(current ? current.split(',') : []), ...tokens]) {
+    const token = part.trim();
+    if (!token) continue;
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(token);
+  }
+  if (merged.length) headers.set('Vary', merged.join(', '));
+}
+
+/** CORS middleware: reflects allowed origins, answers OPTIONS preflights with 204, appends Vary. */
+export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMiddleware {
+  const originOption = options.origin ?? '*';
+  const allowMethods = (
+    options.allowMethods ?? ['GET', 'HEAD', 'PUT', 'POST', 'DELETE', 'PATCH']
+  ).join(',');
+  const resolveAllowOrigin = (originHeader: string | null): string | undefined => {
+    if (typeof originOption === 'function') {
+      return originHeader ? (originOption(originHeader) ?? undefined) : undefined;
+    }
+    if (Array.isArray(originOption)) {
+      return originHeader && originOption.includes(originHeader) ? originHeader : undefined;
+    }
+    if (originOption === '*') return '*';
+    if (originHeader === null) return undefined;
+    return originOption;
+  };
+
+  const wildcardOnly = originOption === '*';
+
+  return async (request, next) => {
+    const originHeader = request.headers.get('origin');
+    const allowOrigin = resolveAllowOrigin(originHeader);
+    const isPreflight = request.method === 'OPTIONS';
+
+    if (isPreflight) {
+      const headers = new Headers();
+      if (allowOrigin) headers.set('Access-Control-Allow-Origin', allowOrigin);
+      headers.set('Access-Control-Allow-Methods', allowMethods);
+      if (options.allowHeaders && options.allowHeaders.length > 0) {
+        headers.set('Access-Control-Allow-Headers', options.allowHeaders.join(','));
+      } else {
+        const requested = request.headers.get('Access-Control-Request-Headers');
+        if (requested) headers.set('Access-Control-Allow-Headers', requested);
+      }
+      if (options.maxAge !== undefined) {
+        headers.set('Access-Control-Max-Age', String(options.maxAge));
+      }
+      if (options.credentials) headers.set('Access-Control-Allow-Credentials', 'true');
+      if (options.exposeHeaders && options.exposeHeaders.length > 0) {
+        headers.set('Access-Control-Expose-Headers', options.exposeHeaders.join(','));
+      }
+      if (!wildcardOnly) appendVary(headers, 'Origin');
+      appendVary(headers, 'Access-Control-Request-Headers');
+      return new Response(null, { status: 204, statusText: 'No Content', headers });
+    }
+
+    const response = await next();
+    return withMutableHeaders(response, (headers) => {
+      if (allowOrigin) headers.set('Access-Control-Allow-Origin', allowOrigin);
+      if (options.credentials && allowOrigin) {
+        headers.set('Access-Control-Allow-Credentials', 'true');
+      }
+      if (options.exposeHeaders && options.exposeHeaders.length > 0) {
+        headers.set('Access-Control-Expose-Headers', options.exposeHeaders.join(','));
+      }
+      if (!wildcardOnly) appendVary(headers, 'Origin');
+    });
   };
 }
 
 // ── secure-headers ────────────────────────────────────────────────────────
 
-/**
- * Hono's upstream `secureHeaders` middleware (the default set already matches
- * the documented names, values, disabled COEP and `X-Powered-By` removal),
- * wrapped for immutable and opaque answers like {@linkcode createCorsMiddleware}.
- */
-export function createSecureHeadersMiddleware(): MiddlewareHandler {
-  const upstream = secureHeaders();
-  return (c, next) => runUpstreamAfter(c, next, upstream);
-}
+const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Origin-Agent-Cluster': '?1',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=15552000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-DNS-Prefetch-Control': 'off',
+  'X-Download-Options': 'noopen',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'X-XSS-Protection': '0',
+};
 
-// ── shared ────────────────────────────────────────────────────────────────
-
-/**
- * Runs `next()` first, then lets an upstream post-response middleware write
- * its headers onto the finalized answer. `c.res` must be mutable because
- * upstream middleware writes `c.res.headers` directly instead of going
- * through `c.header()`; an opaque answer is skipped (headers unobservable,
- * object identity preserved).
- */
-async function runUpstreamAfter(
-  context: Context,
-  next: Next,
-  upstream: MiddlewareHandler,
-): Promise<void> {
-  await next();
-  if (context.res.status === 0) return;
-  const response = context.res;
-  const mutable = withMutableHeaders(response, (headers) => {
-    // Probe the header guard with a write/remove pair; only an immutable
-    // guard throws, and withMutableHeaders then rebuilds a mutable copy.
-    headers.set('x-openelement-mutable-probe', '');
-    headers.delete('x-openelement-mutable-probe');
-  });
-  if (mutable !== response) context.res = mutable;
-  // The upstream middleware's own `next()` is a no-op: the chain already ran.
-  await upstream(context, async () => {});
+/** Baseline security headers applied post-response; strips `X-Powered-By`, leaves COEP off. */
+export function createSecureHeadersMiddleware(): WinterCgFetchMiddleware {
+  return async (_request, next) => {
+    const response = await next();
+    return withMutableHeaders(response, (headers) => {
+      headers.delete('X-Powered-By');
+      for (const [name, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
+        if (!headers.has(name)) headers.set(name, value);
+      }
+    });
+  };
 }

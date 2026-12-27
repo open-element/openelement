@@ -342,4 +342,86 @@ export function Leaf(props) {
       }),
     ).toBe(COMPONENT_ABI_DIAGNOSTIC.PHASE_UNSUPPORTED);
   });
+
+  test('runtime range admits later beta prereleases and refuses out-of-range consumers on real bytes', () => {
+    const recipe = compileLeaf();
+    const manifest: ComponentManifest = {
+      ...leafManifest(recipe),
+      runtime: { package: '@openelement/element', version: '1.0.0-beta.3' },
+    };
+    for (const runtimeVersion of ['1.0.0-beta.3', '1.0.0-beta.4', '1.0.0-beta.10']) {
+      const rows = validateComponentPackage({
+        manifest,
+        moduleSpecifier: MODULE,
+        moduleText: recipe.code,
+        ...packageFacts(),
+        runtimeVersion,
+      });
+      expect(rows.map((row) => row.export)).toEqual(['Leaf']);
+    }
+    for (const runtimeVersion of ['1.0.0-beta.2', '1.0.0-alpha.20', '1.0.0', '1.0.1-beta.1']) {
+      let code: string | undefined;
+      try {
+        validateComponentPackage({
+          manifest,
+          moduleSpecifier: MODULE,
+          moduleText: recipe.code,
+          ...packageFacts(),
+          runtimeVersion,
+        });
+      } catch (error) {
+        code = (error as { diagnostics?: Array<{ code: string }> }).diagnostics?.[0]?.code;
+      }
+      expect(code, runtimeVersion).toBe(COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH);
+    }
+  });
+
+  test('helper and HTML marker contracts stay strict alongside ABI and runtime range', () => {
+    const recipe = compileLeaf();
+    // Runtime helper set: recipe bytes import helpers from the closed
+    // `@openelement/element/internal/compiled/leaf-runtime` helper entry.
+    expect(recipe.code).toContain('from "@openelement/element/internal/compiled/leaf-runtime"');
+    expect(recipe.code).toContain('assertTextSlotMarker');
+    // HTML marker protocol: SSR pushes `<!--` + `markerText(textSlotMarker(...))` + `-->`
+    // comment markers that the claim phase asserts via `assertTextSlotMarker`.
+    const ssrBody = bodyOf(recipe.code, entryOf(recipe.code).targets.ssr!);
+    const mountBody = bodyOf(recipe.code, 'Leaf__mount');
+    const claimBody = bodyOf(recipe.code, 'Leaf__claim');
+    expect(ssrBody).toContain('"<!--", markerText(textSlotMarker(0)), "-->"');
+    expect(ssrBody).toContain('"<!--", markerText(textSlotMarker(0, true)), "-->"');
+    expect(mountBody).toContain('emitComment(textSlotMarker(0))');
+    expect(mountBody).toContain('emitComment(textSlotMarker(0, true))');
+    expect(claimBody).toContain('assertTextSlotMarker(');
+
+    // Helper target check (`witnessComponentEntry`): a frozen entry whose mount
+    // phase names a non-helper (non-module-scope-function) binding is refused.
+    const brokenHelper = recipe.code.replace('mount: Leaf__mount,', 'mount: displayValue,');
+    expect(validateRejectionCode(brokenHelper, leafManifest(recipe))).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+
+    // Phase/marker member check: an entry missing its `ssr` member is refused.
+    const missingSsr = recipe.code.replace(/ {2}ssr: [^\n]+\n/, '');
+    expect(validateRejectionCode(missingSsr, leafManifest(recipe))).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_MISSING,
+    );
+  });
 });
+
+function validateRejectionCode(moduleText: string, manifest: ComponentManifest): string {
+  try {
+    validateComponentPackage({
+      manifest,
+      moduleSpecifier: MODULE,
+      moduleText,
+      ...packageFacts(),
+    });
+  } catch (error) {
+    const codes = (
+      (error as { diagnostics?: ReadonlyArray<{ code: string }> }).diagnostics ?? []
+    ).map((diagnostic) => diagnostic.code);
+    expect(codes).toHaveLength(1);
+    return codes[0]!;
+  }
+  throw new Error('expected validateComponentPackage to reject the mutated module, but it passed');
+}

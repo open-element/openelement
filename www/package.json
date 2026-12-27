@@ -1,21 +1,30 @@
 {
   "name": "@openelement/www",
   "private": true,
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "type": "module",
   "imports": {
     "#site-ui/*": "./app/site-ui/*"
   },
   "scripts": {
-    "dev": "oros dev",
-    "build": "oros build",
-    "preview": "oros preview",
+    "dev": "vite --config vite.beta3.config.ts",
+    "build": "node beta3/build.mjs",
+    "preview": "vite preview --config vite.beta3.config.ts",
     "test": "vitest run --root .. --project www",
     "generate:content": "oros content",
     "check:content-data": "oros content --check",
     "typecheck": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json",
-    "e2e:chromium": "playwright test --config e2e/playwright.config.ts --project=chromium",
-    "e2e:browsers": "playwright test --config=e2e/playwright.config.ts --retries=1 --reporter=list,./e2e/full-suite.ts"
+    "e2e:chromium": "playwright test --config beta3/playwright.config.ts --project=chromium",
+    "e2e:browsers": "playwright test --config beta3/playwright.config.ts",
+    "beta3:dev": "vite --config vite.beta3.config.ts",
+    "beta3:build": "node beta3/build.mjs",
+    "beta3:preview": "vite preview --config vite.beta3.config.ts",
+    "legacy:dev": "oros dev",
+    "legacy:build": "oros build",
+    "legacy:preview": "oros preview",
+    "legacy:test": "vitest run --root .. --project www-legacy",
+    "legacy:e2e:chromium": "playwright test --config e2e/playwright.config.ts --project=chromium",
+    "legacy:e2e:browsers": "playwright test --config=e2e/playwright.config.ts --retries=1 --reporter=list,./e2e/full-suite.ts"
   },
   "dependencies": {
     "@awesome.me/webawesome": "3.16.0",
@@ -34,7 +43,7 @@
     "@lit-labs/ssr": "4.1.0",
     "@lit-labs/ssr-client": "1.1.8",
     "@openelement/compiler": "workspace:*",
-    "@openelement/oros": "0.2.0",
+    "@openelement/oros": "workspace:*",
     "@playwright/test": "1.59.1",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",

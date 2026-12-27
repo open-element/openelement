@@ -211,6 +211,14 @@ function rollbackProjection(owner: LifetimeScope, detachOwnedNodes: boolean): vo
   }
 }
 
+let claimRegionDepth = 0;
+const nestedClaimRegionErrors = new WeakSet<object>();
+
+/** True when `error` escaped a nested region projected inside an enclosing claim body. */
+export function isNestedClaimRegionError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && nestedClaimRegionErrors.has(error);
+}
+
 /**
  * The common projection operation once the caller has validated ownership.
  * Mount inserts the produced nodes. Claim adopts an existing region.
@@ -228,6 +236,8 @@ function project<P>(
   const region = nextRegionId++;
   recordRegionAllocated();
 
+  const nestedInClaim = claimRegionDepth > 0;
+  if (!insert) claimRegionDepth += 1;
   let props: P;
   let nodes: Node[];
   try {
@@ -240,7 +250,12 @@ function project<P>(
     }
   } catch (error) {
     rollbackProjection(owner, insert);
+    if (nestedInClaim && typeof error === 'object' && error !== null) {
+      nestedClaimRegionErrors.add(error);
+    }
     throw error;
+  } finally {
+    if (!insert) claimRegionDepth -= 1;
   }
 
   // Register removal before a mount can place any part of the region, or

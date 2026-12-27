@@ -1,3 +1,4 @@
+import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router/cli/start - CLI: serve built output (start | preview)
  *
@@ -510,6 +511,6 @@ export async function runServeCli(argv: string[]): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runServeCli(process.argv.slice(2));
 }

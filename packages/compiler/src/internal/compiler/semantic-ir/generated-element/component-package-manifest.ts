@@ -1,10 +1,11 @@
 /**
  * The consumer-side reader for a package's `componentManifest`: document shape,
- * schema/ABI generation, runtime pin, row shape, phase set, package identity
- * and row uniqueness, plus the per-module row selection.
+ * schema/ABI generation, runtime version range, row shape, phase set, package
+ * identity and row uniqueness, plus the per-module row selection and the ONE
+ * runtime-range computation shared with the producer's `peerDependencies`.
  *
- * Split out of `component-package.ts` (Alpha18 wave 5) as a verbatim move; the
- * entry re-exports this module's surface unchanged.
+ * Split out of `component-package.ts` (Alpha18 wave 5); the entry re-exports
+ * this module's surface.
  */
 
 import {
@@ -91,13 +92,172 @@ function readComponentRow(
 }
 
 /**
+ * Minimal semantic-version parser (no external `semver` dependency).
+ *
+ * Supports `X.Y.Z`, `X.Y.Z-<dot-separated prerelease>` and optional `+build`
+ * metadata (build metadata is ignored for precedence per semver §10). Numeric
+ * core fields and numeric prerelease identifiers reject leading zeroes (semver
+ * §9), identifiers are non-empty `[0-9A-Za-z-]` runs, and core fields must fit
+ * in a safe integer. Returns `null` for anything unparseable.
+ */
+interface ParsedSemver {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly prerelease: readonly string[] | undefined;
+}
+
+const SEMVER_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
+const NUMERIC_ID = /^\d+$/;
+
+function isValidIdentifier(id: string, numericLeadingZeroAllowed: boolean): boolean {
+  if (id.length === 0 || !/^[0-9A-Za-z-]+$/.test(id)) return false;
+  if (!numericLeadingZeroAllowed && NUMERIC_ID.test(id) && id.length > 1 && id.startsWith('0')) {
+    return false;
+  }
+  return true;
+}
+
+function parseSemver(version: string): ParsedSemver | null {
+  if (typeof version !== 'string') return null;
+  const match = SEMVER_PATTERN.exec(version);
+  if (match === null) return null;
+  const [, majorText, minorText, patchText, preText, buildText] = match;
+  const major = Number(majorText);
+  const minor = Number(minorText);
+  const patch = Number(patchText);
+  if (![major, minor, patch].every((part) => Number.isSafeInteger(part))) return null;
+  if (buildText !== undefined && !buildText.split('.').every((id) => isValidIdentifier(id, true))) {
+    return null;
+  }
+  let prerelease: readonly string[] | undefined;
+  if (preText !== undefined) {
+    const ids = preText.split('.');
+    if (!ids.every((id) => isValidIdentifier(id, false))) return null;
+    prerelease = ids;
+  }
+  return { major, minor, patch, prerelease };
+}
+
+/**
+ * Semver §11 precedence: compare numeric cores, then a release sorts AFTER its
+ * prereleases (`1.0.0-beta.4 < 1.0.0`), then compare prerelease identifiers left
+ * to right (numeric < non-numeric; numeric compared numerically so `beta.10 >
+ * beta.3`; non-numeric compared by ASCII code unit, never locale order; a
+ * shorter list with equal prefix sorts first). Returns negative, zero or positive.
+ */
+function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  if (a.prerelease === undefined && b.prerelease === undefined) return 0;
+  if (a.prerelease === undefined) return 1;
+  if (b.prerelease === undefined) return -1;
+  const idsA = a.prerelease;
+  const idsB = b.prerelease;
+  const length = Math.max(idsA.length, idsB.length);
+  for (let index = 0; index < length; index += 1) {
+    if (index >= idsA.length) return -1;
+    if (index >= idsB.length) return 1;
+    const left = idsA[index]!;
+    const right = idsB[index]!;
+    if (left === right) continue;
+    const leftNumeric = NUMERIC_ID.test(left);
+    const rightNumeric = NUMERIC_ID.test(right);
+    if (leftNumeric && rightNumeric) return Number(left) < Number(right) ? -1 : 1;
+    if (leftNumeric) return -1;
+    if (rightNumeric) return 1;
+    return left < right ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The `@openelement/element` compatibility range for a package compiled against
+ * `compiledAgainstVersion` (spec 05: "Beta 范围必须包含目标预发布版本"; spec 03:
+ * must not use `^1.0.0` for `1.0.0-beta.3`):
+ *
+ * - Prerelease `X.Y.Z-<pre>` → `>=X.Y.Z-<pre> <X.Y.Z` (the upper bound is the
+ *   stable core this prerelease precedes, so `0.2.0-beta.1` gets `<0.2.0` and
+ *   `1.2.3-beta.1` gets `<1.2.3`). It contains the exact version itself AND later
+ *   prereleases on the same core line (`1.0.0-beta.4`, `1.0.0-beta.10` for a
+ *   `1.0.0-beta.3` build), while excluding earlier prereleases (`1.0.0-alpha.20`,
+ *   `1.0.0-beta.2`), the stable `X.Y.Z` itself and any later line (`1.0.1-beta.1`).
+ *   Using `<X.Y.Z` rather than `<X.(Y+1).0` is deliberate: an upper bound at the
+ *   next minor/patch line (`<1.0.1-0`) would admit the `1.0.0` stable release,
+ *   which has no Beta ABI compatibility evidence. `<X.Y.Z` keeps acceptance to
+ *   the exact prerelease line the package was verified against.
+ * - Stable `X.Y.Z` with `major > 0` → `>=X.Y.Z <(X+1).0.0` (same-major range).
+ * - Stable `0.Y.Z` → `>=0.Y.Z <0.(Y+1).0` (0.x minor is the breaking line).
+ *
+ * Both bounds are plain semver versions compared by `compareSemver` with NO
+ * implicit prerelease exclusion (see {@linkcode satisfiesVersionRange}).
+ *
+ * @throws TypeError when `compiledAgainstVersion` is not valid semver.
+ */
+export function runtimeVersionRange(compiledAgainstVersion: string): string {
+  const parsed = parseSemver(compiledAgainstVersion);
+  if (parsed === null) {
+    throw new TypeError(
+      `Invalid @openelement/element version ${JSON.stringify(compiledAgainstVersion)}: ` +
+        'expected a semantic version X.Y.Z or X.Y.Z-<prerelease>.',
+    );
+  }
+  const core = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
+  if (parsed.prerelease !== undefined) {
+    return `>=${core}-${parsed.prerelease.join('.')} <${core}`;
+  }
+  const upper = parsed.major > 0 ? `${parsed.major + 1}.0.0` : `0.${parsed.minor + 1}.0`;
+  return `>=${core} <${upper}`;
+}
+
+/**
+ * Interval membership for a version against a whitespace-separated list of
+ * comparators (`>=`, `<=`, `>`, `<` or bare/`=` equality) with EXPLICIT
+ * comparator semantics: a version satisfies the range iff it satisfies EVERY
+ * comparator (`cmp(v, bound)` against the bound), with NO implicit prerelease
+ * exclusion. In particular `1.0.0-beta.4` satisfies `>=1.0.0-beta.3 <1.0.0`
+ * because `1.0.0-beta.3 <= 1.0.0-beta.4 < 1.0.0` by semver precedence. (Node's
+ * semver default comparator rule also accepts `1.0.0-beta.4` here because its
+ * `[1,0,0]` tuple matches `<1.0.0`'s tuple.) Consequence of the explicit rule:
+ * for a stable range such as `>=1.2.3 <2.0.0`, a prerelease of the upper bound
+ * (`2.0.0-beta.1`) also sorts below `2.0.0`; this is documented and tested.
+ *
+ * Fail-closed: an unparseable `version`, an unsupported comparator token or an
+ * unparseable bound returns `false` rather than throwing.
+ */
+export function satisfiesVersionRange(version: string, range: string): boolean {
+  const candidate = parseSemver(version);
+  if (candidate === null || typeof range !== 'string') return false;
+  const trimmed = range.trim();
+  if (trimmed === '') return false;
+  for (const token of trimmed.split(/\s+/)) {
+    const match = /^(>=|<=|>|<|=)?(.+)$/.exec(token);
+    if (match === null) return false;
+    const bound = parseSemver(match[2]!);
+    if (bound === null) return false;
+    const cmp = compareSemver(candidate, bound);
+    const operator = match[1] ?? '=';
+    if (operator === '>=' && cmp < 0) return false;
+    if (operator === '<=' && cmp > 0) return false;
+    if (operator === '>' && cmp <= 0) return false;
+    if (operator === '<' && cmp >= 0) return false;
+    if (operator === '=' && cmp !== 0) return false;
+  }
+  return true;
+}
+
+/**
  * Read and validate a `componentManifest` value against the installed package
  * and the runtime this build resolves. Returns the typed v1 document; throws one
  * coded {@link CompiledElementError} otherwise.
  *
  * Ordered fail-closed checks (first failure wins): document shape →
- * `schemaVersion` generation → `abiVersion` generation → runtime pin → component
- * row shape → ABI v1 phase set → package identity agreement → row uniqueness.
+ * `schemaVersion` generation → `abiVersion` generation → runtime package and
+ * version-range compatibility (`runtimeVersionRange(runtime.version)` must
+ * contain `input.runtimeVersion`) → component row shape → ABI v1 phase set →
+ * package identity agreement → row uniqueness.
  */
 export function readComponentManifest(
   value: unknown,
@@ -150,12 +310,21 @@ export function readComponentManifest(
       MANIFEST_LABEL,
     );
   }
-  if (runtime.version !== input.runtimeVersion) {
+  let range: string | undefined;
+  try {
+    range = runtimeVersionRange(runtime.version);
+  } catch {
+    range = undefined;
+  }
+  if (range === undefined || !satisfiesVersionRange(input.runtimeVersion, range)) {
+    const expectedRange =
+      range ?? 'a valid semantic version range (the manifest runtime.version is not semver)';
     fail(
       COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
-      `componentManifest runtime.version is "${runtime.version}" but this build resolves ` +
-        `${runtimeLabel(input)} (${context(input)}). Install the matching @openelement/element ` +
-        'or rebuild the package against the version this application resolves.',
+      `componentManifest runtime.version is "${runtime.version}" (expected @openelement/element ` +
+        `range ${expectedRange}) but this build resolves ${runtimeLabel(input)} ` +
+        `(${context(input)}). Install an @openelement/element version within range ${expectedRange}, ` +
+        `or rebuild the package against ${runtimeLabel(input)}.`,
       MANIFEST_LABEL,
     );
   }

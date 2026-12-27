@@ -14,7 +14,8 @@ import type {
   IslandDeliveryStrategy,
 } from '@openelement/protocol/ssg';
 export type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
-import { isValidTagName, type HydrationStrategy } from '@openelement/element';
+import { isValidTagName } from '@openelement/element';
+import type { HydrationStrategy } from '@openelement/protocol/framework';
 import {
   checkIslandTags,
   islandTagsConflict,

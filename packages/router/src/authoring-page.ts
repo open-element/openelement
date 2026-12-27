@@ -63,9 +63,11 @@ export type StructuredDataEntry = { readonly [key: string]: JsonValue };
  * (@openelement/router/document) before the serializer runs.
  */
 export interface PageHead {
+  /** BCP 47 document language for a page without configured i18n. */
+  lang?: string;
   title?: string;
   description?: string;
-  meta?: Array<Record<string, string | number | boolean>>;
+  meta?: readonly Record<string, string | number | boolean>[];
   /**
    * Canonical URL of this page (#1326), resolved into
    * <link rel="canonical"> by the shared Document seam.
@@ -75,7 +77,7 @@ export interface PageHead {
    * Locale alternates of this page (#1326), resolved into
    * <link rel="alternate" hreflang="..."> entries in author order.
    */
-  alternates?: Array<{ href: string; hreflang?: string }>;
+  alternates?: readonly { href: string; hreflang?: string }[];
   /**
    * Structured data (JSON-LD) for this page, resolved into one
    * `<script type="application/ld+json">` element per document in <head>.
@@ -87,7 +89,7 @@ export interface PageHead {
    * keeps rejecting every `<script>` tag — including a well-formed ld+json
    * string — so structured data can never smuggle raw markup into <head>.
    */
-  structuredData?: StructuredDataEntry[];
+  structuredData?: readonly Record<string, unknown>[];
   dangerouslyHeadFragments?: string[];
 }
 

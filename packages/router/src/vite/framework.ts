@@ -1,4 +1,5 @@
 /** Adapter-owned framework, build, content, and routing contracts. */
+import type { OpenElementAdapter } from './adapter.ts';
 import type { FrameworkOptions as ElementFrameworkOptions } from '@openelement/element';
 import type { TailwindOptions } from '../config.ts';
 import type { CriticalAssetsOptions } from './internal/ssg/critical-assets.ts';
@@ -8,12 +9,13 @@ export type {
   CompatibilityClassification,
   CompatibilityTier,
   ComponentLayer,
-  HydrationStrategy,
   RenderError,
   RouteEntry,
   SpecialFileType,
   SsrAdmissionDecision,
 } from '@openelement/element';
+// The router's existing delivery machinery uses the legacy island vocabulary.
+export type { HydrationStrategy } from '@openelement/protocol/framework';
 
 /**
  * Project locale declaration.
@@ -35,6 +37,7 @@ export interface OpenElementI18nOptions {
  * declarations. The element package remains unaware of Vite/SSG policy.
  */
 export type FrameworkOptions = ElementFrameworkOptions & {
+  adapters?: readonly OpenElementAdapter[];
   criticalAssets?: CriticalAssetsOptions;
   i18n?: OpenElementI18nOptions;
   /**
@@ -44,6 +47,12 @@ export type FrameworkOptions = ElementFrameworkOptions & {
    * then fails if a package requires it.
    */
   tailwind?: boolean | TailwindOptions;
+  /** CSRF origin policy for page actions and unsafe API methods (`false` disables). */
+  csrf?: false | { allowedOrigins?: readonly string[] };
+  /** Strict build budgets in KB; exceeding a configured budget fails the build. */
+  budgets?: { islandKB?: number; pageKB?: number; totalJsKB?: number };
+  /** Build ledger emission: `true` writes `oe-ledger.json`, string writes that path. */
+  ledger?: boolean | string;
 };
 
 /** Locale options carried through the build context to the i18n integration. */

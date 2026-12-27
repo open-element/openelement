@@ -229,3 +229,6 @@ export function __ssr(
     ssrRenderableTags.length === 0 ? options : { ...options, ssrRenderableTags },
   );
 }
+
+export { composeFetchMiddleware, createRuntimeAdapter } from './internal/core/runtime.ts';
+export type { OpenElementRequestHandler, RuntimeContext } from './internal/core/runtime.ts';

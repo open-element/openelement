@@ -80,7 +80,11 @@ test('the quote example builds a script-free static index and a working request-
     const validForm = new FormData();
     validForm.set('quantity', '3');
     const validPost = await mod.default(
-      new Request('http://quote.test/edit', { method: 'POST', body: validForm }),
+      new Request('http://quote.test/edit', {
+        method: 'POST',
+        headers: { origin: 'http://quote.test' },
+        body: validForm,
+      }),
     );
     expect(validPost.status).toBe(303);
     expect(validPost.headers.get('location')).toBe('/edit?total=75');
@@ -89,7 +93,11 @@ test('the quote example builds a script-free static index and a working request-
     const invalidForm = new FormData();
     invalidForm.set('quantity', '9');
     const invalidPost = await mod.default(
-      new Request('http://quote.test/edit', { method: 'POST', body: invalidForm }),
+      new Request('http://quote.test/edit', {
+        method: 'POST',
+        headers: { origin: 'http://quote.test' },
+        body: invalidForm,
+      }),
     );
     expect(invalidPost.status).toBe(303);
     expect(invalidPost.headers.get('location')).toBe('/edit?error=invalid');

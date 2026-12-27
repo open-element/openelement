@@ -87,7 +87,13 @@ export default defineConfig({
         test: { name: 'oros', include: ['oros/__tests__/**/*.test.ts'] },
       },
       {
-        test: { name: 'www', include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'] },
+        test: { name: 'www', include: ['www/beta3/tests/**/*.test.ts'] },
+      },
+      {
+        test: {
+          name: 'www-legacy',
+          include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'],
+        },
       },
       {
         test: {

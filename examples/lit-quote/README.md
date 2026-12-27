@@ -18,7 +18,7 @@ root="$PWD"
 demo="$(mktemp -d)"
 cp -R examples/lit-quote "$demo/app"
 cd "$demo/app"
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
 npm run dev
 ```
 

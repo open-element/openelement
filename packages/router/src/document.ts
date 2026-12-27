@@ -34,6 +34,7 @@ import {
 } from './loading/module/nonce.ts';
 import { assertAllowlistedHeadFragment, assertNoScriptTags } from './internal/head-safety.ts';
 import { authoringError, DocumentErrorCode } from './internal/error-codes.ts';
+import { applyAdapterHeadTransforms, getAdapterHeadTransforms } from './internal/adapter-head.ts';
 
 export type { ClientScriptDescriptor };
 
@@ -198,7 +199,19 @@ export function resolvePageDocument(
   context: PagePropsContext,
   clientScripts?: readonly ClientScriptDescriptor[],
 ): ResolvedDocument {
-  const resolved = typeof head === 'function' ? head(context) : head;
+  const baseHead = typeof head === 'function' ? head(context) : head;
+  // Adapter `transformHead` hooks run once per render on the resolved PageHead,
+  // before validation/normalization, chained in orderAdapters order. Without
+  // registered hooks this is the identity and keeps pre-Beta-3 bytes exact.
+  const transforms = getAdapterHeadTransforms();
+  const resolved =
+    transforms.length === 0
+      ? baseHead
+      : applyAdapterHeadTransforms(baseHead ?? {}, {
+          path: context.route?.path ?? '',
+          params: context.params ?? {},
+          locale: context.locale ?? 'en',
+        });
   // Only a derived, non-empty i18n locale becomes the document language.
   // An empty string is not a locale, and the absence of one must stay
   // `undefined` rather than a silent 'en' so `head.lang` can win downstream
@@ -228,6 +241,12 @@ export function resolvePageDocument(
     canonical,
     alternates,
   } = resolved;
+  const pageLang = resolved.lang;
+  if (
+    pageLang !== undefined &&
+    (typeof pageLang !== 'string' || !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(pageLang))
+  )
+    fail('head.lang must be a BCP 47 language tag.');
   if (title !== undefined && typeof title !== 'string') fail('head.title must be a string.');
   if (description !== undefined && typeof description !== 'string') {
     fail('head.description must be a string.');
@@ -309,7 +328,7 @@ export function resolvePageDocument(
   return {
     ...(title !== undefined ? { title } : {}),
     ...(description !== undefined ? { description } : {}),
-    ...(meta !== undefined ? { meta } : {}),
+    ...(meta !== undefined ? { meta: [...meta] } : {}),
     ...(normalizedStructuredData !== undefined && normalizedStructuredData.length > 0
       ? { structuredData: normalizedStructuredData }
       : {}),
@@ -317,7 +336,7 @@ export function resolvePageDocument(
     ...(normalizedClientScripts !== undefined && normalizedClientScripts.length > 0
       ? { clientScripts: normalizedClientScripts }
       : {}),
-    ...(lang !== undefined ? { lang } : {}),
+    ...((lang ?? pageLang) !== undefined ? { lang: lang ?? pageLang } : {}),
     ...(canonical !== undefined ? { canonical } : {}),
     ...(normalizedAlternates !== undefined ? { alternates: normalizedAlternates } : {}),
     links,

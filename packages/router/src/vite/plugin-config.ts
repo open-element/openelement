@@ -21,6 +21,9 @@ import {
   type ResolvedConfig,
 } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
+import type { OpenElementAdapter } from './adapter.ts';
+import { orderAdapters } from './adapter.ts';
+import { setAdapterHeadTransformsFor } from '../internal/adapter-head.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 
 import { formatError } from '@openelement/protocol/errors';
@@ -96,6 +99,14 @@ export interface DevPageError {
 }
 
 export interface OpenPluginState {
+  /** Files watched on behalf of adapters during the current scan. */
+  readonly adapterWatchFiles: Set<string>;
+  /** Reverse index of watched adapter input paths to the adapters that registered them. */
+  readonly adapterFileOwners: Map<string, Set<OpenElementAdapter>>;
+  /** Vite `this.load` bridge captured in `buildStart` for loading adapter virtual modules. */
+  loadModule?: (id: string) => Promise<string | undefined>;
+  /** Structural signature of the last adapter `virtualRoutes` route table (`path`/`moduleId`/`type`). */
+  adapterVirtualRouteSignature?: string;
   devPageError?: DevPageError;
   devPageSyntaxErrors?: Map<string, DevPageError>;
   /** The shared build context every phase reads and mutates. */
@@ -243,6 +254,7 @@ async function resolveAndApplyAppConfig(
   Object.assign(state.resolvedOptions, resolved.options);
   Object.assign(state.ctx.options, resolved.options);
   state.ctx.refreshDerivedState();
+  setAdapterHeadTransformsFor(orderAdapters(state.resolvedOptions.adapters));
   state.headAssets = resolved.headAssets;
   if (resolved.headConventionFile !== null) {
     const fragments = await resolveHeadConvention({
@@ -284,6 +296,7 @@ export function createOpenPluginState(
     internal.inlineOptionsPresent ?? hasInlineFrameworkOptions(options as Record<string, unknown>);
 
   const ctx = externalCtx || new OpenElementBuildContext(resolvedOptions);
+  setAdapterHeadTransformsFor(orderAdapters(resolvedOptions.adapters));
 
   // The workspace anchor for machine-independent identities (stable module
   // ids in HMR error copy, source maps, route-scan anchors). Ancestor
@@ -319,6 +332,8 @@ export function createOpenPluginState(
   }
 
   return {
+    adapterWatchFiles: new Set<string>(),
+    adapterFileOwners: new Map<string, Set<OpenElementAdapter>>(),
     ctx,
     routeScanDiagnostics: new RouteScanDiagnostics(),
     resolvedOptions,

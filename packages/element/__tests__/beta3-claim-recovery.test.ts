@@ -1,0 +1,747 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { build } from 'vite';
+import { compileGeneratedElementIfAdmitted } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts';
+
+const elementSrc = fileURLToPath(new URL('../src', import.meta.url));
+const engines = process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
+
+const PANEL_TAG = 'oe-rec-panel';
+const CLOSED_TAG = 'oe-rec-closed';
+
+interface RecipeLike {
+  readonly definitionOwner: unknown;
+}
+
+interface ScopeLike {
+  add(cleanup: () => void): void;
+  dispose(all?: boolean): void;
+}
+
+interface RecModuleShape {
+  PanelElement: CustomElementConstructor;
+  ClosedElement: CustomElementConstructor;
+  panelSsrHost(props?: unknown): string;
+  closedSsrHost(props?: unknown): string;
+  setErrorTelemetryHook(hook: (event: Record<string, unknown>) => void): () => void;
+  LifetimeScope: new () => ScopeLike;
+  createRecipe(definition: Record<string, unknown>): RecipeLike;
+  claimRecipe(scope: ScopeLike, recipe: RecipeLike, parent: HTMLElement): unknown;
+  leafClaimMismatch(detail: string): Error & { code: string };
+  projectGeneratedRegion(
+    state: { regionState: string },
+    owner: ScopeLike,
+    recipe: RecipeLike,
+    parent: HTMLElement,
+    options?: { allowRecovery?: boolean; instance?: ScopeLike | null },
+  ): unknown;
+  recoverGeneratedClaim(
+    root: HTMLElement,
+    cause: unknown,
+    request: {
+      recipe: RecipeLike;
+      owner: ScopeLike;
+      instance: ScopeLike | null;
+      ledger: unknown;
+      expectedTag: string;
+    },
+  ): unknown;
+}
+
+function componentSource(tag: string, root: 'shadow' | 'closed'): string {
+  return [
+    "import { signal } from '@openelement/element';",
+    'function Panel() {',
+    '  const count = signal(0);',
+    '  return (<section><slot name="title"></slot><input name="draft" value="server" /><button type="button" onClick={() => { count.value += 1; }}>Save{count.value}</button><output>{count.value}</output></section>);',
+    '}',
+    'export default Panel;',
+    `export const openElement = { tag: ${JSON.stringify(tag)}, root: ${JSON.stringify(root)} };`,
+    '',
+  ].join('\n');
+}
+
+async function buildBundle(dir: string, name: string, prod: boolean): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  const panel = compileGeneratedElementIfAdmitted(
+    componentSource(PANEL_TAG, 'shadow'),
+    `/proj/${PANEL_TAG}.tsx`,
+    { site: { tag: PANEL_TAG, root: 'shadow' } },
+  );
+  const closed = compileGeneratedElementIfAdmitted(
+    componentSource(CLOSED_TAG, 'closed'),
+    `/proj/${CLOSED_TAG}.tsx`,
+    { site: { tag: CLOSED_TAG, root: 'closed' } },
+  );
+  if (panel === null || closed === null) throw new Error('fixture compilation was not admitted');
+  if (!panel.code.includes('createGeneratedElementClass') || panel.code.includes('createDirect')) {
+    throw new Error('fixture must compile through the full shell class factory');
+  }
+  await writeFile(join(dir, 'panel.js'), panel.code);
+  await writeFile(join(dir, 'closed.js'), closed.code);
+  const entry = join(dir, 'entry.ts');
+  await writeFile(
+    entry,
+    [
+      `export { default as PanelElement, ${panel.ssrHostExport} as panelSsrHost } from './panel.js';`,
+      `export { default as ClosedElement, ${closed.ssrHostExport} as closedSsrHost } from './closed.js';`,
+      `export { setErrorTelemetryHook } from ${JSON.stringify(join(elementSrc, 'internal/core/errors.ts'))};`,
+      `export { recoverGeneratedClaim } from ${JSON.stringify(join(elementSrc, 'internal/compiled/generated-element/claim-recovery.ts'))};`,
+      `export { projectGeneratedRegion } from ${JSON.stringify(join(elementSrc, 'internal/compiled/generated-element/driver-ownership.ts'))};`,
+      `export { createRecipe, claimRecipe } from ${JSON.stringify(join(elementSrc, 'internal/compiled/runtime/recipe.ts'))};`,
+      `export { LifetimeScope } from ${JSON.stringify(join(elementSrc, 'internal/compiled/lifetime-scope.ts'))};`,
+      `export { leafClaimMismatch } from ${JSON.stringify(join(elementSrc, 'internal/compiled/runtime/claim-invariants.ts'))};`,
+      '',
+    ].join('\n'),
+  );
+  const result = await build({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    define: prod ? { OE_RUNTIME_MESSAGES: 'false' } : {},
+    resolve: {
+      alias: {
+        '@openelement/element/internal/compiled/leaf-runtime': join(
+          elementSrc,
+          'internal/compiled/leaf-runtime.ts',
+        ),
+        '@openelement/element/internal/compiled/generated-element/shell': join(
+          elementSrc,
+          'internal/compiled/generated-element/shell.ts',
+        ),
+      },
+    },
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry, formats: ['iife'], name: name, fileName: () => 'mod.js' },
+    },
+  });
+  const built = Array.isArray(result) ? result[0] : result;
+  if (!built || !('output' in built)) throw new Error('fixture build produced no output');
+  const chunk = built.output.find((item) => item.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('fixture build produced no chunk');
+  return chunk.code;
+}
+
+let tempRoot = '';
+let devCode = '';
+let prodCode = '';
+
+beforeAll(async () => {
+  tempRoot = await mkdtemp(join(tmpdir(), 'oe-claim-recovery-'));
+  devCode = await buildBundle(join(tempRoot, 'dev'), '__oeRec', false);
+  prodCode = await buildBundle(join(tempRoot, 'prod'), '__oeRec', true);
+}, 180_000);
+
+afterAll(async () => {
+  if (tempRoot !== '') await rm(tempRoot, { recursive: true, force: true });
+});
+
+async function openPage(browser: Browser, code: string): Promise<Page> {
+  const page = await browser.newPage();
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.addScriptTag({ content: code });
+  return page;
+}
+
+describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
+  'initial SSR claim recovery ($engineName)',
+  ({ engine }) => {
+    let browser: Browser;
+    beforeAll(async () => {
+      browser = await engine.launch();
+    }, 60_000);
+    afterAll(async () => {
+      await browser?.close();
+    });
+
+    test('initial SSR external insertion recovers locally, keeps borrowed nodes and drafts, cleans partial listeners and emits claim telemetry', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({
+              code: event.code,
+              phase: event.phase,
+              recoverable: event.recoverable,
+              hasMessage: typeof event.message === 'string' && event.message.length > 0,
+              hasCause: 'cause' in event,
+            });
+          });
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          const shadow = host.shadowRoot!;
+          const input = shadow.querySelector('input')!;
+          const button = shadow.querySelector('button')!;
+          const section = shadow.querySelector('section')!;
+          input.value = 'draft-hello';
+          input.focus();
+          input.setSelectionRange(1, 5);
+          const span = document.createElement('span');
+          span.setAttribute('data-foreign', '1');
+          span.textContent = 'foreign';
+          button.after(span);
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          const clicksBefore = button.textContent;
+          button.click();
+          await tick();
+          const firstClickText = button.textContent;
+          button.click();
+          await tick();
+          const secondClickText = button.textContent;
+          unhook();
+          return {
+            sameRoot: host.shadowRoot === shadow,
+            sameInput: shadow.querySelector('input') === input,
+            sameButton: shadow.querySelector('button') === button,
+            sameSection: shadow.querySelector('section') === section,
+            foreignLeft: shadow.querySelectorAll('[data-foreign]').length,
+            inputCount: shadow.querySelectorAll('input').length,
+            value: input.value,
+            shadowActive: shadow.activeElement === input,
+            selection: [input.selectionStart, input.selectionEnd],
+            clicksBefore,
+            firstClickText,
+            secondClickText,
+            outputText: shadow.querySelector('output')?.textContent,
+            events,
+          };
+        }, PANEL_TAG);
+        expect(result).toMatchObject({
+          sameRoot: true,
+          sameInput: true,
+          sameButton: true,
+          sameSection: true,
+          foreignLeft: 0,
+          inputCount: 1,
+          value: 'draft-hello',
+          shadowActive: true,
+          selection: [1, 5],
+          clicksBefore: 'Save0',
+          firstClickText: 'Save1',
+          secondClickText: 'Save2',
+          outputText: '2',
+        });
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0]).toMatchObject({
+          phase: 'claim',
+          recoverable: true,
+          hasMessage: true,
+          hasCause: true,
+        });
+        expect(String(result.events[0]!.code)).toMatch(/^OE_[A-Z0-9_]+$/);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('initial SSR tag replacement that local repair cannot fix remounts host while preserving drafts, focus and selection', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({
+              code: event.code,
+              phase: event.phase,
+              recoverable: event.recoverable,
+            });
+          });
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          const shadow = host.shadowRoot!;
+          const oldInput = shadow.querySelector('input')!;
+          const oldOutput = shadow.querySelector('output')!;
+          oldInput.value = 'remount-draft';
+          oldInput.focus();
+          oldInput.setSelectionRange(2, 7);
+          const broken = document.createElement('div');
+          broken.id = 'broken';
+          broken.textContent = 'broken';
+          oldOutput.replaceWith(broken);
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          const nextInput = shadow.querySelector('input')!;
+          const button = shadow.querySelector('button')!;
+          button.click();
+          await tick();
+          unhook();
+          return {
+            freshInput: nextInput !== oldInput,
+            brokenLeft: shadow.querySelectorAll('#broken').length,
+            inputCount: shadow.querySelectorAll('input').length,
+            buttonCount: shadow.querySelectorAll('button').length,
+            outputCount: shadow.querySelectorAll('output').length,
+            value: nextInput.value,
+            shadowActive: shadow.activeElement === nextInput,
+            selection: [nextInput.selectionStart, nextInput.selectionEnd],
+            buttonText: button.textContent,
+            outputText: shadow.querySelector('output')?.textContent,
+            events,
+          };
+        }, PANEL_TAG);
+        expect(result).toMatchObject({
+          freshInput: true,
+          brokenLeft: 0,
+          inputCount: 1,
+          buttonCount: 1,
+          outputCount: 1,
+          value: 'remount-draft',
+          shadowActive: true,
+          selection: [2, 7],
+          buttonText: 'Save1',
+          outputText: '1',
+        });
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0]).toMatchObject({ phase: 'claim', recoverable: true });
+        expect(String(result.events[0]!.code)).toMatch(/^OE_[A-Z0-9_]+$/);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('reconnect claim failure fails closed without clearing borrowed DOM or remounting and keeps ledger reusable', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const errors: Array<Record<string, unknown>> = [];
+          const events: Array<Record<string, unknown>> = [];
+          const onError = (event: ErrorEvent) => {
+            event.preventDefault();
+            const value = event.error as { code?: string; recoverable?: boolean } | null;
+            errors.push({ code: value?.code, recoverable: value?.recoverable });
+          };
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({ phase: event.phase, recoverable: event.recoverable });
+          });
+          window.addEventListener('error', onError);
+          customElements.define(tag, mod.PanelElement);
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          await tick();
+          const shadow = host.shadowRoot!;
+          const input = shadow.querySelector('input')!;
+          const button = shadow.querySelector('button')!;
+          button.click();
+          await tick();
+          const textBeforeReconnect = button.textContent;
+          host.remove();
+          const span = document.createElement('span');
+          span.setAttribute('data-foreign', '1');
+          button.after(span);
+          document.body.append(host);
+          await tick();
+          const afterFailedReconnect = {
+            sameInput: shadow.querySelector('input') === input,
+            sameButton: shadow.querySelector('button') === button,
+            foreignLeft: shadow.querySelectorAll('[data-foreign]').length,
+            buttonText: button.textContent,
+            inputCount: shadow.querySelectorAll('input').length,
+            instanceKept: (host as unknown as { dispose?: unknown }).dispose !== undefined,
+          };
+          span.remove();
+          (host as unknown as { connectedCallback(): void }).connectedCallback();
+          await tick();
+          const afterRetry = {
+            foreignLeft: shadow.querySelectorAll('[data-foreign]').length,
+            sameButton: shadow.querySelector('button') === button,
+          };
+          button.click();
+          await tick();
+          window.removeEventListener('error', onError);
+          unhook();
+          return {
+            textBeforeReconnect,
+            afterFailedReconnect,
+            afterRetry,
+            afterClick: button.textContent,
+            errors,
+            events,
+          };
+        }, PANEL_TAG);
+        expect(result.textBeforeReconnect).toBe('Save1');
+        expect(result.afterFailedReconnect).toEqual({
+          sameInput: true,
+          sameButton: true,
+          foreignLeft: 1,
+          buttonText: 'Save1',
+          inputCount: 1,
+          instanceKept: true,
+        });
+        expect(result.afterRetry).toEqual({ foreignLeft: 0, sameButton: true });
+        expect(result.afterClick).toBe('Save2');
+        expect(result.errors).toHaveLength(1);
+        expect(result.errors[0]).toEqual({
+          code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          recoverable: false,
+        });
+        expect(result.events).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('closed ShadowRoot recovers through the shell internal root reference while host.shadowRoot stays null', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({ code: event.code, phase: event.phase, recoverable: event.recoverable });
+          });
+          const desc = Object.getOwnPropertyDescriptor(ElementInternals.prototype, 'shadowRoot')!;
+          let closedRoot: ShadowRoot | null = null;
+          let borrowedInput: HTMLInputElement | null = null;
+          let borrowedButton: HTMLButtonElement | null = null;
+          Object.defineProperty(ElementInternals.prototype, 'shadowRoot', {
+            configurable: true,
+            get(this: ElementInternals) {
+              const root = desc.get!.call(this) as ShadowRoot | null;
+              if (root !== null && closedRoot === null) {
+                closedRoot = root;
+                borrowedInput = root.querySelector('input')!;
+                borrowedButton = root.querySelector('button')!;
+                borrowedInput.value = 'closed-draft';
+                borrowedInput.focus();
+                borrowedInput.setSelectionRange(1, 4);
+                const span = document.createElement('span');
+                span.setAttribute('data-foreign', '1');
+                borrowedButton!.after(span);
+              }
+              return root;
+            },
+          });
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(mod.closedSsrHost(undefined));
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          customElements.define(tag, mod.ClosedElement);
+          await tick();
+          Object.defineProperty(ElementInternals.prototype, 'shadowRoot', desc);
+          const rootRef = closedRoot as unknown as ShadowRoot;
+          const input = borrowedInput as unknown as HTMLInputElement;
+          const button = borrowedButton as unknown as HTMLButtonElement;
+          button.click();
+          await tick();
+          unhook();
+          return {
+            hostShadowNull: host.shadowRoot === null,
+            sameInput: rootRef.querySelector('input') === input,
+            sameButton: rootRef.querySelector('button') === button,
+            foreignLeft: rootRef.querySelectorAll('[data-foreign]').length,
+            value: input.value,
+            active: rootRef.activeElement === input,
+            selection: [input.selectionStart, input.selectionEnd],
+            buttonText: button.textContent,
+            events,
+          };
+        }, CLOSED_TAG);
+        expect(result).toMatchObject({
+          hostShadowNull: true,
+          sameInput: true,
+          sameButton: true,
+          foreignLeft: 0,
+          value: 'closed-draft',
+          active: true,
+          selection: [1, 4],
+          buttonText: 'Save1',
+        });
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0]).toMatchObject({ phase: 'claim', recoverable: true });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('nested claim region failure fails closed even for an initial connected host and releases partial listeners', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(() => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const host = document.createElement('div');
+          host.innerHTML =
+            '<section><div class="inner"><button type="button">inner</button></div><p>end</p></section>';
+          document.body.append(host);
+          const borrowedSection = host.firstElementChild as HTMLElement;
+          const innerDiv = borrowedSection.querySelector('.inner') as HTMLElement;
+          const innerButton = innerDiv.querySelector('button') as HTMLButtonElement;
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({ phase: event.phase, recoverable: event.recoverable });
+          });
+          let cleanups = 0;
+          let outerMounts = 0;
+          let clicks = 0;
+          const owner = new mod.LifetimeScope();
+          const innerRecipe = mod.createRecipe({
+            definitionOwner: owner,
+            claim(scope: ScopeLike, _props: unknown, parent: HTMLElement) {
+              const button = parent.querySelector('button') as HTMLButtonElement;
+              const onClick = () => {
+                clicks += 1;
+              };
+              button.addEventListener('click', onClick);
+              scope.add(() => {
+                button.removeEventListener('click', onClick);
+                cleanups += 1;
+              });
+              throw mod.leafClaimMismatch("expected element 'button' at /0/0/1");
+            },
+            mount() {
+              outerMounts += 1;
+              return [];
+            },
+          });
+          const outerRecipe = mod.createRecipe({
+            definitionOwner: owner,
+            claim(scope: ScopeLike) {
+              mod.claimRecipe(scope, innerRecipe, innerDiv);
+              return [borrowedSection];
+            },
+            mount() {
+              outerMounts += 1;
+              return [];
+            },
+          });
+          let code: string | null = null;
+          try {
+            mod.projectGeneratedRegion({ regionState: 'present' }, owner, outerRecipe, host, {
+              allowRecovery: true,
+              instance: null,
+            });
+          } catch (error) {
+            code = (error as { code?: string }).code ?? null;
+          }
+          innerButton.click();
+          const result = {
+            code,
+            outerMounts,
+            cleanups,
+            clicks,
+            sameSection: host.firstElementChild === borrowedSection,
+            childCount: host.children.length,
+            events,
+          };
+          owner.dispose(true);
+          host.remove();
+          unhook();
+          return result;
+        });
+        expect(result).toEqual({
+          code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          outerMounts: 0,
+          cleanups: 1,
+          clicks: 0,
+          sameSection: true,
+          childCount: 1,
+          events: [],
+        });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('when recovery remount also fails, clean snapshot clones restore without duplicate DOM and report recoverable false', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(() => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const root = document.createElement('div');
+          root.innerHTML = '<input name="draft" value="server"><button>B</button>';
+          document.body.append(root);
+          const originalInput = root.querySelector('input') as HTMLInputElement;
+          originalInput.value = 'draft-x';
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({
+              code: event.code,
+              phase: event.phase,
+              recoverable: event.recoverable,
+              hasMessage: typeof event.message === 'string' && event.message.length > 0,
+            });
+          });
+          const cause = mod.leafClaimMismatch("expected element 'button' at /0/1");
+          const owner = new mod.LifetimeScope();
+          const recipe = mod.createRecipe({
+            definitionOwner: owner,
+            claim() {
+              throw cause;
+            },
+            mount() {
+              const stray = document.createElement('input');
+              stray.name = 'stray';
+              root.append(stray);
+              throw mod.leafClaimMismatch('forced mount failure');
+            },
+          });
+          let thrownCode: string | null = null;
+          try {
+            mod.recoverGeneratedClaim(root, cause, {
+              recipe,
+              owner,
+              instance: null,
+              ledger: undefined,
+              expectedTag: 'button',
+            });
+          } catch (error) {
+            thrownCode = (error as { code?: string }).code ?? null;
+          }
+          const liveInput = root.querySelector('input') as HTMLInputElement;
+          const snapshot = {
+            thrownCode,
+            sameThrew: thrownCode === cause.code,
+            childCount: root.children.length,
+            inputCount: root.querySelectorAll('input').length,
+            strayCount: root.querySelectorAll('input[name="stray"]').length,
+            buttonCount: root.querySelectorAll('button').length,
+            freshCloneNodes: liveInput !== originalInput,
+            value: liveInput.value,
+            events,
+          };
+          owner.dispose(true);
+          root.remove();
+          unhook();
+          return snapshot;
+        });
+        expect(result).toEqual({
+          thrownCode: 'OEIR_LEAF_CLAIM_MISMATCH',
+          sameThrew: true,
+          childCount: 2,
+          inputCount: 1,
+          strayCount: 0,
+          buttonCount: 1,
+          freshCloneNodes: true,
+          value: 'draft-x',
+          events: [
+            {
+              code: expect.stringMatching(/^OE_[A-Z0-9_]+$/),
+              phase: 'claim',
+              recoverable: false,
+              hasMessage: true,
+            },
+          ],
+        });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('dev build runs full static-attribute diagnostics while root tag identity stays fail-closed', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const errors: Array<string | undefined> = [];
+          const onError = (event: ErrorEvent) => {
+            event.preventDefault();
+            errors.push((event.error as { code?: string } | null)?.code);
+          };
+          window.addEventListener('error', onError);
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          host.shadowRoot!.querySelector('input')!.setAttribute('title', 'tampered');
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          window.removeEventListener('error', onError);
+          return { errors };
+        }, PANEL_TAG);
+        expect(result.errors).toEqual(['OEIR_LEAF_CLAIM_MISMATCH']);
+      } finally {
+        await page.close();
+      }
+    });
+  },
+);
+
+describe('production minimal claim checks (OE_RUNTIME_MESSAGES=false)', () => {
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  test('skips full static-attribute seed diagnostics but keeps tag identity checks on initial and reconnect claim', async () => {
+    const page = await openPage(browser, prodCode);
+    try {
+      const result = await page.evaluate(async (tag) => {
+        const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const errors: Array<{ code?: string; message?: string }> = [];
+        const onError = (event: ErrorEvent) => {
+          event.preventDefault();
+          const value = event.error as { code?: string; message?: string } | null;
+          errors.push({ code: value?.code, message: value?.message });
+        };
+        window.addEventListener('error', onError);
+
+        const frameA = document.createElement('div');
+        frameA.setHTMLUnsafe(mod.panelSsrHost(undefined));
+        const hostA = frameA.firstElementChild as HTMLElement;
+        document.body.append(frameA);
+        hostA.shadowRoot!.querySelector('input')!.setAttribute('title', 'tampered');
+        customElements.define(tag, mod.PanelElement);
+        await tick();
+        const attributeTamperClaimed = hostA.shadowRoot!.querySelectorAll('output').length === 1;
+
+        const frameB = document.createElement('div');
+        frameB.setHTMLUnsafe(mod.panelSsrHost(undefined));
+        const hostB = frameB.firstElementChild as HTMLElement;
+        const sectionB = hostB.shadowRoot!.querySelector('section')!;
+        sectionB.replaceWith(document.createElement('article'));
+        document.body.append(frameB);
+        await tick();
+
+        hostA.remove();
+        const span = document.createElement('span');
+        hostA.shadowRoot!.querySelector('button')!.after(span);
+        document.body.append(hostA);
+        await tick();
+        window.removeEventListener('error', onError);
+        return {
+          attributeTamperClaimed,
+          hostBStillForeignRoot: hostB.shadowRoot!.querySelector('article') !== null,
+          hostBOutputs: hostB.shadowRoot!.querySelectorAll('output').length,
+          hostASpanLeft: hostA.shadowRoot!.querySelectorAll('span').length,
+          errors,
+        };
+      }, PANEL_TAG);
+      expect(result.attributeTamperClaimed).toBe(true);
+      expect(result.hostBStillForeignRoot).toBe(true);
+      expect(result.hostBOutputs).toBe(0);
+      expect(result.hostASpanLeft).toBe(1);
+      expect(result.errors).toHaveLength(2);
+      for (const entry of result.errors) {
+        expect(entry.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+        expect(entry.message).toContain('expected element');
+      }
+    } finally {
+      await page.close();
+    }
+  });
+});

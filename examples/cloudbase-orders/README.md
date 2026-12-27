@@ -19,7 +19,7 @@ version=$(node -p "require('./docs/release/release-state.json').sourceVersion")
 demo=$(mktemp -d)
 cp -R examples/cloudbase-orders "$demo/app"
 mkdir -p "$demo/app/archives/base"
-cp "packages/protocol/openelement-protocol-$version.tgz" "packages/router/openelement-router-$version.tgz" "$demo/app/archives/base/"
+cp "packages/element/openelement-element-$version.tgz" "packages/router/openelement-router-$version.tgz" "$demo/app/archives/base/"
 cd "$demo/app"
 npm install --ignore-scripts ./archives/base/*.tgz
 npm run build

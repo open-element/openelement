@@ -11,8 +11,10 @@
  * - the document is a v1 document (`schemaVersion` exact set membership);
  * - the compiled bytes were built for this consumer's entry/phase contract
  *   (`abiVersion` exact equality, `phases` exactly `mount/claim/ssr`);
- * - the bytes bind the runtime this build resolves (`runtime.package` identity
- *   and `runtime.version` exact equality);
+ * - the bytes bind a runtime compatible with this build (`runtime.package`
+ *   identity exact equality and `input.runtimeVersion` inside the
+ *   `runtimeVersionRange(runtime.version)` compatibility range — prerelease
+ *   ranges include later prereleases on the same beta line, spec 05);
  * - the declared identity resolves to a row of THIS module and the declared
  *   `entry` is statically present in the resolved compiled module as the frozen
  *   ABI v1 entry: an exported `const` bound to the intrinsic
@@ -68,5 +70,10 @@ export {
   type ComponentPackageFacts,
   type ComponentPackageValidationInput,
 } from './component-package-contract.ts';
-export { componentManifestRows, readComponentManifest } from './component-package-manifest.ts';
+export {
+  componentManifestRows,
+  readComponentManifest,
+  runtimeVersionRange,
+  satisfiesVersionRange,
+} from './component-package-manifest.ts';
 export { witnessComponentEntry } from './component-package-witness.ts';

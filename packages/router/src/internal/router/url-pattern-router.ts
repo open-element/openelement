@@ -8,10 +8,15 @@
  * and the unsafe-name filter, HTTP method policy, and the three operations
  * `match` / `resolve` / `candidateCount`.
  *
- * It is deliberately dependency-light — one relative import (`route-pattern.ts`)
- * and one ordinary package import (`@openelement/url-pattern-list`) — so the
- * same module loads unchanged in a browser bundle and in a server runtime.
- * Nothing here reaches for a platform-only module or a server framework.
+ * It is deliberately dependency-light — two relative helper imports
+ * (`route-pattern.ts`, `route-match.ts`) and one ordinary package import
+ * (`@openelement/url-pattern-list`) — so the same module loads unchanged in a
+ * browser bundle and in a server runtime. Nothing here reaches for a
+ * platform-only module, a server framework, or a side-effect polyfill import:
+ * this module never installs `globalThis.URLPattern` or mutates globals.
+ * `URLPatternRouter` reads `globalThis.URLPattern` (or an explicitly injected
+ * constructor) when a table is constructed; the server HTTP entry (`./http` via
+ * `http-middleware.ts`) installs the polyfill there when native is absent.
  *
  * This module is the whole public matching surface: `URLPatternRouter` is the
  * only published constructor, so every behaviour it exposes is decided here,

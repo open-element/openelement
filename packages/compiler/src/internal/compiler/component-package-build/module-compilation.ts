@@ -102,8 +102,13 @@ function isRelativeSpecifier(specifier: string): boolean {
  * self-contained leaf. Relative VALUE imports
  * are refused (shipping a module graph would be the linker shape the scope
  * freeze forbids); type-only relative imports are allowed and their declaration
- * closure ships in `dist/`. Bare imports must be declared dependencies or the
- * managed exact peers the generated package pins.
+ * closure ships in `dist/`. Bare imports must be declared dependencies or a
+ * managed peer the generated package declares in `peerDependencies` (only
+ * `@openelement/element`, via `MANAGED_PEER_PACKAGES`). Build-time packages
+ * (`@openelement/protocol`, `@openelement/compiler`) are not managed peers, so
+ * importing them without a source dependency declaration fails here like any
+ * other undeclared bare import (and declared protocol/compiler dependencies are
+ * refused by the staged-tree guard before publish).
  */
 export function validateModuleImports(input: {
   readonly sourceFile: string;

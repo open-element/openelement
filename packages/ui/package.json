@@ -1,6 +1,6 @@
 {
   "name": "@openelement/ui",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Experimental reference Web Components and UI primitives built on the OpenElement runtime.",
   "keywords": [
     "openelement",
@@ -49,5 +49,6 @@
     "exsolve": "1.1.3",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3"
-  }
+  },
+  "private": true
 }

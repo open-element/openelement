@@ -47,7 +47,18 @@ export {
   createActionBodyLimit,
   runActionProtocol,
 } from './action-runtime.ts';
-export type { ActionExecution, ActionLoadContext, ActionProtocolState } from './action-runtime.ts';
+export type {
+  ActionExecution,
+  ActionLoadContext,
+  ActionProtocolOptions,
+  ActionProtocolState,
+} from './action-runtime.ts';
+export {
+  composeRouteMiddleware,
+  normalizeRouteMiddleware,
+  wrapHttpRouteFunction,
+  wrapHttpRouteHandlers,
+} from './route-middleware.ts';
 export { boundRequestScope, createRequestScope, createWinterCgApp } from './wintercg.ts';
 export type {
   ApiRouteFunction,

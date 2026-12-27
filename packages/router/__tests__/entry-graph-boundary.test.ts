@@ -146,12 +146,18 @@ test.each([
   expect([...seen].filter((path) => /packages\/(element|compiler)\//.test(path))).toEqual([]);
 });
 
-test('element/html and element/authoring leaves are kernel-free', () => {
-  for (const leaf of ['html.ts', 'authoring.ts']) {
+test('element/authoring is kernel-free and html exports the renderer', () => {
+  const html = walkModuleGraph([resolve(REPO_ROOT, 'packages/element/src/html.ts')]);
+  expect(
+    html.seen.has(
+      resolve(REPO_ROOT, 'packages/element/src/internal/compiled/server/render-pipeline.ts'),
+    ),
+  ).toBeTruthy();
+  for (const leaf of ['authoring.ts']) {
     const graph = walkModuleGraph([resolve(REPO_ROOT, 'packages/element/src', leaf)]);
     assertKernelFree(graph, `@openelement/element/${leaf.replace('.ts', '')}`);
     // The leaves must be useful: the html graph carries the real serializer.
-    if (leaf === 'html.ts') {
+    if (String(leaf) === 'html.ts') {
       expect(
         graph.seen.has(resolve(REPO_ROOT, 'packages/element/src/internal/core/html-escape.ts')),
         'html leaf must reach the single wrapInDocument implementation',

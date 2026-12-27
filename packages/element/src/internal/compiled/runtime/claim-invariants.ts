@@ -95,13 +95,33 @@ export function leafRuntimeError(
  * in `detail` are unchanged, and no structured position field is added to the
  * error.
  */
+export interface ClaimMismatchInfo {
+  readonly kind: 'element-tag' | 'other';
+  readonly expectedTag?: string;
+  readonly where?: string;
+}
+
+const claimMismatchInfo = new WeakMap<object, ClaimMismatchInfo>();
+
+export function getClaimMismatchInfo(error: unknown): ClaimMismatchInfo | undefined {
+  return typeof error === 'object' && error !== null ? claimMismatchInfo.get(error) : undefined;
+}
+
 export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenElementError {
-  return new OpenElementError(`${LEAF_CLAIM_MISMATCH}: ${locatedDetail(detail, origin)}`, {
+  const error = new OpenElementError(`${LEAF_CLAIM_MISMATCH}: ${locatedDetail(detail, origin)}`, {
     code: LEAF_CLAIM_MISMATCH,
     phase: 'csr',
     severity: 'error',
     recoverable: false,
   });
+  const elementTag = /^expected element '([^']+)' at (\/\S+)$/.exec(detail);
+  claimMismatchInfo.set(
+    error,
+    elementTag === null
+      ? { kind: 'other' }
+      : { kind: 'element-tag', expectedTag: elementTag[1]!, where: elementTag[2]! },
+  );
+  return error;
 }
 
 /** Fold ASCII runs only. Keep ordinary lowercase DOM names on the fast path. */
@@ -216,6 +236,7 @@ export function assertStaticAttributeSeed(
   origin?: ClaimOrigin,
   retained?: readonly Node[] | null,
 ): void {
+  if (!RUNTIME_MESSAGES_ENABLED) return;
   const reason = staticAttributeSeedMismatch(element, declared, dynamicNames, retained);
   if (reason !== null) throw leafClaimMismatch(`${reason} at ${where}`, origin);
 }
@@ -309,6 +330,7 @@ export function assertElementInHtmlNamespace(
   where: string,
   origin?: ClaimOrigin,
 ): void {
+  if (!RUNTIME_MESSAGES_ENABLED) return;
   const start = isClaimParentShadowRoot(node) ? node.host : node;
   const active = isClaimNamespacePassActive();
   if (active && start && isVerifiedHtmlElement(start as Element)) return;

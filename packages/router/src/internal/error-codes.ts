@@ -51,6 +51,18 @@ export const PageErrorCode = {
   RENDER_MODE: 'OE_PAGE_RENDER_MODE',
 } as const;
 
+/** Direct file-route and route-table authoring diagnostics (Beta 3 spec 01). */
+export const RouteAuthoringErrorCode = {
+  MISSING_DEFAULT_EXPORT: 'OE-ROUTE-001',
+  ACTIONS_CONFLICT: 'OE-ROUTE-002',
+  MISSING_API_METHOD: 'OE-ROUTE-003',
+  ACTION_UNKNOWN: 'OE-ROUTE-004',
+  STATIC_PATHS_REQUIRED: 'OE-ROUTE-005',
+  FILE_CONFLICT: 'OE-ROUTE-006',
+  MIGRATE_FILES: 'OE-MIGRATE-001',
+  ISLANDS_DIR: 'OE-MIGRATE-002',
+} as const;
+
 /** Stable codes for the island-delivery surface (`defineIslandConfig`). */
 export const IslandErrorCode = {
   /** Config is not an object, or carries a field outside the contract. */

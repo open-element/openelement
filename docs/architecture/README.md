@@ -50,6 +50,11 @@ maintained by hand from those front matter records.
 - [Active decision records](../adr/README.md)
 - [Release state](../release/release-state.json)
 
+## Proposed work
+
+- [Beta 3 architecture proposal](./beta3-step-by-step-plan.md)
+- [Beta 3 capability migration](./beta3-capability-migration.md)
+
 A second active statement of the same topic is a defect. A change that alters which document is
 active updates the document front matter and this file in the same commit.
 

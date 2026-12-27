@@ -1,6 +1,4 @@
-import { definePage } from "@openelement/router";
-
-export function HomePage() {
+export default function HomePage() {
   return (
     <div class="page-content">
       <div>
@@ -53,9 +51,7 @@ export function HomePage() {
   );
 }
 
-export default definePage(HomePage, {
-  head: {
-    title: "Rendered before JavaScript arrives",
-    description: "Edit the home page and build your first route with openElement.",
-  },
-});
+export const head = {
+  title: "Rendered before JavaScript arrives",
+  description: "Edit the home page and build your first route with openElement.",
+};

@@ -27,13 +27,26 @@ export function renderActionProtocol(lines: string[], ctx: RouteHandlerEmitConte
     `        allowHeadExtrasScripts: ${JSON.stringify(docConfig.allowHeadExtrasScripts)},`,
   );
   lines.push(`        cspNonce: c.get('cspNonce')`);
-  lines.push(`      }), status), __actionState`);
+  if (ctx.csrf !== undefined) {
+    lines.push(
+      `      }), status), __actionState, { csrf: ${quoteGeneratedJavaScriptValue(ctx.csrf)} }`,
+    );
+  } else {
+    lines.push(`      }), status), __actionState`);
+  }
   lines.push(`    );`);
   lines.push(`    if (__actionExecution.response) return __actionExecution.response;`);
   lines.push(`    const __actionResult = __actionExecution.actionResult;`);
   lines.push(
     `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined;`,
   );
+  lines.push(
+    `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status) && __data.headers.get("Location")) {`,
+  );
+  lines.push(
+    `      return __actionRedirectResponse(c, __data.headers.get("Location"), __actionState.isFetch);`,
+  );
+  lines.push(`    }`);
   lines.push(`    const __actionData = __actionResult.data;`);
   lines.push(`    const __actionStatus = __actionResult.status;`);
 }

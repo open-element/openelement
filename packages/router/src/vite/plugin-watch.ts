@@ -448,6 +448,22 @@ export function createConfigureServerHook(
                   type: 'error',
                   err: { message: err.code + ': ' + err.message, stack: '' },
                 });
+              } else if (
+                err instanceof Error &&
+                'code' in err &&
+                typeof err.code === 'string' &&
+                (err.code.startsWith('OE-ROUTE-') || err.code.startsWith('OE-MIGRATE-'))
+              ) {
+                // Spec 01 authoring failure (e.g. missing default export after an
+                // edit): show the Vite overlay without reloading the page so the
+                // last good DOM and input state survive. `patchedPage = 'reload'`
+                // above guarantees the next successful rescan does a full reload
+                // that also clears the overlay.
+                state.devPageError = undefined;
+                server.hot.send({
+                  type: 'error',
+                  err: { message: err.code + ': ' + err.message, stack: '' },
+                });
               }
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
             })
@@ -502,10 +518,11 @@ export function createConfigureServerHook(
       // "two homes" state the config file removes — fail closed by restarting.
       const onAppConfigChanged = (file: string) => {
         if (closed) return;
-        if (state.resolvedConfigFile === null || file !== state.resolvedConfigFile) return;
-        log.info(
-          `openelement.config.ts changed - restarting the dev server (Vite config is frozen per run)`,
+        const adapterInput = [...state.adapterWatchFiles].some(
+          (path) => file === path || file.startsWith(path.replace(/\/$/, '') + '/'),
         );
+        if (file !== state.resolvedConfigFile && !adapterInput) return;
+        log.info(`OpenElement configuration or adapter input changed; restarting the dev server.`);
         void server.restart();
       };
       if (state.resolvedConfigFile !== null) server.watcher.add(state.resolvedConfigFile);

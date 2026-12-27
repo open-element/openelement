@@ -34,7 +34,13 @@
  */
 
 import { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/element/authoring';
-import { classifyActionResult } from '../../../authoring.ts';
+import { isCsrfAllowed } from '../../../internal/router/csrf.ts';
+import {
+  classifyActionResult,
+  isOpenElementRedirect,
+  isSafeRedirectTarget,
+  redirectLocationFromResponse,
+} from '../../../authoring-signals.ts';
 import type { ActionOutcome } from '../../../authoring.ts';
 import { boundRequestScope } from './wintercg.ts';
 import type { OpenElementRequestScope } from './wintercg.ts';
@@ -45,6 +51,11 @@ export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE };
 interface ActionRouteModule {
   actions?: unknown;
   action?: unknown;
+}
+
+/** Compile-time CSRF policy passed from `openElement({ csrf })` into the action runtime. */
+export interface ActionProtocolOptions {
+  readonly csrf?: false | { readonly allowedOrigins?: readonly string[] };
 }
 
 /** The load context the generated handler built; actions receive it plus `formData`. */
@@ -117,10 +128,16 @@ export async function runActionProtocol(
   loadContext: ActionLoadContext,
   renderStatusPage: (title: string, message: string, status: number) => Response,
   state: ActionProtocolState,
+  options?: ActionProtocolOptions,
 ): Promise<ActionExecution> {
   const url = new URL(context.req.url);
+  // `?/name` selects `actions[name]`: the FIRST search param whose KEY starts
+  // with `/` names the action (`key.slice(1)`), regardless of its value or of
+  // ordinary query params before it. `?/` yields `''`, an unknown action (404).
   const actionName = (() => {
-    for (const key of url.searchParams.keys()) if (key.startsWith('/')) return key.slice(1);
+    for (const key of url.searchParams.keys()) {
+      if (key.startsWith('/')) return key.slice(1);
+    }
     return undefined;
   })();
   const module = routeModule as ActionRouteModule | undefined | null;
@@ -139,74 +156,34 @@ export async function runActionProtocol(
   state.isFetch = context.req.header(ACTION_FETCH_HEADER) === 'true';
 
   const env = (loadContext.env ?? {}) as Record<string, unknown>;
-  const csrfOff = env.OPEN_ELEMENT_DISABLE_CSRF === '1';
-  if (!csrfOff) {
-    const origin = context.req.header('origin');
-    const fetchSite = (context.req.header('sec-fetch-site') || '').toLowerCase();
-    let crossSite = fetchSite === 'cross-site';
-    if (!crossSite && origin && origin !== 'null') {
-      try {
-        const source = new URL(origin);
-        const target = new URL(context.req.url);
-        const loopback = (host: string) =>
-          host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-        const isProduction =
-          env.NODE_ENV === 'production' ||
-          (typeof globalThis.process !== 'undefined' &&
-            globalThis.process.env?.NODE_ENV === 'production');
-        crossSite =
-          source.origin !== target.origin &&
-          !(
-            source.protocol === 'http:' &&
-            target.protocol === 'http:' &&
-            loopback(source.hostname) &&
-            loopback(target.hostname) &&
-            (!isProduction || source.port === target.port)
-          );
-      } catch {
-        crossSite = true;
-      }
-    } else if (!crossSite && fetchSite === 'same-site') {
-      crossSite = true;
-    }
-    // #1382: the residual window is a client that omits BOTH Origin and Fetch
-    // Metadata — the allowance above exists for non-browser tools (curl,
-    // health probes). A browser-shaped form body (urlencoded or multipart)
-    // that also carries browser navigation evidence (Upgrade-Insecure-
-    // Requests, or the text/html Accept every form navigation sends) is not
-    // that: it is a pre-Fetch-Metadata browser (Safari < 16.4, Chrome < 76),
-    // which does send Origin on a form POST (the #921 assumption), so a
-    // missing Origin is fail-closed here. An Origin of literal null is still
-    // an Origin the browser sent — the #938 no-referrer case — and is
-    // deliberately left to that rule.
-    if (!crossSite && !origin && !fetchSite) {
-      const contentType = (context.req.header('content-type') || '').toLowerCase();
-      const browserFormBody =
-        contentType.indexOf('application/x-www-form-urlencoded') === 0 ||
-        contentType.indexOf('multipart/form-data') === 0;
-      if (browserFormBody) {
-        const accept = (context.req.header('accept') || '').toLowerCase();
-        const browserNavigation =
-          (context.req.header('upgrade-insecure-requests') || '') === '1' ||
-          accept.indexOf('text/html') !== -1;
-        if (browserNavigation) crossSite = true;
-      }
-    }
-    if (crossSite) {
-      const response = state.isFetch
-        ? context.json(
-            {
-              type: 'about:blank',
-              title: 'Forbidden',
-              status: 403,
-              detail: 'Cross-site form submission rejected',
-            },
-            403,
-            { 'Content-Type': PROBLEM_JSON_MEDIA_TYPE },
-          )
-        : context.text('Forbidden', 403);
-      return { response };
-    }
+  const envAllowedOrigins = Array.isArray(env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS)
+    ? env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS.filter(
+        (value): value is string => typeof value === 'string',
+      )
+    : [];
+  const optionAllowedOrigins =
+    options?.csrf && typeof options.csrf === 'object' && options.csrf.allowedOrigins
+      ? [...options.csrf.allowedOrigins]
+      : [];
+  const allowedOrigins = [...optionAllowedOrigins, ...envAllowedOrigins];
+  if (
+    options?.csrf !== false &&
+    env.OPEN_ELEMENT_DISABLE_CSRF !== '1' &&
+    !isCsrfAllowed(context.req.raw, { allowedOrigins })
+  ) {
+    const response = state.isFetch
+      ? context.json(
+          {
+            type: 'about:blank',
+            title: 'Forbidden',
+            status: 403,
+            detail: 'Cross-site form submission rejected',
+          },
+          403,
+          { 'Content-Type': PROBLEM_JSON_MEDIA_TYPE },
+        )
+      : context.text('Forbidden', 403);
+    return { response };
   }
 
   if (typeof actionFn !== 'function') {
@@ -239,18 +216,37 @@ export async function runActionProtocol(
     return { response };
   }
 
-  const actionOutcome = classifyActionResult(
-    await (actionFn as (actionContext: ActionLoadContext & { formData: FormData }) => unknown)({
-      ...loadContext,
-      formData,
-    }),
-  );
+  let actionOutcome: ActionOutcome;
+  try {
+    actionOutcome = classifyActionResult(
+      await (actionFn as (actionContext: ActionLoadContext & { formData: FormData }) => unknown)({
+        ...loadContext,
+        formData,
+      }),
+    );
+  } catch (error) {
+    const location = isOpenElementRedirect(error)
+      ? isSafeRedirectTarget(error.location)
+        ? error.location
+        : undefined
+      : redirectLocationFromResponse(error);
+    if (location === undefined) throw error;
+    // `throw redirect(...)` inside an action: POST coerces every 3xx to 303 (PRG).
+    return { response: actionRedirectResponse(context, location, state.isFetch) };
+  }
   const prgParams = new URLSearchParams(url.search);
-  for (const key of [...prgParams.keys()]) if (key.startsWith('/')) prgParams.delete(key);
+  for (const key of [...prgParams.keys()]) {
+    if (key.startsWith('/')) prgParams.delete(key);
+  }
   const search = prgParams.toString();
   // One canonical same-origin target for BOTH channels: a pathname beginning
   // with `//` would be protocol-relative in `Location` (open redirect).
   const prgTarget = safeRedirectLocation(url.pathname, search);
+
+  if (actionOutcome.kind === 'redirect') {
+    // `return redirect(...)` inside an action: POST coerces every 3xx to 303.
+    return { response: actionRedirectResponse(context, actionOutcome.location, state.isFetch) };
+  }
 
   if (state.isFetch) {
     if (actionOutcome.kind === 'failure') {

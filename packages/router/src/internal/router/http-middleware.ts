@@ -1,3 +1,9 @@
+// Server HTTP boundary: install the URLPattern polyfill only when the runtime
+// has no native global URLPattern, before any routing table is constructed.
+// Pure matching modules (url-pattern-router.ts, router.ts, router-client.ts)
+// never import this side-effect module.
+import './url-pattern-init.ts';
+import { csrfResponse, isCsrfAllowed, type CsrfOptions } from './csrf.ts';
 import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
 import { resolveRouteMethod, URLPatternRouter, type RouteOptions } from './url-pattern-router.ts';
 
@@ -23,6 +29,13 @@ export type ServerRouteRecord =
   | (Omit<HttpRouteRecord, 'handlers'> & { handlers: HttpHandler });
 
 export type HttpRouteMiddlewareOptions = RouteOptions & {
+  /** Disable only for endpoints that independently authenticate writes. */
+  csrf?: false | CsrfOptions;
+  /** Resolve policy for a matched generated route (`undefined` falls back to `csrf`). `record.csrf` wins. */
+  csrfForRoute?: (
+    request: Request,
+    route: { readonly id?: string; readonly path: string },
+  ) => false | CsrfOptions | undefined;
   methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
 };
 
@@ -48,6 +61,20 @@ export function disposeHeadResponse(response: Response): Response {
     statusText: response.statusText,
     headers: response.headers,
   });
+}
+
+function resolveCsrfPolicy(
+  recordCsrf: false | CsrfOptions | undefined,
+  options: HttpRouteMiddlewareOptions,
+  request: Request,
+  route: { readonly id?: string; readonly path: string },
+): false | CsrfOptions | undefined {
+  if (recordCsrf !== undefined) return recordCsrf;
+  if (options.csrfForRoute) {
+    const resolved = options.csrfForRoute(request, route);
+    if (resolved !== undefined) return resolved;
+  }
+  return options.csrf;
 }
 
 export function createHttpRouteMiddleware(
@@ -81,16 +108,24 @@ export function createHttpRouteMiddleware(
   const dispatch = async (request: Request, next: () => Promise<Response>): Promise<Response> => {
     const url = new URL(request.url);
     const match = table.match(url);
+    // Unmatched URLs belong to the host, never to this route layer's CSRF/method policy.
     if (!match) return next();
     const { route } = match;
-    const finish = (response: Response) =>
-      request.method === 'HEAD' ? disposeHeadResponse(response) : response;
+    const isHead = request.method.toUpperCase() === 'HEAD';
+    const finish = (response: Response) => (isHead ? disposeHeadResponse(response) : response);
     let handlers: readonly HttpHandler[];
     if ('handlers' in route) {
       handlers = route.handlers;
     } else {
       const resolution = resolveRouteMethod(match, request.method);
       if (resolution.kind === 'method-not-allowed') {
+        // Implicit OPTIONS answers Allow; explicit OPTIONS handlers matched above.
+        if (request.method.toUpperCase() === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: { Allow: [...resolution.allow, 'OPTIONS'].join(', ') },
+          });
+        }
         return finish(
           options.methodNotAllowed
             ? await options.methodNotAllowed(request, resolution.allow)
@@ -105,6 +140,8 @@ export function createHttpRouteMiddleware(
       }
       handlers = route.dispatch.get(resolution.method)!;
     }
+    const csrf = resolveCsrfPolicy(route.csrf, options, request, route);
+    if (csrf !== false && !isCsrfAllowed(request, csrf)) return finish(csrfResponse());
     const context: HttpRouteContext = {
       params: match.params,
       searchParams: match.searchParams,

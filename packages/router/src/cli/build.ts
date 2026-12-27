@@ -1,3 +1,4 @@
+import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router/cli/build - CLI: Full Static Build
  *
@@ -81,6 +82,6 @@ export async function runBuildCli(argv: string[] = []): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runBuildCli(process.argv.slice(2));
 }

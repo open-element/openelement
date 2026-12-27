@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.0.0-beta.3
+
+Status: local release candidate from source (`sourceVersion` `1.0.0-beta.3`); not yet
+published to npm. Registry read-back on 2026-12-27 still serves `1.0.0-beta.2` as
+`latest`/`beta` for the three active release-line packages.
+
+Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
+`npm create @openelement@1.0.0-beta.3 my-app`.
+
+### Three-package publish closure
+
+- The npm release line is now three packages, published in dependency order:
+  `@openelement/element`, `@openelement/router`, and `@openelement/create`.
+  `@openelement/compiler` and `@openelement/protocol` remain workspace-only source
+  packages (`private: true`) inlined into `@openelement/element` JavaScript and
+  declarations; `@openelement/ui` stops publishing (`private: true`).
+- Packed manifests carry `engines.node` `>=22.12.0`, derived from each package's
+  own `package.json` instead of the root workspace engine floor. Dependencies in
+  packed manifests are derived from emitted JavaScript externals, never
+  `workspace:*` ranges or unpublished workspace packages.
+- `@openelement/router` depends on `@openelement/element` as a single-direction
+  runtime dependency; generated component packages declare a peer range of
+  `@openelement/element` (e.g. `>=1.0.0-beta.3 <1.0.0` for a beta compile) and
+  validate the consumer runtime version against that range (`RUNTIME_MISMATCH`).
+
+### Authoring, routing and component packages
+
+- `defineElement` / `element(options?)` / `openElement(options?)` form the public
+  component and application Vite entry surface (`@openelement/element/vite`,
+  `@openelement/router/vite`).
+- Component package manifests import `ComponentManifest` from
+  `@openelement/element/package` (also exported from the Element root) and carry
+  `componentManifest.runtime` version range compatibility instead of exact
+  version equality, with zero `@openelement/protocol` or `@openelement/compiler`
+  references in staged `.js`, `.d.ts` or `package.json` files.
+- Routing and form lifecycle add CSRF protection, structured error codes,
+  canonical route contracts, production claim validation and hydration recovery,
+  and Declarative Shadow DOM (DSD) style delivery contracts.
+
+### Breaking removals (Step 4 cleanup)
+
+- Legacy `definePage` and `defineIslandConfig` APIs, the Hono/Lit/Nitro adapter
+  layers (`./hono`, `./lit`, `./lit/hydrate`, `./nitro-mount`), and legacy example
+  surfaces are retired per the Beta 3 capability migration table.
+
 ## 1.0.0-beta.2
 
 Beta2 slims down `@openelement/router`'s installed dependency tree, adds a

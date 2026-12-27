@@ -18,11 +18,8 @@ Copy this example outside the checkout and run the following from that copy. Set
 QUOTE_REPO=/absolute/path/to/openelement
 candidate=$(node -p "require(process.argv[1]).sourceVersion" "$QUOTE_REPO/docs/release/release-state.json")
 npm install --no-save --package-lock=false \
-  "$QUOTE_REPO/packages/protocol/openelement-protocol-${candidate}.tgz" \
   "$QUOTE_REPO/packages/element/openelement-element-${candidate}.tgz" \
-  "$QUOTE_REPO/packages/compiler/openelement-compiler-${candidate}.tgz" \
   "$QUOTE_REPO/packages/router/openelement-router-${candidate}.tgz" \
-  "$QUOTE_REPO/packages/ui/openelement-ui-${candidate}.tgz" \
   "$QUOTE_REPO/packages/create/openelement-create-${candidate}.tgz"
 npm run typecheck
 npm run build

@@ -51,7 +51,6 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // No browser-automation dependency ships: the starter has no Playwright
   // surface (owner ruling 2026-10-09).
   expect(Object.keys(manifest.devDependencies).sort()).toEqual([
-    '@openelement/compiler',
     '@tailwindcss/vite',
     '@types/node',
     'oxfmt',
@@ -100,7 +99,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
       `starter script must not name an installed-tree path: ${command}`,
     ).toBeFalsy();
   }
-  expect(manifest.engines).toEqual({ node: '>=24.2' });
+  expect(manifest.engines).toEqual({ node: '>=22.12' });
   expect(JSON.stringify(manifest).includes('@openelement/core')).toBeFalsy();
   expect(JSON.stringify(manifest).includes('@openelement/app')).toBeFalsy();
   expect(JSON.stringify(manifest).includes('@openelement/signal')).toBeFalsy();
@@ -116,7 +115,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // first `process`/`Buffer`/timer reference; the fix is the entry, never an
   // `exclude` that drops whole authoring directories (app/components) from the
   // type-check surface.
-  expect(tsconfig.compilerOptions.types).toEqual(['@openelement/element/css-modules', 'node']);
+  expect(tsconfig.compilerOptions.types).toEqual(['vite/client', 'node']);
   expect('exclude' in tsconfig).toBeFalsy();
 });
 
@@ -348,10 +347,9 @@ const starterPages = {
 test('each starter page declares its own server function and projects one heading into the layout', () => {
   for (const [path, name] of Object.entries(starterPages)) {
     const page = readTemplate(path);
-    expect(page, path).toContain(`export function ${name}()`);
-    expect(page, path).toContain('definePage(');
-    const mode = page.match(/^ {2}renderIntent: \{ mode: "(\w+)" \}/m)?.[1];
-    expect(mode, path).toBe(name === 'NotFoundPage' ? 'dynamic' : undefined);
+    expect(page, path).toContain(`export default function ${name}()`);
+    expect(page, path).toContain('export const head');
+    expect(page.includes('export const render = "dynamic"'), path).toBe(name === 'NotFoundPage');
     expect(page, path).not.toContain('import ' + name);
     expect(page, path).not.toMatch(/@element\(|defineElement|registerSignal/);
     expect(page, path).toContain('class="page-content"');
@@ -748,7 +746,7 @@ test('generated starter floats the OpenElement dependencies from the current min
   const versions = resolveVersions();
   const pkg = JSON.parse((await buildTemplates(versions, 'sample-app'))['package.json']);
   // The release that produced the scaffold is its minimum.
-  expect(pkg.devDependencies['@openelement/compiler']).toEqual(`>=${versions.compiler}`);
+  expect(pkg.devDependencies['@openelement/compiler']).toBeUndefined();
   expect(pkg.dependencies['@openelement/router']).toEqual(`>=${versions.router}`);
   expect(pkg.dependencies['@openelement/element']).toEqual(`>=${versions.element}`);
 });

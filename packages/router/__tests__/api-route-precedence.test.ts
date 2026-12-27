@@ -57,11 +57,6 @@ beforeAll(async () => {
     'api/control/[id].ts': `const response = ${response}; export default { GET: () => response('dynamic') };`,
     'api/tie/[first]/fixed.ts': `const response = ${response}; export default { GET: () => response('first') };`,
     'api/tie/fixed/[last].ts': `const response = ${response}; export default () => response('last');`,
-    '_middleware.ts': `export default async (_request, next) => {
-      const response = await next();
-      response.headers.set('X-Fixture', 'middleware');
-      return response;
-    };`,
   };
   await Promise.all(
     Object.entries(routes).map(async ([file, source]) => {
@@ -69,6 +64,17 @@ beforeAll(async () => {
       await mkdir(join(target, '..'), { recursive: true });
       await writeFile(target, source);
     }),
+  );
+  // Spec 01: global middleware lives at `app/middleware.ts` (`_middleware.ts` in
+  // `app/routes/` is `OE-MIGRATE-001`).
+  await mkdir(join(root, 'app'), { recursive: true });
+  await writeFile(
+    join(root, 'app/middleware.ts'),
+    `export default async (_request, next) => {
+      const response = await next();
+      response.headers.set('X-Fixture', 'middleware');
+      return response;
+    };`,
   );
 });
 
@@ -206,7 +212,11 @@ test.each(hosts)(
         }),
       ]);
       for (const [method, path, status, allow, route, body] of cases) {
-        const response = await fetch(origin + path, { method, signal: AbortSignal.timeout(5000) });
+        const response = await fetch(origin + path, {
+          method,
+          headers: { origin },
+          signal: AbortSignal.timeout(5000),
+        });
         expect
           .soft(
             [
