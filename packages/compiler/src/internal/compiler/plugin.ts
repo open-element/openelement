@@ -72,6 +72,7 @@ function generatedSiteRootIsShadow(
   return site?.root === 'shadow';
 }
 
+/** Options for the compiled-element Vite plugin. */
 export interface CompiledElementPluginOptions {
   /**
    * Workspace root used as the second identity anchor: Vite ids outside the

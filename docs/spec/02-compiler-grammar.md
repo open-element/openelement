@@ -1,23 +1,59 @@
-# Beta 3 草案 · 编译器语法与组件推导
+# Beta 3 规范 · 编译器语法与组件推导
+
+本页是[锁稿](../architecture/beta3-spec.md)（Single Source of Truth）第五节的
+拆分规范；冲突时以锁稿 D1–D8 为准。
 
 ## 编译与诊断
 
-目标是单一无状态编译入口，输入源码、文件身份和选项，返回 SSR 代码、可选客户端代码、源码映射、账本记录和诊断。每次调用独立，开发服务器和并行构建不得共享可变诊断缓冲区。
+单一无状态纯函数入口：TSX 源码 → Parser & Validator → ComponentIR →
+SSR 代码、可选客户端代码、账本记录与诊断。严禁进程级全局可变诊断缓存；
+每次调用独立，开发服务器与并行构建不得共享诊断缓冲区。
 
-OE 支持的是 TSX 本身，不是 TSX 方言：作者写普通 TSX，编译器推导活静并决定客户端 JS 是否存在。默认零 JS、HTML 优先，HTML/CSS/JS 回归各自本来位置；TSX 是 bridge，过了 bridge 后 bridge 被拆掉，产物回到标准 HTML 与标准标签。核心是 TSX 兼容的 compiler，同时 agent friendly、类型安全、零 JS。Beta 3 去除方言味道的写法：setup+单一 return 强约束放宽，defineIslandConfig/definePage 等 OE 专属声明式写法不再是必需仪式（放宽或删除，以迁移表为准）。支持 TSX 不等于完全兼容 React：hooks/VDOM 不支持，编译器报错并指路信号。模板条件使用三元或 `&&`，列表使用带 key 的 `.map()`；普通函数和纯辅助函数允许条件、循环与早返回。被模板读取并重赋值的局部 `let` 等无法静态证明的写法给出带改写建议的诊断。
+## 诚实的语法子集边界（D1）
 
-诊断包含 `code`、`loc`、`reason`、`fix`。缺少列表 key 是错误，使用索引作为 key 是警告。诊断映射回原始源码行列。别名导入、解构和重导出的支持范围须通过原型固定，无法分析的语法给出定位信息。
+openElement 是 TSX 兼容的编译器，不是 TSX 方言，也不是 React 运行时：
+无 Virtual DOM，不支持 React hooks（`useState`/`useEffect`/依赖数组），
+写进来编译器直接报错并指路信号。**诚实划界**：绝不宣称「任意命令式
+React 代码照单全收」。
 
-## 活静边界
+- 放开：纯工具函数、模块级函数与无状态逻辑允许完整命令式 JS
+  （`if`、循环、早返回），组件内外均可。
+- 约束（仅组件体内涉及响应式状态的控制流，可验证子集硬约束）：
+  - `OE-GRAMMAR-001`：响应式状态上禁止条件提前 `return`，提示改 JSX 三元/`&&`；
+  - `OE-GRAMMAR-002`：禁止模板读取可变 `let` 重赋值，提示改 `signal()`/`computed()`；
+  - `OE-GRAMMAR-003`：`.map()` 缺 `key` 报错，数组 `index` 作 `key` 发警告；
+  - `OE-SECURITY-001`：`html={...}` 传非 `TrustedHtml`、URL 槽位传静态
+    危险协议（`javascript:`/`vbscript:`）；动态 URL 由运行时安全谓词兜底。
 
-第一层分析当前组件对信号、生命周期、事件和显式岛声明的使用。调用 `signal()` 即判活。只读信号提示属于可选的开发诊断。
+`effect`/`onConnect`/`onDispose` 仅客户端运行，SSR 静默跳过。所有编译
+报错强制附 Source Map 行列号与 `{ code, loc, reason, fix }` 四元组。
 
-第二层解析导入组件的编译结果或公开 manifest，获取活静身份、根模式和属性契约。无法证明外部调用行为时报告诊断，要求显式声明，例如 `defineElement(Comp, { island: true })`。不进行跨闭包逃逸分析。一个模块可以包含多个组件，组件身份须与导出绑定对应。
+逃生舱唯一收口（D2）：第二层只有 `defineElement(Comp, options)`；
+`definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline`
+彻底删除，零兼容债，不是「放宽或可选仪式」。
 
-静态父组件可以包含活子组件。账本分别计算组件代码和页面可达 JS。独立自主 Custom Element 标签为优先方案，标签生成与冲突处理须在原型中对照统一宿主方案验证。
+## 两层活/静推导
 
-## 序列化和安全
+第一层文件内分析：检测本地响应式/生命周期原语、JSX 客户端事件与
+`defineElement(..., { island: true })`。保持「调用 `signal()` 即判活」，
+不做跨闭包写入逃逸分析；只读信号仅 Dev 提示警告。
 
-跨水合边界的属性必须遵守同一个编码契约。原始值、数组和纯对象为基础类型。Date、URL 只有在定义可逆编码后才支持。对 undefined、非有限数字、Map、Set、`toJSON`、类实例、函数、Symbol、BigInt 和循环引用给出明确拒绝或编码规则。运行时验证与编译期诊断共用规则。错误 `OE-ISLAND-001` 指出属性、父子组件和可行修复方式。
+第二层模块边界分析：读取被导入组件的编译元数据/manifest，确定活/静
+身份、根模式与 props 序列化契约。无法静态证明的外部调用明确报错或要求
+显式 `defineElement(..., { island: true })`，绝不静默判静。
 
-`html={trustedHtml(value)}` 使用显式信任能力。动态 URL 及 HTML 写入复用现有安全谓词。编译期检查静态可知的危险协议。SSR 不执行客户端生命周期副作用，资源释放和重新连接语义须验证。
+活组件宿主锁定独立自主 Custom Element 标签（如 `<oe-counter>`，D7），
+直接复用原生 `customElements.define`/`whenDefined` 升级；彻底放弃
+`<oe-c is="...">` 统一宿主方案，不再作为比较对象保留。静态组件无宿主
+标签、0 B JS。静态父组件可以包含活子组件。
+
+## 序列化与账本
+
+跨水合边界 props（`OE-ISLAND-001`）：允许基础类型、纯对象、数组、
+`Date`、`URL`；`undefined`、`NaN`、`Infinity`、`Map`/`Set`、`toJSON()`、
+自定义类实例、函数、`Symbol`、`BigInt`、循环引用须有明确规则并校验，
+配套运行时兜底。Dev 期单组件序列化 props 超 16 KB 警告。
+
+每次生产构建输出 `dist/oe-ledger.json` 并接入 `budgets` 门禁：共享运行时
+基座 gzip、每路由 render 模式/HTML 体积/DOM 节点数/整页可达 JS 闭包、
+每活组件 file/reason（精确行号）/hydrate/root/propsBytes/chunkGzipBytes。

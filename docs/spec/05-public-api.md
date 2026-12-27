@@ -1,6 +1,8 @@
-# Beta 3 草案 · 公开 API
+# Beta 3 规范 · 公开 API
 
-本页列出候选签名和需要验证的契约。签名在编译、发布包和 Oros 切片验证后冻结。
+本页是[锁稿](../architecture/beta3-spec.md)（Single Source of Truth）第七节的拆分规范，签名以锁稿终稿为准；冲突时以锁稿 D1–D8 为准。实现与候选验收按 D8 检查点推进，签名锁定不等于已发布。
+
+三包收口：`@openelement/element`、`@openelement/router`、`@openelement/create`（仅 `bin`）。第二层逃生舱唯一为 `defineElement`（D2）：`definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` 彻底删除。`<Form>` 是表单渐进增强唯一公开 API，`data-open-enhance` 仅内部 wire 属性（D5）。Hono 仅内部封装、零类型泄漏、无 `./hono` 公开子路径（D6）。活组件用自主 Custom Element 标签，弃 `<oe-c is="...">`（D7）。
 
 ## Element
 
@@ -22,14 +24,13 @@ export interface DefineElementOptions<P extends Record<string, unknown>> {
   styles?: readonly string[];
   props?: Partial<Record<keyof P, ElementPropertyOption>>;
 }
-declare const elementBrand: unique symbol;
-export type DefinedElement<P> = ((props: P) => JSX.Element) & {
-  readonly [elementBrand]: true;
+export type DefinedElementComponent<P extends Record<string, unknown>> = ((props: P) => JSX.Element) & {
+  readonly __oeDefinedElement: unique symbol;
 };
 export function defineElement<P extends Record<string, unknown>>(
   component: (props: P) => JSX.Element,
   options: DefineElementOptions<P>
-): DefinedElement<P>;
+): DefinedElementComponent<P>;
 ```
 
 组件身份使用内部品牌。注册时机、缺省标签生成、冲突处理、属性转换、反射、默认值与 slot 投影须由原型确定。
@@ -47,7 +48,7 @@ export function attachContextProvider<T>(host: HTMLElement, context: Context<T>,
 
 ## Router
 
-目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`。根入口提供 Form、redirect、fail、notFound、json 和页面类型。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。
+目标入口为 `.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、`./lit/hydrate`。根入口提供 Form、redirect、fail、notFound、json 和页面类型。客户端入口提供匹配与导航，HTTP 入口提供标准 Request/Response 路由，中间件入口提供组合和安全头。无 `./hono` 入口（D6）。
 
 `PageProps` 的数据类型从 loader、单 action 或具名 actions 推导。以下类型需要用类型消费者覆盖返回值联合、Response 与 ActionFailure。
 
@@ -64,7 +65,7 @@ export type ActionData<A> = A extends (...args: any[]) => any
     : undefined;
 ```
 
-`openElement(options)` 是唯一框架配置入口。候选选项覆盖 head、i18n、speculation、viewTransition、csrf、ssg、budgets、ledger 和 adapters。安全默认值见[路由草案](./01-directory-and-routing.md)。
+`openElement(options)` 是唯一框架配置入口。锁定选项覆盖 head、i18n、speculation、viewTransition、csrf、ssg、budgets、ledger 和 adapters。安全默认值见[路由规范](./01-directory-and-routing.md)。
 
 ## 渲染器
 
@@ -83,7 +84,7 @@ export interface OpenElementAdapter {
   virtualRoutes?(ctx: AdapterContext): Promise<VirtualRouteDecl[]> | VirtualRouteDecl[];
   staticPaths?(routePath: string, ctx: AdapterContext): Promise<Record<string, string>[]> | Record<string, string>[];
   transformHead?(head: PageHead, ctx: RouteHeadContext): PageHead;
-  onBuildComplete?(ledger: BuildLedger, outDir: string): Promise<void> | void;
+  onBuildComplete?(ledger: Readonly<BuildLedger>, outDir: string): Promise<void> | void;
 }
 ```
 
@@ -95,13 +96,13 @@ export interface OpenElementAdapter {
 
 Element 的 HTML 入口提供 `renderToString`、`wrapInDocument`、`escapeHtml` 和 `escapeAttr`。Vite 入口提供独立组件插件 `element(options?)`。组件包入口提供 `buildComponentPackage({ root, outDir, tsconfig? })`。
 
-Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler` 和 `HttpRouteRecord`。中间件入口提供 `composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
+Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord` 和 `normalizeRoutePatternForURLPattern`。中间件入口提供 `Middleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
 
 JSX 类型接受调用处的水合策略。序列化格式与作者类型分别定义，运行时解码须识别版本。生成代码使用的内部入口在发布包中必须可解析，并纳入 ABI 检查。
 
-## 候选签名细节
+## 签名细节
 
-以下签名用于类型消费者验证。生命周期回调与运行时资源所有权仍需通过组件重连和服务端渲染验证。
+以下签名为锁稿终稿，用于类型消费者验证；生命周期回调与运行时资源所有权仍需在 Checkpoint 2 通过组件重连和服务端渲染验证（D8）。
 
 ```ts
 export interface ReadonlySignal<T> {
@@ -159,7 +160,8 @@ export interface ActionContext<Env = Record<string, unknown>> extends LoaderCont
   readonly formData: FormData;
 }
 export type LoaderData<L> = L extends (...args: any[]) => infer R
-  ? Exclude<Awaited<R>, Response> : undefined;
+  ? Exclude<Awaited<R>, Response | ActionFailure<any>>
+  : undefined;
 export interface PageProps<L = unknown, A = unknown> {
   readonly data: LoaderData<L>;
   readonly actionData: ActionData<A> | undefined;

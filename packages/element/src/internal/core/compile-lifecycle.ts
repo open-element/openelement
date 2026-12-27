@@ -33,6 +33,7 @@ import type { ReadonlySignal } from '@openelement/protocol/signal';
 import { FacadeErrorCode, OpenElementError } from './errors.ts';
 import type { Context } from './signal-context.ts';
 
+/** Lifecycle callback environment: host element, abort signal, and custom states. */
 export interface LifecycleEnv {
   readonly host: HTMLElement;
   readonly signal: AbortSignal;

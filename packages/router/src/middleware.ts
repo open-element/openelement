@@ -122,6 +122,7 @@ function appendVary(headers: Headers, ...tokens: readonly string[]): void {
   if (merged.length) headers.set('Vary', merged.join(', '));
 }
 
+/** Options for the `cors` middleware. */
 export interface CorsOptions {
   /** Allowed origins (`'*'` allowed only when `credentials` is false) or explicit origin strings. */
   readonly origins: readonly string[];
@@ -202,9 +203,12 @@ export function cors(options: CorsOptions): FetchMiddleware {
   };
 }
 
+/** A CSP directive value: one source expression or a list of them. */
 export type CspDirectiveValue = string | readonly string[];
+/** Map of CSP directive names to their values. */
 export type CspDirectives = Readonly<Record<string, CspDirectiveValue>>;
 
+/** Runtime CSP options shared by static and per-request policies. */
 export interface CspRuntimeOptions {
   /** Nonce value or per-request nonce resolver; added to `script-src` when non-empty. */
   readonly nonce?: string | ((request: Request) => string | undefined);
@@ -214,6 +218,7 @@ export interface CspRuntimeOptions {
   readonly overwrite?: boolean;
 }
 
+/** Options for the `csp` middleware. */
 export interface CspOptions extends CspRuntimeOptions {
   readonly policy: string | CspDirectives;
 }
@@ -294,6 +299,7 @@ export function csp(
   };
 }
 
+/** Options for the `securityHeaders` middleware. */
 export interface SecurityHeadersOptions {
   /** Override default values by header name; `false` disables a default header. Downstream headers always win. */
   readonly headers?: Readonly<Record<string, string | false>>;
@@ -325,6 +331,7 @@ export function securityHeaders(options: SecurityHeadersOptions = {}): FetchMidd
     });
 }
 
+/** Options for the `requestId` middleware. */
 export interface RequestIdOptions {
   /** Request/response header carrying the id. Default `X-Request-Id`. */
   readonly headerName?: string;
@@ -365,6 +372,7 @@ export function requestId(options: RequestIdOptions = {}): FetchMiddleware {
   };
 }
 
+/** One structured request log record emitted by the `logger` middleware. */
 export interface RequestLog {
   readonly method: string;
   /** Pathname only — query strings, fragments, headers and bodies are never logged. */
@@ -373,6 +381,7 @@ export interface RequestLog {
   readonly durationMs: number;
 }
 
+/** Options for the `logger` middleware. */
 export interface LoggerOptions {
   /** Structured log sink. Default prints `<method> <pathname> <status> <ms>ms` via `console.log`. */
   readonly write?: (entry: RequestLog) => void;

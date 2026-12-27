@@ -1,5 +1,9 @@
 # ADR-0128: Decouple Page Registration from the `tagName` Export (definePage Routes)
 
+> **SUPERSEDED（Beta 3，2026-12-27）**：`definePage` 已由锁稿 D2 彻底删除，
+> 本记录仅作历史证据保留，文件不移动以免断链。现行口径见
+> [beta3-spec.md](../architecture/beta3-spec.md) 与 [ADR-0205](./ADR-0205-beta3-three-package-topology.md)。
+
 - Status: ACCEPTED (implemented on the v0.42.0-alpha.17 train, #960)
 - Date: 2026-08-14
 - Amends: ADR-0119 freeze wording ("`tagName` route elements") with the

@@ -62,9 +62,7 @@ export async function scaffoldPackedStarter(appDir: string, prepacked: boolean) 
     });
   const tarballFor = starterTarballLookup(
     await resolvePackedAppTarballs([
-      '@openelement/protocol',
       '@openelement/element',
-      '@openelement/compiler',
       '@openelement/router',
       '@openelement/create',
     ]),
@@ -201,9 +199,7 @@ export async function stagePackedStarterDependencies(
   if (existsSync(join(starter, 'pnpm-workspace.yaml')))
     throw new Error('The starter must leave workspace configuration to the consumer');
   const frameworkPackages = [
-    '@openelement/protocol',
     '@openelement/element',
-    '@openelement/compiler',
     '@openelement/router',
     ...additionalFrameworkDependencies,
   ];
@@ -247,7 +243,10 @@ export async function stageShowcaseStarter(
   assert.equal(manifest.packageManager, undefined);
   assert.doesNotMatch(JSON.stringify(manifest), /catalog:/);
   assert.equal(devDependencies['vite-plus'], undefined);
-  assert.equal(devDependencies['@openelement/compiler'], '>=' + PACKAGE_VERSION);
+  // Beta 3 three-package line: compiler/protocol are private and inlined;
+  // the starter must not depend on them directly.
+  assert.equal(devDependencies['@openelement/compiler'], undefined);
+  assert.equal(devDependencies['@openelement/protocol'], undefined);
   const router = JSON.parse(
     await readFile(new URL('../../packages/router/package.json', import.meta.url), 'utf8'),
   );

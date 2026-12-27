@@ -17,10 +17,11 @@ change to the set of published packages, the compiler/runtime boundary
 and published dependency direction
 ([CONTRIBUTING](../../CONTRIBUTING.md#when-an-adr-is-required)); this
 record is that decision for the Beta 3 line. It accepts the topology
-only: it does not authorize publishing Beta 3, and the Beta 3 proposal
-documents keep their `status: proposed` until the candidate is verified
-([Beta 3 plan](../architecture/beta3-step-by-step-plan.md),
-[capability migration](../architecture/beta3-capability-migration.md)).
+only: it does not authorize publishing Beta 3. The locked specification
+([beta3-spec.md](../architecture/beta3-spec.md), Single Source of Truth,
+D1-D8) and the [capability migration table](../architecture/beta3-capability-migration.md)
+govern the target contract; implementation proceeds by checkpoints
+(D8) and the candidate still requires verification before any release.
 
 Two neighbouring decisions are settled together with the topology,
 because the package line decides where they live. First, the HTTP
@@ -34,7 +35,6 @@ the heavier guarantees (compiler-derived islands, Declarative Shadow
 DOM, zero-JS static pages). Beta 3 absorbs both instead of retiring
 either.
 
-
 The product core this topology serves: OpenElement supports TSX
 itself, not a TSX dialect. It is a TSX-compatible compiler that is
 agent friendly, type safe and zero-JS by default. The compiler
@@ -42,10 +42,13 @@ decides whether client JS exists at all and which components are
 static or live; pages are HTML first, with HTML/CSS/JS back in
 their native places. TSX is a bridge: once crossed, the bridge is
 removed and the output returns to standard HTML and standard tags.
-Beta 3 also removes dialect-flavoured authoring (rigid setup plus
-single-return constraints, OE-specific declarative wrappers such as
-defineIslandConfig/definePage as required ceremony): authors write
-ordinary TSX and the compiler derives liveness. Supporting TSX is
+Beta 3 draws the grammar boundary honestly (D1): pure utility and
+stateless logic is unrestricted, while reactive control flow inside a
+component body is held to a verifiable subset (`OE-GRAMMAR-*`); it does
+not claim arbitrary imperative React code is accepted as-is. The escape
+hatch is exactly one API (D2): `defineElement(Comp, options)`.
+`definePage`, `defineIslandConfig`, `defineConfig` and `openPipeline`
+are deleted outright, with no compatibility debt. Supporting TSX is
 not React compatibility: hooks and VDOM are not supported, and the
 compiler reports diagnostics pointing to signals instead.
 
@@ -59,7 +62,10 @@ From the Beta 3 line, exactly three packages are published to npm:
 | `@openelement/router` | File routing, HTTP, forms, middleware, the Vite orchestration, and the renderer adapters (`./lit`, `./lit/hydrate`). |
 | `@openelement/create` | Project scaffolding CLI and starter templates. |
 
-The three share one version line and one Node floor:
+Public entries are exactly: Element `.`, `./html`, `./vite`, `./package`,
+`./jsx-runtime`, `./jsx-dev-runtime`; Router `.`, `./vite`, `./client`,
+`./http`, `./middleware`, `./lit`, `./lit/hydrate`; Create `bin` only,
+with no library subpath exports. The three share one version line and one Node floor:
 `engines.node >=22.12.0` in each published manifest and at the
 workspace root. The development pin in `.node-version` may move ahead
 of the floor; support claims are made against the floor, and
@@ -145,14 +151,13 @@ public signature. Hono stays a regular dependency of
 import it for the default path, and `create` templates present the
 WinterCG facade, not a Hono application.
 
-Absorption is not removal and not exposure. The thin opt-in adapter
-subpath `@openelement/router/hono` is retained for applications that
-already own a Hono app and want to mount or convert handlers across
-the boundary; it is the only surface that names Hono types, and using
-it is a deliberate opt-in, never the documented default. A plain
-WinterCG handler or any `.fetch` framework object remains acceptable
-where the explicit HTTP entry accepts one, so the internal engine
-stays replaceable without changing the public contract. This carries
+Absorption is not removal and not exposure (D6). There is no
+`@openelement/router/hono` public subpath in Beta 3: zero Hono types
+leak into public signatures and Hono never enters the application's
+`package.json`. A plain WinterCG handler or any `.fetch` framework
+object remains acceptable where the explicit HTTP entry accepts one,
+so the internal engine stays replaceable before 1.0 without changing
+the public contract. This carries
 forward the internal-default-engine position of ADR-0152, ADR-0202
 and ADR-0203 (and the supersession of the optional-peer model in
 [ADR-0193](./ADR-0193-hono-peer.md)); it rejects the interim draft
@@ -190,8 +195,8 @@ chain.
   optional peers' versions, and OpenElement does not promise
   Element-native zero-JS output for Lit-rendered pages.
 - Rollback is a topology decision, not a flag: re-publishing Compiler,
-  Protocol or UI, or removing `./lit` / `./hono`, needs a new ADR that
-  supersedes this one.
+  Protocol or UI, removing `./lit`, or re-exposing Hono on any public
+  surface needs a new ADR that supersedes this one.
 
 ## Verification required before this topology ships
 
@@ -211,7 +216,8 @@ is a release authorization.
 
 ## References
 
-- [Beta 3 architecture proposal and execution plan](../architecture/beta3-step-by-step-plan.md)
+- [Beta 3 locked specification (Single Source of Truth)](../architecture/beta3-spec.md)
+- [Beta 3 public API specification](../spec/05-public-api.md)
 - [Beta 3 capability migration and ownership](../architecture/beta3-capability-migration.md)
 - [ADR-0152: product router and alpha convergence](./ADR-0152-product-router-and-alpha-convergence.md)
 - [ADR-0193: Hono peer (superseded)](./ADR-0193-hono-peer.md)

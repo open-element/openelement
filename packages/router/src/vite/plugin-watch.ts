@@ -376,6 +376,7 @@ export function createConfigureServerHook(
                       (state.devPageSyntaxErrors ??= new Map()).set(path, {
                         path: next.path,
                         code: 'OEC9000',
+                        message: `TypeScript syntax error: ${error.message}`,
                         file: relative(projectRootPath, file).replaceAll('\\', '/'),
                         ...(error.loc
                           ? { line: error.loc.line, column: error.loc.column + 1 }

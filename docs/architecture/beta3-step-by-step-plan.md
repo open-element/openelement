@@ -1,10 +1,17 @@
 ---
-status: proposed
+status: superseded
 topic: Beta 3 architecture proposal and execution
 summary: Proposed boundaries, evidence and sequence for a smaller public API and Oros adoption.
 ---
 
 # Beta 3 架构提案与执行计划
+
+> **已取代（2026-12-27）**：本提案的执行顺序与口径已被锁稿
+> [beta3-spec.md](./beta3-spec.md)（Single Source of Truth，D1–D8）取代，
+> 尤其 D8 检查点顺序（CP0 治理 → CP1 先绿 → CP2 原型/Oros 切片 →
+> CP3 大删除）与下文 Step 顺序冲突时以锁稿为准。本文件保留为历史记录，
+> 不再更新；现行所有者登记见
+> [能力迁移与唯一所有者表](./beta3-capability-migration.md)。
 
 本计划处于提案阶段。现有 Beta 2 契约和发布门禁继续有效。五份 [规范草案](../spec/01-directory-and-routing.md) 描述目标行为，实施前须用原型验证。完成原型和 Oros 切片后才冻结 API。当前没有发布授权。
 

@@ -118,6 +118,7 @@ export interface RouteOptions {
   trailingSlash?: 'strict' | 'ignore';
 }
 
+/** Constructor shape of the native `URLPattern` implementation. */
 export type URLPatternConstructor = new (
   init: RoutePatternComponents & { pathname: string },
 ) => RoutePattern;

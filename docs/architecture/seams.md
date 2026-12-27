@@ -1,10 +1,19 @@
 ---
-status: active
-topic: Cross-system seams
-summary: The live seam registry; every seam names one owner, derives what crosses it and carries a standing consumer-form test.
+status: superseded
+topic: Cross-system seams (frozen registry)
+summary: Frozen 2026-12-27 at Beta 3 Checkpoint 0; historical evidence only. New ownership lives in beta3-capability-migration.md under the locked beta3-spec.md.
 ---
 
 # Seams registry
+
+> **停更标注（Beta 3 Checkpoint 0，2026-12-27）**：本登记表自即日起冻结，
+> 不再新增或更新行。唯一所有者的现行登记见
+> [能力迁移与唯一所有者表](./beta3-capability-migration.md)，权威来源为锁稿
+> [beta3-spec.md](./beta3-spec.md)（Single Source of Truth）。下表保留为历史
+> 证据与守卫测试索引，不断链、不删除。注意：`tools/repo/check-seams.ts`
+> 目前仍在门禁（`lint-docs` / `boundaries`）中运行，移除属代码改动，
+> Checkpoint 0 只做文档标注，该跟进项须在 Checkpoint 1 前处理，
+> 在此之前不得删行以免门禁误报。
 
 [P8 of the design principles](./design-principles.md#p8--seam-single-ownership)
 requires every seam — a boundary where one system writes what another system

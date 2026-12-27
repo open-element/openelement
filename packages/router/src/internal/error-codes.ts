@@ -53,13 +53,21 @@ export const PageErrorCode = {
 
 /** Direct file-route and route-table authoring diagnostics (Beta 3 spec 01). */
 export const RouteAuthoringErrorCode = {
+  /** Page route module has no default export (or a near-miss spelling). */
   MISSING_DEFAULT_EXPORT: 'OE-ROUTE-001',
+  /** Route module exports both `action` and `actions`. */
   ACTIONS_CONFLICT: 'OE-ROUTE-002',
+  /** API route module exports no uppercase HTTP method handler. */
   MISSING_API_METHOD: 'OE-ROUTE-003',
+  /** A form targets a named action the route does not declare. */
   ACTION_UNKNOWN: 'OE-ROUTE-004',
+  /** A static dynamic route does not export `staticPaths`. */
   STATIC_PATHS_REQUIRED: 'OE-ROUTE-005',
+  /** A `.tsx` page and a `.ts` API module claim the same route path. */
   FILE_CONFLICT: 'OE-ROUTE-006',
+  /** Historical `_app`/`_middleware`/`_404`/`_500` file; migrate to the Beta 3 shape. */
   MIGRATE_FILES: 'OE-MIGRATE-001',
+  /** Historical `app/islands/` directory; move components to `app/components/`. */
   ISLANDS_DIR: 'OE-MIGRATE-002',
 } as const;
 

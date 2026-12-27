@@ -1,5 +1,9 @@
 # ADR-0202: Beta 1 explicit HTTP entry, page handler, speculation headers and shared Protocol helpers
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：Protocol 公开包部分已被
+> [ADR-0205](./ADR-0205-beta3-three-package-topology.md) 取代（私有化内嵌）；
+> WinterCG HTTP 边界与显式 HTTP 入口继续有效。
+
 - Status: ACCEPTED
 - Date: 2026-12-22
 

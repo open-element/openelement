@@ -75,7 +75,7 @@ export function siteHead(input: SiteHeadInput): PageHead {
     // Error documents answer 404: keep them out of search results. The tag is
     // metadata, not a head fragment, so the router's <script>-only head
     // predicate stays untouched.
-    head.meta?.push({ name: 'robots', content: 'noindex' });
+    head.meta = [...(head.meta ?? []), { name: 'robots', content: 'noindex' }];
   }
   return head;
 }

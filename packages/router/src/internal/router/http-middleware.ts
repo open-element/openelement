@@ -28,6 +28,7 @@ export type ServerRouteRecord =
   | HttpRouteRecord
   | (Omit<HttpRouteRecord, 'handlers'> & { handlers: HttpHandler });
 
+/** Options for the generated-route HTTP middleware, including CSRF policy. */
 export type HttpRouteMiddlewareOptions = RouteOptions & {
   /** Disable only for endpoints that independently authenticate writes. */
   csrf?: false | CsrfOptions;

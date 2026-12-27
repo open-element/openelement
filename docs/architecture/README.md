@@ -26,7 +26,6 @@ maintained by hand from those front matter records.
 | Compiler expression lowering and source maps | [Compiler expression lowering and source maps](./m03-expression-identity.md) | Expression identity, type erasure, evaluation order and authored source locations through generated output. |
 | Compiler IR and ABI boundary | [Compiler IR and ABI boundary (M01)](./compiler-ir-and-abi-boundary.md) | The M01 six-layer contract, IR, server/client backends, narrow ABI, build metadata and wire; ABI freeze belongs to Alpha17. |
 | Compiler lexical binding model | [Compiler lexical binding model](./m03-scope-resolution.md) | Binding identity, JavaScript scope and snapshot semantics, and the host's import classification contract. |
-| Cross-system seams | [Seams registry](./seams.md) | The live seam registry; every seam names one owner, derives what crosses it and carries a standing consumer-form test. |
 | Design principles (P1–P8) | [Design principles](./design-principles.md) ([设计原则](./design-principles.zh.md)) | The design constitution; every change is reviewed against it and amending it requires an ADR. |
 | Development and gate contract | [Shared development contract](../agent-contract.md) | Canonical commands, generated surfaces, gate semantics and the diagnostics consumption contract. |
 | JSX values and repeatable children | [JSX values and repeatable children](./jsx-value-and-children-model.md) | The compiler's mount-recipe model, per-read props semantics, projection ownership and evidence. |
@@ -50,10 +49,15 @@ maintained by hand from those front matter records.
 - [Active decision records](../adr/README.md)
 - [Release state](../release/release-state.json)
 
-## Proposed work
+## Beta 3 locked specification
 
-- [Beta 3 architecture proposal](./beta3-step-by-step-plan.md)
-- [Beta 3 capability migration](./beta3-capability-migration.md)
+- [Beta 3 locked specification (Single Source of Truth)](./beta3-spec.md) — D1-D8 govern the spec drafts, migration table and ADR-0205; implementation checkpoints and release authorization remain separate.
+- [Beta 3 capability migration and single ownership](./beta3-capability-migration.md)
+
+## Frozen / superseded
+
+- [Seams registry](./seams.md) — frozen at Beta 3 Checkpoint 0 (2026-12-27), historical evidence only.
+- [Beta 3 architecture proposal](./beta3-step-by-step-plan.md) — superseded by the locked specification.
 
 A second active statement of the same topic is a defect. A change that alters which document is
 active updates the document front matter and this file in the same commit.

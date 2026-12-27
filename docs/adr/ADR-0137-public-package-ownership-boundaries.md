@@ -1,5 +1,10 @@
 # ADR-0137: Public package ownership boundaries
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：三包拓扑与公开入口以
+> [ADR-0205](./ADR-0205-beta3-three-package-topology.md) 及锁稿
+> [beta3-spec.md](../architecture/beta3-spec.md) 为准（如 Element 拥有
+> `./vite`/`./package`）；未冲突的门面与快照纪律继续有效。
+
 - Status: ACCEPTED (reconciled for `1.0.0-alpha.1`)
 - Depends on: ADR-0110, ADR-0111
 

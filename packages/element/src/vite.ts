@@ -52,6 +52,7 @@ export { normalizeSeparators } from '@openelement/protocol/app-model';
 export { pathToTagName } from './internal/core/path-utils.ts';
 export { transformIslandSource } from './internal/core/island-transform.ts';
 
+/** Serialize a value as pretty-printed JSON with a trailing newline. */
 export function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2) + '\n';
 }

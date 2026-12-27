@@ -1,5 +1,9 @@
 # ADR-0167: Declared Tailwind compilation — package-owned theme sources, application-owned enablement
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：Light DOM 的 Tailwind 改走
+> 官方 `@tailwindcss/vite`，编译器零 PostCSS/候选扫描；DSD 共享样式方案待
+> Checkpoint 2 原型定案。见锁稿 [beta3-spec.md](../architecture/beta3-spec.md)。
+
 - Status: ACCEPTED (implemented in production: `packages/protocol/src/manifest.ts`,
   `packages/router/src/vite/tailwind.ts`, `packages/router/src/vite/internal/ssg/island-scanner.ts`)
 - Decided: 2026-10-13 (owner decision: the corrected declaration-driven option ②)

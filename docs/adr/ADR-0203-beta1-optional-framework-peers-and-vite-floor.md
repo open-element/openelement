@@ -1,5 +1,9 @@
 # ADR-0203: Optional Element/Compiler peers, built-in dev server and the Vite 8.1.7 floor
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：Compiler/Element 可选 peer
+> 部分已被 [ADR-0205](./ADR-0205-beta3-three-package-topology.md) 取代；
+> 内置 dev listener 与 Vite floor 继续有效。
+
 - Status: ACCEPTED
 - Date: 2026-12-22
 

@@ -1,6 +1,7 @@
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { OpenElementError } from '@openelement/protocol/errors';
 
+/** Props for the `<Form>` component, the sole public form API. */
 export interface FormProps {
   method?: 'get' | 'post';
   action?: string;

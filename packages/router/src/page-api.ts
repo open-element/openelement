@@ -10,15 +10,18 @@ export interface RouteRequestContext<Env = Record<string, unknown>> {
   readonly platform?: unknown;
 }
 
+/** Loader context: request data plus locale and mutable response headers. */
 export interface LoaderContext<Env = Record<string, unknown>> extends RouteRequestContext<Env> {
   readonly locale: string;
   readonly responseHeaders: Headers;
 }
 
+/** Action context: loader context plus the submitted form data. */
 export interface ActionContext<Env = Record<string, unknown>> extends LoaderContext<Env> {
   readonly formData: FormData;
 }
 
+/** Data type a loader returns to its page, excluding `Response` short-circuits. */
 export type LoaderData<L> = L extends (...args: never[]) => infer R
   ? Exclude<Awaited<R>, Response>
   : undefined;
@@ -31,12 +34,14 @@ type SingleActionData<A> = A extends (...args: never[]) => infer R
     : never
   : never;
 
+/** Data type an action (or named actions) returns to its page. */
 export type ActionData<A> = A extends (...args: never[]) => unknown
   ? SingleActionData<A>
   : A extends Record<string, (...args: never[]) => unknown>
     ? { [K in keyof A]: SingleActionData<A[K]> }[keyof A]
     : undefined;
 
+/** Props a page component receives: loader data, action data, params, and locale. */
 export interface PageProps<L = unknown, A = unknown> {
   readonly data: LoaderData<L>;
   readonly actionData: ActionData<A> | undefined;

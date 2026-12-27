@@ -559,6 +559,7 @@ export const runtimeStages: Readonly<Record<string, keyof typeof stages>> = {
   PackageComponentErrorCode: 'islands',
   PackageIslandErrorCode: 'islands',
   PageErrorCode: 'routing',
+  RouteAuthoringErrorCode: 'routing',
   PresetErrorCode: 'styles',
   RendererErrorCode: 'server',
   RouteScanErrorCode: 'routing',

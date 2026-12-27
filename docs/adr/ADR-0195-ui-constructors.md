@@ -1,5 +1,9 @@
 # ADR-0195: Register prebuilt UI elements through native registries
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：`@openelement/ui` 自 Beta 3
+> 起停发，本记录仅保留为已发布版本的契约记录。见
+> [ADR-0205](./ADR-0205-beta3-three-package-topology.md)。
+
 - Status: ACCEPTED
 - Date: 2026-12-15
 

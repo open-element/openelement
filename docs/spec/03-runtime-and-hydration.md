@@ -1,27 +1,53 @@
-# Beta 3 草案 · 运行时与水合
+# Beta 3 规范 · 运行时与水合
 
-## 运行时边界
+本页是[锁稿](../architecture/beta3-spec.md)（Single Source of Truth）第六节的
+拆分规范；冲突时以锁稿 D1–D8 为准。
 
-Element 负责信号、生命周期、模板挂载、claim 和节点更新。表单关联与 Context 按实际使用引入。共享运行时的目标上限为 6 KB gzip。账本另报单组件生成代码、整页可达 JS、相同与不同组件的实例规模、HTML 原始和压缩体积及 DOM 节点数。
+## 运行时边界与自主标签（D7）
 
-静态组件输出 HTML。活组件通过自主 Custom Element 标签建立升级边界。标签确定性、注册冲突、多版本与重连行为由原型验证。统一宿主方案保留为比较对象。Shadow Root 可选择 open 或 closed。
+Element 负责信号、生命周期、模板挂载、claim 与节点更新；表单关联、
+WCCG Context、`Form` 增强按需 tree-shake。共享核心运行时目标 4–6 KB
+gzip 上限；账本另报整页可达 JS、HTML raw/gzip 与 DOM 节点数。
+
+静态组件输出 HTML、0 B JS。活组件输出独立自主 Custom Element 标签
+（如 `<oe-counter>`），Light DOM 宿主默认 `display: contents`，直接复用
+浏览器原生 `customElements.define` 升级；彻底放弃 `<oe-c is="...">`
+统一宿主方案（D7），不再保留为比较对象。Shadow Root 可选 open/closed，
+仅经 `defineElement({ shadow: true })` 显式开启（D2 唯一逃生舱）。
 
 ## 调度
 
-调用处选择 `load`、`idle`、`visible`、`client-only` 或 `{ media: string }`。缺少空闲调度 API 时回退到定时器。可见性和媒体查询 API 的缺失处理须明确。资源加载失败应上报并允许重试。验证水合前点击、输入及原生导航，保留必要的早期事件捕获与回放。
+调用处选择 `load`、`idle`、`visible`、`client-only` 或
+`{ media: string }`。缺 `requestIdleCallback` 自动回退 `setTimeout`。
+保留早期点击捕获回放，确保原生表单与链接在 JS 到达前始终可用；
+`<Form>` 是渐进增强唯一公开 API，`data-open-enhance` 仅内部 wire 属性（D5）。
 
-## Claim 与恢复
+## Claim 与生产自愈
 
-生产保留验证目标身份所需的最小锚点和标签检查。开发模式增加完整属性、命名空间及结构诊断。检查失败后清理已创建的订阅和监听器，优先局部恢复。必要时重挂载宿主并尽力保留表单草稿、焦点和选区。关闭的 Shadow Root 通过拥有它的内部引用恢复。
+生产保留最小结构校验（锚点/标签身份），杜绝翻译插件/密码管理器插入节点
+后静默绑错；Dev 完整断言包进 `import.meta.env.DEV` 并在生产 tree-shake。
+检出错位后按序 `scope.dispose()` 清理半成品订阅与嵌套子组件 → 优先局部
+恢复 → 必要时重挂载并尽力保留表单草稿、焦点与选区；`closed` Shadow
+Root 通过内部引用恢复；上报完整 `RuntimeErrorEvent` 遥测
+（code/phase/message/cause/recoverable）。恢复必须避免重复监听与遗留订阅。
 
-恢复必须避免重复监听、遗留订阅和重复子元素。遥测包含 code、phase、message、cause 和 recoverable。测试外部插入节点、属性修改、嵌套列表及恢复失败。
+## 发布组件与环境底线
 
-## 发布组件
+默认分发 TSX 源码包；预编译包用 `abiVersion: 1` + SemVer 范围校验，
+Beta 期显式覆盖 prerelease 范围（如 `>=1.0.0-beta.3 <1.0.0`），同步验证
+生成 helper、HTML marker 与 manifest schema。
 
-默认分发 TSX 源码。预编译组件包使用版本化 manifest、ABI、helper 集和 HTML 标记协议。兼容性同时检查运行时版本范围与 ABI。Beta 范围须显式包含预发布版本，不能直接使用 `^1.0.0` 匹配 `1.0.0-beta.3`。独立消费者验证失败时拒绝加载。
+含 Vite 8 工具链的包声明 `engines.node: ">=22.12.0"`；服务端路由初始化
+前统一执行 `URLPattern` polyfill；`./client` 零 polyfill（原生 Navigation
+API + `hash` 模式，无 History API 回退）；MPA 对 Navigation API 做特性
+检测渐进增强。
 
-Node 支持下限目标为 22.12，受 Vite 8 约束。纯 HTTP 入口按实际依赖单独验证。所有服务端路由表在创建前完成 URLPattern 能力检测与必要的 polyfill 初始化。MPA 增强缺少 Navigation API 时使用原生导航，独立客户端路由支持显式 hash 模式。
+## HTTP 层（D6）
 
-## HTTP 层
-
-服务端 HTTP 组合默认由 Hono 承担：Hono 在 WinterCG 内部、默认开，由 OE 封装一层。作者与生成代码只见 WinterCG 形状——中间件为 `(request, next) => Promise<Response>`，处理器为 `Request`/`Response`；Hono 的 `Context`、中间件类型与应用对象不进入公开 API、不出现在生成代码的作者契约里。`@openelement/router/hono` 适配入口保留给需要与既有 Hono 应用互操作的消费者，属于显式选择，不是默认作者面。
+Beta 3 保留内部 Hono 封装：Hono 在 `wintercg.ts` 内部、默认开，由 OE
+封装一层。对外严格暴露纯 WinterCG 门面——中间件
+`(request, next) => Promise<Response>`、处理器 `Request`/`Response`；
+零 Hono 类型泄漏，不污染用户 `package.json` 依赖，无
+`@openelement/router/hono` 公开子路径。未来 1.0 前可在不破坏公开 API
+的前提下随时内部替换引擎。中间件位置与静态页护栏见
+[01 目录与路由](./01-directory-and-routing.md)（D3/D4）。

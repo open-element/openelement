@@ -93,6 +93,7 @@ function computeHeadExtras(options: FrameworkOptions, assets: HeadAssets): Criti
 export interface DevPageError {
   readonly path: string;
   readonly code: string;
+  readonly message?: string;
   readonly file?: string;
   readonly line?: number;
   readonly column?: number;

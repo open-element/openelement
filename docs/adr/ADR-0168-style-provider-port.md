@@ -1,5 +1,9 @@
 # ADR-0168: The style provider port — one utility engine per application, selected by declaration
 
+> **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：框架自有样式 provider 端口
+> 不再是 Beta 3 目标面，Light DOM 走官方 Vite 插件；DSD 方案待 Checkpoint 2
+> 定案。见锁稿 [beta3-spec.md](../architecture/beta3-spec.md)。
+
 - Status: ACCEPTED (implemented: `packages/router/src/vite/internal/style-plan.ts`,
   `style-provider.ts`, `style-provider-port.ts`, `providers/tailwind.ts`,
   `providers/unocss.ts`, `generated-sheets.ts`)
