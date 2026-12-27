@@ -140,6 +140,10 @@ hub-submission.json
 # Root-local media/agent scratch artifacts (never release inputs)
 /.tmp/
 /.tmp-*
+# Local Node-version verification scratch trees: generated starter copies and
+# a local node shim symlink, never release inputs.
+/node33599-no-pm/
+/node33599-bin/
 # Release workflow (autoflow-release.yml) PR-CI evidence download dir: CI scratch, never a release input
 /.artifacts/
 

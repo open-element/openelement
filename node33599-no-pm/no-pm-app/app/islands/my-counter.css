@@ -1,7 +1,0 @@
-:host {
-  display: inline-block;
-}
-
-:host(:not(:defined)) button {
-  display: none;
-}
