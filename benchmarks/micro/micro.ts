@@ -71,7 +71,7 @@
  * deliberately does not export. It must stay benchmark-local — shipped packages
  * and product code never import from here. The root `bench` script (vitest
  * `--project benchmarks`) exercises it through the deterministic self-checks in
- * micro.test.ts; standalone evidence runs use the import.meta.main entry below.
+ * micro.test.ts; standalone evidence runs use the isMainModule(import.meta) entry below.
  */
 import { execFile as execFileCallback } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -92,6 +92,7 @@ import {
   signal as engineSignal,
   type WritableSignal,
 } from '../../packages/element/src/internal/signal/index.ts';
+import { isMainModule } from '../../tools/lib/is-main-module.ts';
 import {
   FComment,
   FDocument,
@@ -201,10 +202,9 @@ function alignCountingTreeForClaim(node: FNode): void {
  * exactly one DOM write per write.
  */
 const GRANULARITY_SOURCE = `
-import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({ root: 'light' });
+export const openElement = ({ root: 'light' });
 
 function MicroGranularity() {
   const label = signal('ready');
@@ -747,7 +747,7 @@ function attachDocument(doc: FDocument): void {
   (globalThis as { document?: unknown }).document = doc;
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const sha = (await execFile('git', ['rev-parse', 'HEAD'])).stdout.trim();
   const { report } = runMicroSuite({ openElementSha: sha });
   if (process.argv.includes('--write')) {

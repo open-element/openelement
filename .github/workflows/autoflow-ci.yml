@@ -332,7 +332,9 @@ jobs:
   # also carries the TPL-03 fresh-scaffold quality gate (create -> typecheck ->
   # lint -> test -> build -> smoke) as a step inside THIS job, not a new job:
   # the job already pays for the packed scaffold and its install, and the
-  # qualification contract's job IDs and instance counts stay intact.
+  # qualification contract's job IDs and instance counts stay intact. The
+  # Node 22.12 packed-consumer proof (ADR-0205) rides the same job after the
+  # starter smoke, reusing the candidate tarballs the dry-run already wrote.
   pack:
     # pinned: Playwright 1.59.1 has no ubuntu-26.04 support
     needs: [sha-guard]
@@ -361,6 +363,21 @@ jobs:
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke gate
+      - name: Node 22.12 packed-consumer proof (beta 3 three-package closure)
+        # ADR-0205: Node 22.12 is the published consumer floor, so qualification
+        # must exercise the packed tarballs on that floor, not only the pinned
+        # development Node. The publish dry-run above already wrote the three
+        # candidate tarballs; verify-beta3-candidate installs them outside the
+        # monorepo and runs typecheck, Vite build, HTTP and CLI flows, including
+        # the `--node22` runs executed through `npm exec --package=node@22.12.0`.
+        run: |
+          candidate="$(mktemp -d)"
+          trap 'rm -rf "$candidate"' EXIT
+          cp packages/element/openelement-element-1.0.0-beta.3.tgz \
+            packages/router/openelement-router-1.0.0-beta.3.tgz \
+            packages/create/openelement-create-1.0.0-beta.3.tgz \
+            "$candidate/"
+          node tools/release/verify-beta3-candidate.mjs "$candidate" --node22
       - name: Upload starter-smoke browser failure artifacts
         # A3b: the packed-starter Playwright suite (`test`, inside `gate` above)
         # is the other browser surface with a Playwright config. It keeps

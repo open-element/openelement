@@ -5,12 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
 
-// import.meta.main is undefined on the Node 22.12 floor.
-const isMain =
-  typeof import.meta.main === 'boolean'
-    ? import.meta.main
-    : process.argv[1] !== undefined &&
-      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+// import.meta.main is undefined on the Node 22.12 floor. Mirror the
+// tools/lib/is-main-module.ts fallback, including a false result when argv[1]
+// is missing or cannot be resolved.
+function isMainModule(meta) {
+  if (typeof meta.main === 'boolean') return meta.main;
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url));
+  } catch {
+    return false;
+  }
+}
+const isMain = isMainModule(import.meta);
 import { build, transformWithOxc } from 'vite';
 
 const product = join(import.meta.dirname, '..');

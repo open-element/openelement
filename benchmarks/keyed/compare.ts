@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { isMainModule } from '../../tools/lib/is-main-module.ts';
 
 interface Run {
   browserVersion: string;
@@ -126,4 +127,4 @@ async function main() {
   console.log(JSON.stringify(result, null, 2));
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();
