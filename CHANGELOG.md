@@ -41,9 +41,12 @@ Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
 
 ### Breaking removals (Step 4 cleanup)
 
-- Legacy `definePage` and `defineIslandConfig` APIs, the Hono/Lit/Nitro adapter
-  layers (`./hono`, `./lit`, `./lit/hydrate`, `./nitro-mount`), and legacy example
-  surfaces are retired per the Beta 3 capability migration table.
+- Legacy `definePage` and `defineIslandConfig` APIs and legacy example
+  surfaces are retired per the Beta 3 capability migration table. Lit is
+  retained as an optional renderer (`./lit`, `./lit/hydrate`) alongside the
+  Element native renderer, and Hono remains the default composition engine
+  inside the WinterCG runtime, encapsulated behind the WinterCG author
+  contract.
 
 ## 1.0.0-beta.2
 

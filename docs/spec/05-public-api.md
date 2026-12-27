@@ -66,6 +66,13 @@ export type ActionData<A> = A extends (...args: any[]) => any
 
 `openElement(options)` 是唯一框架配置入口。候选选项覆盖 head、i18n、speculation、viewTransition、csrf、ssg、budgets、ledger 和 adapters。安全默认值见[路由草案](./01-directory-and-routing.md)。
 
+## 渲染器
+
+Router 框架模式提供两个并列渲染器，应用按场景选择：
+
+- **Element native 渲染器**（自有）：干重型渲染——编译器推导活静、DSD SSR、零 JS 静态组件。入口为 Element 根入口与 `@openelement/element/vite`，页面组件默认走此渲染器。
+- **Lit 渲染器**（可选）：干轻量渲染，复用 Lit 组件生态。入口保留 `@openelement/router/lit`（SSR）与 `@openelement/router/lit/hydrate`（水合），`lit`、`@lit-labs/ssr`、`@lit-labs/ssr-client` 为可选 peer 依赖，不用 Lit 的应用零新增字节。Lit 不是必须、不是默认开；选用时在页面或组件层显式接入 Lit 适配器，与 Element native 组件可在同一路由共存（同为标准 Custom Elements）。
+
 ## 扩展协议
 
 ```ts

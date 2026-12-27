@@ -18,8 +18,8 @@ summary: Proposed capability disposition and ownership for the Beta 3 candidate.
 | 生成的 shell 与 leaf runtime | Element 保留单一实现，明确生成代码可解析的入口 | 打包后客户端升级 |
 | 文件路由、布局、错误页、loader/action | Router 保留并调整扁平导出，明确匹配和静态路径规则 | Starter、Oros |
 | HTTP 路由与导航 | Router 的 `http`、`client` 承担独立入口，验证不加载浏览器或构建工具 | 独立 HTTP、客户端路由 |
-| Hono、Nitro、Node 宿主适配 | Router 评估退役专用入口，保留仍需的请求与取消语义 | 宿主与部署消费者 |
-| Lit SSR 与水合 | 专用适配入口拟退役，保留原生 Custom Elements 互操作，核对已有 SSR 消费者 | 第三方组件 |
+| Hono（WinterCG 内部） | Router 保留：Hono 默认在 WinterCG 内部、默认开，由 OE 封装一层，对外只暴露 `(request, next) => Promise<Response>` 形状，不暴露 Hono 类型 | 生成的服务端入口、宿主与部署消费者 |
+| Lit SSR 与水合 | Router 保留为可选渲染器：`./lit`、`./lit/hydrate` 与自有 Element native 渲染器并列，Lit 干轻量渲染并复用其生态，Element 干重型渲染（编译器推导、DSD、零 JS）；Lit 不是必须、不是默认开 | 第三方组件、Lit 生态消费者 |
 | CSRF、CSP、响应头和中间件 | Router 统一安全策略，显式定义浏览器凭据和豁免边界 | 表单、API、Oros |
 | 样式构建与 Tailwind 扫描 | Vite 与官方插件处理 CSS，退役框架扫描器前核对资源归属 | DSD、子路径部署 |
 | `@openelement/ui` | 拟停止发布，必要组件迁入设计系统示例 | OpenInput、OpenDialog、OpenButton |

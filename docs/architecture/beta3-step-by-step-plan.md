@@ -15,6 +15,8 @@ summary: Proposed boundaries, evidence and sequence for a smaller public API and
 - 目标发布矩阵为 Element、Router、Create。Compiler 和 Protocol 的源码可留在工作区，交付时必须证明运行和类型依赖闭合。UI 的能力逐项迁移或退役。
 - Element 目标入口为根、`html`、`vite`、`package`、`jsx-runtime` 和 `jsx-dev-runtime`。Router 目标入口为根、`vite`、`client`、`http`、`middleware`。Create 保留 CLI。生成代码需要的入口也纳入发布清单，不能靠未导出的路径访问。
 - Shadow DOM 由组件显式选择。DSD 展示、元素升级和表单关联分别定义行为。
+- Lit 是 router 框架模式下的可选渲染器之一，与自有 Element native 渲染器并列：Lit 干轻量渲染、复用其生态，Element 干重型渲染（编译器推导、DSD、零 JS）。Lit 不是必须、不是默认开，`./lit` 与 `./lit/hydrate` 保留。
+- Hono 默认在 WinterCG 内部、默认开，由 OE 封装一层，不直接暴露给用户；对外接口仍是 WinterCG `(request, next) => Promise<Response>` 形状，不暴露 Hono 类型。
 
 ## 执行顺序
 

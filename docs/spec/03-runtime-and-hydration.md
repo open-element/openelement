@@ -21,3 +21,7 @@ Element 负责信号、生命周期、模板挂载、claim 和节点更新。表
 默认分发 TSX 源码。预编译组件包使用版本化 manifest、ABI、helper 集和 HTML 标记协议。兼容性同时检查运行时版本范围与 ABI。Beta 范围须显式包含预发布版本，不能直接使用 `^1.0.0` 匹配 `1.0.0-beta.3`。独立消费者验证失败时拒绝加载。
 
 Node 支持下限目标为 22.12，受 Vite 8 约束。纯 HTTP 入口按实际依赖单独验证。所有服务端路由表在创建前完成 URLPattern 能力检测与必要的 polyfill 初始化。MPA 增强缺少 Navigation API 时使用原生导航，独立客户端路由支持显式 hash 模式。
+
+## HTTP 层
+
+服务端 HTTP 组合默认由 Hono 承担：Hono 在 WinterCG 内部、默认开，由 OE 封装一层。作者与生成代码只见 WinterCG 形状——中间件为 `(request, next) => Promise<Response>`，处理器为 `Request`/`Response`；Hono 的 `Context`、中间件类型与应用对象不进入公开 API、不出现在生成代码的作者契约里。`@openelement/router/hono` 适配入口保留给需要与既有 Hono 应用互操作的消费者，属于显式选择，不是默认作者面。

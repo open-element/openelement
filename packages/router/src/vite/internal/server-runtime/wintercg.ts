@@ -1,7 +1,10 @@
 /**
  * Internal WinterCG fetch composition for generated server entries.
  *
- * Pure WinterCG `Request` → `Response` pipeline with no HTTP framework dependency:
+ * Hono is the default composition engine inside the WinterCG runtime: it is
+ * on by default and encapsulated behind this facade. Authors and generated
+ * wiring only see the WinterCG `Request` → `Response` contract; no Hono
+ * `Context`, middleware type, or app object crosses this boundary:
  * - `_middleware.ts`, `middleware.use` and the generated CSP middleware speak the
  *   `(request, next) => Promise<Response>` shape natively.
  * - Layers (`.use`, `.all`, the `.route` layer) execute in registration order, and
@@ -17,6 +20,7 @@
  *   nonce), and the response constructors (`html/text/json/redirect/body`).
  */
 
+import { Hono } from 'hono';
 import {
   createHttpRouteMiddleware,
   disposeHeadResponse,
@@ -314,20 +318,15 @@ function decodeSegment(value: string): string {
   }
 }
 
-interface AppLayer {
-  readonly kind: 'middleware' | 'mount' | 'route';
-  readonly pattern: string;
-  readonly middleware?: WinterCgFetchMiddleware;
-  readonly mount?: ApiRouteFunction;
-}
-
 /**
- * Creates the WinterCG app facade one generated entry assembles. A flat layer
- * list in registration order owns composition: `.use` and `.all` entries run in
- * the order they were registered, and `notFound` owns the 404 terminal.
+ * Creates the WinterCG app facade one generated entry assembles. Hono owns
+ * composition inside the facade: `.use` and `.all` entries run in registration
+ * order, and `notFound` owns the 404 terminal.
  */
 export function createWinterCgApp(): WinterCgApp {
-  const layers: AppLayer[] = [];
+  // Hono composes the layers in registration order; each OE layer is adapted
+  // into one Hono middleware that either answers or calls the guarded next.
+  const hono = new Hono();
   const mounts: Array<{ method: 'ALL'; path: string }> = [];
   let routeLayer: WinterCgFetchMiddleware | undefined;
   let routeLayerRegistered = false;
@@ -339,55 +338,61 @@ export function createWinterCgApp(): WinterCgApp {
   const scopeOf = (request: Request): OpenElementRequestScope | undefined =>
     boundScopes.get(request);
 
-  const runTerminal = (request: Request): Promise<Response> => {
-    const scope = scopeOf(request);
-    if (notFoundHandler && scope) return Promise.resolve(notFoundHandler(request, scope));
-    return Promise.resolve(
-      new Response('404 Not Found', {
-        status: 404,
-        headers: { 'Content-Type': TEXT_PLAIN },
-      }),
-    );
-  };
-
-  const dispatchFrom = (startIndex: number, request: Request): Promise<Response> => {
-    for (let i = startIndex; i < layers.length; i++) {
-      const layer = layers[i]!;
-      if (layer.kind === 'route') {
-        if (!routeLayer) continue;
-        const currentLayer = routeLayer;
-        const after = i + 1;
-        return Promise.resolve().then(() => currentLayer(request, guardedNext(after, request)));
-      }
-      if (layer.kind === 'mount') {
-        const params = matchMountPath(layer.pattern, new URL(request.url).pathname);
-        if (params === null) continue;
-        const scope = scopeOf(request);
-        if (!scope) return Promise.resolve(internalError());
-        scopeParams.set(scope, params);
-        return Promise.resolve().then(() => layer.mount!(request, scope));
-      }
-      if (!middlewarePatternMatches(layer.pattern, new URL(request.url).pathname)) continue;
-      const after = i + 1;
-      return Promise.resolve().then(() => layer.middleware!(request, guardedNext(after, request)));
-    }
-    return runTerminal(request);
-  };
-
-  function guardedNext(after: number, request: Request): () => Promise<Response> {
+  function guardedNext(request: Request, next: () => Promise<void>): () => Promise<Response> {
     let called = false;
+    let pending: Promise<Response> | undefined;
     return () => {
-      if (called) {
-        return Promise.reject(new Error('next() called multiple times'));
-      }
+      if (called) return Promise.reject(new Error('next() called multiple times'));
       called = true;
-      return dispatchFrom(after, request);
+      pending = (async () => {
+        await next();
+        const response = downstreamResponse.get(request);
+        if (!response) throw new Error('next() produced no response');
+        return response;
+      })();
+      return pending;
     };
   }
 
-  return {
+  // The response produced downstream of the current dispatch, handed back
+  // through guardedNext so WinterCG middleware sees a real Response.
+  const downstreamResponse = new WeakMap<Request, Response>();
+
+  const adapt =
+    (layer: (request: Request, next: () => Promise<Response>) => Response | Promise<Response>) =>
+    async (c: { req: { raw: Request } }, next: () => Promise<void>): Promise<Response> => {
+      const request = c.req.raw;
+      const response = await layer(request, guardedNext(request, next));
+      downstreamResponse.set(request, response);
+      return response;
+    };
+
+  hono.onError((error) => {
+    throw error;
+  });
+  hono.notFound(async (c) => {
+    const request = c.req.raw;
+    const scope = scopeOf(request);
+    if (notFoundHandler && scope) {
+      const response = await notFoundHandler(request, scope);
+      downstreamResponse.set(request, response);
+      return response;
+    }
+    return new Response('404 Not Found', {
+      status: 404,
+      headers: { 'Content-Type': TEXT_PLAIN },
+    });
+  });
+
+  const app: WinterCgApp = {
     use(pattern, middleware) {
-      layers.push({ kind: 'middleware', pattern, middleware });
+      hono.use(
+        '*',
+        adapt((request, next) => {
+          if (!middlewarePatternMatches(pattern, new URL(request.url).pathname)) return next();
+          return middleware(request, next);
+        }),
+      );
     },
     route(
       layer: WinterCgFetchMiddleware | readonly ServerRouteRecord[],
@@ -395,7 +400,13 @@ export function createWinterCgApp(): WinterCgApp {
     ) {
       if (!routeLayerRegistered) {
         routeLayerRegistered = true;
-        layers.push({ kind: 'route', pattern: '*' });
+        hono.use(
+          '*',
+          adapt((request, next) => {
+            if (!routeLayer) return next();
+            return routeLayer(request, next);
+          }),
+        );
       }
       if (typeof layer === 'function') {
         routeMounts = [];
@@ -411,7 +422,17 @@ export function createWinterCgApp(): WinterCgApp {
     },
     all(path, handler) {
       mounts.push({ method: 'ALL', path });
-      layers.push({ kind: 'mount', pattern: path, mount: handler });
+      hono.use(
+        '*',
+        adapt((request, next) => {
+          const params = matchMountPath(path, new URL(request.url).pathname);
+          if (params === null) return next();
+          const scope = scopeOf(request);
+          if (!scope) return internalError();
+          scopeParams.set(scope, params);
+          return handler(request, scope);
+        }),
+      );
     },
     notFound(handler) {
       notFoundHandler = handler;
@@ -424,10 +445,21 @@ export function createWinterCgApp(): WinterCgApp {
       const scope = createRequestScope(request, env, platform);
       boundScopes.set(request, scope);
       try {
-        const response = await dispatchFrom(0, request);
+        const composed = await hono.fetch(request, env, platform as never);
+        // Prefer the exact Response object the outermost layer returned:
+        // Hono may rebuild it (e.g. opaque Response.error() answers must
+        // keep their identity through the boundary).
+        const response = downstreamResponse.get(request) ?? composed;
         const merged = applyChannelHeaders(response, scope.headers);
         return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
       } catch (error) {
+        // Hono rebuilds HEAD answers and throws on opaque (status 0)
+        // responses; the exact object a layer returned still stands.
+        const recorded = downstreamResponse.get(request);
+        if (recorded) {
+          const merged = applyChannelHeaders(recorded, scope.headers);
+          return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
+        }
         console.error('[openElement] Unhandled request failure for ' + scope.req.path + ':', error);
         const fallback = new Response('Internal Server Error', {
           status: 500,
@@ -438,12 +470,12 @@ export function createWinterCgApp(): WinterCgApp {
       }
     },
     request(input, init, env = {}) {
-      // Relative paths resolve against http://localhost.
       const source = typeof input === 'string' ? new URL(input, 'http://localhost').href : input;
       const request = new Request(source, init);
       return this.fetch(request, env);
     },
   };
+  return app;
 }
 
 /** The contained 500 a missing request scope would indicate (an integration bug). */
