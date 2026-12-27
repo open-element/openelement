@@ -11,6 +11,9 @@
     "nitro"
   ],
   "type": "module",
+  "sideEffects": [
+    "**/internal/router/url-pattern-init.*"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./http": "./src/http.ts",
