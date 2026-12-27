@@ -3,6 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { cp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
+
+// import.meta.main is undefined on the Node 22.12 floor.
+const isMain =
+  typeof import.meta.main === 'boolean'
+    ? import.meta.main
+    : process.argv[1] !== undefined &&
+      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 import { build, transformWithOxc } from 'vite';
 
 const product = join(import.meta.dirname, '..');
@@ -47,4 +55,4 @@ export async function buildOros(root) {
   await writeFile(join(out, 'oros.js'), '/*!\n' + license.source + '\n*/\n' + client.code);
 }
 
-if (import.meta.main) await buildOros(product);
+if (isMain) await buildOros(product);

@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import ts from 'typescript';
 import { SEARCH_OPEN_INTENT_KEY } from '../../www/app/site-ui/open-search-shared.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 /** First machine-specific path marker in generated text, if any. */
 const MACHINE_PATH_MARKERS: Array<[RegExp, string]> = [
@@ -271,7 +272,7 @@ export async function renderThemeInit(root: string): Promise<string> {
   return generated;
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const generated = await renderThemeInit(repoRoot);
   const path = `${repoRoot}/${THEME_INIT_ARTIFACT}`;
   if (process.argv.includes('--check')) {

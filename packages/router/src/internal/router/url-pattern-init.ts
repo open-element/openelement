@@ -27,15 +27,17 @@ const PolyfillCtor = Polyfill as unknown as new (
 ) => PolyfillPattern;
 
 /**
- * urlpattern-polyfill diverges from native URLPattern for pathnames that
- * start with `//`: native `new URLPattern({ pathname: '//products' })`
- * matches `https://host//products`, the polyfill never matches. Route
- * paths are literal pathnames in this framework (a `//double` route is
- * reachable on native runtimes), so the installed constructor repairs
- * that one divergence: a `//`-leading pattern is evaluated as its
- * single-slash form against the single-slash form of the input pathname,
- * and the result's pathname input is restored to the original spelling.
- * Every other pattern delegates untouched.
+ * urlpattern-polyfill diverges from native URLPattern around `//`
+ * pathnames: native `new URLPattern({ pathname: '//products' })` matches
+ * `https://host//products` and `{ pathname: '/' }` does not match
+ * `https://host//a`; the polyfill gets both wrong (it collapses the
+ * input's leading `//`). Route paths are literal pathnames in this
+ * framework (a `//double` route is reachable on native runtimes), so the
+ * installed constructor repairs that divergence: when the input pathname
+ * starts with `//`, pattern and input both gain a sentinel first segment
+ * (`/__oe__` + pathname) before delegating, which preserves match
+ * verdicts and capture groups; the result's pathname input is restored
+ * to the original spelling. Every other input delegates untouched.
  */
 class ServerURLPattern extends PolyfillCtor {
   readonly #init: PatternInit | undefined;
@@ -45,11 +47,11 @@ class ServerURLPattern extends PolyfillCtor {
     this.#init = typeof init === 'object' ? init : undefined;
   }
 
-  #collapsed(
+  #sentinel(
     input: string | URL | undefined,
     baseURL: string | undefined,
   ): { pattern: PolyfillPattern; url: URL } | undefined {
-    if (!this.pathname.startsWith('//') || input === undefined) return undefined;
+    if (!this.pathname.startsWith('/') || input === undefined) return undefined;
     let url: URL;
     try {
       url = input instanceof URL ? new URL(input.href) : new URL(input, baseURL);
@@ -59,23 +61,23 @@ class ServerURLPattern extends PolyfillCtor {
     if (!url.pathname.startsWith('//')) return undefined;
     const pattern = new PolyfillCtor({
       ...this.#init,
-      pathname: this.pathname.slice(1),
+      pathname: `/__oe__${this.pathname}`,
     });
-    url.pathname = url.pathname.slice(1);
+    url.pathname = `/__oe__${url.pathname}`;
     return { pattern, url };
   }
 
   override test(input?: string | URL, baseURL?: string): boolean {
-    const collapsed = this.#collapsed(input, baseURL);
-    return collapsed ? collapsed.pattern.test(collapsed.url) : super.test(input, baseURL);
+    const sentinel = this.#sentinel(input, baseURL);
+    return sentinel ? sentinel.pattern.test(sentinel.url) : super.test(input, baseURL);
   }
 
   override exec(input?: string | URL, baseURL?: string): PatternResult {
-    const collapsed = this.#collapsed(input, baseURL);
-    if (!collapsed) return super.exec(input, baseURL);
-    const result = collapsed.pattern.exec(collapsed.url);
+    const sentinel = this.#sentinel(input, baseURL);
+    if (!sentinel) return super.exec(input, baseURL);
+    const result = sentinel.pattern.exec(sentinel.url);
     if (!result) return null;
-    result.pathname.input = `/${result.pathname.input}`;
+    result.pathname.input = result.pathname.input.slice('/__oe__'.length);
     result.inputs = [input];
     return result;
   }

@@ -20,6 +20,7 @@ import {
   resolveAlias,
 } from '../lib/typescript-ast.ts';
 import { workspacePaths, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 const SNAPSHOT = 'docs/release/public-interface-snapshot.json';
 const TYPE_FLAGS =
@@ -330,4 +331,4 @@ async function main(): Promise<void> {
   );
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

@@ -32,6 +32,7 @@ import type {
 import Ajv from 'ajv';
 import type { ErrorObject } from 'ajv';
 import type { CustomElementField } from 'custom-elements-manifest';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 const UI_PACKAGE_JSON = new URL('../package.json', import.meta.url);
 const UI_MANIFEST = new URL('../src/generated-manifest.json', import.meta.url);
@@ -342,7 +343,7 @@ export function validateCustomElementsManifest(manifest: CustomElementsManifest)
   }
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const manifest = buildCustomElementsManifest();
   validateCustomElementsManifest(manifest);
   const text = formatJson(manifest);

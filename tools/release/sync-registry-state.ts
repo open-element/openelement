@@ -25,6 +25,7 @@ import {
   RELEASES_CATALOG_PATH,
   renderReleasesCatalog,
 } from './generate-releases-catalog.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 export type NpmRunner = (packageName: string) => Promise<string>;
 export type RegistryObservations = Readonly<Record<string, unknown>>;
@@ -439,7 +440,7 @@ async function main(): Promise<void> {
   );
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   try {
     await main();
   } catch (error) {

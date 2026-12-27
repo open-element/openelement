@@ -12,6 +12,7 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import process from 'node:process';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 export const EVIDENCE_WORKFLOW = 'autoflow-ci.yml';
 export const REQUIRED_QUALIFICATION_JOBS = [
@@ -215,7 +216,7 @@ export function readQualificationConfig(env: Record<string, string | undefined> 
   return { repository, candidateSha, token, githubOutput: env.GITHUB_OUTPUT?.trim() || undefined };
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   try {
     const config = readQualificationConfig();
     const evidence = await findQualificationEvidence({

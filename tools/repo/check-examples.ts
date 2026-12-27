@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { emitSummary } from './checker-io.ts';
 import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { npmTarballName } from '../lib/package-graph.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 const EXAMPLES_DIR = 'examples';
 export const EXAMPLES_README = 'examples/README.md';
@@ -272,7 +273,7 @@ export async function checkExamples(root: string): Promise<ExamplesReport> {
   return { rows, violations };
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const report = await checkExamples(fileURLToPath(new URL('../../', import.meta.url)));
   if (report.violations.length > 0) {
     console.error('Examples gate-status check failed:');

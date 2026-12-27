@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { glob, lstat, realpath, rm } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import process from 'node:process';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 /** Generated build/test output with no long-term value. Safe by default. */
 export const DEFAULT_TARGETS: readonly string[] = [
@@ -181,7 +182,7 @@ export async function cleanTargets(
   return removed;
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const { targets, deep } = parseCleanArgs(process.argv.slice(2));
   if (deep) {
     console.log(`clean --deep targets (${targets.length}):`);

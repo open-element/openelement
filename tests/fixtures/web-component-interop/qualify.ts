@@ -46,6 +46,7 @@ import type {
 } from './corpus-schema.ts';
 import { verifyGeneratedSsrHostNegatives } from './generated-host-negatives.ts';
 import { verifySsr } from './ssr-verify.ts';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 const defaultFixtureRoot = new URL('./', import.meta.url);
 
@@ -129,6 +130,6 @@ async function qualify(
   }
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await qualify();
 }

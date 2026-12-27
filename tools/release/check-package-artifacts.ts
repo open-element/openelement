@@ -14,6 +14,7 @@ import {
   tarballPath,
 } from '../lib/package-graph.ts';
 import { assertPackedDryRun, readPackedArchive } from './publish-npm-candidate.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
 const PUBLINT_VERSION = '0.3.21';
@@ -89,4 +90,4 @@ async function main(): Promise<void> {
   );
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

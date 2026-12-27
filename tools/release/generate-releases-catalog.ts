@@ -15,6 +15,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
@@ -152,7 +153,7 @@ async function writeCatalog(root: string, check: boolean): Promise<void> {
   console.log(`releases:catalog: wrote ${RELEASES_CATALOG_PATH} from ${RELEASE_STATE_PATH}`);
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const rootFlag = process.argv.find((token) => token.startsWith('--root='));
   const root =
     rootFlag?.slice('--root='.length) ?? fileURLToPath(new URL('../../', import.meta.url));

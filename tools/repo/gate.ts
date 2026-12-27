@@ -4,6 +4,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { spawnCommand } from '../lib/node-command.ts';
 import { vpExecutable, vpTaskArgv } from './vp-run-form.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 interface GateStepResult {
   name: string;
@@ -211,7 +212,7 @@ export function resolveGateArgv(argv: readonly string[]): string[] | undefined {
   return [...gate[phase]!];
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const args = process.argv.slice(2);
   const steps = resolveGateArgv(args);
   if (!steps?.length) {

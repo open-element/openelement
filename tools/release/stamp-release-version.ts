@@ -13,6 +13,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { assertPublicReleaseVersion, parseLineVersion, prereleaseChannel } from '../lib/version.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
@@ -212,7 +213,7 @@ export async function stampReleaseVersion(
   return { version, maturity, changes, written };
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   try {
     const { version, write, root } = parseStampArgs(process.argv.slice(2));
     const { maturity, changes } = await stampReleaseVersion(root, version, { write });

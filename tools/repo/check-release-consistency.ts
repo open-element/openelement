@@ -26,6 +26,7 @@ import process from 'node:process';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 import { checkerRootArg, emitSummary } from './checker-io.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
@@ -324,7 +325,7 @@ export async function readReleaseConsistencyInput(
   return Object.fromEntries(entries);
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const root = checkerRootArg(process.argv.slice(2));
   const report = checkReleaseConsistency(await readReleaseConsistencyInput(root));
   if (report.violations.length > 0) {

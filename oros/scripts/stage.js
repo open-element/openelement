@@ -4,11 +4,20 @@ import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { writeManual } from '../src/manual.js';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// import.meta.main is undefined on the Node 22.12 floor.
+const isMain =
+  typeof import.meta.main === 'boolean'
+    ? import.meta.main
+    : process.argv[1] !== undefined &&
+      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 
 // One Core run per packaging process. Keep configuration local to this build.
 let input;
 async function sections() {
-  const entries = await metadata([import.meta.main ? 'oros/README.md' : 'packages/*/README.md']);
+  const entries = await metadata([isMain ? 'oros/README.md' : 'packages/*/README.md']);
   return entries.filter((entry) => entry.heading?.data?.text?.startsWith('Offline task — '));
 }
 
@@ -24,7 +33,7 @@ export async function stageManual(root, manifest) {
 }
 
 // Pack from a clean staging directory, without requiring a previous Oros release.
-if (import.meta.main) {
+if (isMain) {
   const source = resolve(import.meta.dirname, '..');
   const root = await mkdtemp(join(tmpdir(), 'oros-pack-'));
   try {

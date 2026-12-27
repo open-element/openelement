@@ -50,6 +50,7 @@ import { verifyAdapter } from './qualify-adapter.ts';
 import { measureDelivery } from './qualify-delivery.ts';
 import { verifyBrowser } from './qualify-browser.ts';
 import { prepareFixtureApp, verifySsrHtml } from './qualify-ssr.ts';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 async function main(): Promise<void> {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'openelement-third-party-wc-'));
@@ -307,6 +308,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await main();
 }

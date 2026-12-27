@@ -31,6 +31,7 @@ import {
   readGeneratedElementFacts,
   type GeneratedElementFacts,
 } from './generated-element-facts.ts';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 const UI_SRC_DIR = new URL('../src/', import.meta.url);
 const UI_PACKAGE_JSON = new URL('../package.json', import.meta.url);
@@ -595,7 +596,7 @@ export function buildManifest(): GeneratedUiManifest {
   });
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const manifest = buildManifest();
   const text = formatJson(manifest);
   const target = OUT_FILE.pathname;

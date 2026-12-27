@@ -21,6 +21,7 @@ import { checkerRootArg, emitSummary } from './checker-io.ts';
 import { execFileSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 /**
  * Seam-row rule engine: one row's guard-cell analysis and the whole-registry markdown check (shape, evidence matrix, owner marker and history layer).
@@ -485,4 +486,4 @@ function main(): void {
   emitSummary(formatSeamsSummary(report));
 }
 
-if (import.meta.main) main();
+if (isMainModule(import.meta)) main();
