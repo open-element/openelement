@@ -302,7 +302,11 @@ async function main(): Promise<void> {
     if (publish && !dryRun) await assertCleanWorktree('Refusing to publish from a dirty worktree');
     cleanStaleTarballs(packages);
     const dependencyMap = deriveAllDependencies(allPackages);
-    await Promise.all(packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})));
+    await Promise.all(
+      packages.map((pkg) =>
+        packPackage(pkg, dependencyMap.get(pkg.name) ?? {}, allPackages, dependencyMap),
+      ),
+    );
   }
 
   let orderedPackages = packages;

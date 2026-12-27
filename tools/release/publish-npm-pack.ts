@@ -29,6 +29,12 @@ import {
 } from './npm-manifest.ts';
 import { validRange } from 'semver';
 import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
+import {
+  embedPrivatePackages,
+  isPrivateInlinePackage,
+  privateInlineExports,
+  rewritePrivateSpecifiers,
+} from '../lib/packed-private-inline.ts';
 /**
  * Fail-closed raw-TypeScript guard: npm consumers must receive emitted
  * JavaScript and declarations only. Every known unimported source (element
@@ -120,6 +126,8 @@ export function readPackageSourceManifest(dir: string): {
 export async function packPackage(
   pkg: PackageInfo,
   dependencies: Record<string, string>,
+  allPackages: readonly PackageInfo[] = [],
+  dependencyMap: ReadonlyMap<string, Record<string, string>> = new Map(),
 ): Promise<string> {
   const out = tarballPath(pkg);
   const sourceManifest = readPackageSourceManifest(pkg.dir);
@@ -143,6 +151,9 @@ export async function packPackage(
     mkdirSync(pkgRoot, { recursive: true });
     const manifest = synthesizedPackedManifest(pkg);
     Object.assign(manifest.exports as object, { [PACKAGED_MANUAL_EXPORT]: PACKAGED_MANUAL_EXPORT });
+    if (pkg.name === '@openelement/element') {
+      Object.assign(manifest.exports as object, privateInlineExports());
+    }
     assembleVpPackageTree({
       pkg,
       sourceDir: pkg.dir,
@@ -153,6 +164,22 @@ export async function packPackage(
       publishInclude: sourceManifest.publish.include,
       publishExclude: sourceManifest.publish.exclude,
     });
+    // Beta 3 closure: inline compiler/protocol into Element and rewrite
+    // private specifiers in Element/Router payloads (ADR-0205).
+    const privatePackages = allPackages.filter((candidate) =>
+      isPrivateInlinePackage(candidate.name),
+    );
+    if (pkg.name === '@openelement/element') {
+      await embedPrivatePackages(
+        pkgRoot,
+        workDir,
+        privatePackages,
+        (privatePkg) => dependencyMap.get(privatePkg.name) ?? {},
+      );
+    }
+    if (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') {
+      rewritePrivateSpecifiers(pkg.name, pkgRoot, privatePackages);
+    }
     await writePackedGeneratedElements(pkg, pkgRoot);
     if (pkg.name === '@openelement/create') {
       await cp(
@@ -208,10 +235,11 @@ export async function packPackage(
       ...dependencies,
       ...(pkgJson.dependencies ?? {}),
     };
-    // Only the Native adapter requires Element and the compiler. Workspace
-    // sources still need both to build that adapter and its declarations.
+    // Only the Native adapter requires Element. Workspace sources still
+    // need it to build that adapter and its declarations; the compiler
+    // inlines into Element (ADR-0205) and is never a Router dependency.
     const optionalWorkspacePeers =
-      pkg.name === '@openelement/router' ? ['@openelement/element', '@openelement/compiler'] : [];
+      pkg.name === '@openelement/router' ? ['@openelement/element'] : [];
     for (const name of optionalWorkspacePeers) {
       const version = pkgJson.dependencies[name];
       if (version) {
@@ -244,6 +272,10 @@ export async function packPackage(
         await stat(join(pkgRoot, subpath));
         continue;
       }
+      // Inlined private trees ship behind export patterns; their
+      // declarations are verified through the relative edges of the
+      // public roots that reach them, not as pattern roots themselves.
+      if (subpath.includes('*')) continue;
       const types = (conditions as { types?: unknown } | null)?.types;
       if (typeof types !== 'string' || !types.startsWith('./')) {
         const defaultTarget = (conditions as { default?: unknown } | null)?.default;

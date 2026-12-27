@@ -74,6 +74,8 @@ compiler, build, and runtime integration.
 | `@openelement/element/server` | HTML constructors called by compiled server function components. |
 | `@openelement/element/internal/compiled/leaf-runtime` | Runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
 | `@openelement/element/internal/compiled/generated-element/shell` | The generated Native Custom Element shell (`createGeneratedElementClass`, `defineGeneratedElement`). Emitted-code import target; not author API — the compiler-private descriptor is the only contract. |
+| `@openelement/element/internal/_protocol/*` | Inlined private protocol modules (Beta 3 three-package line); Router-internal import target, not author API. |
+| `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); Router-internal import target, not author API. |
 
 In a compiled component, call `provideContext(token, () => value)` from the
 `lifecycle` entry and read the nearest provider through the signal returned by
