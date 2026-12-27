@@ -38,7 +38,7 @@ import { dirname, join } from 'node:path';
 import { statSync } from 'node:fs';
 import { afterAll, expect, test, vi, type MockInstance } from 'vitest';
 import type { RouteEntry } from '@openelement/protocol/framework';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { createClassCandidateRegistry } from '@openelement/compiler';
 import { DIAGNOSTIC_REPORT_FORMAT, type DiagnosticReport } from '@openelement/protocol/diagnostics';
 import {
@@ -192,10 +192,9 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
     root,
     'app/routes/index.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import '@acme/transport/widget';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'index-page', root: 'shadow' });",
       '',
       'export default function IndexPage() {',
       '  return <main>matrix</main>;',
@@ -218,9 +217,8 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
     root,
     `${packageDir}/src/widget.tsx`,
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'transport-widget', root: 'shadow' });",
+      "export const openElement = ({ tag: 'transport-widget', root: 'shadow' });",
       '',
       'export function TransportWidget() {',
       '  return <span>t</span>;',
@@ -308,10 +306,9 @@ async function deriveInputRoot(manifest: object): Promise<string> {
     root,
     'app/routes/index.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import '@acme/ui/widget';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'index-page', root: 'shadow' });",
       '',
       'export default function IndexPage() {',
       '  return <main><acme-widget>x</acme-widget></main>;',
@@ -333,9 +330,8 @@ async function deriveInputRoot(manifest: object): Promise<string> {
     root,
     ['node_modules', '@acme', 'ui', 'src', 'widget.tsx'].join('/'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'acme-widget', root: 'shadow' });",
+      "export const openElement = ({ tag: 'acme-widget', root: 'shadow' });",
       '',
       'export function AcmeWidget() {',
       '  return <span>acme</span>;',
@@ -679,9 +675,8 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
     appDir,
     'app/components/matrix-page.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'matrix-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'matrix-page', root: 'shadow' });",
       '',
       'export default function MatrixPage() {',
       '  return <main>matrix</main>;',

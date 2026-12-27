@@ -151,7 +151,7 @@ test('package-island identity resolution anchors at the project root, not proces
   await mkdir(join(root, 'components'), { recursive: true });
   await writeFile(
     moduleFile,
-    `export const openElement = defineIslandConfig({ tag: 'fixture-card', root: 'shadow' });\n` +
+    `export const openElement = ({ tag: 'fixture-card', root: 'shadow' });\n` +
       `export function FixtureCard() { return <div>fixture</div>; }\n` +
       `export default FixtureCard;\n`,
   );

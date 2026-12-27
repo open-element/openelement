@@ -33,9 +33,8 @@ function generatedIslandSource(
     .join('');
   return [
     '/** @jsxImportSource @openelement/element */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  hydrate: 'load',",
     `  ssr: ${options.ssr === true ? 'true' : 'false'},`,
     `  root: '${options.root ?? 'light'}',`,
@@ -87,9 +86,8 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'gen-style-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'gen-style-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',
@@ -105,9 +103,8 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-live-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'gen-style-live-page',",
       "  root: 'shadow',",
       '});',

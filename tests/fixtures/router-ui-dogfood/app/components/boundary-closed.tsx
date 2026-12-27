@@ -8,9 +8,8 @@
  * family the authoring face can now spell: the shell has always resolved
  * `shadow-closed`, and the class lane was the only way to reach it until now.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'dogfood-closed', root: 'closed' });
+export const openElement = ({ tag: 'dogfood-closed', root: 'closed' });
 
 export default function DogfoodClosed() {
   return <p id="closed-content">closed root boundary content</p>;

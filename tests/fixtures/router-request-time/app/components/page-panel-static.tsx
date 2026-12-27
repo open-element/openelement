@@ -8,10 +8,9 @@
  * the spec asserts the nested panel sits inside THIS page host's DSD template,
  * and a light root would serialise it into the document instead.
  */
-import { defineIslandConfig } from '@openelement/router';
 import '../islands/probe-panel.tsx';
 
-export const openElement = defineIslandConfig({ tag: 'panel-static-page', root: 'shadow' });
+export const openElement = ({ tag: 'panel-static-page', root: 'shadow' });
 
 export default function PanelStaticPage() {
   return (

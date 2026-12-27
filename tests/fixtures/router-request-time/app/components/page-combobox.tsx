@@ -18,9 +18,8 @@
  * its `shadow` root because every spec in the file reaches the combobox hosts
  * through `combobox-page.shadowRoot`.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'combobox-page',
   root: 'shadow',
   properties: {

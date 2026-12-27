@@ -4,9 +4,10 @@
  * The project goal is one URLPattern-based routing core that both the browser
  * and the server can load, and `URLPatternRouter` is the only published
  * spelling of it. This suite is the contract for that core, and it is written
- * in consumer form: everything is read through the PUBLIC `./router` entry
- * (`packages/router/src/router.ts`, the `"./router"` export in package.json),
- * never through an internal module path.
+ * in consumer form: everything is read through the shared pure core entry
+ * (`packages/router/src/router.ts`, reached by the public `./http` and
+ * `./client` entries), never through a deeper internal module path. The old
+ * `./router` export alias was removed.
  *
  * Three things are pinned:
  *
@@ -164,7 +165,7 @@ async function readModule(file: URL): Promise<string | null> {
   }
 }
 
-/** Every module the public entry reaches through relative (in-package) imports. */
+/** Every module the shared pure entry reaches through relative (in-package) imports. */
 async function entryClosure(entryFile: URL): Promise<Map<string, string>> {
   const modules = new Map<string, string>();
   const queue: URL[] = [entryFile];
@@ -200,18 +201,18 @@ const ORIGIN = 'https://shop.example';
 
 // ═══ 1. Existence + shape ═════════════════════════════════════════════════
 
-test('the public ./router entry no longer exports RouteTable', () => {
+test('the shared pure router entry no longer exports RouteTable', () => {
   expect(
     Object.hasOwn(publicRouterEntry, 'RouteTable'),
-    'RouteTable must be removed from the public ./router entry',
+    'RouteTable must be removed from the shared pure router entry',
   ).toBe(false);
   expect(Reflect.get(publicRouterEntry, 'RouteTable')).toBeUndefined();
 });
 
-test('URLPatternRouter is exported from the public ./router entry as a constructor', () => {
+test('URLPatternRouter is exported from the shared pure router entry as a constructor', () => {
   expect(
     typeof publicRouterEntry.URLPatternRouter,
-    'URLPatternRouter must be exported from the public ./router entry',
+    'URLPatternRouter must be exported from the shared pure router entry',
   ).toBe('function');
 });
 
@@ -365,7 +366,7 @@ test('an injected case-insensitive Pattern preserves registration order for lite
 
 // ═══ 2. Purity — browser-shareable module source ══════════════════════════
 
-test('the public ./router entry closure imports no node:, hono, @hono/* or Node-only module', async () => {
+test('the shared pure router entry closure imports no node:, hono, @hono/* or Node-only module', async () => {
   const modules = await entryClosure(ENTRY);
   expect(modules.size, 'closure of packages/router/src/router.ts').toBeGreaterThan(0);
 
@@ -378,14 +379,14 @@ test('the public ./router entry closure imports no node:, hono, @hono/* or Node-
   expect(offenders).toEqual([]);
 });
 
-test('the pure routing core URLPatternRouter is declared inside the public entry closure', async () => {
+test('the pure routing core URLPatternRouter is declared inside the shared entry closure', async () => {
   const modules = await entryClosure(ENTRY);
   const declarers = [...modules.entries()]
     .filter(([, source]) => declaresExport(source, 'URLPatternRouter'))
     .map(([href]) => relativeLabel(href));
   expect(
     declarers.length,
-    `no module reachable from the public ./router entry exports URLPatternRouter (scanned: ${[
+    `no module reachable from the shared pure router entry exports URLPatternRouter (scanned: ${[
       ...modules.keys(),
     ]
       .map(relativeLabel)
@@ -403,16 +404,16 @@ test('the pure routing core URLPatternRouter is declared inside the public entry
   expect(offenders).toEqual([]);
 });
 
-test('the public entry closure still exports the parseInputUrl / resolveRouteMethod helpers', async () => {
+test('the shared pure entry closure still exports the parseInputUrl / resolveRouteMethod helpers', async () => {
   const modules = await entryClosure(ENTRY);
   const sources = [...modules.values()];
   expect(
     sources.some((source) => declaresExport(source, 'parseInputUrl')),
-    'parseInputUrl is exported by a module the public ./router entry reaches',
+    'parseInputUrl is exported by a module the shared pure router entry reaches',
   ).toEqual(true);
   expect(
     sources.some((source) => declaresExport(source, 'resolveRouteMethod')),
-    'resolveRouteMethod is exported by a module the public ./router entry reaches',
+    'resolveRouteMethod is exported by a module the shared pure router entry reaches',
   ).toEqual(true);
 });
 

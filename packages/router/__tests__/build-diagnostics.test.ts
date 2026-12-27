@@ -45,8 +45,7 @@ function compiledFailingModule(): CompiledElementError {
   // OEC9042 — and the assertions below still pin the envelope seam rather than
   // any class-grammar diagnostic that no longer exists.
   const source = [
-    "import { defineIslandConfig } from '@openelement/router';",
-    "export const openElement = defineIslandConfig({ hydrate: 'idle', tag: 'oe-probe' });",
+    "export const openElement = ({ hydrate: 'idle', tag: 'oe-probe' });",
     'function Probe() {',
     '  const rest = {};',
     '  return <div {...(rest)}>probe</div>;',

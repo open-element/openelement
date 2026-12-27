@@ -50,11 +50,11 @@ const HOME_CSS = `:host { display: block; }
 // declared by the sidecar on the ROUTE module — the page owns no host element,
 // so the sheet is delivered unscoped to the head. The nested shadow card and the
 // counter island provide the component-sheet half this suite measures.
-const INDEX_ROUTE = `import { defineIslandConfig, definePage } from '@openelement/router';
+const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 import '../islands/oe-dev-card.tsx';
 import '../islands/dev-counter.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'index-page',
   root: 'light',
   styles: ['./page-home.css'],
@@ -77,9 +77,8 @@ export default definePage(HomePage, { head: { title: 'dev tailwind fixture' } })
 // The class's `@property({ reflect: false }) label = 'counter'` becomes a
 // non-reflecting `properties` row plus the typed props parameter that applies
 // the default, so the emitted bytes keep the same initial label.
-const DEV_COUNTER_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const DEV_COUNTER_TSX = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,
@@ -94,9 +93,8 @@ export default function DevCounter(props: { label: string }) {
 `;
 
 /** A shadow component whose ONLY styling is Tailwind utilities in TSX (S5-A). */
-const DEV_CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const DEV_CARD_TSX = `
+export const openElement = ({
   root: 'shadow',
   properties: {
     label: { default: '' },
@@ -791,9 +789,8 @@ test('cold dev start links the document sheet before any warm-up request (D2)', 
   writeFixtureAt(coldStartFixture, 'p-8');
   writeFileSync(
     join(coldStartFixture, 'app/layout.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+    `
+export const openElement = ({
   tag: 'app-layout',
   root: 'shadow',
 });

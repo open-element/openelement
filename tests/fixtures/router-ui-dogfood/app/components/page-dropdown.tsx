@@ -8,9 +8,8 @@
  * not by directory (P-4).
  */
 import '@openelement/ui/open-dropdown';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'dropdown-page', root: 'shadow' });
+export const openElement = ({ tag: 'dropdown-page', root: 'shadow' });
 
 export default function DropdownPage() {
   return (

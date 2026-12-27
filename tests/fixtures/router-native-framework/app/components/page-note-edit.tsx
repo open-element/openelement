@@ -5,7 +5,7 @@
  * on /notes/new.
  *
  * GENERATED lane (F16: class → function). The class + decorators are gone; the
- * `defineIslandConfig` sidecar keeps the tag, `root: 'shadow'` (the class's
+ * `openElement` sidecar keeps the tag, `root: 'shadow'` (the class's
  * `shadow-open`) and the three property-only members (`attribute: false`).
  *
  * BREAKING (F16, recorded not softened): the class lane pre-filled the textarea
@@ -30,9 +30,8 @@
  * `bodyText`); the class lane's `title` / `body` keys are silently ignored by the
  * projection and were renamed when the route was admitted.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'notes-id-edit',
   root: 'shadow',
   properties: {

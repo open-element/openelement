@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createInstallCommand } from '@openelement/create/install-command';
+import { createInstallCommand } from '../../packages/create/src/install-command.ts';
 import { loadCollections } from '../lib/content.ts';
 import { fileURLToPath } from 'node:url';
 import { ARTICLE_COLLECTION_ROUTES } from '../lib/article-collection-routes.ts';

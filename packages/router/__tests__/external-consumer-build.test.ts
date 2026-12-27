@@ -205,7 +205,6 @@ export { readProofLabel as proofText } from './proof-copy.ts';
     join(appDir, 'app', 'islands', 'oe-proof-counter.tsx'),
     [
       '/** Local island of the external-consumer proof fixture. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       "import { onConnect, signal } from '@openelement/element';",
       "import { conditionTarget } from '@acme/conditions';",
       "import { flavor } from '@acme/conditions/flavor';",
@@ -214,7 +213,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
       "import { proofText } from '../shared/proof-copy-barrel.ts';",
       "import type { ProofLabel } from '../shared/proof-copy-barrel.ts';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'oe-proof-counter',",
       "  root: 'shadow',",
       "  hydrate: 'idle',",
@@ -326,9 +325,8 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   );
   await write(
     join(appDir, 'app/components/jsx-aside.jsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'oe-jsx-aside', root: 'shadow', ssr: true });
+    `
+export const openElement = ({ tag: 'oe-jsx-aside', root: 'shadow', ssr: true });
 export default function Aside() {
   return <aside>Discovered JSX component</aside>;
 }
@@ -337,11 +335,10 @@ export default function Aside() {
   await write(
     join(appDir, 'app/islands/oe-jsx-list.jsx'),
     `import { computed, onConnect, signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 import { itemLabels, labelFor } from '../shared/proof-authoring-barrel.js';
 import { startProofWorker } from '../shared/proof-worker-client.js';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow',
   hydrate: 'load',
   ssr: true,

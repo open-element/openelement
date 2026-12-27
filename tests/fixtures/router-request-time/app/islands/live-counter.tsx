@@ -7,9 +7,8 @@
  * what makes the morph client's light-DOM comparison see it as intact.
  */
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

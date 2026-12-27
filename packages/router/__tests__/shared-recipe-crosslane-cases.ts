@@ -49,11 +49,10 @@ export function ProbeShared({ label }: { label: string }) {
 `;
 
 const ISLAND = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { onDispose } from '@openelement/element';
 import { ProbeShared } from '../components/probe-shared.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${ISLAND_TAG}',
   root: 'light',
   hydrate: 'load',
@@ -123,9 +122,9 @@ export function TypedRecipeChild(props: ChildProps) { return <span {...props}>ch
   }
   await write(
     join(recipeApp, 'app/islands/probe-recipe.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
+    `
 import { TypedRecipeChild } from '../components/crosslane-typed/child.tsx';
-export const openElement = defineIslandConfig({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
+export const openElement = ({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
 export default function Panel() {
   return <section><TypedRecipeChild title="recipe-title" /></section>;
 }

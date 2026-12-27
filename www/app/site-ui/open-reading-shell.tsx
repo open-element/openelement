@@ -1,7 +1,6 @@
 /** Private WWW long-form reading shell. */
 
 import { computed } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 import { formatFreshnessDate, readingChromeStrings } from './chrome-strings.ts';
 
 type ReadingTag = { key: string; label: string };
@@ -50,7 +49,7 @@ export interface ReadingNavigation {
   next?: { href: string; label: string };
 }
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-reading-shell',
   properties: {
     rail: { reflect: true, default: false },
@@ -64,7 +63,7 @@ export const openElement = defineIslandConfig({
     nextLabel: { default: '' },
     locale: { default: 'en' },
   },
-});
+};
 
 function OpenReadingShell(props: {
   rail: boolean;

@@ -1,7 +1,5 @@
 /** A private WWW frame for inspectable product evidence, never a UI export. */
 
-import { defineIslandConfig } from '@openelement/router';
-
 /**
  * Authored identity for a page-local component.
  *
@@ -18,10 +16,10 @@ import { defineIslandConfig } from '@openelement/router';
  * `data-oe-light`. Declaring `shadow` would be a behaviour change dressed as a
  * migration.
  */
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   tag: 'open-artifact-panel',
-});
+};
 
 /**
  * The component has no property rows: every caller supplies content through the

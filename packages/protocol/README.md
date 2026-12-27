@@ -19,7 +19,6 @@ into the others' graphs.
 | `@openelement/protocol/forbidden-sinks`| Canonical sink names and attribute safety checks shared by the compiler and runtime.                       |
 | `@openelement/protocol/framework`      | Framework, build, layout, routing, and plugin metadata contracts.                                                                          |
 | `@openelement/protocol/island`         | Island contracts (`IslandOptions`, hydration options).                                                                                       |
-| `@openelement/protocol/island-admission` | The single definition of the router's island admission descriptor.                                                                         |
 | `@openelement/protocol/manifest`       | CEM manifest and compatibility contract types.                                                                                               |
 | `@openelement/protocol/module-descriptors` | Binding-identity module descriptors shared by the compiler's semantic core and its hosts (#1557 package split).                           |
 | `@openelement/protocol/module-vocabulary` | The router's module-scan vocabulary injected into the element semantic core.                                                               |

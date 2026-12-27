@@ -19,15 +19,14 @@
  * consumers read (`default` app, `openElementHandler`,
  * `openElementRuntimeAdapter`, `__setRequestTimeClientScript`).
  *
- * Imports stay on the kernel-free leaves: element/logger,
- * element/build-utils, element/authoring and the zero-dependency
- * protocol/stream-frame-policy contracts — the same leaves the generated
- * entries already carried — so the LIT entry's module graph never reaches the
- * Native runtime kernel (#1339). Hono is a regular dependency and the
- * generated runtime's composition engine (wintercg.ts).
+ * Imports stay on the kernel-free leaves: element/build-utils and the
+ * zero-dependency protocol contracts (stream-frame-policy, policy) so the LIT
+ * entry's module graph never reaches the Native runtime kernel (#1339). Hono
+ * is a regular dependency and the generated runtime's composition engine
+ * (wintercg.ts).
  */
 
-import { MAX_ACTION_BODY_BYTES } from '@openelement/element/authoring';
+import { MAX_ACTION_BODY_BYTES } from '@openelement/protocol/policy';
 import { createRuntimeAdapter } from '@openelement/element/build-utils';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import type { LayoutPlan } from '@openelement/protocol/ssg';

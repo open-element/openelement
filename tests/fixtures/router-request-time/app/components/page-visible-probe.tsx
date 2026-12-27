@@ -12,9 +12,8 @@
  * sheet would put the island in view at load and turn the #606 row green for the
  * wrong reason.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'visible-page',
   root: 'shadow',
   styles: ['./page-visible-probe.css'],

@@ -1,8 +1,9 @@
 /**
  * ONE reader for "is this module a component, and what did it declare?".
  *
- * WHY THIS MODULE EXISTS. The sidecar (`export const openElement =
- * defineIslandConfig({...})`) is the authored identity of a generated component.
+ * WHY THIS MODULE EXISTS. The sidecar (`export const openElement = { ... }`,
+ * with the legacy `defineIslandConfig({...})` call still readable) is the
+ * authored identity of a generated component.
  * Before this module, four build passes each called the parser themselves and
  * each interpreted the result differently:
  *
@@ -73,16 +74,12 @@ export type ComponentDeclarationReading =
 
 /**
  * A cheap, SOUND prefilter: almost every module has no sidecar, and the parser
- * builds a full `SourceFile` per call.
- *
- * It is only sound while `readIslandConfig` requires the callee to be spelled
- * literally `defineIslandConfig` (it does, and it does not follow import
- * aliases). If that parser ever learns aliases this predicate must move onto the
- * same rule, or an aliased sidecar is skipped here while the transform admits it
- * and the module silently loses its identity.
+ * builds a full `SourceFile` per call. The canonical sidecar is an
+ * `openElement` export; the legacy call still spells `defineIslandConfig`, so
+ * both literal tokens keep the prefilter sound.
  */
 export function mayDeclareComponent(source: string): boolean {
-  return source.includes('defineIslandConfig');
+  return source.includes('openElement') || source.includes('defineIslandConfig');
 }
 
 /**

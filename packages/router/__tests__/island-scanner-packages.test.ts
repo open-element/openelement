@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { PackageIslandErrorCode } from '../src/internal/error-codes.ts';
 import {
   loadPackageManifest,

@@ -1,12 +1,11 @@
 /** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
 // ssr: false is the HEAD boundary of the generated-island lane, not a
 // semantic choice: entry-level DSD SSR for generated islands (the `__ssrHost`
 // call target) has no production caller yet and is M11 wiring. The fixture
 // therefore qualifies the generated host as client-only and records the
 // plain-tag SSR form instead of claiming a DSD root it cannot produce.
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   root: 'shadow',

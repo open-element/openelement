@@ -10,9 +10,9 @@
     "starter"
   ],
   "type": "module",
-  "exports": {
-    ".": "./src/cli.ts",
-    "./install-command": "./src/install-command.ts"
+  "bin": {
+    "openelement-create": "./src/cli.ts",
+    "create-openelement": "./src/cli.ts"
   },
   "files": [
     "src/cli.ts",

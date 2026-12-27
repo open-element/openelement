@@ -25,9 +25,8 @@
  * crosses the SSR→claim seam through the `data-oe-prop-seed` JSON channel
  * (ADR-0182 D-18c / ADR-0181 A5).
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'items-page',
   root: 'shadow',
   properties: {

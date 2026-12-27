@@ -57,11 +57,10 @@ export default definePage(HomePage);
 
 /** A generated-element island that composes the package's precompiled component. */
 function islandSource(label: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-import { Leaf } from '${PACKAGE}/leaf';
+  return `import { Leaf } from '${PACKAGE}/leaf';
 import '${PACKAGE}/widget';
 
-export const openElement = defineIslandConfig({ tag: 'root-page', root: 'shadow' });
+export const openElement = ({ tag: 'root-page', root: 'shadow' });
 
 export default function Root() {
   return <div class="root" data-label="${label}"><Leaf label="hello" /></div>;
@@ -182,7 +181,7 @@ async function createFixture(): Promise<Fixture> {
   );
   await writeFile(
     join(packageDir, 'widget.tsx'),
-    `export const openElement = defineIslandConfig({ root: 'shadow' });
+    `export const openElement = ({ root: 'shadow' });
 
 export default function ProbeWidget() {
   return <span class="probe">probe</span>;

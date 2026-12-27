@@ -59,9 +59,8 @@ export default definePage({
 `;
 
 const ISLAND = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { Card } from '../components/card.tsx';
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 export default function Root() {
   return <div class="probe"><Card label="x" /></div>;
 }

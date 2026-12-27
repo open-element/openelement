@@ -2,9 +2,8 @@
  * /fail-unserializable page element — static markup; the fail()-payload
  * protocol cases live in the route module's action (#1146 area 4).
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'fail-unserializable', root: 'shadow' });
+export const openElement = ({ tag: 'fail-unserializable', root: 'shadow' });
 
 export default function FailUnserializablePage() {
   return (

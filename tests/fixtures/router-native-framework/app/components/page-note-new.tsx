@@ -12,9 +12,8 @@
  * the compiler-emitted DSD host producer — that is why the property channel had to
  * render as an attribute in SSR before this file could move.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'notes-new',
   root: 'shadow',
   properties: {

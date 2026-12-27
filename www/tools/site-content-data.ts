@@ -16,8 +16,8 @@ const homeCounterSource = await readFile(join(siteRoot, 'app/islands/open-counte
  * The homepage sample is a marked excerpt of the real island, not a second
  * copy of the source: the island stays the one owner of the demo, and the
  * page's "this file defines the button above" claim remains true. The
- * excerpt carries the self-contained Element + Router island (imports,
- * defineIslandConfig, signal/computed/ref, reset() focus handoff, aria-live)
+ * excerpt carries the self-contained Element island (imports, openElement
+ * sidecar, signal/computed/ref, reset() focus handoff, aria-live)
  * and is capped at 38 lines so the excerpt stays a readable sample. The hero
  * panel itself shows 12 lines on desktop (www/assets/site-chrome.css) and the
  * "View source" disclosure lifts the cap, so the cap is a source-hygiene bound,

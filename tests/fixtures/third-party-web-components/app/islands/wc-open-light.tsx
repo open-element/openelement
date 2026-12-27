@@ -15,9 +15,8 @@
  * light root here would put the marker in the Shoelace/Material/Ionic light DOM
  * — the same place the host was appended — and that probe reads the wrong node.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

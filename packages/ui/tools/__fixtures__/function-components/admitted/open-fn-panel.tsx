@@ -6,9 +6,8 @@
  * No JSDoc summary: the projection must report an absent description rather
  * than invent one.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'shadow',
   delegatesFocus: true,
   properties: {
@@ -16,7 +15,7 @@ export const openElement = defineIslandConfig({
     count: { default: 0 },
     padding: { attribute: false },
   },
-});
+};
 
 function FnPanel(props: { label: string; count: number; padding: number }) {
   return (

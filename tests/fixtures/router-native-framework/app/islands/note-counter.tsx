@@ -14,9 +14,8 @@
  * and let a morph replace the node, resetting the count.
  */
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

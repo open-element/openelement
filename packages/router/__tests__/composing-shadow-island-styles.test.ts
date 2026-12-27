@@ -64,10 +64,9 @@ export default {
 }
 `,
     'app/islands/profile-card.css': `.card-shell { color: rgb(12, 34, 56); }\n`,
-    'app/islands/profile-card.tsx': `import { defineIslandConfig } from '@openelement/router';
-import { ChildBadge } from '../components/child-badge.tsx';
+    'app/islands/profile-card.tsx': `import { ChildBadge } from '../components/child-badge.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow',
   ssr: true,
   dsd: true,
@@ -126,9 +125,8 @@ export default {
 };
 `,
     'app/islands/broken-card.css': `.card-shell { color: red; }\n`,
-    'app/islands/broken-card.tsx': `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+    'app/islands/broken-card.tsx': `
+export const openElement = ({
   root: 'shadow',
   ssr: true,
   dsd: true,

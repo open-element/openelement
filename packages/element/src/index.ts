@@ -128,7 +128,6 @@ export {
   resolveIslandPropertyAttribute,
 } from '@openelement/protocol/island';
 export type { IslandTransformOptions } from '@openelement/protocol/island';
-export { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 export { GENERATED_PROP_SEED } from '@openelement/protocol/part-program';
 export {
   ENTRY_REGISTRATION_OWNERS,

@@ -17,8 +17,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./http": "./src/http.ts",
-    "./router": "./src/router.ts",
-    "./router/client": "./src/router-client.ts",
     "./document": "./src/document.ts",
     "./lit": "./src/lit.ts",
     "./lit/hydrate": "./src/lit-hydrate.ts",

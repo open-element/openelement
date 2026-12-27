@@ -2,10 +2,11 @@
  * The island sidecar read: root, focus, styles, form and property facts.
  *
  * Split from `generated-element/site.ts` (Alpha18 L1). The sidecar is the
- * authored `defineIslandConfig({...})` literal; this module owns the one walk
- * over it, the structural facts it produces and the fail-closed diagnostics for
- * a shape it does not model. The per-property default graph it validates lives
- * in `island-property-table.ts`.
+ * authored `openElement = { ... }` sidecar object (the legacy
+ * `defineIslandConfig({...})` call is still readable); this module owns the one
+ * walk over it, the structural facts it produces and the fail-closed
+ * diagnostics for a shape it does not model. The per-property default graph it
+ * validates lives in `island-property-table.ts`.
  */
 
 import ts from 'typescript';

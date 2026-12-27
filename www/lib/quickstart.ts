@@ -1,4 +1,6 @@
-import { createInstallCommand } from '@openelement/create/install-command';
+// Repository-private source shared with the Create CLI; the published Create
+// package is bin-only and exposes no library entry point.
+import { createInstallCommand } from '../../packages/create/src/install-command.ts';
 import { readFileSync } from 'node:fs';
 
 /** The authored display of the quickstart sequence. */

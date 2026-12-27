@@ -174,9 +174,8 @@ async function writeComponentPackage(
   await write(
     join(packageDir, 'src', 'widget.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      `export const openElement = defineIslandConfig({ root: 'shadow' });`,
+      `export const openElement = ({ root: 'shadow' });`,
       '',
       `export default function ProbeWidget() {`,
       `  return <span>probe</span>;`,
@@ -261,10 +260,9 @@ async function writeProbeApp(
   await write(
     join(appDir, 'app', 'components', 'import-probe-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       ...page.imports,
       '',
-      "export const openElement = defineIslandConfig({ tag: 'import-probe-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'import-probe-page', root: 'shadow' });",
       '',
       'export default function ImportProbePage() {',
       page.body,

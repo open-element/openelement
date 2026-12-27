@@ -1,13 +1,12 @@
-import { defineIslandConfig } from '@openelement/router';
 import { createQuote } from '../quote.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'shadow',
   hydrate: 'load',
   ssr: true,
   dsd: true,
   properties: { price: { default: 0 } },
-});
+};
 export default function QuoteEditor(props: { price: number }) {
   const model = createQuote(props.price);
   return (

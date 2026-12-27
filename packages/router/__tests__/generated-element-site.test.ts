@@ -31,9 +31,7 @@ import { createGeneratedElementSiteResolver } from '../src/vite/generated-elemen
 import { createCompilerHooks } from '../src/vite/plugin-hmr.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/element/authoring';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'only' });\n";
+const SIDECAR = "export const openElement = { hydrate: 'only' };\n";
 
 const PROFILE = `${SIDECAR}
 function DevCard() {
@@ -50,9 +48,7 @@ export default DevCard;
 `;
 
 /** The same island with the M09-2a authored shadow root in its sidecar. */
-const SHADOW_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/element/authoring';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'only', root: 'shadow' });\n";
+const SHADOW_SIDECAR = "export const openElement = { hydrate: 'only', root: 'shadow' };\n";
 
 const SHADOW_PROFILE = `${SHADOW_SIDECAR}
 function DevCard() {
@@ -295,8 +291,7 @@ describe('alpha16 tag-source slice: a page-local component in the dev host', () 
     // declared-tag source the dev transform declined it and emitted nothing.
     const tag = 'open-artifact-panel';
     const source =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      `export const openElement = defineIslandConfig({ tag: '${tag}' });\n` +
+      `export const openElement = { tag: '${tag}' };\n` +
       'function ArtifactPanel() {\n' +
       '  return <section><slot></slot></section>;\n' +
       '}\n' +

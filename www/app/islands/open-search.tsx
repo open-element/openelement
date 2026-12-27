@@ -1,7 +1,6 @@
 /** Compiler-owned search view; browser behavior lives in open-search-controller.ts. */
 
 import { onConnect, onDispose } from '@openelement/element/lifecycle';
-import { defineIslandConfig } from '@openelement/router';
 import {
   clearSearchInput,
   closeSearch,
@@ -27,7 +26,7 @@ interface SearchHitRow {
   after: string;
 }
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   // The header and its CSS share the document tree.
   root: 'light',
   hydrate: 'load',
@@ -55,7 +54,7 @@ export const openElement = defineIslandConfig({
     searching: { attribute: false, default: false },
     hits: { attribute: false, default: [] },
   },
-});
+};
 
 function OpenSearch(props: {
   locale: string;

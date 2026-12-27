@@ -13,9 +13,8 @@
  * `shadow-open`: the specs read `#note-title` and the flash paragraphs through
  * the page host's open shadow root.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'notes-id',
   root: 'shadow',
   properties: {

@@ -11,10 +11,9 @@
  * class lane's `shadow` root: `e2e/shadow-tailwind.spec.ts` locates the probe
  * as a direct child of the page's shadow tree.
  */
-import { defineIslandConfig } from '@openelement/router';
 import './shadow-tailwind-probe.tsx';
 
-export const openElement = defineIslandConfig({ tag: 'tailwind-probe-page', root: 'shadow' });
+export const openElement = ({ tag: 'tailwind-probe-page', root: 'shadow' });
 
 export default function TailwindProbePage() {
   return (

@@ -35,9 +35,8 @@
  * to the connect callback stays out of the producer entirely.
  */
 import { onConnect, signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

@@ -2,7 +2,7 @@
 
 **Build-time TSX compiler that lowers openElement components into Declarative Shadow DOM HTML renderers and native Custom Elements with source-located `OEC*` diagnostics.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Fcompiler)](https://www.npmjs.com/package/@openelement/compiler) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Fcompiler)](https://www.npmjs.com/package/@openelement/compiler) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 [Compiled Grammar](https://openelement.org/guide/compiled-grammar/) · [Error Codes](https://openelement.org/errors/) · [API Reference](https://openelement.org/reference/compiler/)
 
@@ -82,7 +82,7 @@ The standalone Vite plugin requires `vite@>=8.1.7`. The compiler API works witho
 Native Router applications install `@openelement/compiler` as a development
 dependency. The `openElement()` plugin from `@openelement/router/vite`
 uses that installation. Router reads the sidecar
-declared with `defineIslandConfig` and supplies the tag plus an optional root
+declared with a plain `export const openElement = { ... }` sidecar and supplies the tag plus an optional root
 hint for style scoping. The sidecar determines the emitted element's root.
 Unsupported syntax in an admitted component produces a source-located
 compiler diagnostic.

@@ -50,7 +50,7 @@ function write(root: string, path: string, source: string): void {
 }
 
 /** A generated-element module (the sidecar is what the admission derivation reads). */
-const WIDGET_SOURCE = `export const openElement = defineIslandConfig({ root: 'shadow' });
+const WIDGET_SOURCE = `export const openElement = ({ root: 'shadow' });
 
 export default function ProbeWidget() {
   return <span class="probe">probe</span>;

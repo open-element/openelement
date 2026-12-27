@@ -252,7 +252,11 @@ describe('URLPattern polyfill isolation in simulated Node 22.12 (no native URLPa
     expect(result.installedType).toBe('function');
     expect(result.literalId).toBe('new');
     expect(result.params).toEqual({ id: 'a b' });
-    expect(result.httpExports).toEqual(['URLPatternRouter', 'createRouteMiddleware']);
+    expect(result.httpExports).toEqual([
+      'URLPatternRouter',
+      'createRouteMiddleware',
+      'normalizeRoutePatternForURLPattern',
+    ]);
     expect(result.okStatus).toBe(200);
     expect(result.okBody).toEqual({ id: null, ok: true });
     expect(result.csrfStatus).toBe(403);

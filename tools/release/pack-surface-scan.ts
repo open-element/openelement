@@ -330,7 +330,11 @@ export function verifyManual(read: (file: string) => string | undefined): void {
   if (index?.schema !== 1) throw new Error('Unsupported agent manual schema');
   if (index.name !== pkg.name || index.version !== pkg.version)
     throw new Error('Stale agent manual identity');
-  if (pkg.exports?.[key] !== key) throw new Error('Missing manual export');
+  // Bin-only packages may declare no library exports at all in their source
+  // manifest; the packer injects only the manual export. A missing or
+  // non-string export map is reported as a missing manual export instead of
+  // crashing on Object.entries(undefined).
+  if (!pkg.exports || pkg.exports[key] !== key) throw new Error('Missing manual export');
   for (const field of ['exports', 'main', 'types', 'engines', 'bin', 'customElements']) {
     if (JSON.stringify(index[field]) !== JSON.stringify(pkg[field]))
       throw new Error(`Stale agent manual ${field}`);

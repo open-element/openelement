@@ -10,8 +10,8 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 const TAG = 'oe-scoped-guard-probe';
 
 const sidecar = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: '${TAG}', root: 'light',
   properties: { a: { default: false }, b: { default: false },
     c: { default: false }, trace: { attribute: false, default: {} },
@@ -136,8 +136,7 @@ const mixedSources = [
   const tag = `${TAG}-${kind}`;
   const authored =
     `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${tag}', root: 'light',
   properties: { a: { default: false }, label: { default: 'fallback' } },
 });

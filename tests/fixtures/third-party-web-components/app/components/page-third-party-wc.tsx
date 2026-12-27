@@ -11,7 +11,6 @@
  * shadow root (`pierce('third-party-wc').shadowRoot`), so a light root would
  * move #wc-fixture out of the tree every browser probe walks.
  */
-import { defineIslandConfig } from '@openelement/router';
 // A foreign component creates each of these compiled children inside its own
 // shadow root (or appends it to its own light DOM) at runtime, so the page
 // imports every capability explicitly to keep it reachable from the generated
@@ -26,7 +25,7 @@ import '../islands/wc-open-nested.tsx';
 import '../islands/wc-open-closed.tsx';
 import '../islands/wc-unused-late.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'third-party-wc',
   root: 'shadow',
   styles: ['./wc-page.css'],

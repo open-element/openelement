@@ -11,9 +11,8 @@ const FIXTURE_DIR = join(
 );
 
 /** The generated page root the route renders through its compiler host producer. */
-const NOTES_PAGE_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const NOTES_PAGE_TSX = `
+export const openElement = ({
   tag: 'notes-index',
   root: 'shadow',
   properties: {
@@ -72,9 +71,8 @@ export default definePage(NotesPage, {
 `;
 
 /** A second, unrelated route: its removal is the non-CI trigger spelling. */
-const EXTRA_PAGE_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'extra-index', root: 'shadow', properties: {} });
+const EXTRA_PAGE_TSX = `
+export const openElement = ({ tag: 'extra-index', root: 'shadow', properties: {} });
 
 export default function ExtraPage() {
   return <main><h1>extra page</h1></main>;
@@ -95,9 +93,8 @@ const ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/notes/index.tsx');
 const EXTRA_ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/extra.tsx');
 const IMPORTED_TYPE_PATH = join(FIXTURE_DIR, 'app/types/typed-note.ts');
 const IMPORTED_TYPE = 'export interface NoteProps { label: string }';
-const TYPED_NOTE = `import { defineIslandConfig } from '@openelement/router';
-import type { NoteProps } from '../types/typed-note';
-export const openElement = defineIslandConfig({ tag: 'typed-note', root: 'shadow', properties: { label: {} } });
+const TYPED_NOTE = `import type { NoteProps } from '../types/typed-note';
+export const openElement = ({ tag: 'typed-note', root: 'shadow', properties: { label: {} } });
 export default function TypedNote(props: NoteProps) { return <p>{props.label}</p>; }
 `;
 const TYPED_ROUTE = `import { definePage } from '@openelement/router';

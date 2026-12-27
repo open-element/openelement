@@ -133,12 +133,12 @@ export const authoredPackageCopy: Record<string, AuthoredPackageCopy> = {
     },
     notes: {
       en: [
-        'Use `definePage` and `defineIslandConfig` for application authoring.',
+        'Use `definePage` and the `openElement` sidecar for application authoring.',
         'Use `openElement()` from `@openelement/router/vite` or the generated build task for builds.',
         'Plugin ordering, manifests and content scans are router implementation details.',
       ],
       zh: [
-        '用 `definePage` 与 `defineIslandConfig` 进行应用创作。',
+        '用 `definePage` 与 `openElement` sidecar 进行应用创作。',
         '构建使用 `@openelement/router/vite` 的 `openElement()` 或生成的构建任务。',
         '插件顺序、manifest 与内容扫描属于 router 的实现细节。',
       ],

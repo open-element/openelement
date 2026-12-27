@@ -150,9 +150,12 @@ export async function packPackage(
     const pkgRoot = `${archiveRoot}/package`;
     mkdirSync(pkgRoot, { recursive: true });
     const manifest = synthesizedPackedManifest(pkg);
-    Object.assign(manifest.exports as object, { [PACKAGED_MANUAL_EXPORT]: PACKAGED_MANUAL_EXPORT });
+    // Bin-only packages carry no library exports; the installed manual still
+    // needs its own export entry, so create the map before injecting it.
+    const manifestExports = (manifest.exports ??= {}) as Record<string, unknown>;
+    manifestExports[PACKAGED_MANUAL_EXPORT] = PACKAGED_MANUAL_EXPORT;
     if (pkg.name === '@openelement/element') {
-      Object.assign(manifest.exports as object, privateInlineExports());
+      Object.assign(manifestExports, privateInlineExports());
     }
     assembleVpPackageTree({
       pkg,

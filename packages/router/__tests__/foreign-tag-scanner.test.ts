@@ -31,7 +31,7 @@ import type { CompatibilityClassification } from '@openelement/protocol/framewor
 // ─── Discovery (pure, source-level) ─────────────────────────────
 
 const ISLAND_SOURCE = `
-import { defineElement, defineIslandConfig } from '@openelement/router';
+import { defineElement } from '@openelement/router';
 
 defineElement('local-child', {
   render() { return <span>local child</span>; },
@@ -49,7 +49,7 @@ export default class MyIsland {
   }
 }
 
-export const openElement = defineIslandConfig({ ssr: true, dsd: true });
+export const openElement = ({ ssr: true, dsd: true });
 `;
 
 const PAGE_SOURCE = `

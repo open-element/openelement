@@ -1,6 +1,6 @@
 // Each control enhances already readable markup independently.
 import { cleanPath } from '../paths.ts';
-import { createRouter } from '@openelement/router/router/client';
+import { createRouter } from '@openelement/router/client';
 
 class OrosCodeCopy extends HTMLElement {
   private timer: number | undefined;

@@ -102,9 +102,9 @@ async function buildFixture(): Promise<Fixture> {
     join(appDir, 'app', 'components', 'broken-page.tsx'),
     [
       '/** The consumer diagnostics fixture: fails the build on purpose. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-consumer-broken', root: 'shadow' });",
+      '',
+      "export const openElement = ({ tag: 'oe-consumer-broken', root: 'shadow' });",
       'function BrokenProbe() {',
       '  const rest = {};',
       '  return <div {...(rest)}>consumer diagnostics</div>;',

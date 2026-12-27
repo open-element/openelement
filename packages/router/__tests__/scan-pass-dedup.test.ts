@@ -254,8 +254,7 @@ beforeAll(async () => {
     [
       islandFile,
       [
-        "import { defineIslandConfig } from '@openelement/router';",
-        'export const openElement = defineIslandConfig({ ssr: false });',
+        'export const openElement = ({ ssr: false });',
         'export default function MyIsland() {',
         '  return <div class="island"><sl-button /></div>;',
         '}',

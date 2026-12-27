@@ -77,10 +77,9 @@ const LIGHT_ISLAND = (
   imported: string,
   body: string,
 ): string => `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { ${imported} } from '${specifier}';
 
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 
 export default function Root() {
   return <article class="dev-root">${body}</article>;
@@ -296,7 +295,7 @@ test('dev transform refuses a cross-module cycle at the authored import', async 
     await write(
       cycleRoot,
       'app/islands/loop.tsx',
-      `/** @jsxImportSource @openelement/element */\nimport { defineIslandConfig } from '@openelement/router';\nimport { CyclA } from '../components/cycl-a.tsx';\nexport const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });\nexport default function Loop() { return <div><CyclA /></div>; }\n`,
+      `/** @jsxImportSource @openelement/element */\nimport { CyclA } from '../components/cycl-a.tsx';\nexport const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });\nexport default function Loop() { return <div><CyclA /></div>; }\n`,
     );
     const cyclA = await write(
       cycleRoot,

@@ -19,12 +19,11 @@
  * oracle (29 steps, both runtimes) and the action-runtime unit tests beside
  * this module.
  *
- * The protocol constants come from the authoring leaves (Element's
- * `internal/protocol/data.ts` via `@openelement/element/authoring`, and the
- * router's own authoring module) — both kernel-free, so the LIT entry's
- * import graph stays clean (#1339). The body-limit NUMBER arrives the same
- * way since #1470 block e: `MAX_ACTION_BODY_BYTES` rides the `/authoring`
- * leaf (it lives in the import-free `internal/protocol/policy.ts`), so the
+ * The protocol constants come from the import-free protocol leaves
+ * (`@openelement/protocol/data`, `@openelement/protocol/policy`, and the
+ * router's own authoring module), so the LIT entry's import graph stays clean
+ * (#1339). The body-limit NUMBER arrives the same way since #1470 block e:
+ * `MAX_ACTION_BODY_BYTES` lives in `@openelement/protocol/policy`, so the
  * generated-app factory binds {@linkcode createActionBodyLimit} to the
  * canonical value and the generated entry carries no serialized copy.
  *
@@ -33,7 +32,7 @@
  * {@linkcode OpenElementRequestScope}, not a framework context object.
  */
 
-import { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/element/authoring';
+import { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/protocol/data';
 import { isCsrfAllowed } from '../../../internal/router/csrf.ts';
 import {
   classifyActionResult,

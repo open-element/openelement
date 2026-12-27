@@ -3,16 +3,19 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 
 const SITE = { tag: 'async-event-proof' };
 const FILE = 'app/islands/async-event-proof.tsx';
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-import { onError } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow' });`;
+const SIDECAR = `import { onError } from '@openelement/element';
+export const openElement = { root: 'shadow' };`;
 
-function compile(body: string) {
+function compileWith(sidecar: string, body: string) {
   return compileGeneratedElementIfAdmitted(
-    `${SIDECAR}\nexport default function Listener() {\n${body}\n}\n`,
+    `${sidecar}\nexport default function Listener() {\n${body}\n}\n`,
     FILE,
     { site: SITE },
   );
+}
+
+function compile(body: string) {
+  return compileWith(SIDECAR, body);
 }
 
 test.each([
@@ -55,6 +58,21 @@ test('an async function declaration can be hoisted into a listener, including af
 return <button onClick={named}>hold</button>;
 async function named() { await Promise.resolve(); }
 `)?.ssrHostExport,
+  ).toBe('Listener__ssrHost');
+});
+
+test('a legacy defineIslandConfig sidecar keeps async listener hoisting', () => {
+  const legacySidecar = `import { defineIslandConfig } from '@openelement/router';
+import { onError } from '@openelement/element';
+export const openElement = defineIslandConfig({ root: 'shadow' });`;
+  expect(
+    compileWith(
+      legacySidecar,
+      `
+return <button onClick={named}>hold</button>;
+async function named() { await Promise.resolve(); }
+`,
+    )?.ssrHostExport,
   ).toBe('Listener__ssrHost');
 });
 

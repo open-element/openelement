@@ -24,11 +24,11 @@ export function ProbeBadge(props: { label: string }) {
 `;
 
 const SHADOW_PAGE_ROOT = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 import { onDispose, signal } from '@openelement/element';
 import { ProbeBadge } from '../components/probe-badge.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${PAGE_ROOT_TAG}',
   root: 'shadow',
   hydrate: 'load',
@@ -81,11 +81,11 @@ const LIGHT_PAGE_ROOT = SHADOW_PAGE_ROOT.replace("root: 'shadow'", "root: 'light
  * must keep the coded fail-closed refusal instead of rendering an empty host.
  */
 const CONDITIONAL_PAGE_ROOT = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 import { signal } from '@openelement/element';
 import { ProbeBadge } from '../components/probe-badge.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${PAGE_ROOT_TAG}',
   root: 'shadow',
   hydrate: 'load',
@@ -117,9 +117,9 @@ export async function writeDeclaredPage(
 ): Promise<void> {
   await write(
     join(app, 'app/components/page.tsx'),
-    "import { defineIslandConfig } from '@openelement/router';\n" +
+    '\n' +
       source.firstLine +
-      `export const openElement = defineIslandConfig({ tag: 'diagnostic-page', root: 'shadow', hydrate: 'load'${source.properties ?? ''} });\n` +
+      `export const openElement = ({ tag: 'diagnostic-page', root: 'shadow', hydrate: 'load'${source.properties ?? ''} });\n` +
       source.component,
   );
   await write(

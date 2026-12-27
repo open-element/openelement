@@ -13,9 +13,8 @@
  * shadow root after descending `wc-stencil-host`, so a light root would place it
  * where that walk stops short.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

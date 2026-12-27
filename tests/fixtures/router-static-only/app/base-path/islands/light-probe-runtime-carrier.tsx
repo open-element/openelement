@@ -15,9 +15,8 @@
  * DOM is unchanged: the island keeps its plain-tag host and its one `<span>`.
  */
 
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'visible',
   ssr: true,
   root: 'light',

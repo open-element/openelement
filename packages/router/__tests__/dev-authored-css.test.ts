@@ -96,9 +96,8 @@ const LIGHT_CARD_CSS = `:host {
 `;
 
 // The generated island owns a shadow sheet and consumes the label attribute.
-const CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const CARD_TSX = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,
@@ -120,9 +119,8 @@ export default function DevCssCard(props: { label: string }) {
 }
 `;
 
-const LIGHT_CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LIGHT_CARD_TSX = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   tag: 'dev-css-light-card',
@@ -185,8 +183,7 @@ function writeFixture(): void {
   writeFileSync(ABOUT_ROUTE, INDEX_ROUTE);
   writeFileSync(
     join(FIXTURE_DIR, 'app/layout.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({tag:'fixture-layout'});
+    `export const openElement = ({tag:'fixture-layout'});
 export default function Layout(){ return <div><slot></slot></div>; }
 `,
   );

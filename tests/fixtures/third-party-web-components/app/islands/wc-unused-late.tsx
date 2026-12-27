@@ -11,9 +11,8 @@
  * lane's `shadow-open`; the island is never fetched, so the value only has to
  * stay truthful for the descriptor the build emits and the probe never reads.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

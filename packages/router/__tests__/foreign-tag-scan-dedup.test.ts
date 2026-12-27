@@ -40,8 +40,7 @@ const islandFile = join(islandsRoot, 'my-island.tsx');
 const routeFile = join(routesDir, 'index.tsx');
 
 const ISLAND_SOURCE = [
-  "import { defineIslandConfig } from '@openelement/router';",
-  'export const openElement = defineIslandConfig({ tag: "my-island", root: "shadow" });',
+  'export const openElement = ({ tag: "my-island", root: "shadow" });',
   'export default function MyIsland() {',
   '  return <div><sl-button /></div>;',
   '}',

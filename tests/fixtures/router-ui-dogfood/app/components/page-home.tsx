@@ -5,9 +5,8 @@
  * class lane's `shadow` root: the e2e specs reach this page's content through
  * the shadow-walker helpers, which only pierce an open shadow root.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });
+export const openElement = ({ tag: 'index-page', root: 'shadow' });
 
 export default function HomePage() {
   return (

@@ -15,7 +15,6 @@ import { directPagePlugin } from '../vite/internal/page-source.ts';
 import { clearStyleRequests } from '../vite/internal/style-requests.ts';
 import { normalizePath } from 'vite';
 import { join, resolve } from 'pathe';
-import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
@@ -26,7 +25,7 @@ import { ssgRender } from '../vite/internal/ssg/index.ts';
 import { SsrRenderError } from '@openelement/element/build-utils';
 import { createLogger, formatError } from '@openelement/element';
 import { createSsgRenderEvidence } from './ssg-render.ts';
-import { quoteGeneratedJavaScriptValue } from '../vite/internal/ssg/codegen-literals.ts';
+import { clientOnlyIslandStubSource } from '../vite/internal/ssg/client-only-island-stub.ts';
 import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';
 import { compiledElementPlugin, stableModuleId } from '@openelement/compiler';
 import {
@@ -297,18 +296,7 @@ async function buildSSG(
             // Client-only stub marker uses an unbranded attribute.
             // SSR outputs <tag-name data-client-only="true"></tag-name>
             // Client runtime imports the real module and upgrades the element.
-            return [
-              `import { ${ISLAND_ADMISSION.exportName} } from '${ISLAND_ADMISSION.moduleSpecifier}';`,
-              `export const tagName = ${quoteGeneratedJavaScriptValue(tagName)};`,
-              `export const openElement = ${ISLAND_ADMISSION.exportName}({ ssr: false });`,
-              `export default class OpenClientOnlyStub extends HTMLElement {
-  connectedCallback() {
-    if (!this.hasAttribute('data-client-only')) {
-      this.setAttribute('data-client-only', 'true');
-    }
-  }
-}`,
-            ].join('\n');
+            return clientOnlyIslandStubSource(tagName);
           },
         },
       ],

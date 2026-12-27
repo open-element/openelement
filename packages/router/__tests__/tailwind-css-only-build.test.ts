@@ -76,9 +76,8 @@ async function buildCssOnlyFixture(): Promise<string> {
   await write(
     join(appDirPath, 'app', 'components', 'css-only-card.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'css-only-card', root: 'shadow' });",
+      "export const openElement = ({ tag: 'css-only-card', root: 'shadow' });",
       '',
       'export default function CssOnlyCard() {',
       "  return <div class='p-[17px]'>css only</div>;",
@@ -88,8 +87,7 @@ async function buildCssOnlyFixture(): Promise<string> {
   );
   await write(
     join(appDirPath, 'app', 'components', 'alias-card.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'oe-alias-card', root: 'shadow' });
+    `export const openElement = ({ tag: 'oe-alias-card', root: 'shadow' });
 export default function AliasCard() {
   return <div class="p-[13px]">alias card</div>;
 }

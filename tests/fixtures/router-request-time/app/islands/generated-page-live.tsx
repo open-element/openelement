@@ -3,9 +3,8 @@
  * prop shape as the SSG island (same-name, explicit rename, number, boolean)
  * plus its own declared stylesheet for the JS-enabled page-root style proof.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

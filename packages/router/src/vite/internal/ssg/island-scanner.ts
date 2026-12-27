@@ -6,7 +6,7 @@
  * ONE public surface for the rest of the build (the same names, signatures and
  * re-exports the pipeline imported before the split):
  *
- * - `island-sidecar-config.ts` — the `defineIslandConfig` literal reader
+ * - `island-sidecar-config.ts` — the `openElement` sidecar literal reader
  *   (with the literal grammar in `island-sidecar-literal.ts`);
  * - `island-style-admission.ts` — Tailwind/package/local style declaration
  *   admission and the build-time declaration carrier;
@@ -225,11 +225,11 @@ export async function scanIslands(islandsDir: string, relativeDir: string = ''):
 
 /**
  * v0.41.0-alpha.1: AST-based — reads island metadata by statically scanning the
- * module source for `export const openElement = defineIslandConfig({ ... })`
+ * module source for `export const openElement = { ... }`
  * (see readIslandConfig). Island modules are never executed.
  *
  * Supported form:
- *   export const openElement = defineIslandConfig({ ssr: false, dsd: false, hydrate: 'only' })
+ *   export const openElement = { ssr: false, dsd: false, hydrate: 'only' }
  *
  * hydrate:'only' coerces ssr/dsd to false via resolveIslandSsrDsd(). The
  * hydrate fallback chain is NOT applied here — scanIslandMeta records raw

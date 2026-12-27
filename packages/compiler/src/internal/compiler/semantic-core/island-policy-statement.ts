@@ -3,9 +3,9 @@
  *
  * A generated element declares its platform facts in the sidecar statement
  *
- *   `export const openElement = defineIslandConfig({ ... })`   (router islands)
+ *   `export const openElement = { ... }`                        (canonical)
+ *   `export const openElement = defineIslandConfig({ ... })`    (legacy)
  *   `export const openElement = defineComponentConfig({ ... })` (ui components)
- *   `export const openElement = { ... }` (an explicitly configured compiler site)
  *
  * Two independent readers need this shape: the generated-element lane (which
  * validates and reads the config) and the module-semantics fact
@@ -26,15 +26,15 @@ const SIDECAR_NAME = 'openElement';
 
 /**
  * Locate the sidecar's config object literal, or `null` when the module has
- * none. Exactly one `export const openElement = <call>({...})` statement is
- * recognized: extra modifiers, a multi-declaration list, a non-identifier name,
- * a non-call initializer or a non-object argument all mean "not the sidecar"
- * unless the caller permits a direct const object with optional parentheses or
- * erased TypeScript wrappers. The policy helper call shape is unchanged.
+ * none. Exactly one `export const openElement = { ... }` or legacy policy
+ * helper call statement is recognized: extra modifiers, a multi-declaration
+ * list, a non-identifier name, a non-object initializer or argument all mean
+ * "not the sidecar". Direct const objects (with optional parentheses or erased
+ * TypeScript wrappers) are admitted.
  */
 export function islandPolicyObjectLiteral(
   sourceFile: ts.SourceFile,
-  allowDirectObject = false,
+  allowDirectObject = true,
 ): ts.ObjectLiteralExpression | null {
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;

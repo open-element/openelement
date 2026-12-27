@@ -1,7 +1,6 @@
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ hydrate: 'only', root: 'shadow' });
+export const openElement = ({ hydrate: 'only', root: 'shadow' });
 
 export default function SubpageLate() {
   const count = signal(0);

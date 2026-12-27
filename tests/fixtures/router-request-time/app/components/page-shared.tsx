@@ -9,9 +9,8 @@
  * stay in this module rather than move to the route: it is the fact whose
  * discovery through an IMPORT the #577 row asserts.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'shared-page', root: 'shadow' });
+export const openElement = ({ tag: 'shared-page', root: 'shadow' });
 
 export default function SharedPage() {
   return (

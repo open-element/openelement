@@ -5,7 +5,7 @@
  * scan consumes the descriptors without learning the caller's package
  * vocabulary. The compiler facade re-exports these exact identities
  * (`semantic-core/module-analysis.ts`); the router's admission constants
- * (`ISLAND_ADMISSION`, `ROUTER_MODULE_VOCABULARY`) type against them.
+ * (`ROUTER_MODULE_VOCABULARY`, static-sidecar descriptors) type against them.
  */
 
 /**

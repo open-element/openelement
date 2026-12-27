@@ -1,9 +1,7 @@
-import { defineIslandConfig } from "@openelement/router";
-
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: "app-layout",
   properties: { currentPath: { default: "" } },
-});
+};
 
 export default function Layout(props: { currentPath: string }) {
   return (

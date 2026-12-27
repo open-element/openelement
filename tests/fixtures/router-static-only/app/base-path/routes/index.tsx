@@ -1,4 +1,4 @@
-import { defineIslandConfig, definePage } from '@openelement/router';
+import { definePage } from '@openelement/router';
 // Side-effect imports admit the nested generated components (the fixture pattern).
 import '../islands/subpage-note.tsx';
 import '../islands/subpage-card.tsx';
@@ -18,7 +18,7 @@ import '../islands/subpage-card.tsx';
  * registered as a page-module declaration (unscoped, because a page owns no host
  * element) and the route's document link list seeds it.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'subpage-home',
   root: 'light',
   styles: ['./subpage-home.css'],

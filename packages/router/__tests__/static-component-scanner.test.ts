@@ -94,8 +94,7 @@ test('page styles use the same route snapshot as the walk until the next scan', 
   try {
     const file = 'app/routes/index.tsx';
     const page = (style: string) => `
-      import { defineIslandConfig } from '@openelement/router';
-      export const openElement = defineIslandConfig({ tag: 'probe-page', styles: ['${style}'] });`;
+            export const openElement = ({ tag: 'probe-page', styles: ['${style}'] });`;
     await write(root, 'package.json', '{"name":"snapshot"}');
     await write(root, file, page('./first.css'));
     const scan = async (sources: ReturnType<typeof createScanPass>) => {
@@ -293,16 +292,14 @@ export default definePage<PageData>(Page);`;
     await write(
       root,
       'app/components/page.tsx',
-      `import { defineIslandConfig } from '@openelement/router';
-import './nested.tsx';
-export const openElement = defineIslandConfig({ tag: 'x-page', root: 'shadow' });
+      `import './nested.tsx';
+export const openElement = ({ tag: 'x-page', root: 'shadow' });
 export default function Page() { return <x-nested></x-nested>; }`,
     );
     await write(
       root,
       'app/components/nested.tsx',
-      `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'x-nested', root: 'shadow' });
+      `export const openElement = ({ tag: 'x-nested', root: 'shadow' });
 export default function Nested() { return <span>nested</span>; }`,
     );
 
@@ -389,24 +386,21 @@ export default definePage(FunctionPage);`;
     await write(
       root,
       'app/islands/lab.tsx',
-      `import { defineIslandConfig } from '@openelement/router';
-import '#components/layout.tsx'; // the island's static shadow child
-export const openElement = defineIslandConfig({ tag: 'x-lab', root: 'light', hydrate: 'load', ssr: true });
+      `import '#components/layout.tsx'; // the island's static shadow child
+export const openElement = ({ tag: 'x-lab', root: 'light', hydrate: 'load', ssr: true });
 export default function Lab() { return <x-layout></x-layout>; }`,
     );
     await write(
       root,
       'app/components/layout.tsx',
-      `import { defineIslandConfig } from '@openelement/router';
-import '#components/nested.tsx'; // a nested light-root component
-export const openElement = defineIslandConfig({ tag: 'x-layout', root: 'shadow' });
+      `import '#components/nested.tsx'; // a nested light-root component
+export const openElement = ({ tag: 'x-layout', root: 'shadow' });
 export default function Layout() { return <x-nested></x-nested>; }`,
     );
     await write(
       root,
       'app/components/nested.tsx',
-      `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'x-nested', root: 'light' });
+      `export const openElement = ({ tag: 'x-nested', root: 'light' });
 export default function Nested() { return <span>nested</span>; }`,
     );
 

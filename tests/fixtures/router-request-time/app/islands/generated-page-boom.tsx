@@ -8,9 +8,8 @@
  * (`title`, `note`) are attribute-backed so the SSR/client seed parity of the
  * page host is observable.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

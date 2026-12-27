@@ -9,8 +9,8 @@
  * - Core subpath resolution
  *
  * Runtime code (renderToString, escapeHtml, etc.) lives in @openelement/element;
- * the island authoring helper (defineIslandConfig) is exported from the
- * @openelement/router root entry.
+ * the island authoring contract (the type-only `IslandConfig`) is exported
+ * from the @openelement/router root entry.
  * This package only contains Vite-specific build orchestration.
  *
  * Module layout: head-injection.ts (HTML fragment validation & serialization)

@@ -5,14 +5,13 @@
  * subtotal in place without replacing DOM nodes or losing focus.
  */
 import { LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-quote-preview',
   root: 'light',
   hydrate: 'visible',
   ssr: false,
-});
+};
 
 export default class OpenQuotePreview extends LitElement {
   private controller: AbortController | null = null;

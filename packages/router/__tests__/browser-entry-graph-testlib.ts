@@ -93,10 +93,9 @@ export function islandSource(hydrate: string, ssr: boolean, dsd: boolean): strin
     void import('../utils/probe-lazy.ts').then((mod) => mod.run());
   }}`
       : '';
-  return `import { defineIslandConfig } from '@openelement/router';
-import { helperReachesTheRootBarrel } from './probe-helper.ts';
+  return `import { helperReachesTheRootBarrel } from './probe-helper.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-counter',
   root: 'shadow',
   hydrate: '${hydrate}',

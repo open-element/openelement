@@ -30,8 +30,7 @@ function parse(source: string): ts.SourceFile {
 /** One page-local component with the given sidecar entry list, verbatim. */
 function component(entries: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries} });\n` +
+    `export const openElement = { ${entries} };\n` +
     'function ArtifactPanel() {\n' +
     '  return <section><slot></slot></section>;\n' +
     '}\n' +
@@ -80,7 +79,7 @@ describe('sidecar declared tag', () => {
     expect(read.diagnostic.message).toContain('must be a static literal');
     expect(read.diagnostic.span.file).toBe(FILE);
     // The span points at the offending value, not at the module start.
-    expect(read.diagnostic.span.line).toBe(2);
+    expect(read.diagnostic.span.line).toBe(1);
     expect(read.diagnostic.span.start).toBeGreaterThan(0);
   });
 
@@ -188,9 +187,9 @@ describe('explicit standalone sidecar', () => {
     `(${policy})`,
     `${policy} as const`,
     `((${policy} as const) satisfies { tag: string; hydrate: 'only'; root: 'shadow' })`,
-  ])('reads a wrapped object only for an explicit compiler site: %s', (initializer) => {
+  ])('reads a wrapped pure object sidecar: %s', (initializer) => {
     const source = sourceWith(initializer);
-    expect(analyzeModuleSemantics(source, FILE).hasGeneratedElementSidecar).toBe(false);
+    expect(analyzeModuleSemantics(source, FILE).hasGeneratedElementSidecar).toBe(true);
     const compiled = compileGeneratedElementIfAdmitted(source, FILE, { site: SITE });
     expect(compiled?.code).toContain('createDirectShadowElementClass');
     expect(admitGeneratedElementSite(parse(source), SITE)).toMatchObject({

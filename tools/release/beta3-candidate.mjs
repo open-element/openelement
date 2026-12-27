@@ -148,7 +148,7 @@ for (const name of ['element', 'router', 'create']) {
       : name === 'router'
         ? new Set(['.', './vite', './client', './http', './middleware'])
         : new Set(['.']);
-  for (const [key, target] of Object.entries(manifest.exports)) {
+  for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (publicPaths.has(key) || key.startsWith('./internal/')) continue;
     const internal = './internal/beta3-legacy/' + key.slice(2);
     manifest.exports[internal] = target;

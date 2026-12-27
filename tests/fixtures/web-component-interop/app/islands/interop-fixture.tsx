@@ -1,6 +1,5 @@
 /** @jsxImportSource @openelement/element */
 import { onConnect } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
 /**
  * interop-fixture — canonical Web Components contract corpus island.
@@ -14,7 +13,7 @@ import { defineIslandConfig } from '@openelement/router';
  * lane's `shadow-open` — the probes are read from this island's OWN shadow root,
  * so a light root would move every one of them into the page tree.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

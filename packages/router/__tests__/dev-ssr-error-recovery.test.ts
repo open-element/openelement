@@ -134,9 +134,8 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
 const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-ssr-error-recovery');
 
 const PAGE_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'home-page', root: 'shadow' });
+export const openElement = ({ tag: 'home-page', root: 'shadow' });
 
 export default function HomePage() {
   return (
@@ -148,9 +147,8 @@ export default function HomePage() {
 `;
 
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',

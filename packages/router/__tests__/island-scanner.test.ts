@@ -19,6 +19,44 @@ export const openElement = defineIslandConfig({ ssr: false, dsd: false, hydrate:
   expect(readIslandConfig(source)).toEqual({ ssr: false, dsd: false, hydrate: 'only' });
 });
 
+test('readIslandConfig: parses a pure object sidecar without any runtime import', () => {
+  const source = `export const openElement = {
+  ssr: false,
+  dsd: false,
+  hydrate: 'only',
+};
+`;
+  expect(readIslandConfig(source)).toEqual({ ssr: false, dsd: false, hydrate: 'only' });
+});
+
+test('readIslandConfig: accepts parenthesized and satisfies-wrapped pure object sidecars', () => {
+  expect(
+    readIslandConfig(
+      `export const openElement = ({ root: 'shadow', hydrate: 'idle' } satisfies IslandConfig);\n`,
+    ),
+  ).toEqual({ root: 'shadow', hydrate: 'idle' });
+  expect(readIslandConfig(`export const openElement = ({ root: 'light' } as const)!\n`)).toEqual({
+    root: 'light',
+  });
+});
+
+test('readIslandConfig: refuses a dynamic pure object sidecar with a static-literal diagnostic', () => {
+  assertThrowsIncludes(
+    () =>
+      readIslandConfig(
+        `const configured = 'light';\nexport const openElement = { root: configured };\n`,
+      ),
+    Error,
+    'openElement.root must be a static literal',
+  );
+  assertThrowsIncludes(
+    () =>
+      readIslandConfig(`const config = { root: 'light' };\nexport const openElement = config;\n`),
+    Error,
+    'openElement export must be a static object literal',
+  );
+});
+
 test('readIslandConfig: throws on dynamic ssr value (#771)', () => {
   const source = `import { defineIslandConfig } from '@openelement/router';
 const isProd = true;
@@ -113,7 +151,7 @@ test('readIslandConfig: the diagnostic shows an accepted SSR-only closed root', 
     Error,
     'openElement.root must be a static literal',
   );
-  const example = error.message.match(/export const openElement = defineIslandConfig\(\{[^}]+\}\)/);
+  const example = error.message.match(/export const openElement = \{[^}]+\}/);
   expect(example).not.toBeNull();
   expect(readIslandConfig(example![0])).toMatchObject({
     root: 'closed',

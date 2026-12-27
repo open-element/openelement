@@ -14,9 +14,8 @@
  * (`litHost.shadowRoot.querySelector('wc-open-child').shadowRoot.textContent`),
  * so a light root would leave the marker where that walk never looks.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

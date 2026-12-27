@@ -7,14 +7,13 @@
  * deduplication), returns to idle after 2 s, and lets readers dismiss errors.
  */
 import { html, LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-copy-button',
   root: 'light',
   hydrate: 'visible',
   ssr: false,
-});
+};
 
 type CopyState = 'idle' | 'copied' | 'failed';
 

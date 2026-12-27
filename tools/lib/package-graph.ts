@@ -19,6 +19,7 @@ export interface PackageInfo {
   dir: string;
   deps: string[];
   exports: unknown;
+  bin?: Record<string, string> | string;
   importKeys: Set<string>;
   importValues: Record<string, string>;
 }
@@ -115,6 +116,7 @@ export async function readPackage(dir: string): Promise<PackageInfo | null> {
     dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
     exports?: unknown;
+    bin?: Record<string, string> | string;
   };
   try {
     json = JSON.parse(raw);
@@ -143,6 +145,7 @@ export async function readPackage(dir: string): Promise<PackageInfo | null> {
     dir,
     deps,
     exports: json.exports,
+    ...(json.bin === undefined ? {} : { bin: json.bin }),
     importKeys: new Set(Object.keys(imports)),
     importValues: imports,
   };

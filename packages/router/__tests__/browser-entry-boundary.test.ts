@@ -48,9 +48,8 @@ async function write(path: string, content: string): Promise<void> {
   await writeFile(path, content, 'utf8');
 }
 
-const PAGE_CLASS = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'probe-home', root: 'shadow' });
+const PAGE_CLASS = `
+export const openElement = ({ tag: 'probe-home', root: 'shadow' });
 
 export default function ProbeHome() {
   return (
@@ -74,9 +73,8 @@ export default function ProbeHome() {
  * instance factory.
  */
 function islandSource(extraImport: string, extraUse = ''): string {
-  return `${extraImport}import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+  return `${extraImport}
+export const openElement = ({
   tag: 'probe-counter',
   root: 'shadow',
   hydrate: 'load',

@@ -13,9 +13,8 @@
  * `shadow-open` so the prerendered marker stays inside the DSD template the
  * page's own output is asserted against.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'index-page',
   root: 'shadow',
   properties: {

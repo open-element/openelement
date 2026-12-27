@@ -1,7 +1,6 @@
 /** Declarative Element lookup island for /reference*, /errors — zero manual DOM creation. */
 import { signal } from '@openelement/element';
 import { onConnect } from '@openelement/element/lifecycle';
-import { defineIslandConfig } from '@openelement/router';
 import { contentLocale, type SiteLocale } from '../site-ui/i18n.ts';
 import { siteHref } from '../site-ui/site-url.ts';
 import {
@@ -34,7 +33,7 @@ interface LookupResultRow {
   text: string;
 }
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-registry-lookup',
   root: 'light',
   hydrate: 'load',
@@ -51,7 +50,7 @@ export const openElement = defineIslandConfig({
     packageLabel: { attribute: 'package-label', default: '' },
     allPackagesLabel: { attribute: 'all-packages-label', default: '' },
   },
-});
+};
 
 function OpenRegistryLookup(props: {
   label: string;

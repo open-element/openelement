@@ -12,9 +12,8 @@
  * `wc-native-late-host`'s shadow root and then this element's, so a light root
  * would move the marker into a light DOM that walk does not read.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

@@ -1,4 +1,8 @@
-/** The Router scans pure TypeScript wrappers as the same static island config. */
+/**
+ * The Router scans pure TypeScript wrappers as the same static island config.
+ * The pure object sidecar is canonical; the legacy `defineIslandConfig({...})`
+ * call spellings stay readable for compatibility.
+ */
 import ts from 'typescript';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -15,6 +19,64 @@ const PROLOGUE =
 function moduleOf(call: string): string {
   return `${PROLOGUE}export const openElement = ${call};\n`;
 }
+
+/** A pure-object sidecar module: no runtime import is needed for the sidecar. */
+const OBJECT_PROLOGUE = `import type { IslandConfig } from '@openelement/router';\n`;
+
+function objectModuleOf(initializer: string): string {
+  return `${OBJECT_PROLOGUE}export const openElement = ${initializer};\n`;
+}
+
+// Canonical pure object sidecar spellings: no helper call, only wrappers.
+const OBJECT_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: string]> = [
+  ['bare object', `{ root: 'shadow' }`],
+  ['parentheses around the object', `({ root: 'shadow' })`],
+  ['as const on the object', `{ root: 'shadow' } as const`],
+  ['satisfies IslandConfig on the object', `{ root: 'shadow' } satisfies IslandConfig`],
+  ['parenthesized satisfies IslandConfig', `({ root: 'shadow' } satisfies IslandConfig)`],
+  ['as const on a field inside the object', `{ root: 'shadow' as const }`],
+  ['non-null assertion on the object', `({ root: 'shadow' })!`],
+  ['non-null assertion on a field inside the object', `{ root: 'shadow'! }`],
+  ['as const with a non-null assertion', `({ root: 'shadow' } as const)!`],
+];
+
+test('pure object sidecar wrappers read as the same island config', () => {
+  for (const [label, initializer] of OBJECT_SPELLINGS) {
+    expect(readIslandConfig(objectModuleOf(initializer)), label).toEqual({ root: 'shadow' });
+  }
+});
+
+test('pure object sidecar wrappers preserve every config field', () => {
+  const body =
+    `{ root: 'shadow', ssr: false, dsd: true, hydrate: 'idle', delegatesFocus: true, ` +
+    `formAssociated: true, tag: 'open-object-probe', styles: ['./probe.css'], ` +
+    `properties: { count: { reflect: true, attribute: 'count', default: 0 } } }`;
+  const initializers = [
+    body,
+    `(${body})`,
+    `(${body} as const)`,
+    `(${body} satisfies IslandConfig)`,
+    `(${body.replace(`root: 'shadow'`, `root: 'shadow' as const`)})`,
+    `(${body})!`,
+    `(${body.replace("root: 'shadow'", "root: 'shadow'!")})`,
+  ];
+  const expected = {
+    root: 'shadow',
+    ssr: false,
+    dsd: true,
+    hydrate: 'idle',
+    delegatesFocus: true,
+    formAssociated: true,
+    tag: 'open-object-probe',
+    styles: ['./probe.css'],
+    properties: {
+      count: { attribute: 'count', attributeExplicit: true, reflect: true, default: 0 },
+    },
+  };
+  for (const initializer of initializers) {
+    expect(readIslandConfig(objectModuleOf(initializer)), initializer).toEqual(expected);
+  }
+});
 
 // Each spelling has the same runtime value and must typecheck.
 const CONFIG_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
@@ -130,7 +192,7 @@ test('a dynamic call keeps its refusal through every pure wrapper', () => {
       expect(error, `${dynamic} — ${label}`).not.toBeNull();
       expect(error!.code, `${dynamic} — ${label}`).toBe('ISLAND_METADATA_ERROR');
       expect(error!.message, `${dynamic} — ${label}`).toContain(
-        'openElement export must call defineIslandConfig(...)',
+        'openElement export must be a static object literal (or call the legacy defineIslandConfig(...))',
       );
     }
   }
@@ -256,12 +318,11 @@ function strictTypecheck(probeSource: string): string[] {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('the same spellings pass a strict TypeScript check against the Router declarations', () => {
-  const declarations =
-    `import { defineIslandConfig } from '../src/authoring.ts';\n` +
-    `import type { IslandConfig } from '../src/authoring.ts';\n`;
-  const probes = CONFIG_SPELLINGS.map(
-    ([label, call], index) => `export const openElement${index} = ${call}; // ${label}\n`,
+test('pure object spellings pass a strict TypeScript check against IslandConfig', () => {
+  const declarations = `import type { IslandConfig } from '../src/authoring.ts';\n`;
+  const probes = OBJECT_SPELLINGS.map(
+    ([label, initializer], index) =>
+      `export const openElement${index} = ${initializer}; // ${label}\n`,
   );
   expect(strictTypecheck(declarations + probes.join(''))).toEqual([]);
 });

@@ -49,24 +49,21 @@ import { phase1GeneratedHostFacts } from '../src/vite/internal/ssg/generated-hos
 import { rescanIslands } from '../src/vite/plugin-rescans.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
-const SHADOW_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_GENERATED = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
 }
 export default ProfileCard;
 `;
 
-const LIGHT_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', hydrate: 'idle' });
+const LIGHT_GENERATED = `export const openElement = ({ root: 'light', hydrate: 'idle' });
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
 }
 export default ProfileCard;
 `;
 
-const LIGHT_CLASS = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', hydrate: 'idle' });
+const LIGHT_CLASS = `export const openElement = ({ root: 'light', hydrate: 'idle' });
 export default class ProfileCard extends HTMLElement {
   connectedCallback() {
     this.textContent = 'class-owned';
@@ -87,8 +84,7 @@ export default class ProfileCard extends HTMLElement {
  * preserve, and `value="x"` is the honest server artifact). The property shape
  * therefore has a producer now and can no longer stand in for this state.
  */
-const SHADOW_WITHOUT_SSR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_WITHOUT_SSR = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 function Field() {
   const on = true;
   return <table><tbody>{on ? <tr><td>y</td></tr> : <tr><td>n</td></tr>}</tbody></table>;
@@ -101,8 +97,7 @@ export default Field;
  * classification is admission-independent: the scan records what the compiler
  * did, and the existing client-only admission stays the consumer's decision.
  */
-const SHADOW_WITHOUT_SSR_CLIENT_ONLY = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'only', properties: { value: { default: '' } } });
+const SHADOW_WITHOUT_SSR_CLIENT_ONLY = `export const openElement = ({ root: 'shadow', hydrate: 'only', properties: { value: { default: '' } } });
 function Field(props: { value: string }) {
   return <input value={props.value} />;
 }
@@ -125,8 +120,7 @@ export default Field;
  * one thing a `<link>`-less island still needs a template for). Without the
  * sheet this fixture would be the `missing-producer` shape, not a producer.
  */
-const SHADOW_PRODUCER_CLIENT_ONLY = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'only', styles: ['./client-card.css'] });
+const SHADOW_PRODUCER_CLIENT_ONLY = `export const openElement = ({ root: 'shadow', hydrate: 'only', styles: ['./client-card.css'] });
 function ClientCard() {
   return <div class="card"><slot></slot></div>;
 }
@@ -134,8 +128,7 @@ export default ClientCard;
 `;
 
 /** A shadow sidecar on a class-owned module: the generated lane declines it. */
-const SHADOW_CLASS = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_CLASS = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 export default class ShadowClass extends HTMLElement {
   connectedCallback() {
     this.textContent = 'class-owned';
@@ -143,8 +136,7 @@ export default class ShadowClass extends HTMLElement {
 }
 `;
 
-const SHADOW_REFUSED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_REFUSED = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 function Refused(props: { label: string }) {
   return <div>{props.label}</div>;
 }
@@ -164,8 +156,7 @@ function authoritativeRefusal(
   }
 }
 
-const NON_TSX_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+const NON_TSX_ISLAND = `export const openElement = ({ root: 'shadow' });
 export default function Widget() {
   return null;
 }
@@ -485,9 +476,8 @@ test('an unexpected compiler failure propagates instead of being recorded as a r
  * compile (not a second compiler, not a guessed name) — and records the real
  * producer identity.
  */
-const COMPOSING_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { Badge } from '../components/badge.tsx';
-export const openElement = defineIslandConfig({ tag: 'probe-page-root', root: 'shadow', hydrate: 'idle' });
+const COMPOSING_ISLAND = `import { Badge } from '../components/badge.tsx';
+export const openElement = ({ tag: 'probe-page-root', root: 'shadow', hydrate: 'idle' });
 export default function ProbePageRoot() {
   return <div class="page-root"><Badge label="composed" /></div>;
 }

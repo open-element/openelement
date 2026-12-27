@@ -4,14 +4,13 @@
 import '@openelement/router/lit/hydrate';
 import { hydrateLitElements } from '@openelement/router/lit/hydrate';
 import WaButton from '@awesome.me/webawesome/dist/components/button/button.js';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'wa-button',
   root: 'shadow',
   hydrate: 'visible',
   ssr: false,
-});
+};
 
 hydrateLitElements('wa-button');
 

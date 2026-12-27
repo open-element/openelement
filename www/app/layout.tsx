@@ -24,7 +24,6 @@
  * their server render through the compiled serializer; their authored rules
  * live in the linked document stylesheet.
  */
-import { defineIslandConfig } from '@openelement/router';
 import '@openelement/ui/open-theme-toggle';
 import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from './site-ui/i18n.ts';
 import { headerNav, navSections } from './data/_generated-nav-data.ts';
@@ -68,7 +67,7 @@ import './islands/open-site-menu.ts';
  * accessible name; the menu controller wires its click behaviour.
  */
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'app-layout',
   hydrate: 'none',
   properties: {
@@ -85,7 +84,7 @@ export const openElement = defineIslandConfig({
     locale: {},
     home: { reflect: true, default: false },
   },
-});
+};
 
 function Layout(props: {
   currentPath: string;

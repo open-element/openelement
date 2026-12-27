@@ -25,9 +25,8 @@
  */
 
 import { computed } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   tag: 'open-standards-visual',
   properties: {
@@ -42,7 +41,7 @@ export const openElement = defineIslandConfig({
      */
     label: { default: 'Package graph' },
   },
-});
+};
 
 function OpenStandardsVisual(props: {
   variant: string;

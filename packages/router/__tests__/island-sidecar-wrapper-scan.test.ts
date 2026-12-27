@@ -51,11 +51,31 @@ const SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
   ],
 ];
 
+/** Pure object sidecar spellings (canonical): no helper call is involved. */
+const OBJECT_SPELLINGS: ReadonlyArray<readonly [label: string, initializer: string]> = [
+  ['bare object', SIDECAR_BODY],
+  ['parentheses around the object', `(${SIDECAR_BODY})`],
+  ['as const on the object', `${SIDECAR_BODY} as const`],
+  ['satisfies IslandConfig on the object', `${SIDECAR_BODY} satisfies IslandConfig`],
+  ['non-null assertion on the object', `(${SIDECAR_BODY})!`],
+  ['as const with a non-null assertion', `(${SIDECAR_BODY} as const)!`],
+];
+
 function islandSource(call: string): string {
   return `import { defineIslandConfig } from '@openelement/router';
 import type { IslandConfig } from '@openelement/router';
 
 export const openElement = ${call};
+function ProfileCard() {
+  return <div class="card"><slot></slot></div>;
+}
+export default ProfileCard;
+`;
+}
+
+function objectIslandSource(initializer: string): string {
+  return `import type { IslandConfig } from '@openelement/router';
+export const openElement = ${initializer};
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
 }
@@ -151,6 +171,33 @@ test('every pure type wrapper registers the same build-time style declaration', 
   }
 });
 
+test('every pure object sidecar wrapper scans to the same island record as the bare spelling', async () => {
+  const baseline = spellingFacts(
+    await (await scanProject(objectIslandSource(OBJECT_SPELLINGS[0]![1]))).scan(),
+  );
+  expect(baseline).toMatchObject({ root: 'light', hydrate: 'idle', ssr: false });
+  for (const [label, initializer] of OBJECT_SPELLINGS.slice(1)) {
+    const facts = spellingFacts(await (await scanProject(objectIslandSource(initializer))).scan());
+    expect(facts, label).toEqual(baseline);
+  }
+});
+
+test('every pure object sidecar wrapper registers the same build-time style declaration', async () => {
+  for (const [label, initializer] of OBJECT_SPELLINGS) {
+    const { root, scan } = await scanProject(objectIslandSource(initializer));
+    await scan();
+    const declarations = islandStyleDeclarations(styleContext);
+    expect(declarations, label).toHaveLength(1);
+    const declaration = declarations[0]!;
+    expect(declaration.tagName, label).toBe('profile-card');
+    expect(declaration.filePath, label).toBe('profile-card.tsx');
+    expect(declaration.specifiers, label).toEqual(['./profile-card.css']);
+    expect(declaration.root, label).toBe('light');
+    const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
+    expect(islandStyleDeclarationFor(styleContext, absoluteModuleId), label).toBe(declaration);
+  }
+});
+
 test('one wrapped sidecar must not blind the scan to the other islands', async () => {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'oe-island-wrapper-scan-')));
   cleanupDirs.push(root);
@@ -163,7 +210,7 @@ test('one wrapped sidecar must not blind the scan to the other islands', async (
   );
   await writeFile(
     join(islandsRoot, 'plain-card.tsx'),
-    islandSource(`defineIslandConfig({ root: 'light', hydrate: 'idle', ssr: false })`),
+    objectIslandSource(`{ root: 'light', hydrate: 'idle', ssr: false }`),
     'utf8',
   );
   process.chdir(root);

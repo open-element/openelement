@@ -11,11 +11,10 @@
  * `root: 'closed'` so the encapsulated contract is proven rather than described.
  */
 import '@openelement/ui/open-button';
-import { defineIslandConfig } from '@openelement/router';
 import './boundary-closed.tsx';
 import './boundary-light.tsx';
 
-export const openElement = defineIslandConfig({ tag: 'boundaries-page', root: 'shadow' });
+export const openElement = ({ tag: 'boundaries-page', root: 'shadow' });
 
 export default function BoundariesPage() {
   return (

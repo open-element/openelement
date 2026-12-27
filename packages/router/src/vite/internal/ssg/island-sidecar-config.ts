@@ -1,4 +1,8 @@
-/** Read `export const openElement = defineIslandConfig({ ... })` without executing the island module. */
+/**
+ * Read `export const openElement = { ... }` without executing the island
+ * module. The legacy `defineIslandConfig({ ... })` call remains readable for
+ * compatibility; the pure object is the canonical authored form.
+ */
 import ts from '@openelement/compiler/internal/typescript';
 import { isValidTagName } from '@openelement/element';
 import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
@@ -17,11 +21,10 @@ import {
   parseStaticStyleList,
   parseStaticStringRecord,
   parseStaticPropertyTable,
-  locateDefineIslandConfigCall,
-  unwrapStaticExpression,
+  locateOpenElementConfigObject,
 } from './island-sidecar-literal.ts';
 
-/** Static island metadata literal read from defineIslandConfig(). */
+/** Static island metadata literal read from the openElement sidecar. */
 export type StaticIslandConfig = Pick<LocalIslandMeta, keyof IslandConfig>;
 
 // Keep the imported binding identity, without executing DOM-only modules on the server.
@@ -199,13 +202,14 @@ function parseStaticIslandConfig(
 }
 
 /**
- * Statically extract `export const openElement = defineIslandConfig({ ... })`.
+ * Statically extract `export const openElement = { ... }`.
  *
  * The scanner intentionally does not execute island modules. It locates the
- * defineIslandConfig() call through the TypeScript compiler front-end — the
- * same parser the compiler and sibling scanners use — and accepts only a call
- * with literal metadata. Dynamic metadata is rejected instead of guessed so
- * the server admission plan and client manifest cannot disagree.
+ * sidecar initializer through the TypeScript compiler front-end — the same
+ * parser the compiler and sibling scanners use — and accepts a static object
+ * literal (runtime-identity TypeScript wrappers included) or the legacy
+ * `defineIslandConfig({ ... })` call. Dynamic metadata is rejected instead of
+ * guessed so the server admission plan and client manifest cannot disagree.
  */
 export function readIslandConfig(
   source: string,
@@ -249,14 +253,5 @@ export function readIslandConfig(
   }
   if (initializer === undefined) return null;
 
-  const call = locateDefineIslandConfigCall(initializer);
-  const argument =
-    call.arguments.length > 0 ? unwrapStaticExpression(call.arguments[0]!) : undefined;
-  if (argument === undefined || !ts.isObjectLiteralExpression(argument)) {
-    throw staticOpenElementError('defineIslandConfig() argument must be a static object literal');
-  }
-  if (call.arguments.length > 1) {
-    throw staticOpenElementError('defineIslandConfig() argument must be one static object literal');
-  }
-  return parseStaticIslandConfig(argument, parsed);
+  return parseStaticIslandConfig(locateOpenElementConfigObject(initializer), parsed);
 }

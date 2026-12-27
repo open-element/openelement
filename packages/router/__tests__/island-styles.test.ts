@@ -16,9 +16,9 @@
  *   not admit (a class island, a non-TSX island), fail closed: no carrier could
  *   deliver the sheet, so the declaration must not be silently dropped.
  *
- * Both readers of the sidecar (the runtime `defineIslandConfig()` face and the
- * static island scan) are exercised over ONE shape so the runtime descriptor
- * and the authored sidecar cannot admit different specifiers (P8).
+ * The static island scan is the single reader of the authored `openElement`
+ * sidecar; it validates every `styles` specifier before registering the
+ * build-time declaration carrier.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -29,10 +29,8 @@ import process from 'node:process';
 import { afterEach, expect, test } from 'vitest';
 import { OpenElementError } from '@openelement/element';
 import { normalizeSeparators } from '@openelement/element/build-utils';
-import { defineIslandConfig } from '../src/authoring.ts';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
-import { IslandErrorCode } from '../src/internal/error-codes.ts';
 import {
   islandStyleDeclarationFor,
   resetIslandStyleDeclarations,
@@ -44,8 +42,7 @@ import {
   scanIslands,
 } from '../src/vite/internal/ssg/island-scanner.ts';
 
-const LIGHT_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const LIGHT_GENERATED = `export const openElement = ({
   root: 'light',
   hydrate: 'idle',
   ssr: false,
@@ -57,8 +54,7 @@ function ProfileCard() {
 export default ProfileCard;
 `;
 
-const SHADOW_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const SHADOW_GENERATED = `export const openElement = ({
   root: 'shadow',
   hydrate: 'idle',
   styles: ['./profile-card.css'],
@@ -69,8 +65,7 @@ function ProfileCard() {
 export default ProfileCard;
 `;
 
-const LIGHT_CLASS = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const LIGHT_CLASS = `export const openElement = ({
   root: 'light',
   hydrate: 'idle',
   styles: ['./profile-card.css'],
@@ -82,15 +77,13 @@ export default class ProfileCard extends HTMLElement {
 }
 `;
 
-const NON_TSX_WITH_STYLES = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', styles: ['./widget.css'] });
+const NON_TSX_WITH_STYLES = `export const openElement = ({ root: 'light', styles: ['./widget.css'] });
 export default function Widget() {
   return null;
 }
 `;
 
-const REFUSED_WITH_STYLES = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const REFUSED_WITH_STYLES = `export const openElement = ({
   root: 'light',
   styles: ['./refused.css'],
 });
@@ -112,9 +105,8 @@ function composingIslandSource(options: {
   readonly root: 'light' | 'shadow';
   readonly ssr: boolean;
 }): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-import { Child } from '../components/child.tsx';
-export const openElement = defineIslandConfig({
+  return `import { Child } from '../components/child.tsx';
+export const openElement = ({
   root: '${options.root}',
   ssr: ${options.ssr},
   styles: ['./profile-card.css'],
@@ -128,8 +120,7 @@ export default ProfileCard;
 
 /** A static sidecar shape reader over one `styles` expression. */
 function staticStyles(expression: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ ${expression} });
+  return `export const openElement = ({ ${expression} });
 `;
 }
 
@@ -205,77 +196,6 @@ async function scanProject(files: Record<string, string>): Promise<{
   };
   return { root, islandsRoot, scan };
 }
-
-// ── Runtime authoring face (`defineIslandConfig`) ──────────────────────────
-
-test('defineIslandConfig: admits a relative styles list on a light-root island, in authored order', () => {
-  const config = defineIslandConfig({
-    root: 'light',
-    styles: ['./profile-card.css', '../shared/theme.css'],
-  });
-  expect(config.styles).toEqual(['./profile-card.css', '../shared/theme.css']);
-});
-
-test('defineIslandConfig: admits styles when the root is omitted (the generated lane defaults to light)', () => {
-  const config = defineIslandConfig({ hydrate: 'idle', styles: ['./card.css'] });
-  expect(config.styles).toEqual(['./card.css']);
-});
-
-test('defineIslandConfig: an island without styles keeps its exact config shape', () => {
-  expect(defineIslandConfig({ ssr: true, hydrate: 'idle' })).toEqual({
-    ssr: true,
-    hydrate: 'idle',
-  });
-});
-
-const MALFORMED_STYLES: ReadonlyArray<readonly [string, unknown, string]> = [
-  ['not an array', './card.css', 'must be an array of relative .css specifiers'],
-  ['empty array', [], 'must not be empty'],
-  ['non-string entry', [1], 'entry 0 must be a string'],
-  ['empty string entry', [''], 'entry 0 must not be empty'],
-  ['bare package specifier', ['card.css'], 'must be a relative specifier'],
-  ['absolute path', ['/app/card.css'], 'must be a relative specifier'],
-  ['scheme URL', ['https://cdn.example.com/card.css'], 'must be a relative specifier'],
-  ['non-css extension', ['./card.scss'], "must name a '.css' file"],
-  ['query suffix', ['./card.css?inline'], 'must not carry a query or fragment'],
-  ['fragment suffix', ['./card.css#x'], 'must not carry a query or fragment'],
-  ['backslash separator', ['.\\card.css'], 'must use "/" path separators'],
-  ['leading whitespace', [' ./card.css'], 'must not carry leading or trailing whitespace'],
-  ['control character', ['./card\u0000.css'], 'must not contain control characters'],
-  ['oversized specifier', [`./${'a'.repeat(300)}.css`], 'must stay under 256 characters'],
-  ['duplicate entry', ['./card.css', './card.css'], 'entry 1 repeats "./card.css"'],
-  [
-    'too many sheets',
-    Array.from({ length: 17 }, (_, index) => `./card-${index}.css`),
-    'must declare at most 16 sheets',
-  ],
-];
-
-for (const [label, value, fragment] of MALFORMED_STYLES) {
-  test(`defineIslandConfig: refuses styles — ${label} (coded)`, () => {
-    expectAuthoringError(
-      () => defineIslandConfig({ root: 'light', styles: value as never }),
-      IslandErrorCode.DESCRIPTOR_SHAPE,
-      fragment,
-    );
-  });
-}
-
-test('defineIslandConfig: ADMITS styles on a shadow-root island (carrier exists)', () => {
-  // The DSD carrier is implemented: the compiler emits the typed `styleLinks`
-  // channel on the host producer and the serializer declares the canonical
-  // marked `<link>` prefix inside the template (M09-2e / #1803). This face used
-  // to refuse the combination as "not wired yet", which the build-time
-  // admission (`island-scanner.ts`, `producer` → root `shadow`) contradicted —
-  // two faces reading one fact differently. The carrier is the later fact, so
-  // the authoring face admits it.
-  //
-  // The one case that stays refused belongs to the BUILD, not here: a
-  // shadow-root island whose leaf emits no host producer has no template to
-  // declare the sheet in, and only the scan knows the producer identity.
-  const config = defineIslandConfig({ root: 'shadow', styles: ['./card.css'] });
-  expect(config.styles).toEqual(['./card.css']);
-});
 
 // ── Static island scan (`readIslandConfig`) ───────────────────────────────
 
@@ -443,10 +363,9 @@ test('scan: a shadow-root generated island without a host producer still fails c
   // CONDITION ARM that owns the reference refuses it, so `Field` emits no
   // `<Name>__ssr`, the emitter appends no `<Name>__ssrHost`, and the scan's
   // identity stays `missing-producer`.
-  const missingProducer = `import { defineIslandConfig } from '@openelement/router';
-import { signal } from '@openelement/element';
+  const missingProducer = `import { signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow',
   hydrate: 'idle',
   styles: ['./profile-card.css'],
@@ -478,8 +397,7 @@ test('scan: a CLIENT-ONLY shadow island without a producer is admitted (the brow
   // the browser creates the root, the compiler emits the `.css` import for the
   // same declaration, and the shell adopts the sheet object. Refusing here
   // would reject a delivery that now works.
-  const missingProducerClientOnly = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  const missingProducerClientOnly = `export const openElement = ({
   root: 'shadow',
   ssr: false,
   dsd: false,

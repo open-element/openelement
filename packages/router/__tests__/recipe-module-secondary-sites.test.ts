@@ -59,10 +59,9 @@ const CHILD_MODULE_ID = 'app/islands/child.tsx';
 const IMPORTER_MODULE_ID = 'app/islands/card.tsx';
 
 /** A shadow island whose ONLY styling is a static utility, and which composes. */
-const COMPOSING_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { Child } from './child.tsx';
+const COMPOSING_ISLAND = `import { Child } from './child.tsx';
 
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+export const openElement = ({ root: 'shadow', ssr: true });
 export default function Card() {
   return <article class="p-4"><Child label="from-parent" /></article>;
 }

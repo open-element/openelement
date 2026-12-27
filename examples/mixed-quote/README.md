@@ -62,7 +62,7 @@ Each visit reads its starting quantity from the address. Changes made with
 the difference.
 
 [The comparison module](./app/compare.js) uses `createRouter` from
-`@openelement/router/router/client`. It loads on the mixed page with
+`@openelement/router/client`. It loads on the mixed page with
 `?live` when the browser supports the Navigation API and URLPattern.
 Only the two comparison URLs match the client route. Moving between them
 updates the existing components through properties. No server loader,

@@ -3,13 +3,14 @@
  *
  * The generated entry binds the typed projection runtime through the
  * generated-app factory; since #1470 block e the factory imports the
- * canonical dangerous-key set from the kernel-free /authoring leaf
- * (@openelement/element/authoring re-exporting
- * packages/element/src/internal/core/security.ts) and the generated entry
- * carries NO serialized copy of it. The projection seams (`defaultPageProps`
- * / `pageProps` / `pageErrorProps`) must filter the canonical dangerous keys
- * so hostile route params, loader data, or author projector records can
- * never pollute the props record that flows into the compiled serializer.
+ * canonical dangerous-key set from the import-free protocol module
+ * (`@openelement/protocol/forbidden-sinks`, re-exported through
+ * `@openelement/element` and packages/element/src/internal/core/security.ts)
+ * and the generated entry carries NO serialized copy of it. The projection
+ * seams (`defaultPageProps` / `pageProps` / `pageErrorProps`) must filter the
+ * canonical dangerous keys so hostile route params, loader data, or author
+ * projector records can never pollute the props record that flows into the
+ * compiled serializer.
  */
 import { expect, test } from 'vitest';
 import { DANGEROUS_KEYS as CANONICAL_DANGEROUS_KEYS } from '../../element/src/internal/core/security.ts';

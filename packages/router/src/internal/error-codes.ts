@@ -2,8 +2,8 @@
  * @openelement/router — application-authoring, build-pipeline, and
  * serve-runtime error codes.
  *
- * Every failure raised by the authoring surface (`definePage`,
- * `defineIslandConfig`), the serve CLI, the optional-peer server adapters,
+ * Every failure raised by the authoring surface (`definePage`, the
+ * `openElement` island sidecar), the serve CLI, the optional-peer server adapters,
  * the island-delivery build pipeline, the Document seam, the `.mdx` pipeline,
  * the route/island scanners, the dynamic prerender, and the generated entry's
  * server runtime carries a stable code, a phase and a severity, exactly like
@@ -71,7 +71,7 @@ export const RouteAuthoringErrorCode = {
   ISLANDS_DIR: 'OE-MIGRATE-002',
 } as const;
 
-/** Stable codes for the island-delivery surface (`defineIslandConfig`). */
+/** Stable codes for the island-delivery (and `openElement` sidecar) surface. */
 export const IslandErrorCode = {
   /** Config is not an object, or carries a field outside the contract. */
   DESCRIPTOR_SHAPE: 'OE_ISLAND_DESCRIPTOR_SHAPE',

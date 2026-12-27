@@ -250,7 +250,7 @@ describe('compiled lifecycle admission and emitted boundaries', () => {
     const hook = 'onConnect(() => { globalThis.__oeX = 1; });';
     for (const specifier of [
       '@openelement/element/lifecycle/extra',
-      '@openelement/element/authoring',
+      '@openelement/element/server',
     ]) {
       expect(
         frontendCodes(

@@ -6,14 +6,13 @@
  * lane. The fixture is read as text only — it is never shipped, never scanned
  * from `packages/ui/src/`, and never type-checked as part of the ui package.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   hydrate: 'idle',
   properties: {
     label: { default: 'Untitled' },
   },
-});
+};
 
 /** The generated lane has no authored custom-event surface: this helper must not become a CEM event. */
 export function announceCardChange() {

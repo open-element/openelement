@@ -7,9 +7,8 @@
  * light root's declared sheets resolve to document links — no client JavaScript
  * is needed for the styling, which is what this fixture pins.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   // The tag is DECLARED (2026-11-21): this component lives in `app/components/`,
   // which no path convention owns (an island's tag comes from its islands-dir
   // path, a package island's from its manifest), so the sidecar is the only

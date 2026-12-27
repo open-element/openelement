@@ -217,6 +217,33 @@ test('primitive generated state proves literal children while an opaque callback
   ).toBeUndefined();
 });
 
+test('a pure object openElement sidecar stays a closed island source', () => {
+  const source = `
+    import { signal as state } from '@openelement/element';
+    export const openElement = { root: 'light', hydrate: 'load', ssr: true };
+    export default function Parent() {
+      const show = state(false);
+      return <main>
+        <button onClick={() => (show.value = true)}>Show</button>
+        {show.value ? <future-counter /> : null}
+      </main>;
+    }
+  `;
+  expect(closedIslandSource(source, 'app/islands/parent.tsx')).toEqual(['future-counter']);
+});
+
+test('a legacy defineIslandConfig sidecar keeps the closed island source admission', () => {
+  const source = `
+    import { defineIslandConfig } from '@openelement/router';
+    import { signal as state } from '@openelement/element';
+    export const openElement = defineIslandConfig({ root: 'light', hydrate: 'load', ssr: true });
+    export default function Parent() {
+      return <main><future-counter /></main>;
+    }
+  `;
+  expect(closedIslandSource(source, 'app/islands/parent.tsx')).toEqual(['future-counter']);
+});
+
 test('the activation manifest reuses syntax and semantic facts only for unchanged island text', () => {
   const pass = createScanPass(createDirectScanSources());
   const file = '/app/islands/parent.tsx';

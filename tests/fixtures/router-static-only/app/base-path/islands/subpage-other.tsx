@@ -1,7 +1,6 @@
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 
 export default function SubpageOther() {
   const count = signal(0);

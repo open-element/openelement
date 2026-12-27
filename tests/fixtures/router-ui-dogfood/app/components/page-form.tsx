@@ -17,12 +17,11 @@
  */
 import '@openelement/ui/open-button';
 import '@openelement/ui/open-input';
-import { defineIslandConfig } from '@openelement/router';
 
 // GENERATED lane (F16: class → function). The page stays in `app/components/`
 // because page classification resolves a DECLARED component by module identity,
 // not by directory (P-4).
-export const openElement = defineIslandConfig({ tag: 'form-page', root: 'shadow' });
+export const openElement = ({ tag: 'form-page', root: 'shadow' });
 export default function FormPage() {
   return (
     <main>

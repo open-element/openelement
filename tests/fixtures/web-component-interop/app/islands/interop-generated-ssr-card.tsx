@@ -1,5 +1,4 @@
 /** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
 /**
  * interop-generated-ssr-card — the M11 generated host SSR fixture island.
@@ -18,7 +17,7 @@ import { defineIslandConfig } from '@openelement/router';
  * The `<slot name='x'>` is what projects the page's light children after the DSD
  * template — no second composition channel is invented here.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

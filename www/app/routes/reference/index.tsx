@@ -34,7 +34,7 @@ const content = {
     s1Index: '01 / interface rule',
     s1Title: 'Start with routes and components',
     s1Copy:
-      'Use definePage to give a page function its route options. Use defineIslandConfig beside a component function to set its custom element tag and when it becomes interactive.',
+      'Use definePage to give a page function its route options. Use an openElement sidecar beside a component function to set its custom element tag and when it becomes interactive.',
     s1Links: [
       { label: 'Build a page and custom element', href: '/guide/getting-started#build-a-page' },
       { label: 'Routing and Data', href: '/guide/routing-and-data' },
@@ -86,7 +86,7 @@ const content = {
     s1Index: '01 / 接口规则',
     s1Title: '从路由和组件开始',
     s1Copy:
-      '用 definePage 为页面函数设置路由选项。在组件函数旁用 defineIslandConfig 声明自定义元素的标签名和启用交互的时机。',
+      '用 definePage 为页面函数设置路由选项。在组件函数旁用 openElement sidecar 声明自定义元素的标签名和启用交互的时机。',
     s1Links: [
       { label: '编写页面和自定义元素', href: '/zh/guide/getting-started#写一个页面' },
       { label: '路由与数据', href: '/zh/guide/routing-and-data' },

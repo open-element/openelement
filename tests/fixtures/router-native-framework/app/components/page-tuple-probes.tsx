@@ -23,9 +23,8 @@
  * e2e/server.ts asserts the byte-exact submissions, so a light root would
  * change which tree the controls live in without changing the wire contract.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'tuple-probes-page', root: 'shadow' });
+export const openElement = ({ tag: 'tuple-probes-page', root: 'shadow' });
 
 export default function TupleProbesPage() {
   return (

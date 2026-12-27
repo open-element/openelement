@@ -55,14 +55,13 @@ const fixtureRoots: string[] = [];
 function islandSource(tag: string): string {
   return [
     '/** Styled island of the style-edge proof fixture (#1558). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
     // GENERATED lane (F16: class → function): the class's `static override
     // styles = [sheet]` over a `.css` default import becomes the sidecar's
     // `styles` list, resolved relative to this module. `root: 'shadow-open'`
     // maps to `'shadow'` — the same open DSD root, which is also what makes
     // this module's sheet a shadow edge (verbatim bytes, no `@scope`).
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     `  tag: '${tag}',`,
     "  hydrate: 'idle',",
     '  ssr: true,',
@@ -100,9 +99,8 @@ function componentName(tag: string): string {
 function clientOnlyIslandSource(): string {
   return [
     '/** Client-only styled island (the chunk-level sheet adapter). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'oe-style-e',",
     "  hydrate: 'only',",
     '  ssr: false,',
@@ -128,9 +126,8 @@ function clientOnlyIslandSource(): string {
 function unreferencedIslandSource(): string {
   return [
     '/** Declared island no page references (S-C1.4, #1609). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'oe-style-d',",
     "  hydrate: 'idle',",
     '  ssr: true,',
@@ -190,9 +187,8 @@ async function buildFixture(): Promise<string> {
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
       '/** Page component referencing all three islands by tag. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-style-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'oe-style-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',
@@ -211,9 +207,8 @@ async function buildFixture(): Promise<string> {
     join(appDir, 'app', 'components', 'proof-live-page.tsx'),
     [
       '/** Dynamic-route page component (forces the request-time server entry). */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-style-live-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'oe-style-live-page', root: 'shadow' });",
       '',
       'export default function ProofLivePage() {',
       "  return <div class='proof-live'>request-time proof</div>;",

@@ -24,9 +24,8 @@
  * shadow template — which is the delivery the specs measure.
  */
 
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

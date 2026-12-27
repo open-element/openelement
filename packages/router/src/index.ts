@@ -1,6 +1,5 @@
 export {
   classifyActionResult,
-  defineIslandConfig,
   definePage,
   fail,
   isActionFailure,

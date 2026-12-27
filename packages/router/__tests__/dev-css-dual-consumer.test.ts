@@ -34,9 +34,8 @@ const FIXTURES = join(ROUTER_ROOT, '__test_fixtures__');
 const ISLAND_FILE_NAME = 'hmr-dual-card.tsx';
 const ISLAND_TAG = 'hmr-dual-card';
 
-const ISLAND_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const ISLAND_SOURCE = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

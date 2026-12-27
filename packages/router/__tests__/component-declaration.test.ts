@@ -13,8 +13,7 @@ import {
   readComponentDeclaration,
 } from '../src/vite/internal/component-declaration.ts';
 
-const SIDECAR = (body: string) => `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ ${body} });
+const SIDECAR = (body: string) => `export const openElement = { ${body} };
 export default function Component() {
   return <div>c</div>;
 }
@@ -24,6 +23,28 @@ test('a module without the sidecar is ABSENT, not an error', () => {
   const source = `export default function Plain() { return <div>c</div>; }`;
   expect(mayDeclareComponent(source)).toBe(false);
   expect(readComponentDeclaration(source).kind).toBe('absent');
+});
+
+test('the prefilter admits a pure object sidecar and the reader resolves it', () => {
+  const source = `export const openElement = { tag: 'x-card', root: 'shadow' };\n`;
+  expect(mayDeclareComponent(source)).toBe(true);
+  const reading = readComponentDeclaration(source);
+  expect(reading.kind).toBe('declared');
+  if (reading.kind !== 'declared') return;
+  expect(reading.declaration.tag).toBe('x-card');
+  expect(reading.declaration.root).toBe('shadow');
+});
+
+test('the legacy defineIslandConfig call sidecar stays readable', () => {
+  const reading = readComponentDeclaration(
+    `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({ tag: 'x-legacy', root: 'light' });
+`,
+  );
+  expect(reading.kind).toBe('declared');
+  if (reading.kind !== 'declared') return;
+  expect(reading.declaration.tag).toBe('x-legacy');
+  expect(reading.declaration.root).toBe('light');
 });
 
 test('a sidecar with a pinned tag declares that tag and its root', () => {
@@ -53,9 +74,7 @@ test('an UNREADABLE sidecar is reported as invalid, never silently absent', () =
   // `styles` must be a static literal array; a dynamic value is refused by the
   // parser. The scan reports it as a note; the transform reports the authored
   // diagnostic. Neither may treat it as "no component" without saying so.
-  const reading = readComponentDeclaration(
-    `export const openElement = defineIslandConfig({ styles: getStyles() });`,
-  );
+  const reading = readComponentDeclaration(`export const openElement = { styles: getStyles() };`);
   expect(reading.kind).toBe('invalid');
 });
 

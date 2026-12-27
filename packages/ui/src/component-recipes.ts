@@ -1,5 +1,5 @@
 /** Shared helpers and visual recipes for the public UI primitives. */
-import { createLogger, type Logger } from '@openelement/element/logger';
+import { createLogger, type Logger } from '@openelement/element';
 
 /**
  * Shared component logger. Compiled modules may not carry runtime top-level

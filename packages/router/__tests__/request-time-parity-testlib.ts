@@ -171,9 +171,8 @@ export function NotFoundPage() {
 export default definePage(NotFoundPage, { head: { title: 'url parity 404' } });
 `;
 
-const LAYOUT = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LAYOUT = `
+export const openElement = ({
   tag: 'app-layout',
   properties: {
     locale: { default: '' },

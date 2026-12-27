@@ -147,8 +147,7 @@ test('publishes the compiled host root and the declared stylesheet specifiers', 
 
 test('refuses a styles declaration with no static string specifier', () => {
   const source =
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({ styles: [suffix] });\n' +
+    'export const openElement = { styles: [suffix] };\n' +
     'function FnBad() {\n' +
     '  return <span>static</span>;\n' +
     '}\n' +

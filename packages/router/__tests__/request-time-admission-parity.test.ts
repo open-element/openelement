@@ -28,7 +28,7 @@ import { pathToFileURL } from 'node:url';
 import { Hono } from 'hono';
 import { createRouteMiddleware } from '../../router/src/http.ts';
 import { URLPatternRouter } from '../../router/src/internal/router/url-pattern-router.ts';
-import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
+import { normalizeRoutePatternForURLPattern } from '@openelement/router/http';
 import { renderRequestTimeServerModule } from '../src/vite/internal/ssg/ssg-helpers.ts';
 import { dispatchRequest } from '../src/vite/internal/static-serve.ts';
 

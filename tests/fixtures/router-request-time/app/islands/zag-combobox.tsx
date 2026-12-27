@@ -49,7 +49,6 @@
  * change.
  */
 import { onConnect, onPropertyChange } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 import {
   resetAndStopZagCombobox,
   startZagComboboxForRoot,
@@ -57,7 +56,7 @@ import {
   type ZagComboboxHost,
 } from '../components/zag-combobox-shared.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

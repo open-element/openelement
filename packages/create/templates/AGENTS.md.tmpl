@@ -15,7 +15,7 @@ declarations if there is no matching task. Repeat after changing the lockfile.
 ## Make a change
 
 - Start the dev server with `npm run dev`. Put pages and server handlers in `app/routes/`. The shared layout in `app/layout.tsx` wraps every page.
-- Keep browser code in `app/islands/`. Declare the hydration strategy with `defineIslandConfig`. Keep `node:*` imports in server code.
+- Keep browser code in `app/islands/`. Declare the hydration strategy with the `openElement` sidecar object. Keep `node:*` imports in server code.
 - Preserve the static delivery of `/about`. Changes to the shared layout can add JavaScript to every page.
 - Edit tokens and Tailwind utilities in `app/styles/theme.css`. For a client-only shadow root, declare a local sheet in `styles` as in `app/islands/live-timer.tsx`.
 - Put shared head entries in `app/head.tsx` and framework options in `openelement.config.ts`. Put authored public assets in `public/`.

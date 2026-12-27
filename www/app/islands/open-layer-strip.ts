@@ -3,14 +3,13 @@
  * layer probe group (roving tabindex, single aria-pressed, #layer= deep link).
  */
 import { LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-layer-strip',
   root: 'light',
   hydrate: 'load',
   ssr: false,
-});
+};
 
 const LAYER_IDS = ['all', 'html', 'dsd', 'hydrate'] as const;
 

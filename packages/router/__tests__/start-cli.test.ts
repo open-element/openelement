@@ -12,7 +12,7 @@ import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { join } from 'node:path';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { extractServeMode } from '../src/internal/serve-mode.ts';
 import { writePublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import { ServeErrorCode } from '../src/internal/error-codes.ts';

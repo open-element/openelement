@@ -1,5 +1,5 @@
 // /styled/:id — ordinary request-time route (renderIntent 'dynamic').
-import { defineIslandConfig, definePage, type PagePropsContext } from '@openelement/router';
+import { definePage, type PagePropsContext } from '@openelement/router';
 // Server-only LIGHT page (S-C1.4, #1609): nothing but this route imports it, so
 // every sheet below must be discovered from the SERVER-rendered module graph. The
 // nested badge is reached through the package.json `imports` alias `#app/*`.
@@ -15,7 +15,7 @@ import '#app/islands/styled-badge.tsx';
  * the honest shape: its output IS document content, and its declared sheet is
  * registered unscoped and seeded into the route's document link list.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'styled-page',
   root: 'light',
   styles: ['../../components/page-styled.css'],

@@ -29,7 +29,7 @@ test('site local islands expose explicit island metadata', async () => {
   for (const [tagName, expected] of Object.entries(REQUIRED_LOCAL_ISLANDS)) {
     expect(scannedTags.has(tagName), `${tagName} must exist under www/app/islands`).toBeTruthy();
     const actual = meta[tagName];
-    expect(actual, `${tagName} must export defineIslandConfig(...) metadata`).toEqual(
+    expect(actual, `${tagName} must export openElement sidecar metadata`).toEqual(
       expect.anything(),
     );
     expect(actual.hydrate, `${tagName} hydrate strategy drifted`).toEqual(expected.hydrate);
@@ -39,7 +39,7 @@ test('site local islands expose explicit island metadata', async () => {
   const missingMetadata = [...scannedTags].filter((tagName) => meta[tagName] === undefined);
   expect(
     missingMetadata,
-    `All www/app/islands files must declare defineIslandConfig(...): ${missingMetadata.join(', ')}`,
+    `All www/app/islands files must declare an openElement sidecar: ${missingMetadata.join(', ')}`,
   ).toEqual([]);
 });
 

@@ -15,9 +15,8 @@
  * matters: nothing can reach this element to read either root, and the
  * qualifier asserts the tag is never registered at all.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

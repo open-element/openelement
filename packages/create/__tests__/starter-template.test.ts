@@ -366,7 +366,8 @@ test('the starter counter hydrates on idle and the timer runs while connected', 
   const counter = readTemplate('app/islands/my-counter.tsx');
   const timer = readTemplate('app/islands/live-timer.tsx');
   for (const island of [counter, timer]) {
-    expect(island).toContain('defineIslandConfig({');
+    expect(island).toContain('export const openElement = {');
+    expect(island).not.toContain('defineIslandConfig');
     expect(island).toContain('root: "shadow"');
     expect(island).not.toMatch(/@element\(|extends OpenElement|static override styles|data-signal/);
   }

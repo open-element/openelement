@@ -2,7 +2,7 @@
 
 **Signals, reactive runtime, and Custom Element primitives for openElement — usable standalone in any Vite or browser app without Router.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Felement)](https://www.npmjs.com/package/@openelement/element) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Felement)](https://www.npmjs.com/package/@openelement/element) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 [Documentation](https://openelement.org/guide/core-concepts/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
 
@@ -11,7 +11,7 @@ Pair `@openelement/element` with `@openelement/compiler` to compile TSX function
 Key primitives included:
 
 - **Signals**: `signal`, `computed`, `effect`, and the `Signal` type
-- **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in `defineIslandConfig` (default: light DOM)
+- **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in the `openElement` sidecar (default: light DOM)
 - **Context & HTML safety**: `createContext` / `provideContext` / `consumeContext`, `StyleSheet`, HTML escaping utilities, and the explicit `trustedHtml` boundary
 - **Error boundaries**: `onError(cb)` (compiler-erased intrinsic that catches connect/claim, update, and event-dispatch failures inside compiled elements)
 
@@ -25,18 +25,15 @@ npm install -D @openelement/compiler
 
 ## Usage
 
-In a Router application, default-export the component function and use
-`defineIslandConfig` from `@openelement/router` to declare its tag, root and
-reactive properties.
+In a Router application, default-export the component function and declare
+its tag, root and reactive properties in a plain `openElement` sidecar object.
 
 ```tsx
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'my-card',
   root: 'shadow',
   properties: { title: { attribute: false } },
-});
+};
 
 export default function MyCard(props: { title: string }) {
   return (
@@ -62,20 +59,24 @@ compiler, build, and runtime integration.
 | `@openelement/element`                 | Runtime surface for generated components: signals, context, `StyleSheet`, HTML escaping, `trustedHtml`, and the compiler-erased lifecycle/error intrinsics (`onConnect`, `onDispose`, `onError`, `ref`, `useContext`). |
 | `@openelement/element/jsx-runtime`     | Automatic JSX runtime target (`jsxImportSource`); typecheck-only — compiled output never calls the factories, they fail closed.                                              |
 | `@openelement/element/jsx-dev-runtime` | Development JSX runtime target; same typecheck-only, fail-closed contract.                                                                                                   |
-| `@openelement/element/authoring`       | Runtime guards shared by authoring layers (tag names, dangerous keys, error class, hydration strategies, action headers).                                                    |
 | `@openelement/element/html`            | Pure document helpers: `escapeHtml`/`escapeAttr`, `wrapInDocument`, `trustedHtml` — no runtime kernel in the graph.                                                          |
 | `@openelement/element/vite` | Standalone Vite plugin `element(options)` for independent component packages and Vite applications. |
 | `@openelement/element/package` | Component-package build entry: `buildComponentPackage({ root, outDir })` and the `ComponentManifest` contract. |
-| `@openelement/element/logger`          | The shared structured logger (`createLogger`, `createWarnScope`, `warnOnce`) without pulling in the compiled runtime.                                                        |
-| `@openelement/element/build-utils`     | Build orchestration for adapters: JSON formatting, tag/path helpers, `SsrRenderError`, island transforms, runtime adapters.                                                  |
+| `@openelement/element/build-utils`     | Internal/transitional build orchestration for adapters: JSON formatting, tag/path helpers, `SsrRenderError`, island transforms, runtime adapters.                            |
 | `@openelement/element/css-modules`     | Ambient `*.css` module type (#1558): the default export of an imported `.css` sheet is the cross-realm `StyleSheetLike`. Types-only — load it through tsconfig `types` (the vite/client pattern); it resolves no runtime module. |
-| `@openelement/element/lifecycle` | Side-effect-free imports for compiler intrinsics such as `onConnect`, `onDispose`, `onPropertyChange`, `provideContext`, `ref`, `useHost`, and `useContext`. Import `onError` from the package root. |
+| `@openelement/element/lifecycle` | Transitional side-effect-free imports for compiler intrinsics such as `onConnect`, `onDispose`, `onPropertyChange`, `provideContext`, `ref`, `useHost`, and `useContext`. Import `onError` from the package root. |
 | `@openelement/element/document-services` | Document-level installers for fragment navigation into shadow roots and pre-upgrade event capture. |
-| `@openelement/element/server` | HTML constructors called by compiled server function components. |
-| `@openelement/element/internal/compiled/leaf-runtime` | Runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
+| `@openelement/element/server` | Internal ABI (transitional): HTML constructors called by compiled server function components. |
+| `@openelement/element/internal/compiled/leaf-runtime` | Internal ABI: runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
 | `@openelement/element/internal/compiled/generated-element/shell` | The generated Native Custom Element shell (`createGeneratedElementClass`, `defineGeneratedElement`). Emitted-code import target; not author API — the compiler-private descriptor is the only contract. |
 | `@openelement/element/internal/_protocol/*` | Inlined private protocol modules (Beta 3 three-package line); Router-internal import target, not author API. |
 | `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); Router-internal import target, not author API. |
+
+The former `./authoring` and `./logger` aliases were removed from the public
+surface. Authoring guards live in the import-free `@openelement/protocol/*`
+contracts (with the error class and shared helpers also on the package root),
+and the structured logger (`createLogger`, `createWarnScope`, `warnOnce`) is
+imported from `@openelement/element`.
 
 In a compiled component, call `provideContext(token, () => value)` from the
 `lifecycle` entry and read the nearest provider through the signal returned by

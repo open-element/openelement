@@ -89,10 +89,9 @@ export default definePage(IndexPage);
 
 /** The composing LIGHT island: its only sheet comes from the recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { Fields } from '../components/fields.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',

@@ -12,9 +12,8 @@
  * that node into the page tree and the probe would never be found.
  */
 import { onConnect } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

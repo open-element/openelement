@@ -13,9 +13,8 @@
  * page must never render: the loader throws first, so any markup here would be
  * dead code that the #943 rows could not distinguish from a working render.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'unstable-page', root: 'shadow' });
+export const openElement = ({ tag: 'unstable-page', root: 'shadow' });
 
 export default function UnstablePage() {
   return (

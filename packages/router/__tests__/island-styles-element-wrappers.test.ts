@@ -37,7 +37,7 @@ function stylesInitializer(source: string): { node: ts.Expression; sourceFile: t
 }
 
 function parse(stylesEntry: string): string[] {
-  const source = `export const openElement = defineIslandConfig({ root: 'shadow', ${stylesEntry} });\n`;
+  const source = `export const openElement = ({ root: 'shadow', ${stylesEntry} });\n`;
   const { node, sourceFile } = stylesInitializer(source);
   return parseStaticStyleList(node, 'openElement.styles', sourceFile);
 }

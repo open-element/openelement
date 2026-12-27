@@ -412,11 +412,11 @@ export const runtimeSpecific: Readonly<Record<string, Recovery>> = {
     guide: 'islands',
     en: [
       'An island declaration has the wrong shape or an unsupported field.',
-      'Open the named module and compare its defineIslandConfig object with the supported fields.',
+      'Open the named module and compare its openElement sidecar object with the supported fields.',
     ],
     zh: [
       'Island 声明的结构不正确，或包含未受支持的字段。',
-      '打开报告指明的模块，核对其 defineIslandConfig 对象中的受支持字段。',
+      '打开报告指明的模块，核对其 openElement sidecar 对象中的受支持字段。',
     ],
   },
   OE_ISLAND_HYDRATE: {

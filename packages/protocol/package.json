@@ -21,7 +21,6 @@
     "./forbidden-sinks": "./src/forbidden-sinks.ts",
     "./framework": "./src/framework.ts",
     "./island": "./src/island.ts",
-    "./island-admission": "./src/island-admission.ts",
     "./manifest": "./src/manifest.ts",
     "./module-descriptors": "./src/module-descriptors.ts",
     "./module-vocabulary": "./src/module-vocabulary.ts",

@@ -12,9 +12,8 @@
  * the page host's DSD template through the same per-island style-link channel as
  * a nested generated host (page-root carrier proof).
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

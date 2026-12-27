@@ -77,8 +77,7 @@ import Home from '../components/home.tsx';
 export default definePage(Home, { renderIntent: { mode: 'static' } });
 `,
     'app/components/home.tsx': `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'proof-home', root: 'shadow', hydrate: 'none' });
+export const openElement = ({ tag: 'proof-home', root: 'shadow', hydrate: 'none' });
 export default function Home() { return <main>preserve assets</main>; }
 `,
     [`${outDir}/assets/src-prior-build.js`]: 'export const previous = "preserve";',
@@ -282,8 +281,7 @@ import Home from '../components/home.tsx';
 export default definePage(Home, { renderIntent: { mode: 'static' } });
 `,
     'app/components/home.tsx': `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });
+export const openElement = ({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });
 export default function Home() { return <main>chrome css published</main>; }
 `,
   };

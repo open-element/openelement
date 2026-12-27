@@ -3,15 +3,14 @@
  * mobile navigation disclosure and theme appearance controls in app/layout.tsx.
  */
 import { LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 import { installSiteMenu, uninstallSiteMenu } from '../site-ui/open-site-menu-controller.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-site-menu',
   root: 'light',
   hydrate: 'load',
   ssr: false,
-});
+};
 
 export default class OpenSiteMenu extends LitElement {
   protected override createRenderRoot(): HTMLElement {

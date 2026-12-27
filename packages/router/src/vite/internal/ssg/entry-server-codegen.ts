@@ -3,7 +3,7 @@ import type { ApiRouteDecl, CorsOriginConfig, MiddlewareDecl } from '@openelemen
 // audit DES-02: the default-CORS advisory dedupes through the shared
 // process-wide warn-once helper (the same one the element runtime uses), so
 // tests have ONE reset boundary (`resetWarnOnceForTests`) for this family.
-import { createLogger, warnOnce } from '@openelement/element/logger';
+import { createLogger, warnOnce } from '@openelement/element';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 
 const log = createLogger('openElement');

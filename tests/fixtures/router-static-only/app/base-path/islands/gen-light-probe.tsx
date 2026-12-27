@@ -1,5 +1,4 @@
 /** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
 /**
  * Generated (function) light-root island in the light-style probe fixture.
@@ -10,7 +9,7 @@ import { defineIslandConfig } from '@openelement/router';
  * declared through the sidecar, so the build emits a scoped client asset and
  * the per-route document fact links it in the page head.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   root: 'light',

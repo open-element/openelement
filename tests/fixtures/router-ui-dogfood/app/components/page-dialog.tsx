@@ -9,9 +9,8 @@
  * components inside its template expand through the P-6 nested-host channel.
  */
 import '@openelement/ui/open-dialog';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'dialog-page', root: 'shadow' });
+export const openElement = ({ tag: 'dialog-page', root: 'shadow' });
 
 export default function DialogPage() {
   return (

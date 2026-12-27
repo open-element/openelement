@@ -65,9 +65,8 @@ export default definePage({
  * `styles` declaration (the GH #1800 delivery channel): the dev document head
  * must carry the authored-CSS link derived from it.
  */
-const LIGHT_STYLED_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LIGHT_STYLED_ISLAND = `
+export const openElement = ({
   root: 'light',
   styles: ['./probe-card.css'],
 });
@@ -86,9 +85,8 @@ const ISLAND_CSS = `.probe-card { color: rgb(1 2 3); }
  * The island source itself stays reachable, so a stale carrier record — not a
  * removed island file — is what the pass has to overcome.
  */
-const LIGHT_UNSTYLED_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LIGHT_UNSTYLED_ISLAND = `
+export const openElement = ({
   root: 'light',
 });
 
@@ -125,9 +123,8 @@ export default definePage({
 `;
 
 /** A page-local GENERATED component with its own sidecar tag and sheet (P-2). */
-const TAGGED_COMPONENT = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const TAGGED_COMPONENT = `
+export const openElement = ({
   tag: 'probe-tagged',
   root: 'light',
   styles: ['./probe-tagged.css'],
@@ -167,9 +164,8 @@ export default definePage({
  * (the island parser refuses the `hydrate` value), exactly the transient shape a
  * write -> break -> revert sequence produces on disk.
  */
-const UNREADABLE_TAGGED_COMPONENT = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const UNREADABLE_TAGGED_COMPONENT = `
+export const openElement = ({
   tag: 'probe-tagged',
   root: 'light',
   styles: ['./probe-tagged.css'],

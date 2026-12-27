@@ -18,7 +18,7 @@
  */
 
 import { expect, test, vi, type MockInstance } from 'vitest';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import type {
   CompatibilityClassification,
   OpenElementPackageManifest,

@@ -736,8 +736,8 @@ test('starter template: openelement.config.ts validates against the accepted sch
   }
   expect(readTemplate('app/styles/theme.css')).toContain('--color-brand');
   for (const name of ['my-counter', 'live-timer']) {
-    expect(readTemplate(`app/islands/${name}.tsx.tmpl`)).toContain(
-      'export const openElement = defineIslandConfig(',
-    );
+    const island = readTemplate(`app/islands/${name}.tsx.tmpl`);
+    expect(island).toContain('export const openElement = {');
+    expect(island).not.toContain('defineIslandConfig');
   }
 });

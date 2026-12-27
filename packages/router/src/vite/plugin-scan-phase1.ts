@@ -315,7 +315,7 @@ interface CarriedDeclaredFacts {
  *    DECLINED the module this pass (`lane-declined` / `compiler-declined`)
  *    while the previous pass OWNED it. A syntactically broken edit produces
  *    exactly this shape: the tolerant sidecar reader still finds
- *    `defineIslandConfig`, while the project compile declines the module — the
+ *    the `openElement` sidecar, while the project compile declines the module — the
  *    previous admitted identity is the last good host pairing.
  *
  * A module the walk no longer reaches, and every module whose sidecar parsed

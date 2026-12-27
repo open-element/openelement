@@ -1,7 +1,6 @@
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'visible',
   ssr: true,
   root: 'shadow',

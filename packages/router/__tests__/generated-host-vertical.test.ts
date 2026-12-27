@@ -284,8 +284,7 @@ test('a supplied undefined primitive uses the island declared default in SSR con
   // string "undefined" and never an empty content.
   const ISLAND_TAG = 'oe-default-seed-card';
   const ISLAND_SOURCE = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',
@@ -372,8 +371,7 @@ test('injected SSR registries isolate same-tag generated hosts, styles and dev r
     loadGeneratedHost({
       moduleId: ISLAND_FILE,
       tag: HOST_TAG,
-      source: `import {defineIslandConfig} from '@openelement/router';
-      export const openElement = defineIslandConfig({root:'shadow', ssr:true});
+      source: `export const openElement = ({root:'shadow', ssr:true});
       export default function Card(){return <p>${label}</p>}`,
     });
   const [first, second, updated] = await Promise.all(['First', 'Second', 'Updated'].map(card));

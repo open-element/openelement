@@ -9,7 +9,7 @@
  * an element.
  *
  * The authored fix is the sidecar's explicit `tag`
- * (`export const openElement = defineIslandConfig({ tag: 'open-artifact-panel' })`).
+ * (`export const openElement = { tag: 'open-artifact-panel' }`).
  * This module turns those declarations into the `moduleId -> tag` map the
  * resolver takes as its second source.
  *

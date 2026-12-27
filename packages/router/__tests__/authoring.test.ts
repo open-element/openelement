@@ -20,10 +20,9 @@ import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError, renderToString } from '@openelement/element';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
-import { IslandErrorCode, PageErrorCode } from '../src/internal/error-codes.ts';
+import { PageErrorCode } from '../src/internal/error-codes.ts';
 import {
   classifyActionResult,
-  defineIslandConfig,
   definePage,
   fail,
   isOpenElementNotFound,
@@ -56,9 +55,7 @@ function makeCompiledPageClass(tag: string, text: string): Promise<CustomElement
   if (cached !== undefined) return cached;
   const compiled = (async () => {
     const source = `
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: '${tag}', root: 'light' });
+export const openElement = { tag: '${tag}', root: 'light' };
 
 export default function FixturePage() {
   return <main>${text}</main>;
@@ -380,12 +377,14 @@ test('redirect() validates the 3xx whitelist at construction (ADR-0121 §3)', ()
 
 test('@openelement/router root exports the compiled authoring helpers', () => {
   expect(definePage).toEqual(expect.anything());
-  expect(defineIslandConfig).toEqual(expect.anything());
   expect(projectPageProps).toEqual(expect.anything());
-  // Removed legacy authoring surface (v0.44): defineElement/defineIsland and
-  // the render-scope data hooks are gone.
+  // Removed legacy authoring surface: defineElement/defineIsland/defineIslandConfig
+  // and the render-scope data hooks are gone. The island sidecar is a pure
+  // object (`export const openElement = { ... }`); `IslandConfig` stays a
+  // type-only contract.
   expect('defineElement' in appSurface).toEqual(false);
   expect('defineIsland' in appSurface).toEqual(false);
+  expect('defineIslandConfig' in appSurface).toEqual(false);
   expect('useLoaderData' in appSurface).toEqual(false);
   expect('useActionData' in appSurface).toEqual(false);
 });
@@ -394,239 +393,6 @@ test('public App surface does not expose data-context mutation hooks', () => {
   expect('__enterDataContext' in appSurface).toEqual(false);
   expect('__exitDataContext' in appSurface).toEqual(false);
   expect('__activeDataContext' in appSurface).toEqual(false);
-});
-
-test('defineIslandConfig() returns canonical island metadata shape', () => {
-  const config = defineIslandConfig({ hydrate: 'visible', dsd: false, ssr: false });
-
-  expect(config.hydrate).toEqual('visible');
-  expect(config.dsd).toEqual(false);
-  expect(config.ssr).toEqual(false);
-});
-
-test('defineIslandConfig() bounds media delivery queries', () => {
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ hydrate: 'media', media: 'x'.repeat(513) });
-    },
-    Error,
-    'unsafe or oversized query',
-  );
-});
-
-test('defineIslandConfig() carries the declared root family', () => {
-  expect(defineIslandConfig({ root: 'light' }).root).toEqual('light');
-  expect(defineIslandConfig({ root: 'shadow', hydrate: 'load' }).root).toEqual('shadow');
-  // `closed` is the third family (F16): the shell always resolved it, and the
-  // authoring face gained the spelling so a generated component could be
-  // encapsulated without falling back to the class lane for that one fact.
-  expect(defineIslandConfig({ root: 'closed' }).root).toEqual('closed');
-  // Declaring nothing stays valid: the compiled program's root is the source
-  // of truth, and the field is a declaration next to the delivery policy.
-  expect(defineIslandConfig({ hydrate: 'load' }).root).toBeUndefined();
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ root: 'sideways' } as never);
-    },
-    Error,
-    // The message names every ADMITTED family — a refusal that omits one of
-    // them would send the author looking for a spelling that exists.
-    'root must be "light", "shadow" or "closed"',
-  );
-});
-
-test('defineIslandConfig() carries the bounded formAssociated fact', () => {
-  expect(defineIslandConfig({ formAssociated: true }).formAssociated).toBe(true);
-  expect(defineIslandConfig({ formAssociated: false }).formAssociated).toBe(false);
-  expect(defineIslandConfig({}).formAssociated).toBeUndefined();
-  assertThrowsIncludes(
-    () => defineIslandConfig({ formAssociated: 'yes' } as never),
-    Error,
-    'formAssociated must be a boolean',
-  );
-});
-
-test('defineIslandConfig() carries the declared delegatesFocus fact', () => {
-  // D-delegatesFocus (2026-11-14): the existing @element vocabulary on the
-  // island sidecar, meaningful only with root: 'shadow'.
-  expect(defineIslandConfig({ root: 'shadow', delegatesFocus: true }).delegatesFocus).toEqual(true);
-  // false is the documented default and needs no shadow root.
-  expect(defineIslandConfig({ delegatesFocus: false }).delegatesFocus).toEqual(false);
-  expect(defineIslandConfig({ root: 'shadow' }).delegatesFocus).toBeUndefined();
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ root: 'shadow', delegatesFocus: 'yes' } as never);
-    },
-    Error,
-    'delegatesFocus must be a boolean',
-  );
-  // A light root has no shadow boundary to delegate focus through.
-  for (const config of [{ delegatesFocus: true }, { root: 'light', delegatesFocus: true }]) {
-    assertThrowsIncludes(
-      () => {
-        defineIslandConfig(config as never);
-      },
-      Error,
-      "delegatesFocus requires root: 'shadow'",
-    );
-  }
-});
-
-test('defineIslandConfig() carries the explicit tag and refuses an invalid one', () => {
-  // The alpha16 tag-source slice: an explicit authored identity for a module no
-  // naming convention owns (a page-local component under app/site-ui/). One
-  // platform predicate for the runtime face, the static scan and the compiler
-  // lane, so all three accept the same spelling.
-  expect(defineIslandConfig({ tag: 'open-artifact-panel' }).tag).toEqual('open-artifact-panel');
-  expect(defineIslandConfig({ hydrate: 'idle' }).tag).toBeUndefined();
-  expect(defineIslandConfig({ tag: 'open-artifact-panel', root: 'light' }).tag).toEqual(
-    'open-artifact-panel',
-  );
-  for (const tag of ['openartifactpanel', 'Open-Panel', 'open_panel', '']) {
-    assertThrowsIncludes(
-      () => {
-        defineIslandConfig({ tag } as never);
-      },
-      Error,
-      'is not a valid custom-element name',
-    );
-  }
-});
-
-test('defineIslandConfig() carries the declared primitive property table', () => {
-  // D-props (2026-11-14): names/types come from the typed props parameter; the
-  // table only carries the platform facts a type cannot express.
-  const config = defineIslandConfig({
-    properties: {
-      count: { reflect: true, default: 0 },
-      label: {},
-      padding: { attribute: false },
-      slug: { attribute: 'data-Slug' },
-    },
-  });
-  expect(config.properties).toEqual({
-    count: { reflect: true, default: 0 },
-    label: {},
-    padding: { attribute: false },
-    slug: { attribute: 'data-Slug' },
-  });
-
-  // Property-only non-primitive literal defaults are part of the same table;
-  // the build (not this evaluated-value guard) cross-checks the typed member.
-  expect(
-    defineIslandConfig({
-      properties: {
-        events: { attribute: false, default: [{ id: 'a', body: 'hi' }] },
-        model: { attribute: false, default: { nested: { x: 1 } } },
-      },
-    }).properties,
-  ).toEqual({
-    events: { attribute: false, default: [{ id: 'a', body: 'hi' }] },
-    model: { attribute: false, default: { nested: { x: 1 } } },
-  });
-
-  const cases: Array<[unknown, string]> = [
-    [[], 'properties must be an object map'],
-    [{ count: 1 }, 'properties.count must be an object'],
-    [{ 'not-an-identifier': {} }, 'must be an identifier'],
-    [{ count: { type: 'number' } }, 'does not accept "type"'],
-    [{ count: { reflect: 'yes' } }, 'reflect must be a boolean'],
-    [{ count: { attribute: 1 } }, 'attribute must be a string or false'],
-    [{ count: { attribute: 'onclick' } }, 'not a safe HTML attribute name'],
-    [
-      { count: { default: () => 1 } },
-      'default must be a static primitive, a recursively literal array/object graph',
-    ],
-    [{ count: { attribute: false, reflect: true } }, 'cannot reflect without an attribute'],
-    [
-      { count: { attribute: 'n' }, label: { attribute: 'n' } },
-      'declare attribute "n" more than once',
-    ],
-  ];
-  for (const [properties, message] of cases) {
-    assertThrowsIncludes(
-      () => {
-        defineIslandConfig({ properties } as never);
-      },
-      Error,
-      message,
-    );
-  }
-
-  // Dangerous property names are refused through the canonical property-sink
-  // predicate, including own keys created by JSON.parse (not object-literal
-  // prototype assignment).
-  const dangerous = JSON.parse('{"__proto__":{},"constructor":{},"prototype":{}}') as Record<
-    string,
-    unknown
-  >;
-  assertThrowsIncludes(
-    () => defineIslandConfig({ properties: dangerous } as never),
-    Error,
-    'not an admissible property name',
-  );
-  // A default graph with an own dangerous key is refused without mutating any
-  // prototype.
-  const jsonDefault = JSON.parse('{"__proto__":{"polluted":true},"ok":1}') as Record<
-    string,
-    unknown
-  >;
-  assertThrowsIncludes(
-    () => defineIslandConfig({ properties: { payload: { default: jsonDefault } } } as never),
-    Error,
-    'default must be a static primitive',
-  );
-  // The same canonical property-sink predicate rejects the other sink keys at
-  // any depth of an evaluated default graph (three-face parity with the
-  // compiler and static scanner), and accepts an unrelated ordinary key.
-  for (const key of ['constructor', 'prototype']) {
-    const own = JSON.parse(`{"${key}":1}`) as Record<string, unknown>;
-    assertThrowsIncludes(
-      () => defineIslandConfig({ properties: { payload: { default: own } } } as never),
-      Error,
-      'default must be a static primitive',
-    );
-    assertThrowsIncludes(
-      () =>
-        defineIslandConfig({
-          properties: { payload: { default: { nested: own } } },
-        } as never),
-      Error,
-      'default must be a static primitive',
-    );
-  }
-  expect(() =>
-    defineIslandConfig({
-      properties: {
-        payload: { default: JSON.parse('{"description":"ok","nested":{"x":1}}') as never },
-      },
-    } as never),
-  ).not.toThrow();
-  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-});
-
-test('defineIslandConfig() rejects non-canonical island metadata', () => {
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ mode: 'legacy' } as never);
-    },
-    Error,
-    'does not accept "mode"',
-  );
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ hydrate: 'lazy' } as never);
-    },
-    Error,
-    'Invalid island hydrate strategy "lazy". Use one of: load, idle, visible, only, none, media.',
-  );
-  assertThrowsIncludes(
-    () => {
-      defineIslandConfig({ ssr: 'yes' } as never);
-    },
-    Error,
-    'ssr must be a boolean',
-  );
 });
 
 /**
@@ -667,50 +433,6 @@ test('#1413 authoring errors: definePage() failure modes carry codes and remedia
     // Remediation: the message states what to write, not only what failed.
     expect(
       /write|use |remove|pass |drop |omit|either|never /i.test(thrown.message),
-      `${code} must carry remediation guidance, got: ${thrown.message}`,
-    ).toBeTruthy();
-  }
-});
-
-test('#1413 authoring errors: defineIslandConfig() failure modes carry codes', () => {
-  const cases: Array<[unknown, string]> = [
-    [{ mode: 'legacy' }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ ssr: 'yes' }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ dsd: 'yes' }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ hydrate: 'lazy' }, IslandErrorCode.HYDRATE],
-    [{ hydrate: 'media' }, IslandErrorCode.HYDRATE],
-    [{ media: '(min-width: 1px)' }, IslandErrorCode.HYDRATE],
-    [{ tags: [] }, IslandErrorCode.TAGS],
-    [{ tags: ['Bad-Tag'] }, IslandErrorCode.TAGS],
-    [{ tags: ['a-b'], tagNames: ['c-d'] }, IslandErrorCode.TAGS],
-    [{ exportNames: [] }, IslandErrorCode.EXPORT_NAMES],
-    [{ tags: ['a-b'], exportNames: { 'c-d': 'X' } }, IslandErrorCode.EXPORT_NAMES],
-    [{ delegatesFocus: 'yes' }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ formAssociated: 'yes' }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ delegatesFocus: true }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [{ root: 'light', delegatesFocus: true }, IslandErrorCode.DESCRIPTOR_SHAPE],
-    [
-      { properties: { count: { reflect: true, attribute: false } } },
-      IslandErrorCode.DESCRIPTOR_SHAPE,
-    ],
-    [{ properties: { 'not-an-identifier': {} } }, IslandErrorCode.DESCRIPTOR_SHAPE],
-  ];
-  for (const [config, code] of cases) {
-    let thrown: unknown;
-    try {
-      defineIslandConfig(config as never);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown, `${JSON.stringify(config)} must classify`).toBeInstanceOf(OpenElementError);
-    expect(thrown.code).toEqual(code);
-    expect(thrown.phase).toEqual('validation');
-    expect(thrown.severity).toEqual('error');
-    // The remediation sentence: what to change, not only what failed.
-    expect(
-      /write |add |use one of|use only|remove |either |e\.g\.|make them identical|declare only one/i.test(
-        thrown.message,
-      ),
       `${code} must carry remediation guidance, got: ${thrown.message}`,
     ).toBeTruthy();
   }

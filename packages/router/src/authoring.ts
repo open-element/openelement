@@ -42,9 +42,8 @@ export {
   type ServerPageComponent,
   type StructuredDataEntry,
 } from './authoring-page.ts';
-export {
-  defineIslandConfig,
-  type IslandConfig,
-  type IslandDeliveryStrategy,
-  type IslandPropertyConfig,
+export type {
+  IslandConfig,
+  IslandDeliveryStrategy,
+  IslandPropertyConfig,
 } from './authoring-island.ts';

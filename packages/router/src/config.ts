@@ -48,9 +48,9 @@
 
 export { assertValidUserConfig, frameworkOptionsConflict } from './internal/config-validation.ts';
 
-// `@openelement/element/authoring` is the kernel-free leaf: importing the
-// package root barrel here would pull the compiled runtime kernel into the
-// config surface (entry-graph-boundary.test.ts).
+// This module stays kernel-free: importing the element package root barrel
+// here would pull the compiled runtime kernel into the config surface
+// (entry-graph-boundary.test.ts).
 export { OPEN_ELEMENT_CONFIG_FILE } from './config-schema.ts';
 
 /** Default route directory (`app/routes`), the `dirs.routes` default. */

@@ -2,7 +2,7 @@
 
 **HTML-first SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and Lit T2 Declarative Shadow DOM SSR adapter.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 [Documentation](https://openelement.org/guide/routing-and-data/) · [Lit & Web Awesome Interop](https://openelement.org/guide/lit-and-interop/) · [API Reference](https://openelement.org/reference/router/)
 
@@ -12,10 +12,10 @@
 | --- | --- | --- |
 | **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
 | **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono`, `./document`, `./nitro-mount` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
-| **Route Mode (host-free)** | `./router`, `./router/client`, `./http` | Zero Hono/Vite/Nitro/Element/Node imports in the runtime module graph |
+| **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | Zero Hono/Vite/Nitro/Element/Node imports in the runtime module graph |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite`, `./cli/build`, `./cli/start`) runs on Node.js 24.2+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using `./nitro-mount`.
+> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite`, `./cli/build`, `./cli/start`) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using `./nitro-mount`.
 
 Author pages and islands as JSX or TSX function components. A server function
 page exports its component and passes it to `definePage()` in the route
@@ -39,9 +39,9 @@ export default definePage(HomePage, { head: { title: 'Home' } });
 ```
 
 For an interactive island, default-export its function and declare the tag,
-root and behavior in an `openElement` sidecar made with `defineIslandConfig`.
-An interactive page root can also use a compiled shadow component imported
-from outside the route module. See [Routing and data](https://openelement.org/guide/routing-and-data/)
+root and behavior in a plain `openElement` sidecar object. An interactive page
+root can also use a compiled shadow component imported from outside the route
+module. See [Routing and data](https://openelement.org/guide/routing-and-data/)
 for both page forms.
 
 Use the Vite facade from `@openelement/router/vite` in `vite.config.ts`:
@@ -149,7 +149,7 @@ mount from the explicit subpath:
 import { createOpenElementNitroHandler } from '@openelement/router/nitro-mount';
 ```
 
-## Server runtime subpath
+## Server runtime subpath (internal/transitional)
 
 The generated server entries import their request-time runtime from
 `@openelement/router/server-runtime`: the generated-app factory
@@ -176,7 +176,7 @@ Route Mode is consumable without Element or a renderer through framework-neutral
 subpaths.
 
 ```ts
-import { URLPatternRouter } from '@openelement/router/router'; // route records + matching
+import { URLPatternRouter, normalizeRoutePatternForURLPattern } from '@openelement/router/http'; // route records + matching
 // Browser navigation and matching entry (no build tooling, Element, or polyfill side effects):
 import { createRouter, matchRoute, compileRouteMatcher } from '@openelement/router/client';
 // Optional thin WinterCG fetch middleware for Route Mode, and its method policy:
@@ -184,6 +184,12 @@ import { createRouteMiddleware } from '@openelement/router/http';
 // WinterCG fetch middleware composition and built-in security headers/CORS/logging:
 import { composeMiddleware, cors, csp, securityHeaders, requestId, logger } from '@openelement/router/middleware';
 ```
+
+`@openelement/router/http` also exports `normalizeRoutePatternForURLPattern`
+for translating the route dialect's `:name{regex}` segments to URLPattern
+syntax. The former `./router` and `./router/client` aliases were removed:
+`./http` owns route records and matching, and `./client` owns browser matching
+and navigation.
 
 ## Lit T2 DSD SSR subpaths
 
@@ -209,19 +215,20 @@ alone. Native component applications also install Element and Compiler.
 ## Authoring API
 
 ```tsx
-import { defineIslandConfig, definePage } from '@openelement/router';
+import { definePage } from '@openelement/router';
 ```
 
 - `definePage(PageComponent, { route?, head?, renderIntent?, props?, error? })`
   attaches the page descriptor to a page component (a default-exported function
-  component beside its `defineIslandConfig` sidecar, or a server function page's
+  component beside its `openElement` sidecar, or a server function page's
   own component). The component owns the render program; the descriptor carries
   metadata plus the optional `props`/`error` projectors (pure context → props
   mappings) — there is no render function field and no render-scope data hooks.
-- `defineIslandConfig({ tag, root, properties, ssr, dsd, hydrate })` declares
-  the component's element facts for compiler admission and adapter scanning: the
-  custom-element tag, its root, the declared property table, and the optional
-  island delivery policy.
+- `export const openElement = { tag?, root?, properties?, ssr?, dsd?, hydrate? }`
+  is the plain sidecar object declaring the component's element facts for
+  compiler admission and adapter scanning: the custom-element tag, its root,
+  the declared property table, and the optional island delivery policy. Check
+  it against the `IslandConfig` type exported from `@openelement/router`.
 - `fail(status, data)` / `redirect(location)` / `notFound(message)` implement
   the action protocol; `isActionFailure()` is the duck-typed guard.
 
@@ -389,6 +396,10 @@ with `toHonoHandler` for a Hono route. The loader can return data or a complete
 `Response`. Templates travel through layouts as values; your renderer receives
 the final view, resolved document and request context and returns the HTML
 body.
+
+`@openelement/router/document` is an internal/transitional seam in Beta 3
+rather than an author-facing entry point; it remains exported for the HTTP
+page runtime and hosts that assemble the same seams.
 
 ```ts
 import { Hono } from 'hono';
@@ -599,7 +610,7 @@ The installed `./agent-docs.json` index links to this task for the exact package
 - Entry: `@openelement/router/document`
 - Symbols: `createPageHandler`, `ReadableStream`
 
-Run this module with Node.js 24.2+ and Router installed. It needs no Vite
+Run this module with Node.js 22.12+ and Router installed. It needs no Vite
 plugin, Hono app or Native renderer: the page handler is framework-neutral and
 the optional thin WinterCG route middleware hosts it.
 

@@ -7,18 +7,17 @@
  * keeps `aria-current="location"` synchronized with scroll position.
  */
 import { LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 import {
   installRailScrollspy,
   uninstallRailScrollspy,
 } from '../site-ui/open-page-rail-controller.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-page-rail',
   root: 'light',
   hydrate: 'idle',
   ssr: false,
-});
+};
 
 export default class OpenPageRail extends LitElement {
   protected override createRenderRoot(): HTMLElement {

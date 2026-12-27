@@ -70,9 +70,8 @@ async function createServerOnlyFixture(authoredSheet: boolean): Promise<string> 
   await write(
     join(projectDir, 'app', 'components', 'server-only-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'server-only-page',",
       "  root: 'light',",
       ...(authoredSheet ? ["  styles: ['./server-only-page.css'],"] : []),

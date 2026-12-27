@@ -9,9 +9,8 @@
  * asserts `host.shadowRoot === null`, so a shadow root here would invert the
  * contract the fixture exists to prove.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'dogfood-light', root: 'light' });
+export const openElement = ({ tag: 'dogfood-light', root: 'light' });
 
 export default function DogfoodLight() {
   return <p id="light-content">light root boundary content</p>;

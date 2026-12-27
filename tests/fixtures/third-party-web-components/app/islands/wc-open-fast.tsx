@@ -11,9 +11,8 @@
  * this element's, and reads the marker there — a light root would put it in the
  * FAST host's light DOM, which that walk never inspects.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

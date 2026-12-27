@@ -26,10 +26,9 @@ import { loadGeneratedBenchmarkModule } from './load-generated-module.ts';
 
 /** The generated-lane keyed table: the same rows/ops the retired input drove. */
 export const GENERATED_TABLE_SOURCE = `
-import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({ root: 'light' });
+export const openElement = ({ root: 'light' });
 
 function GeneratedTable() {
   const rows = signal([]);

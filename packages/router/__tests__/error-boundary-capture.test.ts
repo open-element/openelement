@@ -58,10 +58,9 @@ const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/boundary-ca
  * `lifecycle` subpath does not re-export it), so this fixture imports it from
  * the package root exactly as an author would.
  */
-const BOOM_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { onError, signal } from '@openelement/element';
+const BOOM_ISLAND = `import { onError, signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'boom-island',
   root: 'shadow',
   hydrate: 'load',
@@ -109,10 +108,9 @@ export default function BoomIsland() {
  * component reads its signals as plain values, so "this value is not the shape
  * the type says" is runtime corruption by construction.
  */
-const UPDATE_BOOM_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { computed, onError, signal } from '@openelement/element';
+const UPDATE_BOOM_ISLAND = `import { computed, onError, signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'update-boom-island',
   root: 'shadow',
   hydrate: 'load',
@@ -153,9 +151,8 @@ export default function UpdateBoomIsland() {
 `;
 
 /** A generated SHADOW page root: the page's own tree is where `pierce` starts. */
-const BOUNDARY_PAGE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'boundary-capture-page', root: 'shadow' });
+const BOUNDARY_PAGE = `
+export const openElement = ({ tag: 'boundary-capture-page', root: 'shadow' });
 
 export default function BoundaryCapturePage() {
   return (
@@ -166,9 +163,8 @@ export default function BoundaryCapturePage() {
 }
 `;
 
-const UPDATE_PAGE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'update-capture-page', root: 'shadow' });
+const UPDATE_PAGE = `
+export const openElement = ({ tag: 'update-capture-page', root: 'shadow' });
 
 export default function UpdateCapturePage() {
   return (

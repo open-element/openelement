@@ -10,9 +10,8 @@
  * cannot resolve registers nothing. The spelling is the class lane's, so the
  * unmatched-path response keeps the host its suite reads.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'el-404', root: 'shadow' });
+export const openElement = ({ tag: 'el-404', root: 'shadow' });
 
 export default function NotFoundPage() {
   return (

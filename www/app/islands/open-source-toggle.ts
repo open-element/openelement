@@ -3,14 +3,13 @@
  * homepage component source panel.
  */
 import { html, LitElement } from 'lit';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'open-source-toggle',
   root: 'light',
   hydrate: 'visible',
   ssr: false,
-});
+};
 
 export default class OpenSourceToggle extends LitElement {
   static override properties = {

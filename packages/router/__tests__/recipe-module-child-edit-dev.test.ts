@@ -36,9 +36,8 @@ const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/recipe-modu
 
 /** Generated shadow page root: nests the composing light island by tag. */
 const PAGE_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'home-page', root: 'shadow' });
+export const openElement = ({ tag: 'home-page', root: 'shadow' });
 
 export default function HomePage() {
   return (
@@ -60,10 +59,10 @@ export default definePage(HomePage, {
 
 /** The composing LIGHT island: it imports the shared recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 import { Local, PublicChild as Child } from '../components/barrel.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',
@@ -120,9 +119,8 @@ function writeAmbientRecipe(): void {
   );
   writeFileSync(
     join(FIXTURE_DIR, 'app/islands/ambient-panel.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-import { Child } from '../components/ambient-child.tsx';
-export const openElement = defineIslandConfig({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
+    `import { Child } from '../components/ambient-child.tsx';
+export const openElement = ({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
 export default function Panel() { return <section><Child title="recipe-title" /></section>; }
 `,
   );

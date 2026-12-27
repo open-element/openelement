@@ -1,7 +1,5 @@
 /** Private WWW section frame for headings and evidence. */
 
-import { defineIslandConfig } from '@openelement/router';
-
 /**
  * Authored identity for a page-local component.
  *
@@ -18,10 +16,10 @@ import { defineIslandConfig } from '@openelement/router';
  * rules), and the built page carries `data-oe-light`. Declaring `shadow` would
  * be a behaviour change dressed as a migration.
  */
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   tag: 'open-section-frame',
-});
+};
 
 /**
  * Rules moved to the linked document stylesheet (www/assets/site-chrome.css): a

@@ -1,13 +1,11 @@
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'shadow',
   hydrate: 'idle',
   styles: ['./open-fn-styled.css'],
   properties: {
     label: { default: 'Untitled' },
   },
-});
+};
 
 /** A styled shadow card. */
 function FnStyled(props: { label: string }) {

@@ -12,9 +12,8 @@
  * shadow root. A light root would leave the marker in the Lit host's light DOM,
  * so the depth probe would report a false gap.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: false,
   dsd: false,

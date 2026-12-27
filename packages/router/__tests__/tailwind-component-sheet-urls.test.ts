@@ -299,13 +299,12 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'islands', 'proof-island.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
       // The tag is declared EXPLICITLY: the style-edge discovery pass reads a
       // generated module's sidecar identity to know the module is a generated
       // shadow component, and only a declared tag (or a `styles` list) gives it
       // that fact. The spelling agrees with the islands-dir path convention.
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'proof-island',",
       "  hydrate: 'idle',",
       '  ssr: true,',
@@ -325,9 +324,8 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'proof-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',

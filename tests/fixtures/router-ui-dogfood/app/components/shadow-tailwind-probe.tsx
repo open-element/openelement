@@ -15,9 +15,8 @@
  * referenced by the DSD template (P-1b). `e2e/shadow-tailwind.spec.ts` pins the
  * computed styles without any client JavaScript.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'oe-tailwind-probe',
   root: 'shadow',
   // Static SSR with DSD: no hydration, exactly the pre-migration delivery.

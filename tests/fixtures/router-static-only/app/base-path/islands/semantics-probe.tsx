@@ -23,9 +23,8 @@
  * inside this component's DSD template, and the shadow root adopts those bytes.
  */
 
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',

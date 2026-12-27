@@ -26,7 +26,7 @@
  *
  * The site fact only admits a module to the lane, and it carries the TAG ONLY.
  * The lane itself still requires the island sidecar
- * (`export const openElement = defineIslandConfig({…})`), a local
+ * (`export const openElement = { … }`), a local
  * default-exported function component, and reads the platform facts from that
  * same sidecar — the descriptor root, `delegatesFocus`, `formAssociated` and
  * the `properties` table (D-root-source / M09-2a / M09-2d) — so this host fact

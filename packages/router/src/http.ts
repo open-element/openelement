@@ -3,16 +3,16 @@
  * route middleware. This boundary is framework-neutral and imports no server
  * framework; hosts adapt it by passing `(request, next)` directly.
  *
- * The pure native-URLPattern matching entry is `./router`; `./http` also serves
- * server runtimes without native `URLPattern` (e.g. Node 22.12) because its
- * route middleware loads `./internal/router/url-pattern-init.ts` before any
- * routing table is constructed.
+ * `./http` serves server runtimes without native `URLPattern` (e.g. Node
+ * 22.12) because its route middleware loads `./internal/router/url-pattern-init.ts`
+ * before any routing table is constructed. The pure native-URLPattern matching
+ * core it shares with `./client` lives in `./router.ts` (internal).
  */
 import { createHttpRouteMiddleware } from './internal/router/http-middleware.ts';
 import type { HttpRouteMiddlewareOptions } from './internal/router/http-middleware.ts';
 import type { CsrfOptions } from './internal/router/csrf.ts';
 import type { RouteRecord } from './internal/router/url-pattern-router.ts';
-export { URLPatternRouter } from './internal/router/url-pattern-router.ts';
+export { URLPatternRouter, normalizeRoutePatternForURLPattern } from './router.ts';
 export type {
   RouteMatch,
   RouteOptions,
@@ -23,7 +23,7 @@ export type {
   RouteRecord,
   RouteResolution,
   URLPatternConstructor,
-} from './internal/router/url-pattern-router.ts';
+} from './router.ts';
 export type { HttpRouteMiddlewareOptions } from './internal/router/http-middleware.ts';
 export type { CsrfOptions } from './internal/router/csrf.ts';
 

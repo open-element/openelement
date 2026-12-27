@@ -104,9 +104,8 @@ test('a package island resolves through the app root’s own resolution', async 
   // in Alpha16, and `collectShadowClassCandidates` now reads the generated lane, so
   // the fixture is a sidecar-admitted island — the only shape a component can take.
   const generatedRoot = await scratchRoot({
-    'app/components/generated-probe.tsx': `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'generated-probe', root: 'shadow' });
+    'app/components/generated-probe.tsx': `
+export const openElement = ({ tag: 'generated-probe', root: 'shadow' });
 export default function GeneratedProbe() {
   return <p class="p-4 rounded-lg">probe</p>;
 }
@@ -136,9 +135,8 @@ test('a specifier that does not resolve is skipped, not fatal', async () => {
 
 test('serverRenderedStyleEdgesPlugin collects shadow utilities for a styleless convention island without explicit tag', async () => {
   const root = await scratchRoot({
-    'app/islands/open-counter.tsx': `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+    'app/islands/open-counter.tsx': `
+export const openElement = ({
   root: 'shadow',
   hydrate: 'visible',
   ssr: true,

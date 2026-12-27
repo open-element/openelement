@@ -7,9 +7,8 @@
  * asset.
  */
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   // Declared for the same reason as the note's: `app/components/` owns no tag
   // convention, so the sidecar is the identity source.
   tag: 'subpage-card',

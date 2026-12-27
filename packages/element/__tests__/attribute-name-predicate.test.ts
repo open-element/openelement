@@ -3,7 +3,7 @@
  *
  * The canonical implementation lives in internal/protocol/forbidden-sinks.ts;
  * every admitting boundary — the SSR security face (security.ts, re-exported
- * through the package root and /authoring) and the compiler semantic core
+ * through the package root) and the compiler semantic core
  * (analyze-module.ts) — delegates to it, so the exported faces cannot
  * diverge on which attribute names are admissible.
  *
@@ -19,16 +19,15 @@ import { expect, test } from 'vitest';
 import { isSafeAttributeName as securityFace } from '../src/internal/core/security.ts';
 import { isSafeAttributeName as compilerFace } from '../../../packages/compiler/src/internal/compiler/semantic-core/analyze-module.ts';
 import { isSafeAttributeName as canonical } from '@openelement/protocol/forbidden-sinks';
-// The exact binding the router head-injection path imports
-// (`@openelement/element/authoring`), so the head channel's fail-closed
-// rejection is pinned at the seam the router actually consumes.
-import { isSafeAttributeName as authoringFace } from '../src/authoring.ts';
+// The public root binding consumers receive from `@openelement/element`,
+// pinning the fail-closed rejection at the seam the package exports.
+import { isSafeAttributeName as rootFace } from '../src/index.ts';
 
 const FACES: Array<[string, (name: string) => boolean]> = [
   ['canonical (forbidden-sinks)', canonical],
-  ['security.ts (SSR / head-injection via /authoring)', securityFace],
+  ['security.ts (SSR / head-injection)', securityFace],
   ['analyze-module.ts (compiler)', compilerFace],
-  ['authoring.ts re-export (router import seam)', authoringFace],
+  ['package root re-export', rootFace],
 ];
 
 const ACCEPTED = [

@@ -6,9 +6,8 @@
  * through the admission plan. The request-scoped marker reaches it as the
  * `marker` property (the page binds it as a host attribute).
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

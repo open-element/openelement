@@ -2,9 +2,8 @@
  * probe-panel — control experiment: the IDENTICAL component rendered from a
  * prerendered static route and from an ordinary request-time dynamic route.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,

@@ -37,9 +37,7 @@ async function write(root: string, path: string, source: string): Promise<void> 
   await writeFile(file, source);
 }
 
-const SIDECAR = (tag: string): string =>
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  `export const openElement = defineIslandConfig({ tag: '${tag}' });\n`;
+const SIDECAR = (tag: string): string => '' + `export const openElement = ({ tag: '${tag}' });\n`;
 
 const COMPONENT = (tag: string): string =>
   `${SIDECAR(tag)}function Panel() {\n  return <section><slot></slot></section>;\n}\nexport default Panel;\n`;
@@ -78,8 +76,8 @@ test('a module that declares no tag contributes nothing', async () => {
   await write(
     root,
     'app/site-ui/no-tag.tsx',
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ hydrate: 'idle' });\n" +
+    '' +
+      "export const openElement = ({ hydrate: 'idle' });\n" +
       'function Panel() {\n  return <section></section>;\n}\nexport default Panel;\n',
   );
   await write(root, 'app/site-ui/plain.tsx', 'export const value = 1;\n');
@@ -122,8 +120,8 @@ test('an unparseable sidecar is reported, never silently dropped', async () => {
   await write(
     root,
     'app/site-ui/broken.tsx',
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-      'export const openElement = defineIslandConfig({ tag: configuredTag });\n' +
+    '' +
+      'export const openElement = ({ tag: configuredTag });\n' +
       'function Panel() {\n  return <section></section>;\n}\nexport default Panel;\n',
   );
 

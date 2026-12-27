@@ -1,17 +1,16 @@
 import { useContext } from '@openelement/element/lifecycle';
 import { currency } from '../../order-context.js';
-import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 import { total } from '../../pricing.js';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   tag: 'order-tsx',
   root: 'shadow',
   hydrate: 'load',
   ssr: true,
   dsd: true,
   properties: { product: { default: 'Notebook' }, unitPrice: { default: 25 } },
-});
+};
 
 export default function OrderTsx(props: { product: string; unitPrice: number }) {
   const quantity = signal(1);

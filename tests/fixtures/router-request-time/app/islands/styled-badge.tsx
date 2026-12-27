@@ -2,9 +2,8 @@
 // hydrated (`hydrate: 'none'`), so its stylesheet is delivered without shipping
 // client JavaScript for it — while still using the framework's island
 // admission, which is what makes a nested custom element renderable at all.
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'none',
   ssr: true,
   // The class declared this LIGHT, and the /styled/:id sheet assertions read the

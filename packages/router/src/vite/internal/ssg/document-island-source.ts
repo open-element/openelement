@@ -1,6 +1,7 @@
 import ts from '@openelement/compiler/internal/typescript';
 import { sidecarSourceFile } from '../component-declaration.ts';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
+import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 
 const EXECUTABLE_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'svg', 'math']);
 const SCRIPT_URL_ATTRIBUTES = new Set([
@@ -19,6 +20,33 @@ function literal(node: ts.Node): boolean {
     node.kind === ts.SyntaxKind.TrueKeyword ||
     node.kind === ts.SyntaxKind.FalseKeyword ||
     node.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+function staticSidecar(initializer: ts.Expression, islandPolicy: string | undefined): boolean {
+  const node = unwrapStaticExpression(initializer);
+  let object: ts.ObjectLiteralExpression | undefined;
+  if (ts.isObjectLiteralExpression(node)) {
+    object = node;
+  } else if (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === islandPolicy &&
+    node.arguments.length === 1
+  ) {
+    const argument = unwrapStaticExpression(node.arguments[0]!);
+    if (ts.isObjectLiteralExpression(argument)) object = argument;
+  }
+  return (
+    object !== undefined &&
+    object.properties.every(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+        (literal(property.initializer) ||
+          (ts.isArrayLiteralExpression(property.initializer) &&
+            property.initializer.elements.every(literal))),
+    )
   );
 }
 
@@ -85,19 +113,7 @@ export function closedIslandSource(
         ts.isIdentifier(declaration.name) &&
         declaration.name.text === 'openElement' &&
         policy &&
-        ts.isCallExpression(policy) &&
-        ts.isIdentifier(policy.expression) &&
-        policy.expression.text === islandPolicy &&
-        policy.arguments.length === 1 &&
-        ts.isObjectLiteralExpression(policy.arguments[0]!) &&
-        policy.arguments[0]!.properties.every(
-          (property) =>
-            ts.isPropertyAssignment(property) &&
-            (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-            (literal(property.initializer) ||
-              (ts.isArrayLiteralExpression(property.initializer) &&
-                property.initializer.elements.every(literal))),
-        )
+        staticSidecar(policy, islandPolicy)
       )
         continue;
     }

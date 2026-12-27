@@ -72,9 +72,8 @@ async function buildFixture(): Promise<string> {
   await write(
     join(app, 'app', 'islands', 'styled-card.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'styled-card',",
       "  hydrate: 'idle',",
       '  ssr: true,',
@@ -91,9 +90,8 @@ async function buildFixture(): Promise<string> {
   await write(
     join(app, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'proof-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return <main><styled-card></styled-card></main>;',

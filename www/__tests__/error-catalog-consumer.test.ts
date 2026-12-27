@@ -49,13 +49,11 @@ import ProofPage from '../components/proof-page.tsx';
 export default definePage(ProofPage, { renderIntent: { mode: 'static' } });
 `;
 const page = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });
+export const openElement = ({ tag: 'proof-page', root: 'shadow' });
 export default function ProofPage() { return <main><proof-card></proof-card></main>; }
 `;
 const styledIsland = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load', ssr: false, root: 'light', styles: ['./proof-card.css'],
 });
 export default function ProofCard() { return <article>Hello</article>; }

@@ -5,7 +5,6 @@ export * from './diagnostics.js';
 export * from './errors.js';
 export * from './forbidden-sinks.js';
 export * from './framework.js';
-export * from './island-admission.js';
 export * from './island.js';
 export * from './manifest.js';
 export * from './module-descriptors.js';

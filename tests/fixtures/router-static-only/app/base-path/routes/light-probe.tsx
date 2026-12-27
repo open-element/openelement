@@ -18,9 +18,9 @@
 // own authored sheet is one of the document's stylesheet links, and the component
 // types nested inside it are more.
 
-import { defineIslandConfig, definePage } from '@openelement/router';
+import { definePage } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'light-probe-page',
   root: 'light',
   styles: ['../components/page-light-probe.css'],

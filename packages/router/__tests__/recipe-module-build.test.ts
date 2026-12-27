@@ -45,9 +45,8 @@ const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const CHILD_IDENTITY = 'app/components/child.tsx#Child';
 
 const PAGE = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });
+export const openElement = ({ tag: 'proof-page', root: 'shadow' });
 
 export default function ProofPage() {
   return <div class="page"><proof-card></proof-card></div>;
@@ -85,10 +84,10 @@ function islandSource(mode: 'compose' | 'value' | 'cycle'): string {
         ? '<article class="proof-card">{childName}</article>'
         : '<article class="proof-card"><CyclA /></article>';
   return `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 ${importLine}
 
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 
 export default function ProofCard() {
   return ${body};
@@ -187,8 +186,7 @@ beforeAll(async () => {
   await write(join(islandsDir, 'plain-card.css'), '.plain-card { color: #304050; }');
   await write(
     join(islandsDir, 'plain-card.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+    `export const openElement = ({
   tag: 'plain-card', hydrate: 'load', ssr: true, root: 'light', styles: ['./plain-card.css'],
 });
 export default function PlainCard() {
@@ -597,10 +595,10 @@ ${fixture.rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
   await write(
     island,
     `/** @jsxImportSource @openelement/element */
-  import { defineIslandConfig } from '@openelement/router';
-${importLine.replace('../components/', componentImport)}
+
+  ${importLine.replace('../components/', componentImport)}
 import { readOrder } from '${componentImport}after.ts';
-  export const openElement = defineIslandConfig({
+  export const openElement = ({
     tag: '${tag}', hydrate: 'load', ssr: true, root: 'light', properties: { suffix: { default: '' } },
   });
   export default function ProofCard(props: { suffix: string }) {
