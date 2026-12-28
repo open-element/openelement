@@ -28,9 +28,12 @@ if (!['init', 'dev', 'preview', 'build', 'manual', 'content'].includes(command) 
   await mkdir('docs/zh', { recursive: true });
   const { starter } = await import('./starter.js');
   for (const [file, content] of Object.entries(starter())) {
-    // Never replace an existing theme.css: the site may already own one.
-    if (existsSync(file)) continue;
-    await writeFile(file, content, { flag: 'wx' });
+    try {
+      await writeFile(file, content, { flag: 'wx' });
+    } catch (error) {
+      // Never replace an existing theme.css: the site may already own one.
+      if (file !== 'theme.css' || error?.code !== 'EEXIST') throw error;
+    }
   }
   console.log('Created docs, oros.config.mjs and theme.css. Run npx oros dev.');
 } else {
