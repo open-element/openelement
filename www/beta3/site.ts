@@ -38,6 +38,9 @@ export function classifySitePath(path: string): {
     blog: 'Blog',
     reference: 'Reference',
   };
+  // The manual landing at /docs/ is authored as Markdown and rendered through
+  // Oros, like every other documentation page.
+  if (slug === 'docs') return { group: 'Start', destination: 'docs', archived: false };
   // The blog's historical `/guides/updates/...` URL moved to `/blog/...` in
   // the old-site IA; keep the article in the Blog sidebar group.
   if (slug === 'a-clearer-open-element-site')
@@ -72,6 +75,9 @@ export function siteNavigation() {
     for (const file of walk(directory).sort()) {
       const lang = file.endsWith('.zh.md') ? 'zh' : 'en';
       const path = '/' + relative(directory, file).split(sep).join('/').replace(/\.md$/, '');
+      // The /docs/ manual landing is reachable from the top nav; keep it out
+      // of the chapter sidebar (the old sidebar had no Documentation row).
+      if (!archived && path === '/docs') continue;
       const { group } = classifySitePath(path);
       const source = readFileSync(file, 'utf8');
       const title = /^title:\s*['"]?(.+?)['"]?\s*$/m.exec(source)?.[1] ?? file;

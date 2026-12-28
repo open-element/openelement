@@ -20,7 +20,7 @@ export const head = pageHead({
   title: 'OpenElement — Build with the browser',
   lang: 'en',
   description:
-    'Build apps with native Web Components. Beta 3 ships Element, Router and Create; pages arrive as ready-to-read HTML and JavaScript loads only where users interact.',
+    'Build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
   path: '/',
 });
 

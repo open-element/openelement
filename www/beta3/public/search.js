@@ -138,7 +138,10 @@
           button.textContent = t('Copy', '复制');
         }, 1800);
       });
-      pre.append(button);
+      const figure = pre.closest('figure.sample');
+      const caption = figure?.querySelector(':scope > figcaption');
+      if (caption) caption.append(button);
+      else pre.append(button);
     }
   };
 

@@ -1,13 +1,89 @@
 ---
 title: '安全'
+lede: '默认同源写入保护、可信代理与显式豁免、HTML 信任边界，以及 CSP 和安全响应头该放在哪一层。'
 ---
 
-## 请求保护
+## 默认写入保护
 
-修改状态的请求使用 Router 的 CSRF 策略。浏览器请求通过 origin、获取元数据及 referer 回退进行检查。可信代理部署应显式配置可信来源。对 webhook 或仅使用令牌的端点按需显式豁免。
+页面 action 和所有 API 路由的写方法默认走同一套同源策略。安全的 `GET`、`HEAD`、`OPTIONS` 始终放行；其他方法按下面的顺序判断：
 
-## 可信内容
+1. 如果请求带 `Origin`，它必须是规范化后的 http(s) 源，并且等于请求 URL 的源或显式配置的可信来源。`Origin: null`、带凭据或路径的 Origin 都会被拒绝。
+2. 没有 `Origin` 时，`Sec-Fetch-Site: cross-site` 直接拒绝。
+3. 有 `Referer` 时，它必须落在可信来源内，且 `Sec-Fetch-Site` 不能是 `same-site`，避免同站兄弟子域之间的伪造。
+4. `Origin` 与 `Referer` 都没有时，只有 `Sec-Fetch-Site: same-origin` 才放行。命令行工具、只带令牌的脚本默认会被拒绝，需要显式提供同源头或走豁免。
 
-普通文本应转义。 `trustedHtml()` 标记调用方已经确认可信的内容。它不会清理 HTML。JSON 序列化会丢失信任身份，接收方需重新检查内容。
+被拒绝的浏览器表单请求返回 403 文本；带 `x-openelement-action: true` 的 JSON 通道返回 `application/problem+json`。CSRF 策略本身从不读取 `X-Forwarded-*` 或 `Forwarded`；只有部署层明确声明了可信代理，桥接层才会在进入策略前用这些头规范化请求地址（见下一节）。
 
-从 middleware 入口使用安全响应头和内容安全策略。
+可信来源在框架选项中配置：`openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })`。每一项只能是带协议、无路径和凭据的源；写 `*`、`null` 或带路径的值会让构建或首次请求失败（`OE_CSRF_INVALID_ALLOWED_ORIGIN`），不会静默放宽。`csrf: false` 或运行时环境里的 `OPEN_ELEMENT_DISABLE_CSRF=1` 会全局关闭检查；只有应用自己在每个写入口验证凭据时才应该使用。注意 `openelement.config.ts` 目前只接收 `middleware.corsOrigin`，要用 `csrf` 选项时请把框架选项统一放在 `openElement()`，不要和配置文件同时配置。
+
+自定义宿主还可以在请求的环境绑定上提供字符串数组 `OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS`，为部署阶段追加可信来源；数组元素与静态配置一样只接受规范化后的 http(s) 源。
+
+需要豁免单条 webhook 时，用显式 HTTP 入口的 `createRouteMiddleware`，在对应记录上写 `csrf: false`，由处理器自己验证签名或令牌：
+
+```ts
+import { createRouteMiddleware } from '@openelement/router/http';
+
+const routes = createRouteMiddleware([
+  {
+    path: '/webhooks/payment',
+    csrf: false,
+    handlers: {
+      POST: async (request) => {
+        if (!(await verifySignature(request))) return new Response('Forbidden', { status: 403 });
+        return new Response(null, { status: 204 });
+      },
+    },
+  },
+]);
+```
+
+优先级是路由记录的 `csrf` 高于 `csrfForRoute` 回调，再高于全局 `options.csrf`，最后才是默认策略。文件路由下的 `/api` 处理器没有逐路由豁免字段；确实要关闭时只能使用上面的全局开关，因此带签名校验的 webhook 更适合放进显式路由或独立入口。
+
+## 可信来源、代理与部署
+
+CSRF 判断比较的是服务端收到的 `Request` URL 的源。TLS 在反向代理处终止时，Node 服务看到的可能是 `http://`，与浏览器的 `https://` 不一致。使用 `oe start` 部署时有两个显式开关：
+
+```sh
+OPEN_ELEMENT_PUBLIC_ORIGIN=https://app.example.com \
+OPEN_ELEMENT_TRUST_PROXY=1 \
+npm start
+```
+
+`OPEN_ELEMENT_PUBLIC_ORIGIN` 声明浏览器实际访问的源；`OPEN_ELEMENT_TRUST_PROXY=1` 表示只有受控代理能连到这个端口，服务端才信任 `Forwarded`、`X-Forwarded-Proto` 与 `X-Forwarded-Host`。直接暴露的端口不要打开代理信任，否则客户端可以伪造这些头。部署到 Workers、容器或自建宿主时，应由宿主按实际公网地址构造 `Request`，不要在业务中间件里自行解析转发头后交给 CSRF 检查。
+
+## HTML、MDX 与 URL 信任边界
+
+普通 JSX 文本与属性会被转义，直接写业务数据即可。需要输出已经审核过的 HTML 时，唯一通道是 `trustedHtml()` 和带 `trustedHtml` 标记的 `innerHTML` 接收点：
+
+```tsx
+// app/components/reviewed-note.tsx
+import type { TrustedHtml } from '@openelement/element';
+
+export default function ReviewedNote(props: { body: TrustedHtml }) {
+  return <section innerHTML={props.body} trustedHtml></section>;
+}
+```
+
+调用方先用 `trustedHtml()` 明确标记，再通过 `TrustedHtml` 类型的属性传入。普通字符串、缺少 `trustedHtml` 标记的 `innerHTML` 会在编译期或渲染期被拒绝；伪造的 `{ html: '…' }` 对象也过不了运行时的身份校验（`OE_UNTRUSTED_HTML_SINK`）。`trustedHtml()` 只表示“调用方已经审核”，它不是消毒器：用户输入、CMS 富文本和第三方 HTML 要先在你自己的边界用可靠的消毒器处理，再标记为可信。品牌身份不随 JSON 序列化保留，跨进程或缓存重新读取后要重新判断内容。
+
+Oros 的 MDX 同样属于受信内容：`.mdx` 模块会在构建期以当前 Node 进程权限执行，只有信任作者和全部导入模块时才启用。不要把用户投稿直接当 MDX 或 Markdown 模块执行。页面 `head` 只接受结构化的 `title`、`description`、`meta`、`canonical` 等字段；`structuredData` 必须是纯 JSON 数据，`dangerouslyHeadFragments` 虽然允许原始片段，但只放行 `<meta>`、`<link>`、`<style>`，并拒绝脚本、事件属性与 `meta refresh`。
+
+URL 也有两层检查：编译期会拒绝写死的 `javascript:`、`vbscript:` 等危险协议；动态拼接的、来自请求值的 `href`/`src`/`action` 会在渲染边界检查（`OE_UNSAFE_URL_SINK`）。`redirect()` 另外拒绝 `//host` 这种协议相对地址、控制字符和危险协议，但它不会替你判断业务上是否该跳转；`?next=` 或数据库里的目标地址必须先做白名单校验，否则仍是开放重定向。
+
+## CSP 与安全响应头
+
+请求时响应会经过内置中间件；安全头默认开启，基线包含 `X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、HSTS、COOP/CORP 等。要自定义 CSP 或响应头，推荐在 `app/middleware.ts` 里组合官方中间件，它和 `openelement.config.ts` 可以共存：
+
+```ts
+// app/middleware.ts
+import { csp, securityHeaders } from '@openelement/router/middleware';
+
+export default [
+  securityHeaders({ headers: { 'X-Frame-Options': 'SAMEORIGIN' } }),
+  csp("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"),
+];
+```
+
+`securityHeaders()` 默认加上 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin` 和 `X-Frame-Options: DENY`，已经有同名响应头时不覆盖；传 `false` 可以关闭某一项。`csp()` 支持字符串或指令对象、`reportOnly`、`overwrite` 和按请求解析的 `nonce`。
+
+静态页面不经过请求时中间件链：`app/middleware.ts` 和内置安全头只作用于请求时派发的响应（动态页面、POST、API 与未匹配路径回退）。纯静态部署需要在宿主层配置响应头，例如 Cloudflare Pages 或 Netlify 的 `_headers` 文件，或者用 nginx 的统一配置。也可以在构建时给静态页面写 `<meta http-equiv="Content-Security-Policy">`：在 `openElement()` 的 `middleware.csp` 中设置 `policy` 即可（这是框架选项，若已有 `openelement.config.ts`，先把其中的选项并入同一次 `openElement()` 调用）。`<meta>` 无法承载 `frame-ancestors`、`report-uri`、`report-to` 和 `sandbox`，静态输出遇到这些指令或 `reportOnly` 会以 `OE_SSG_CSP_META_UNSUPPORTED` 失败；`nonce` 只对请求时响应有效，静态构建只输出不带 nonce 的策略并给出警告。处理纯静态站点时，优先把完整策略和 `frame-ancestors` 放在宿主响应头里。

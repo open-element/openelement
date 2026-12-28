@@ -27,14 +27,14 @@
   }
 
   .docs-prose h2 {
-    margin-top: 2.4em;
-    margin-bottom: 0.6em;
+    margin-top: 1.6em;
+    margin-bottom: 0.55em;
     font-size: 1.875rem;
   }
 
   .docs-prose h3 {
-    margin-top: 1.8em;
-    margin-bottom: 0.5em;
+    margin-top: 1.5em;
+    margin-bottom: 0.45em;
     font-size: 1.2rem;
   }
 
@@ -125,24 +125,83 @@
     font-family: var(--font-mono);
     font-size: 0.85em;
     color: var(--site-ink);
+    white-space: nowrap;
   }
 
-  .docs-prose pre {
+  /* Code samples follow the Oros 0.3.0 manual: a captioned figure with the
+   * Shiki css-variables theme and a copy control in the caption bar. */
+  .docs-prose .sample {
+    margin-block: 1.4em;
+    overflow: hidden;
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.5rem;
+    background: var(--site-code);
+    color: var(--site-code-foreground);
+  }
+
+  .docs-prose .sample figcaption {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.35rem;
+    padding-inline: 1rem 0.35rem;
+    border-bottom: 1px solid var(--site-hairline);
+    background: var(--site-panel-raised);
+    color: var(--site-muted);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+  }
+
+  .docs-prose .sample figcaption::before {
+    content: "</>";
+    margin-inline-end: 0.45rem;
+    color: var(--site-ink);
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .docs-prose .sample.terminal figcaption::before {
+    content: "›_";
+  }
+
+  .docs-prose .sample pre {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 1rem 1.1rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 0.875rem;
+    line-height: 1.65;
+  }
+
+  .docs-prose .sample pre code {
+    color: inherit;
+  }
+
+  /* Plain fallback for fences without a supported Shiki language. */
+  .docs-prose > pre,
+  .docs-prose pre:not(.sample pre) {
     position: relative;
     margin-block: 1.15em;
     overflow: auto;
     border: 1px solid var(--site-hairline);
-    border-radius: 0.75rem;
+    border-radius: 0.5rem;
     background: var(--site-code);
     padding: 1rem 1.1rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.65;
     tab-size: 2;
   }
 
   /* Reserve a strip for the JS-added copy button so it never covers the first
    * line; without JavaScript the block keeps its compact padding. */
-  .docs-prose pre:has(.oe-code-copy) {
+  .docs-prose pre:not(.sample pre):has(> .oe-code-copy) {
     padding-top: 2.6rem;
   }
 
@@ -154,6 +213,21 @@
     padding: 0;
     color: var(--site-code-foreground);
     white-space: pre;
+  }
+
+  .docs-prose .sample pre code {
+    color: inherit;
+  }
+
+  .docs-prose .shiki .line {
+    min-height: 1.65em;
+  }
+
+  @media (max-width: 28rem) {
+    .docs-prose :not(pre) > code {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 
   .docs-prose :is(table) {

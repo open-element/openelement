@@ -67,6 +67,8 @@
   --site-panel-selected: #e4e4e4;
   --site-code: #f4f4f4;
   --site-code-foreground: #363636;
+  --surface-code: var(--site-code);
+  --surface-code-foreground: var(--site-code-foreground);
   --site-accent: #151515;
   --site-accent-muted: #6f6f6f;
   --scrim-ink: #080808;

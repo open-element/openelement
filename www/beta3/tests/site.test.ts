@@ -152,13 +152,33 @@ test('current guides have no unresolved content placeholders', () => {
   }
 });
 
+test('documentation code samples are highlighted Shiki figures with captions', () => {
+  for (const page of [
+    'docs/index.html',
+    'core/components/index.html',
+    'zh/docs/index.html',
+    'zh/core/components/index.html',
+  ]) {
+    const html = read(page);
+    expect(html, page).toMatch(
+      /<figure class="sample"><figcaption[^>]*>[^<]+<\/figcaption><pre class="shiki css-variables"/,
+    );
+    expect(html, page).toMatch(/class="hc-[a-z]+"/);
+  }
+  expect(read('site.css')).toContain('.hc-k');
+});
+
 test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', () => {
   const en = read('index.html');
   const zh = read('zh/index.html');
   expect(en).toContain('<span class="block">Build with</span>');
   expect(en).toContain('oe-hero-accent block text-[var(--site-accent-muted)]');
   expect(en).toContain('the browser.');
-  expect(en).toContain('Beta 3 ships three packages — Element, Router and Create');
+  expect(en).toContain(
+    'Pages arrive as ready-to-read HTML, with JavaScript loading only where users interact',
+  );
+  expect(en).not.toContain('ships three packages');
+  expect(zh).not.toContain('只发布三个包');
   expect(zh).toContain('<span class="block">用浏览器原生能力</span>');
   expect(zh).toContain('oe-hero-accent block text-[var(--site-accent-muted)]');
   expect(zh).toContain('构建应用。');
@@ -411,8 +431,11 @@ test('header/footer, exact language alternates and docs navigation are server-re
 });
 
 test('homepage and first-layer docs contain no retired layer vocabulary', () => {
-  const retired =
-    /\bT[0-3]\b|Nitro|Hono|definePage|defineIslandConfig|openPipeline|@openelement\/ui|Open Props/;
+  const retiredLayer = /\bT[0-3]\b|Nitro|Hono|Open Props/;
+  // The migration page must be able to name the APIs it asks readers to
+  // remove; every other first-layer page keeps the strict retired vocabulary.
+  const retiredApi = /definePage|defineIslandConfig|openPipeline|@openelement\/ui/;
+  const migrationPages = new Set(['guides/migration/index.html', 'zh/guides/migration/index.html']);
   const pages = [
     'index.html',
     'zh/index.html',
@@ -429,8 +452,12 @@ test('homepage and first-layer docs contain no retired layer vocabulary', () => 
   ];
   for (const page of pages) {
     const html = read(page);
-    const match = retired.exec(html);
+    const match = retiredLayer.exec(html);
     expect(match?.[0], `${page} contains ${match?.[0]}`).toBeUndefined();
+    if (!migrationPages.has(page)) {
+      const apiMatch = retiredApi.exec(html);
+      expect(apiMatch?.[0], `${page} contains ${apiMatch?.[0]}`).toBeUndefined();
+    }
   }
 });
 
@@ -530,6 +557,13 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(docsHub).toContain('Agent contract');
   expect(docsHub).toContain('llms.txt');
   expect(docsHub).toContain('Oros 0.3.0');
+  const docsBreadcrumb = /<nav class="oe-doc-breadcrumb[\s\S]*?<\/nav>/.exec(docsHub)?.[0] ?? '';
+  expect(docsBreadcrumb).toContain('>Docs<');
+  expect(docsBreadcrumb).toContain('href="/docs/"');
+  const zhDocsBreadcrumb =
+    /<nav class="oe-doc-breadcrumb[\s\S]*?<\/nav>/.exec(read('zh/docs/index.html'))?.[0] ?? '';
+  expect(zhDocsBreadcrumb).toContain('>手册<');
+  expect(zhDocsBreadcrumb).toContain('href="/zh/docs/"');
 
   // The old homepage IA: release chip, two-line display title, install command,
   // glossary, product window, evidence strip, three steps, closing band.
@@ -573,7 +607,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(doc).toContain('class="oe-mobile-nav');
   expect(doc).toContain('class="oe-rail-mobile');
   expect(doc).toContain('data-rail-link');
-  expect(doc).toContain('href="#declare-a-component"');
+  expect(doc).toContain('href="#declare-an-interactive-component"');
   expect(doc).toContain('class="oe-doc-pager');
   expect(doc).toContain('class="oe-nav-group-label');
   expect(doc).not.toContain('<h2 class="oe-nav-group-label"');

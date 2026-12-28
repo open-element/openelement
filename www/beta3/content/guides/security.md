@@ -1,13 +1,89 @@
 ---
 title: 'Security'
+lede: 'Default same-origin write protection, trusted proxies and explicit exemptions, the HTML trust boundary, and where CSP and security headers belong.'
 ---
 
-## Request protection
+## Default write protection
 
-State-changing requests use the Router CSRF policy. Browser requests are checked using origin and fetch metadata, with a referer fallback. Configure trusted origins explicitly for deployments behind a trusted proxy. Exempt webhook or token-only endpoints deliberately.
+Page actions and every unsafe API route method use the same origin policy. Safe `GET`, `HEAD` and `OPTIONS` always pass; other methods are checked in this order:
 
-## Trusted content
+1. If `Origin` is present, it must be a canonical `http` or `https` origin and match the request URL's origin or an explicitly trusted origin. `Origin: null` and origins carrying credentials or a path are rejected.
+2. Without `Origin`, `Sec-Fetch-Site: cross-site` is rejected immediately.
+3. With a `Referer`, its origin must be trusted and `Sec-Fetch-Site` must not be `same-site`, which blocks forged requests between sibling subdomains.
+4. With neither `Origin` nor `Referer`, only `Sec-Fetch-Site: same-origin` is allowed. Command-line tools and token-only scripts that send no browser headers are rejected unless they send a trusted origin or a route is exempted.
 
-Escape ordinary text. `trustedHtml()` marks content that the caller has already reviewed. It does not sanitize HTML. Trust is lost after JSON serialization, so validate the content again at the receiving boundary.
+A rejected native form submission receives a 403 text response; the JSON action channel (`x-openelement-action: true`) receives 403 `application/problem+json`. The policy itself never reads `X-Forwarded-*` or `Forwarded`; only a deployment layer that explicitly declares a trusted proxy may normalize the request URL first.
 
-Use the middleware entry for security headers and Content Security Policy.
+Configure trusted origins in framework options: `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })`. Every entry must be a scheme, host and optional port with no path or credentials; `*`, `null` or a path fails at the first request with `OE_CSRF_INVALID_ALLOWED_ORIGIN` rather than silently loosening the check. `csrf: false`, or `OPEN_ELEMENT_DISABLE_CSRF=1` in the request env, disables the floor globally; do that only when the application verifies credentials on every write entry itself. `openelement.config.ts` currently accepts only `middleware.corsOrigin`, so when using `csrf` put framework options in `openElement()` instead of splitting them across the config file and the plugin call.
+
+To exempt a single webhook, use an explicit HTTP entry built with `createRouteMiddleware` and set `csrf: false` on that record, letting the handler verify its own signature or token:
+
+```ts
+import { createRouteMiddleware } from '@openelement/router/http';
+
+const routes = createRouteMiddleware([
+  {
+    path: '/webhooks/payment',
+    csrf: false,
+    handlers: {
+      POST: async (request) => {
+        if (!(await verifySignature(request))) return new Response('Forbidden', { status: 403 });
+        return new Response(null, { status: 204 });
+      },
+    },
+  },
+]);
+```
+
+Precedence is the record's `csrf` first, then a `csrfForRoute` callback, then the middleware-level `options.csrf`, and finally the default policy. File-based `/api` routes have no per-route exemption field; turning the floor off for them means the global option above. A signed webhook therefore fits best in an explicit route or a separate entry.
+
+## Trusted origins, proxies and deployment
+
+The CSRF decision compares the origin of the `Request` URL the server receives. When TLS ends at a reverse proxy, a Node server may see `http://` while the browser used `https://`. Deploying with `oe start` gives you two explicit switches:
+
+```sh
+OPEN_ELEMENT_PUBLIC_ORIGIN=https://app.example.com \
+OPEN_ELEMENT_TRUST_PROXY=1 \
+npm start
+```
+
+`OPEN_ELEMENT_PUBLIC_ORIGIN` states the origin the browser actually uses. `OPEN_ELEMENT_TRUST_PROXY=1` asserts that only a controlled proxy can reach the port, which is what allows the server to trust `Forwarded`, `X-Forwarded-Proto` and `X-Forwarded-Host`. Never enable proxy trust on a directly exposed port, or clients can forge those headers. On Workers, containers or a custom host, construct the `Request` with the real public origin at the host boundary rather than parsing forwarding headers inside application middleware and handing that to the CSRF check.
+
+A generated server also accepts `OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS` as an array on the request env binding for origins added at deploy time. Treat it like the configured allowlist: exact canonical origins only.
+
+## HTML, MDX and URL trust boundaries
+
+Ordinary JSX text and attributes are escaped, so business data can be written directly. When you need to output HTML that has already been reviewed, the only channel is `trustedHtml()` plus an `innerHTML` sink carrying the literal `trustedHtml` marker:
+
+```tsx
+// app/components/reviewed-note.tsx
+import type { TrustedHtml } from '@openelement/element';
+
+export default function ReviewedNote(props: { body: TrustedHtml }) {
+  return <section innerHTML={props.body} trustedHtml></section>;
+}
+```
+
+The caller marks the value explicitly with `trustedHtml()` and passes it through a `TrustedHtml`-typed prop. A plain string or an `innerHTML` without the marker is rejected at compile time or render time; a forged `{ html: '…' }` object fails the runtime identity check (`OE_UNTRUSTED_HTML_SINK`). `trustedHtml()` means "the caller reviewed this", not "this is sanitized": run user input, CMS rich text and third-party HTML through a reliable sanitizer at your own boundary before branding it. The brand does not survive JSON serialization, so re-evaluate content after it crosses a cache or process boundary.
+
+Oros MDX is trusted content too: `.mdx` modules execute at build time with the privileges of the Node process, so enable MDX only when every author and imported module is trusted. Do not execute user submissions as MDX or Markdown modules. Page `head` accepts structured `title`, `meta`, `link` and related fields; `structuredData` must be plain JSON data. `dangerouslyHeadFragments` still allows only `<meta>`, `<link>` and `<style>` and rejects scripts, event attributes and `meta refresh`.
+
+URLs also have two checks. Literal `javascript:` and `vbscript:` URLs are rejected at compile time; dynamically built `href`, `src` or `action` values are checked at the render boundary (`OE_UNSAFE_URL_SINK`). `redirect()` additionally rejects protocol-relative targets such as `//host`, control characters and dangerous schemes, but it does not decide whether a business redirect is appropriate. Validate `?next=` parameters and stored targets against an allowlist, or an open redirect remains.
+
+## CSP and security headers
+
+Request-time responses pass through built-in middleware. Security headers are on by default (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`). To add a CSP or customize headers, compose the official middleware in `app/middleware.ts`; unlike framework options, this file coexists with `openelement.config.ts`:
+
+```ts
+// app/middleware.ts
+import { csp, securityHeaders } from '@openelement/router/middleware';
+
+export default [
+  securityHeaders({ headers: { 'X-Frame-Options': 'SAMEORIGIN' } }),
+  csp("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"),
+];
+```
+
+`securityHeaders()` adds `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Frame-Options: DENY` by default, never overwrites an existing downstream header, and accepts `false` to disable one. `csp()` accepts a string or a directive object, `reportOnly`, `overwrite` and a per-request `nonce`.
+
+Static pages never pass through the request-time middleware chain: `app/middleware.ts` and the built-in security headers apply only to dynamic pages, POSTs and API routes. A purely static deployment needs response headers at the host layer, such as a Cloudflare Pages or Netlify `_headers` file, or a shared nginx configuration. You can also have the build write `<meta http-equiv="Content-Security-Policy">` into static pages by setting `middleware.csp.policy` in `openElement()`; because that is a framework option, move existing `openelement.config.ts` options into the same call. The `<meta>` form cannot carry `frame-ancestors`, `report-uri`, `report-to` or `sandbox`, so static output with those directives or with `reportOnly` fails with `OE_SSG_CSP_META_UNSUPPORTED`. `nonce` only works on request-time responses; a static build emits a policy without a nonce and warns. For a static site, prefer full policy headers, including `frame-ancestors`, at the host.

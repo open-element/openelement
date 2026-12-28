@@ -15,6 +15,7 @@
 @import "basecoat-css/nova";
 @import "./docs-prose.css";
 @import "./oe-tokens.css";
+@import "@openelement/oros/highlight.css";
 
 /* Self-hosted Inter + JetBrains Mono (both preloaded in <head>). */
 @font-face {
@@ -141,6 +142,26 @@
   .oe-code-copy:hover {
     border-color: var(--site-hairline-strong);
     background: var(--site-panel-raised);
+  }
+
+  /* Oros emits fenced code as <figure class="sample"><figcaption>…</figcaption>
+   * <pre class="shiki">…</pre></figure>; the copy control sits in the caption
+   * bar, matching the Oros manual’s code sample. */
+  .sample .oe-code-copy {
+    position: static;
+    margin-inline-start: auto;
+    height: 2.25rem;
+    padding: 0 0.6rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--site-muted);
+    font-size: 0.75rem;
+  }
+
+  .sample .oe-code-copy:hover {
+    background: color-mix(in srgb, var(--site-ink) 8%, transparent);
+    color: var(--site-ink);
   }
 
 /* ── Search dialog (native <dialog>; Basecoat tokens) ───────────────────── */

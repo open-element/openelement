@@ -117,7 +117,16 @@ export async function buildArticles(
   options: ArticleOptions = {},
 ): Promise<Article[]> {
   const entries = await metadata(input, options);
-  return pages(entries, '.html', options).map((page) => article(page, options));
+  // Keep `buildArticles` byte-for-byte consistent with the site pipeline:
+  // unless the caller supplies its own highlighter, fenced code gets the same
+  // captioned Shiki samples as `oros build`.
+  const painter = options.highlight ? null : await createPainter();
+  try {
+    const highlight = options.highlight ?? painter?.highlight;
+    return pages(entries, '.html', options).map((page) => article(page, { ...options, highlight }));
+  } finally {
+    painter?.dispose();
+  }
 }
 
 async function site(entries: unknown[], options: SiteOptions) {
@@ -144,6 +153,11 @@ async function createPainter() {
       yaml: 'YAML',
       ts: 'TypeScript',
       tsx: 'TSX',
+      jsx: 'JSX',
+      html: 'HTML',
+      text: 'Text',
+      txt: 'Text',
+      plaintext: 'Text',
       css: 'CSS',
       bash: 'Terminal',
       shell: 'Terminal',

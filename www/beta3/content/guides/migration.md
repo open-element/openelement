@@ -1,15 +1,107 @@
 ---
 title: 'Migration from Beta 2'
+lede: 'Beta 3 removes wrapper functions from pages, components and configuration, and moves component, middleware and error-boundary locations.'
 ---
 
-## Page authoring
+Beta 3 narrows the author surface: pages, islands and framework configuration drop their wrapper functions in favor of plain functions, plain objects and named exports; component, error-handling and middleware locations are unified. Work through the checklist below. Old file paths and old APIs produce `OE-MIGRATE-*` errors or explicit removal messages rather than being ignored.
 
-Replace page descriptors with a default exported page function and named `head`, `loader`, `action` or `actions` exports. Use `staticPaths` for static parameter routes.
+## Release line and packages
 
-## Components
+On the npm release line, `@openelement/element`, `@openelement/router` and `@openelement/create` remain the packages to install. `@openelement/compiler` and `@openelement/protocol` are now workspace-private source packages inlined into Element's JavaScript and declarations: do not depend on them in `package.json`, and there are no standalone subpaths to import. `@openelement/ui` receives no new versions from this line. `1.0.0-beta.3` is a source candidate and not yet on npm; verify a migration with Element, Router and Create from the same build.
 
-The standalone Element plugin supports `defineElement` declarations. Review the archived Beta 2 guides for older island sidecars and their delivery behavior while migrating existing applications.
+Router's CLI keeps the `oe` and `openelement` executables, with `dev`, `build`, `start` and `publish --check` run through the bin. The old public `./cli/*` subpaths are removed; scripts and tools should resolve the package's `bin` field and start a subprocess instead of importing a CLI module.
 
-## Archived guides
+## Pages: from wrapper to exports
 
-The navigation includes historical Beta 2 documentation under Guides. Its examples describe the earlier API and may require changes for the Beta 3 candidate.
+Beta 2 wrapped the component and its options with `definePage`. In Beta 3 a page default-exports a function and declares capabilities with named exports:
+
+```tsx
+// Beta 2
+import { definePage } from '@openelement/router';
+function HomePage() { return <main><h1>Hello</h1></main>; }
+export default definePage(HomePage, { head: { title: 'Home' } });
+```
+
+```tsx
+// Beta 3
+export const head = { title: 'Home' };
+export default function HomePage() { return <main><h1>Hello</h1></main>; }
+```
+
+`head`, `render`, `loader`, `action`, `actions`, `staticPaths` and `middleware` are named exports of the page module. `render` is the string `'static'` or `'dynamic'`, no longer inside a `renderIntent` object; static parameter routes must export `staticPaths()` returning parameter objects; `action` and `actions` are mutually exclusive. `definePage` in source now fails with a Beta 3 removal message. Pages, layouts and error boundaries follow the same rule: default-export a function, with no `definePage` or descriptor object.
+
+## Components: app/components and plain sidecars
+
+The island directory moves from `app/islands` to `app/components`. An old directory fails with `OE-MIGRATE-002`; if you configured `dirs`, point both `islands` and `components` at the new component root. The sidecar wrapper is gone too:
+
+```tsx
+// Beta 2: app/islands/my-counter.tsx
+import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({
+  tag: 'my-counter', root: 'shadow', hydrate: 'idle', ssr: true,
+});
+export default function MyCounter() { return <button type="button">Count</button>; }
+```
+
+```tsx
+// Beta 3: app/components/my-counter.tsx
+export const openElement = {
+  tag: 'my-counter', root: 'shadow', hydrate: 'idle', ssr: true, dsd: true,
+};
+export default function MyCounter() { return <button type="button">Count</button>; }
+```
+
+`openElement` is now a plain object read statically at build time; fields include `tag`, `root`, `hydrate`, `ssr`, `dsd`, `media`, `styles`, `properties` and `formAssociated`. See [Components](/core/components/) for semantics. Omit `tag` when the filename already derives it. `defineElement(Component, options)` remains as the second escape hatch for standalone Vite projects or components that declare their host explicitly; Router applications should still prefer the sidecar. Server components need no declaration at all: a plain function component compiles to HTML.
+
+## Middleware and error boundaries
+
+Nested `app/routes/_middleware.ts` and root `_middleware.ts` are removed and fail with `OE-MIGRATE-001`. Global middleware has one location: the default export of `app/middleware.ts`, either one function or an array of functions. Route and layout middleware is `export const middleware = [...]` on the route module or `_layout.tsx`:
+
+```ts
+// Beta 3: app/middleware.ts
+export default [
+  async (request: Request, next: () => Promise<Response>) => {
+    const response = await next();
+    response.headers.set('X-Site', '1');
+    return response;
+  },
+];
+```
+
+Middleware that runs once per request and reads user information belongs on a dynamic route or its `_layout.tsx`. A static page exporting `middleware` fails at build time with `OE-ROUTE-009`: static files are returned by the host and never run middleware, so either make the page `render = 'dynamic'` or move security headers to the host layer.
+
+Error pages also moved: `_app.tsx` becomes `_layout.tsx`, `_404.tsx` is replaced by `app/routes/404.tsx` and `notFound()`, and `_500.tsx` is replaced by the nearest `_error.tsx`. An error boundary default-exports a function receiving `{ status, error }`:
+
+```tsx
+// Beta 3: app/routes/_error.tsx
+import type { ErrorBoundaryProps } from '@openelement/router';
+export default function RouteError({ status }: ErrorBoundaryProps) {
+  return <main><h1>Page unavailable ({status})</h1></main>;
+}
+```
+
+Boundaries match by directory and catch loader, action and render errors; `redirect()`, `notFound()` and the JSON action channel do not enter a boundary. See [Routing](/core/routing/) for the full rules.
+
+## Configuration and Oros 0.3.0
+
+`defineConfig` is removed from Router, and `openelement.config.ts` default-exports a plain object constrained by `OpenElementUserConfig`:
+
+```ts
+// Beta 3: openelement.config.ts
+import type { OpenElementUserConfig } from '@openelement/router';
+export default { head: { title: 'My site', favicon: '/favicon.svg' } } satisfies OpenElementUserConfig;
+```
+
+`openPipeline()` (including the default export of `@openelement/router/vite`) is also removed; configure Vite with the named `openElement()`. Old options `routes.dir`, `island.dir` and `output.outDir` become `routesDir`, `islandsDir` and `build.outDir`. Framework options have one home: when `openelement.config.ts` is non-empty, `openElement()` no longer accepts inline framework options; merge both into one place.
+
+If the site generates documentation with Oros, note the Oros 0.3.0 style change: it ships no default CSS and no longer writes or links `oros.css`. The site's own CSS entry owns the theme: declare `theme: './theme.css'` in the configuration, and Vite with Tailwind compiles it to `oros-theme.css`; omitting `theme` produces semantic, unstyled HTML. Theme entries import Tailwind or prebuilt CSS directly, and the old `@reference "oros-theme"` form is gone. `@openelement/oros/highlight.css` remains for syntax-highlight tokens. Page templates, navigation and reading layout are site-owned as well; this site's documentation shell is its own template.
+
+## Archived Beta 2 guides
+
+The old manual remains in the site archive with a Beta 2 notice stating that it describes the old API. Consult it while migrating, but do not copy its examples directly into a new project:
+
+- [Beta 2 getting started](/guides/migration/beta2/guide/getting-started/)
+- [Compiled grammar and component model](/guides/migration/beta2/guide/compiled-grammar/)
+- [Routing and data](/guides/migration/beta2/guide/routing-and-data/)
+- [Configuration](/guides/migration/beta2/guide/configuration/)
+- [Security](/guides/migration/beta2/guide/security/)

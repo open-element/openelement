@@ -58,7 +58,7 @@ export default defineConfig({
       head: {
         title: 'OpenElement',
         description:
-          'openElement — build apps with native Web Components. Beta 3 ships Element, Router and Create; pages arrive as ready-to-read HTML and JavaScript loads only where users interact.',
+          'openElement — build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
         ogImage: 'https://openelement.org/brand/og-default.png',
         stylesheets: ['/site.css'],
         scripts: [{ src: '/preference.js' }, { src: '/search.js', defer: true }],

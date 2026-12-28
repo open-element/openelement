@@ -135,11 +135,22 @@ function decodeAttribute(value: string): string {
 /** Rewrite authored Markdown links to the site's mapped article paths. */
 function rewriteArticleHtml(article: Article, paths: ReadonlyMap<string, string>): string {
   const rewrite = hrefRewriter(article, paths);
-  return article.html.replace(/href="([^"]*)"/g, (match, raw: string) => {
-    const href = decodeAttribute(raw);
-    const next = rewrite(href);
-    return next === href ? match : `href="${escapeAttribute(next)}"`;
-  });
+  // Link rewriting is a template concern: never touch code samples (which may
+  // legitimately contain href="..." text) while rewriting the article body.
+  const rewriteLinks = (segment: string) =>
+    segment.replace(/href="([^"]*)"/g, (match, raw: string) => {
+      const href = decodeAttribute(raw);
+      const next = rewrite(href);
+      return next === href ? match : `href="${escapeAttribute(next)}"`;
+    });
+  let output = '';
+  let cursor = 0;
+  for (const block of article.html.matchAll(/<(pre|code)\b[\s\S]*?<\/\1>/gi)) {
+    const index = block.index ?? 0;
+    output += rewriteLinks(article.html.slice(cursor, index)) + block[0];
+    cursor = index + block[0].length;
+  }
+  return output + rewriteLinks(article.html.slice(cursor));
 }
 
 function noticeFor(article: Article): string | undefined {
@@ -206,7 +217,6 @@ export function siteDocs(): OpenElementAdapter {
         reservedIds: ['page-outline'],
         language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
         transformText: historicalText,
-        highlight: (_code, _language, escaped) => escaped,
         sectionAnchor: (lang, heading) =>
           lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
       });
@@ -231,8 +241,15 @@ export function siteDocs(): OpenElementAdapter {
         const { group, archived } = classifySitePath(article.path);
         const sectionKey = archived ? 'guides' : group.toLowerCase();
         const section = SECTIONS.find((item) => item.key === sectionKey);
-        const sectionLabel =
-          group === 'Blog'
+        // The manual landing is the root of the documentation itself, not a
+        // child of "Start": its breadcrumb links back to /docs/.
+        const isDocsLanding =
+          !archived && article.path.replace(/\.zh$/, '').replace(/^\//, '') === 'docs';
+        const sectionLabel = isDocsLanding
+          ? isZhLang(article.lang)
+            ? '手册'
+            : 'Docs'
+          : group === 'Blog'
             ? isZhLang(article.lang)
               ? '博客'
               : 'Blog'
@@ -241,8 +258,9 @@ export function siteDocs(): OpenElementAdapter {
                 ? '指南'
                 : 'Guides'
               : section!.label[article.lang === 'zh' ? 'zh' : 'en'];
-        const sectionLink =
-          group === 'Blog'
+        const sectionLink = isDocsLanding
+          ? sectionHref('/docs/', article.lang)
+          : group === 'Blog'
             ? sectionHref('/blog/', article.lang)
             : sectionHref(section!.href, article.lang);
         const pager = pagerFor(groups, path);

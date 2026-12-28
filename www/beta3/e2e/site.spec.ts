@@ -147,9 +147,11 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
 
     await page.goto('/core/components');
     await expect(page.getByRole('heading', { level: 1, name: 'Components' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Declare a component' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Declare an interactive component' }),
+    ).toBeVisible();
     await page.getByRole('link', { name: '中文' }).click();
-    await expect(page.getByRole('heading', { name: '声明组件' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -164,7 +166,7 @@ test('docs search and docs language switch work with JavaScript', async ({ page 
   await expect(page.locator('dialog')).not.toBeVisible();
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
-  await expect(page.getByRole('heading', { name: '声明组件' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
 });
 
 test('saved dark preference is applied before first paint', async ({ page }) => {
@@ -243,7 +245,9 @@ test('without JavaScript the search fallback is a real link and copy controls st
     await expect(page.locator('[data-copy-target]')).toHaveCount(0);
     await expect(page.locator('.oe-code-copy')).toHaveCount(0);
     await expect(page.locator('.oe-doc-rail')).toBeVisible();
-    await expect(page.locator('.oe-doc-rail a[href="#declare-a-component"]')).toBeVisible();
+    await expect(
+      page.locator('.oe-doc-rail a[href="#declare-an-interactive-component"]'),
+    ).toBeVisible();
   } finally {
     await context.close();
   }
@@ -279,10 +283,14 @@ test('docs rail highlights the current section and the mobile disclosures work',
   page,
 }) => {
   await page.goto('/core/components/');
-  await page.evaluate(() => document.getElementById('vite')?.scrollIntoView({ block: 'start' }));
+  await page.evaluate(() =>
+    document
+      .getElementById('signals-lifecycle-and-dom-references')
+      ?.scrollIntoView({ block: 'start' }),
+  );
   await expect
     .poll(() => page.locator('.oe-doc-rail a[aria-current="location"]').textContent())
-    .toContain('Vite');
+    .toContain('Signals, lifecycle and DOM references');
   await page.setViewportSize({ width: 390, height: 844 });
   const browse = page.locator('.oe-mobile-nav');
   await expect(browse).toBeVisible();
@@ -291,7 +299,7 @@ test('docs rail highlights the current section and the mobile disclosures work',
   const rail = page.locator('.oe-rail-mobile');
   await expect(rail).toBeVisible();
   await rail.locator('summary').click();
-  await expect(rail.locator('a[href="#vite"]')).toBeVisible();
+  await expect(rail.locator('a[href="#signals-lifecycle-and-dom-references"]')).toBeVisible();
 });
 
 test('reference filter narrows the symbol list and the mobile menu exposes the section nav', async ({

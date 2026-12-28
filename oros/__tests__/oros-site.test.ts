@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
@@ -27,6 +27,31 @@ async function buildSiteToTemp() {
   }
   return { config, output };
 }
+
+test('buildArticles highlights fenced code by default and honors a custom highlighter', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-build-articles-'));
+  try {
+    const file = join(root, 'post.md');
+    await writeFile(
+      file,
+      '# Post\n\n```html\n<button disabled>Go</button>\n```\n\n```text\nplain <tag>\n```\n',
+    );
+    const { buildArticles } = await import('../dist/generator.js');
+    const [article] = await buildArticles([file]);
+    expect(article.html).toContain('<figure class="sample"><figcaption');
+    expect(article.html).toContain('>HTML</figcaption>');
+    expect(article.html).toContain('<pre class="shiki css-variables"');
+    expect(article.html).toMatch(/class="hc-[a-z]+"/);
+    expect(article.html).toContain('>Text</figcaption>');
+
+    const [custom] = await buildArticles([file], {
+      highlight: (_code, _language, escaped) => 'CUSTOM' + escaped,
+    });
+    expect(custom.html).toContain('CUSTOM');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('oros-site builds a Basecoat Nova docs shell on the Oros 0.3.0 theme pipeline', async () => {
   const theme = await readFile(join(siteRoot, 'theme.css'), 'utf8');

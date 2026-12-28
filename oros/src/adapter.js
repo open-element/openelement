@@ -267,7 +267,6 @@ export function oros(options) {
         reservedIds: options.reservedIds,
         language: options.language,
         transformText: options.transformText,
-        highlight: (_code, _language, escaped) => escaped,
       });
       const paths = new Map();
       const seen = new Set();

@@ -20,7 +20,7 @@ export const head = pageHead({
   title: 'OpenElement — 用浏览器原生能力构建应用',
   lang: 'zh',
   description:
-    '用浏览器原生 Web Components 构建应用。Beta 3 发布 Element、Router 与 Create 三个包；页面以可直接阅读的 HTML 抵达，JavaScript 只在交互处加载。',
+    '用浏览器原生 Web Components 构建应用。页面以可直接阅读的 HTML 抵达，JavaScript 只在交互处加载。',
   path: '/zh/',
 });
 

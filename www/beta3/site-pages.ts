@@ -1,7 +1,8 @@
 /**
  * The old site's static information-architecture pages, generated as direct
- * Beta 3 page modules: `/docs/`, `/blog/`, `/changelog/`, `/contributing/`,
- * `/roadmap/`, `/reference/` and the `/errors/` hub (English + Chinese).
+ * Beta 3 page modules: `/blog/`, `/changelog/`, `/contributing/`, `/roadmap/`,
+ * `/reference/` and the `/errors/` hub (English + Chinese). The `/docs/` manual
+ * landing is generated from Markdown through Oros like every other doc page.
  *
  * Every page renders through the same `renderDocShell` as the documentation
  * and reference pages, so the old header, grouped sidebar, reading column,
@@ -63,156 +64,6 @@ function card(title: string, body: string, links: string): string {
   );
 }
 
-function hubHtml(lang: string): string {
-  const zh = isZhLang(lang);
-  const p = zh ? '/zh' : '';
-  const goals = [
-    card(
-      zh ? '零 JS 文档与内容站' : 'Zero-JS docs and content sites',
-      zh
-        ? '用 Router + Oros 0.3.0 预渲染 Markdown/MDX，生成静态 HTML、Pagefind 搜索与离线手册。'
-        : 'Pre-render Markdown/MDX with Router + Oros 0.3.0 into static HTML, Pagefind search and an offline manual.',
-      pageLink(
-        zh ? '从快速开始入手' : 'Start with Getting Started',
-        p + '/start/getting-started/',
-      ) +
-        ' · ' +
-        pageLink(zh ? '样式与 DSD' : 'Styling and DSD', p + '/guides/styling/'),
-    ),
-    card(
-      zh ? '用 Element 编译原生组件' : 'Compile native components with Element',
-      zh
-        ? 'TSX 组件经 Element 编译器输出 Custom Elements 与声明式 Shadow DOM；signals 负责局部状态。'
-        : 'Element compiles TSX into Custom Elements and Declarative Shadow DOM; signals own local state.',
-      pageLink(zh ? '组件模型' : 'Component model', p + '/core/components/') +
-        ' · ' +
-        pageLink(zh ? '路由与数据' : 'Routing and data', p + '/core/routing/'),
-    ),
-    card(
-      zh ? 'Lit DSD 与原生表单' : 'Lit DSD and native forms',
-      zh
-        ? 'Router 的 Lit 适配器为既有 Lit 组件提供 DSD 服务端渲染；表单在无 JavaScript 时仍可原生提交。'
-        : 'Router’s Lit adapter server-renders existing Lit components as DSD; forms still submit natively without JavaScript.',
-      pageLink(zh ? '表单' : 'Forms', p + '/guides/forms/') +
-        ' · ' +
-        pageLink(zh ? '安全' : 'Security', p + '/guides/security/'),
-    ),
-  ].join('');
-  const groups = [
-    {
-      id: 'router',
-      title: zh ? 'Router' : 'Router',
-      items: [
-        [zh ? '快速开始' : 'Getting started', p + '/start/getting-started/'],
-        [zh ? '教程' : 'Tutorial', p + '/start/tutorial/'],
-        [zh ? '路由与数据' : 'Routing and data', p + '/core/routing/'],
-        [zh ? '表单' : 'Forms', p + '/guides/forms/'],
-        [zh ? '安全' : 'Security', p + '/guides/security/'],
-        [zh ? '从 Beta 2 迁移' : 'Migration from Beta 2', p + '/guides/migration/'],
-      ],
-    },
-    {
-      id: 'element',
-      title: 'Element',
-      items: [
-        [zh ? '组件' : 'Components', p + '/core/components/'],
-        [zh ? '样式与 DSD' : 'Styling and DSD', p + '/guides/styling/'],
-        [zh ? 'Element API' : 'Element API', p + '/reference/element/'],
-      ],
-    },
-    {
-      id: 'oros-lit',
-      title: zh ? 'Oros 与 Lit' : 'Oros and Lit',
-      items: [
-        [zh ? 'Oros 0.3.0 变更' : 'Oros 0.3.0 changelog', REPO + '/blob/main/oros/CHANGELOG.md'],
-        [zh ? '样式与 DSD' : 'Styling and DSD', p + '/guides/styling/'],
-        [zh ? '安全' : 'Security', p + '/guides/security/'],
-      ],
-    },
-    {
-      id: 'reference',
-      title: zh ? '参考' : 'Reference',
-      items: [
-        [zh ? 'API 参考' : 'API Reference', p + '/reference/'],
-        [zh ? 'Router API' : 'Router API', p + '/reference/router/'],
-        [zh ? '错误代码' : 'Error Codes', p + '/errors/'],
-      ],
-    },
-    {
-      id: 'project',
-      title: zh ? '项目' : 'Project',
-      items: [
-        [zh ? '博客' : 'Blog', p + '/blog/'],
-        [zh ? '更新日志' : 'Changelog', p + '/changelog/'],
-        [zh ? '贡献指南' : 'Contributing', p + '/contributing/'],
-        [zh ? '路线图' : 'Roadmap', p + '/roadmap/'],
-        [zh ? 'Agent 契约' : 'Agent contract', REPO + '/blob/main/docs/agent-contract.md'],
-        [zh ? '离线 Agent 索引' : 'Agent index (llms.txt)', '/llms.txt'],
-      ],
-    },
-  ]
-    .map(
-      (group) =>
-        '<section class="mb-8" id="' +
-        group.id +
-        '"><h2 class="' +
-        H2 +
-        ' mb-3">' +
-        group.title +
-        '</h2><ul class="m-0 grid list-none grid-cols-1 gap-x-8 gap-y-1 p-0 sm:grid-cols-2">' +
-        group.items
-          .map(
-            ([label, href]) =>
-              '<li class="border-b border-border py-2"><a class="' +
-              LINK +
-              '" href="' +
-              href +
-              '">' +
-              label +
-              '</a></li>',
-          )
-          .join('') +
-        '</ul></section>',
-    )
-    .join('');
-  return (
-    '<section id="start-here"><h2 class="' +
-    H2 +
-    ' mb-3">' +
-    (zh ? '从这里开始' : 'Start here') +
-    '</h2><div class="grid grid-cols-1 gap-4 sm:grid-cols-3">' +
-    card(
-      zh ? '1. 快速开始' : '1. Getting started',
-      zh ? '用三条命令创建并运行第一个应用。' : 'Create and run your first app in three commands.',
-      pageLink(zh ? '打开快速开始' : 'Open Getting Started', p + '/start/getting-started/'),
-    ) +
-    card(
-      zh ? '2. 教程' : '2. Tutorial',
-      zh
-        ? '渲染页面、加载数据，并了解直接页面模块。'
-        : 'Render a page, load data and meet direct page modules.',
-      pageLink(zh ? '打开教程' : 'Open the tutorial', p + '/start/tutorial/'),
-    ) +
-    card(
-      zh ? '3. 核心概念' : '3. Core concepts',
-      zh
-        ? '组件、路由与留在浏览器里的渲染模型。'
-        : 'Components, routing and the rendering model that stays in the browser.',
-      pageLink(zh ? '打开核心概念' : 'Open Core', p + '/core/components/'),
-    ) +
-    '</div></section>' +
-    '<section id="choose-by-goal" class="mt-12"><h2 class="' +
-    H2 +
-    ' mb-3">' +
-    (zh ? '按目标选择' : 'Choose by goal') +
-    '</h2><div class="grid grid-cols-1 gap-4 lg:grid-cols-3">' +
-    goals +
-    '</div></section><div class="mt-12">' +
-    groups +
-    '</div>'
-  );
-}
-
 function blogHtml(lang: string): string {
   const zh = isZhLang(lang);
   const href = zh ? '/zh/blog/a-clearer-open-element-site/' : '/blog/a-clearer-open-element-site/';
@@ -252,8 +103,8 @@ function changelogHtml(lang: string): string {
       : '1.0.0-beta.3 is the current source version (`sourceVersion`) and is not yet published to npm. Builds and local development require Node.js 22.12 or newer.') +
     '</p><ul class="max-w-[70ch] text-[15px] leading-relaxed"><li>' +
     (zh
-      ? '<strong>三包发布闭包</strong>：npm 发布线为 <code>@openelement/element</code>、<code>@openelement/router</code> 与 <code>@openelement/create</code>；compiler 与 protocol 为 workspace 私有包并内联进 Element；<code>@openelement/ui</code> 不再发布新版本。'
-      : '<strong>Three-package publish closure</strong>: the npm release line is <code>@openelement/element</code>, <code>@openelement/router</code> and <code>@openelement/create</code>; compiler and protocol remain workspace-private and are inlined into Element; <code>@openelement/ui</code> stops publishing.') +
+      ? '<strong>发布包</strong>：公开安装的是 <code>@openelement/element</code>、<code>@openelement/router</code> 与 <code>@openelement/create</code>；compiler 与 protocol 的源码随 Element 一起打包，不再单独发布；<code>@openelement/ui</code> 不再发布新版本。'
+      : '<strong>Published packages</strong>: install <code>@openelement/element</code>, <code>@openelement/router</code> or <code>@openelement/create</code>; the compiler and protocol sources ship inside Element instead of as separate packages, and <code>@openelement/ui</code> no longer publishes.') +
     '</li><li>' +
     (zh
       ? '<strong>直接页面模块</strong>：页面默认导出函数，并通过具名 <code>head</code>、<code>render</code>、<code>loader</code>、<code>action</code>、<code>actions</code>、<code>staticPaths</code>、<code>middleware</code> 导出声明能力。'
@@ -359,8 +210,8 @@ function roadmapHtml(lang: string): string {
     (zh ? '当前工作' : 'Current work') +
     '</h2><ul class="max-w-[70ch] text-[15px] leading-relaxed"><li>' +
     (zh
-      ? '<strong>1.0.0-beta.3 候选版</strong>：源码已推进到三包发布闭包（element、router、create），等待发布授权；npm registry 目前仍以 1.0.0-beta.2 为 latest/beta。'
-      : '<strong>1.0.0-beta.3 candidate</strong>: the source has moved to the three-package closure (element, router, create) and awaits release authorization; the npm registry still serves 1.0.0-beta.2 as latest/beta.') +
+      ? '<strong>1.0.0-beta.3 候选版</strong>：源码已完成本轮收口，正在等待发布授权；npm registry 目前仍以 1.0.0-beta.2 为 latest/beta。'
+      : '<strong>1.0.0-beta.3 candidate</strong>: the source is ready for release review and awaits authorization; the npm registry still serves 1.0.0-beta.2 as latest/beta.') +
     '</li><li>' +
     (zh
       ? '<strong>站点重建</strong>：官网恢复旧版信息架构与视觉语言，同时运行在 Beta 3 的直接页面、Oros 0.3.0、Tailwind v4 + Basecoat 与 Element/Lit 岛上。'
@@ -383,8 +234,8 @@ function roadmapHtml(lang: string): string {
       : 'Browser-native standards: Custom Elements, Declarative Shadow DOM, native forms and Fetch/WinterCG handlers.') +
     '</li><li>' +
     (zh
-      ? '三包发布线：<code>@openelement/element</code>、<code>@openelement/router</code>、<code>@openelement/create</code>。'
-      : 'Three-package publish line: <code>@openelement/element</code>, <code>@openelement/router</code>, <code>@openelement/create</code>.') +
+      ? '公开包：<code>@openelement/element</code>、<code>@openelement/router</code> 与 <code>@openelement/create</code>。'
+      : 'Public packages: <code>@openelement/element</code>, <code>@openelement/router</code> and <code>@openelement/create</code>.') +
     '</li><li>' +
     (zh
       ? '可选的 Lit DSD 通道与 Oros 0.3.0 内容管线（独立版本）。'
@@ -449,8 +300,8 @@ function referenceIndexHtml(lang: string): string {
     (zh ? '公开表面' : 'Public surface') +
     '</h2><p class="max-w-[70ch] text-[15px] leading-relaxed">' +
     (zh
-      ? 'Beta 3 发布三个包：<code>@openelement/element</code>、<code>@openelement/router</code> 与 <code>@openelement/create</code>。compiler 与 protocol 是 workspace 私有源码包，内联进 Element 的 JavaScript 与类型声明；<code>@openelement/ui</code> 不再发布新版本。'
-      : 'Beta 3 publishes three packages: <code>@openelement/element</code>, <code>@openelement/router</code> and <code>@openelement/create</code>. Compiler and protocol are workspace-private source packages inlined into Element’s JavaScript and declarations; <code>@openelement/ui</code> stops publishing new versions.') +
+      ? '公开 API 分布在 <code>@openelement/element</code> 与 <code>@openelement/router</code>；<code>@openelement/create</code> 是项目脚手架 CLI。compiler 与 protocol 的源码随 Element 一起打包，不单独发布；<code>@openelement/ui</code> 不再发布新版本。'
+      : 'The public API lives in <code>@openelement/element</code> and <code>@openelement/router</code>; <code>@openelement/create</code> is the project scaffolder CLI. The compiler and protocol sources ship inside Element instead of as separate packages, and <code>@openelement/ui</code> no longer publishes.') +
     '</p><p class="max-w-[70ch] text-[15px] leading-relaxed">' +
     (zh
       ? '参考页覆盖 Element 与 Router 的公开入口，包括 <code>element/css-modules</code>、<code>jsx-runtime</code>、<code>jsx-dev-runtime</code>、<code>router/lit</code>、<code>router/lit/hydrate</code>、<code>router/hono</code> 与 <code>router/vite/http</code>。Oros 0.3.0 作为独立版本发布的内容管线，其变更记录在 <a class="' +
@@ -516,29 +367,6 @@ function errorsHubHtml(lang: string): string {
 
 const PAGES: readonly PageSpec[] = [
   {
-    route: '/docs',
-    title: { en: 'Documentation', zh: '文档' },
-    description: {
-      en: 'openElement documentation: start here, choose by goal, and browse Router, Element, Oros/Lit, reference and project pages.',
-      zh: 'openElement 文档首页：从这里开始、按目标选择，以及 Router、Element、Oros/Lit、参考与项目入口。',
-    },
-    lede: {
-      en: 'Build your first application, learn how it renders, or look up a supported API.',
-      zh: '构建第一个应用，了解渲染模型，或查阅公开 API。',
-    },
-    sectionLabel: { en: 'Docs', zh: '文档' },
-    html: { en: hubHtml('en'), zh: hubHtml('zh') },
-    outline: [
-      { id: 'start-here', label: 'Start here', level: 2 },
-      { id: 'choose-by-goal', label: 'Choose by goal', level: 2 },
-      { id: 'router', label: 'Router', level: 2 },
-      { id: 'element', label: 'Element', level: 2 },
-      { id: 'oros-lit', label: 'Oros and Lit', level: 2 },
-      { id: 'reference', label: 'Reference', level: 2 },
-      { id: 'project', label: 'Project', level: 2 },
-    ],
-  },
-  {
     route: '/blog',
     title: { en: 'Blog', zh: '博客' },
     description: {
@@ -557,8 +385,8 @@ const PAGES: readonly PageSpec[] = [
     route: '/changelog',
     title: { en: 'Changelog', zh: '更新日志' },
     description: {
-      en: 'What changed in openElement 1.0.0-beta.3: the three-package closure, direct page modules, removed APIs and Oros 0.3.0.',
-      zh: 'openElement 1.0.0-beta.3 的变化：三包发布闭包、直接页面模块、移除的 API 与 Oros 0.3.0。',
+      en: 'What changed in openElement 1.0.0-beta.3: direct page modules, removed APIs, Oros 0.3.0 and the rebuilt documentation site.',
+      zh: 'openElement 1.0.0-beta.3 的变化：直接页面模块、移除的 API、Oros 0.3.0 与重建的文档站点。',
     },
     lede: {
       en: 'The Beta 3 candidate changes, kept in the same source tree as the release notes.',

@@ -58,7 +58,9 @@ export default function HomePage(props: HomePageProps) {
     ? '/zh/guides/migration/beta2/architecture/architecture/'
     : '/guides/migration/beta2/architecture/architecture/';
   const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
-  const glossDsdHref = zh ? '/zh/guides/styling/#shadow-root' : '/guides/styling/#shadow-roots';
+  const glossDsdHref = zh
+    ? '/zh/guides/styling/#dsdssr-与表单边界'
+    : '/guides/styling/#dsd-ssr-and-form-boundaries';
   const glossHydrationHref = zh
     ? '/zh/guides/migration/beta2/guide/islands-and-ssr/'
     : '/guides/migration/beta2/guide/islands-and-ssr/';
@@ -101,8 +103,8 @@ export default function HomePage(props: HomePageProps) {
               </h1>
               <p class='oe-hero-desc mt-4 max-w-[33rem] text-[1.125rem] leading-[1.5]'>
                 {zh
-                  ? '用浏览器原生 Web Components 构建应用。Beta 3 只发布三个包——Element、Router 与 Create；页面以可直接阅读的 HTML 抵达，JavaScript 只在用户交互处加载。'
-                  : 'Build apps with native Web Components. Beta 3 ships three packages — Element, Router and Create — and pages arrive as ready-to-read HTML, with JavaScript loading only where users interact.'}
+                  ? '用浏览器原生 Web Components 构建应用。页面以可直接阅读的 HTML 抵达，JavaScript 只在用户交互处加载；需要动起来的地方，再编译成原生 Custom Element。'
+                  : 'Build apps with native Web Components. Pages arrive as ready-to-read HTML, with JavaScript loading only where users interact — and compiled Custom Elements where behavior belongs.'}
               </p>
               <div class='oe-hero-actions mt-6 flex flex-wrap items-center gap-3'>
                 <a
