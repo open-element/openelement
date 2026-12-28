@@ -161,15 +161,14 @@ next to the config. Oros compiles the entry with Vite and Tailwind CSS into
 Omit `theme` to emit semantic, unstyled HTML, or use `stylesheet` for an
 existing CSS URL that needs no processing.
 
-A theme entry is ordinary CSS: import Tailwind, design tokens, or pure-CSS
-component libraries such as Basecoat. Use semantic custom properties for
-your palette and style the shell classes (`oros-layout`, `oros-pages`,
-`oros-outline`, `sample`, and so on) or your own header. Install any imported
-package in your project first.
+A theme entry is ordinary CSS: import Tailwind, design tokens, or a pure-CSS
+component library you install in your project. Use semantic custom properties
+for your palette and style the shell classes (`oros-layout`, `oros-pages`,
+`oros-outline`, `sample`, and so on) or your own header. The Oros site itself
+ships a Tailwind-only Starlight-inspired theme in `oros-site/theme.css`.
 
 ```css
 @import "tailwindcss";
-@import "basecoat-css/sera";
 
 :root { --primary: #3844cc; }
 main a { @apply underline decoration-2 underline-offset-4; }
@@ -202,6 +201,13 @@ For a search index set `search: true`. When Router owns the final output, run
 `await indexSite('dist')` from the same generator subpath
 once after rendering all routes. The static site can load pagefind.js
 on demand. Generated index files live under the reserved pagefind directory.
+Set `search: 'lazy'` to keep the Pagefind component UI off the initial page:
+Oros still writes the index and the `<pagefind-modal-trigger>` /
+`<pagefind-modal>` markup, but does not inject
+`pagefind/pagefind-component-ui.css` or `.js`. The site loads that stylesheet
+and `import`s `pagefind/pagefind-component-ui.js` on reader intent (click,
+focus or the search shortcut) and then opens the modal; Pagefind's own
+keyboard, focus-trap and Escape handling are unchanged.
 
 For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
 per build process. Reserve layout IDs before allocating heading IDs.
@@ -229,6 +235,13 @@ uses the front matter `lede`, then the first paragraph or the title.
 
 Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
+`scripts` lists classic same-origin scripts from `assets` that run at the end
+of the body before `DOMContentLoaded`. `headScripts` uses the same
+root-relative `.js` URL and asset validation but emits external
+`<script src>` tags synchronously in `<head>` after the stylesheets, for
+first-paint bootstrapping such as restoring a stored color preference before
+the body paints. No inline script is emitted, so a `script-src 'self'` CSP
+keeps working.
 Oros emits highlighted code blocks by default and enhances them with copy
 controls at runtime; include `@openelement/oros/highlight.css` in your theme
 for Shiki token colors and style the `oros-*` classes in your theme.

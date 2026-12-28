@@ -51,11 +51,6 @@ export default function HeroIsland(props: { price: number; lang: string }) {
         <span class='tech'>oe element · signals</span>
       </div>
       <h2 id='hero-island-title'>{props.lang === 'zh' ? '实时席位报价' : 'Live seat quote'}</h2>
-      <p class='copy'>
-        {props.lang === 'zh'
-          ? '服务端先输出完整 HTML 与 DSD，浏览器只在连接时接管信号。输入会即时校验并重算总价。'
-          : 'The server ships complete HTML and DSD first; the browser only takes over the signals on connect. Input validates and recalculates immediately.'}
-      </p>
       <label class='field' for='hero-seats'>
         <span>{props.lang === 'zh' ? '席位数' : 'Seats'}</span>
         <span class='hint'>{props.lang === 'zh' ? '1–50 的整数' : 'Whole number, 1–50'}</span>
@@ -78,7 +73,7 @@ export default function HeroIsland(props: { price: number; lang: string }) {
           step='1'
           value={raw.value}
           aria-invalid={valid.value ? 'false' : 'true'}
-          aria-describedby='hero-seats-error'
+          aria-describedby={valid.value ? undefined : 'hero-seats-error'}
           onInput={(event: Event) => {
             raw.value = (event.currentTarget as HTMLInputElement).value;
           }}
@@ -103,15 +98,6 @@ export default function HeroIsland(props: { price: number; lang: string }) {
         <span>{props.lang === 'zh' ? '合计（含 $24/席位）' : 'Total at $24 / seat'}</span>
         <output aria-live='polite'>{displayTotal.value}</output>
       </div>
-      <footer>
-        <span class='pill'>shadow</span>
-        <span class='pill'>DSD</span>
-        <span>
-          {props.lang === 'zh'
-            ? '薄内联结构 CSS，读取 :root tokens'
-            : 'thin shadow sheet, :root tokens'}
-        </span>
-      </footer>
     </section>
   );
 }

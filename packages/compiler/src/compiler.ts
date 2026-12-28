@@ -8,6 +8,20 @@
  * never be reached from the runtime entry points.
  */
 export { compiledElementPlugin, stableModuleId } from './internal/compiler/plugin.ts';
+// `defineElement` compilation shared by the build plugin and the Router dev
+// transform: normalize the authored declaration to the generated-element
+// contract, merge a mixed page/element module, and append the one
+// self-registration tail. Exposed through the private compiler facade so both
+// hosts execute the SAME implementation.
+export {
+  definedElementSite,
+  finalizeDefinedElementModule,
+  normalizeDefinedElement,
+  resolveDefinedElementBaseSource,
+  type DefinedElementMerge,
+  type DefinedElementSource,
+  type FinalizedDefinedElementModule,
+} from './internal/compiler/defined-element.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
 // The artifact adoption read (#1558/KR-10): the style edges of a shipped
 // compiled module. Host builds whose compiled-element binding is not

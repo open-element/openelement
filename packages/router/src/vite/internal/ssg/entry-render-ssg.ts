@@ -150,10 +150,14 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     '    const data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
   );
   lines.push(
-    '    if (data instanceof Response && [301, 302, 303, 307, 308].includes(data.status) && data.headers.get("Location")) {',
+    '    if (data instanceof Response && [301, 302, 303, 307, 308].includes(data.status)) {',
+  );
+  lines.push('      const __loaderRedirectLocation = __redirectLocationFromResponse(data);');
+  lines.push(
+    '      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header");',
   );
   lines.push(
-    '      return { html: "", status: data.status, redirect: { location: data.headers.get("Location"), status: data.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '      return { html: "", status: data.status, redirect: { location: __loaderRedirectLocation, status: data.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
   lines.push('    }');
   // #1326: one render-scoped context object feeds both the props projector
@@ -270,11 +274,14 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('    };');
   lines.push('  } catch (error) {');
   lines.push(
-    '    if (error instanceof Response && [301, 302, 303, 307, 308].includes(error.status) && error.headers.get("Location")) {',
+    '    if (error instanceof Response && [301, 302, 303, 307, 308].includes(error.status)) {',
   );
+  lines.push('      const __thrownRedirectLocation = __redirectLocationFromResponse(error);');
+  lines.push('      if (__thrownRedirectLocation !== undefined) {');
   lines.push(
-    '      return { html: "", status: error.status, redirect: { location: error.headers.get("Location"), status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '        return { html: "", status: error.status, redirect: { location: __thrownRedirectLocation, status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
+  lines.push('      }');
   lines.push('    }');
   lines.push('    if (__isOpenElementRedirect(error)) {');
   lines.push(

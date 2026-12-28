@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ledgerModuleSource, refreshHeroMetrics } from './site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
@@ -11,6 +13,35 @@ const root = new URL('../', import.meta.url);
 const metricsPath = new URL('./.openElement/site-metrics.json', import.meta.url);
 const ledgerPath = new URL('./.openElement/beta3-ledger.ts', import.meta.url);
 const builtMetricsPath = new URL('./dist-public/oe-site-metrics.json', import.meta.url);
+const publicDir = fileURLToPath(new URL('./dist-public/', import.meta.url));
+
+/**
+ * The build ledger is created before the DSD CSS inlining pass. Refresh the
+ * document byte measurements afterwards so the published ledger describes the
+ * bytes actually on disk (the same build the pages and metrics describe).
+ */
+const refreshLedgerHtml = async (outDir) => {
+  const file = join(outDir, 'oe-ledger.json');
+  let ledger;
+  try {
+    ledger = JSON.parse(await readFile(file, 'utf8'));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(ledger.pages)) return;
+  for (const page of ledger.pages) {
+    const relative =
+      page.path === '/' ? 'index.html' : String(page.path).replace(/^\//, '') + '/index.html';
+    try {
+      const html = await readFile(join(outDir, relative));
+      page.htmlBytes = html.byteLength;
+      page.htmlGzipBytes = gzipSync(html).length;
+    } catch {
+      // Error pages and other non-page artifacts are not in the page ledger.
+    }
+  }
+  await writeFile(file, JSON.stringify(ledger, null, 2) + '\n');
+};
 
 const build = () =>
   execFileSync(
@@ -25,8 +56,16 @@ const build = () =>
   );
 
 const finalizeHtml = async () => {
-  await inlineDsdStyles(fileURLToPath(new URL('./dist-public/', import.meta.url)));
-  await refreshHeroMetrics(fileURLToPath(new URL('./dist-public/', import.meta.url)));
+  await inlineDsdStyles(publicDir);
+  // The error document is a host-level convention, not a page route: install
+  // it after the remembered-page pass so it never enters the ledger, sitemap
+  // or page manifests. Cloudflare Pages serves a top-level 404.html with
+  // status 404 instead of its single-page-application fallback.
+  const notFoundSource = fileURLToPath(new URL('./not-found.html', import.meta.url));
+  await cp(notFoundSource, join(publicDir, '404.html'));
+  await cp(notFoundSource, fileURLToPath(new URL('./dist/404.html', import.meta.url)));
+  await refreshHeroMetrics(publicDir);
+  await refreshLedgerHtml(publicDir);
 };
 
 const readMetrics = async (path) => {
@@ -80,11 +119,14 @@ assert.ok(
   final.hero.en.dsdHtml.includes('shadowrootmode="open"'),
   'Hero DSD template was not captured',
 );
-// Keep the deployment locations used by the site workflow and static server.
+// `dist-public` is the verified public snapshot. Mirror that exact finalized
+// tree into both deployment locations: `www/dist-public` (the Cloudflare Pages
+// output) and `www/dist` (the legacy upload root). Never copy the raw `dist`
+// workspace: it contains build-private files and skips the DSD post-pass.
 for (const directory of ['dist', 'dist-public']) {
   const destination = new URL('../' + directory, import.meta.url);
   await rm(destination, { recursive: true, force: true });
-  await cp(new URL('./' + directory, import.meta.url), destination, { recursive: true });
+  await cp(publicDir, destination, { recursive: true });
 }
 console.log('Verified homepage measurements', final.homepage);
 console.log(

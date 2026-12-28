@@ -19,6 +19,7 @@ import {
   forgetMountOnlyRegion,
   observeGeneratedRegion,
   projectGeneratedRegion,
+  projectRecoveringRegion,
   type Connecting,
   type RegionState,
   releaseIgnoringErrors,
@@ -72,6 +73,11 @@ type DirectRoot<R> = {
   readonly created: boolean;
 };
 type ResolveRoot<R> = (host: HTMLElement, state: { root: DirectRoot<R> | null }) => DirectRoot<R>;
+interface DirectProjectOptions {
+  readonly allowRecovery: boolean;
+  readonly instance: LifetimeScope | null;
+}
+
 type Project<R> = (
   state: {
     readonly bindings: Bindings | null;
@@ -80,6 +86,7 @@ type Project<R> = (
   },
   owner: LifetimeScope,
   root: R,
+  projection: DirectProjectOptions,
 ) => Projection<Record<string, unknown>>;
 
 const lightRoot: ResolveRoot<HTMLElement> = (host, state) => {
@@ -104,14 +111,17 @@ export function createDirectShadowElementClass(
 }
 
 function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | ShadowRoot> {
-  return (state, owner, root) => {
+  return (state, owner, root, projection) => {
     const host = {
       retained: state.ownedNodes,
       bindings: state.bindings!,
       props: emptyProps,
     };
     const recipe = options.createRecipe(owner, host);
-    return projectGeneratedRegion(state, owner, recipe, root);
+    return projectGeneratedRegion(state, owner, recipe, root, {
+      allowRecovery: projection.allowRecovery,
+      instance: projection.instance,
+    });
   };
 }
 
@@ -156,22 +166,43 @@ function buildProjectionClass(
   const { source, mount, claim } = options;
   return buildOpenClass(
     options,
-    (state, owner, root) => {
-      const host = {
+    (state, owner, root, projection) => {
+      const host = () => ({
         retained: state.ownedNodes,
         bindings: state.bindings!,
         propDeps: [] as const,
-      };
-      const insert = state.regionState !== 'present';
-      const projection = projectOwnGeneratedLeaf(
+      });
+      const leafProjection = (
+        projectionOwner: LifetimeScope,
+        target: HTMLElement | ShadowRoot,
+        insert: boolean,
+      ) =>
+        projectOwnGeneratedLeaf(
+          projectionOwner,
+          source,
+          (scope) =>
+            insert
+              ? mount(scope, emptyProps, host())
+              : claim(scope, emptyProps, host(), target as ShadowRoot),
+          target,
+          insert,
+        ) as unknown as Projection<Record<string, unknown>>;
+      // Route the direct leaf through the same recovery gate the full shell
+      // class uses: an initial SSR claim mismatch gets local subtree repair /
+      // host remount + telemetry instead of leaving half-claimed DOM. The
+      // projection stays on `projectOwnGeneratedLeaf` (no recipe construction),
+      // so the direct-only graph keeps its smaller closure.
+      return projectRecoveringRegion(
+        state,
         owner,
-        source,
-        (scope) => (insert ? mount(scope, emptyProps, host) : claim(scope, emptyProps, host, root)),
         root,
-        insert,
+        {
+          canClaim: true,
+          claim: (claimOwner, target) => leafProjection(claimOwner, target, false),
+          mount: (mountOwner, target) => leafProjection(mountOwner, target, true),
+        },
+        { allowRecovery: projection.allowRecovery, instance: projection.instance },
       );
-      if (insert) state.regionState = 'present';
-      return projection;
     },
     styles,
   );
@@ -229,7 +260,10 @@ function buildDirectClass<R extends HTMLElement | ShadowRoot>(
           (owner) => options.createInstance?.(owner) ?? {},
         );
         connection = instance.child();
-        const projection = project(state, connection, root);
+        const projection = project(state, connection, root, {
+          allowRecovery: !hadInstance,
+          instance,
+        });
         state.connection = connection;
         state.projection = projection;
         state.ownedNodes = projection.nodes;

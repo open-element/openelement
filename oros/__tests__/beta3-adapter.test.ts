@@ -1,13 +1,134 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer } from 'vite';
 import { expect, test } from 'vitest';
 import { openElement } from '@openelement/router/vite';
 import { articleJsx, oros } from '../src/adapter.js';
 
-test('Oros rejects executable HTML while preserving text and attributes', () => {
+test('Oros rejects unsafe HTML while preserving text and safe attributes', () => {
   expect(articleJsx('<p class="intro">Hello &amp; world</p>')).toContain('class={"intro"}');
-  expect(() => articleJsx('<script>alert(1)</script>')).toThrow('executable');
+  expect(() => articleJsx('<script>alert(1)</script>')).toThrow('unsafe document element');
+});
+
+test.each([
+  ['script', '<script>alert(1)</script>'],
+  ['style element', '<style>body{display:none}</style>'],
+  ['iframe', '<iframe src="https://evil.test"></iframe>'],
+  ['object', '<object data="javascript:alert(1)"></object>'],
+  ['embed', '<embed src="javascript:alert(1)">'],
+  ['base', '<base href="https://evil.test/">'],
+  ['meta', '<meta http-equiv="refresh" content="0;url=https://evil.test/">'],
+  ['link', '<link rel="stylesheet" href="https://evil.test/x.css">'],
+  ['form', '<form action="https://evil.test"><button>go</button></form>'],
+  ['svg foreign content', '<svg onload="alert(1)"><circle r="1"></circle></svg>'],
+  ['math foreign content', '<math><mtext><img src="x" onerror="alert(1)"></mtext></math>'],
+  ['template', '<template shadowrootmode="open"><img src="x"></template>'],
+  ['noscript', '<noscript><img src="x" onerror="alert(1)"></noscript>'],
+])('Oros articleJsx rejects unsafe document element: %s', (_, html) => {
+  expect(() => articleJsx(html)).toThrow(/unsafe document element/);
+});
+
+test.each([
+  ['onerror attribute', '<img src="x" onerror="alert(1)">'],
+  ['onclick attribute', '<div onclick="alert(1)">x</div>'],
+  ['mixed-case event attribute', '<div onPointerOver="alert(1)">x</div>'],
+  ['srcdoc attribute', '<div srcdoc="<script>alert(1)</script>">x</div>'],
+  ['innerhtml attribute', '<div innerhtml="<img src=x onerror=alert(1)>">x</div>'],
+])('Oros articleJsx rejects unsafe attribute: %s', (_, html) => {
+  expect(() => articleJsx(html)).toThrow(/unsafe document attribute/);
+});
+
+test.each([
+  ['href javascript', '<a href="javascript:alert(1)">x</a>'],
+  ['href entity-encoded javascript', '<a href="javascript&#58;alert(1)">x</a>'],
+  ['href colon entity', '<a href="javascript&colon;alert(1)">x</a>'],
+  ['href data', '<a href="data:text/html,<script>alert(1)</script>">x</a>'],
+  ['href vbscript', '<a href="vbscript:msgbox(1)">x</a>'],
+  ['href control obfuscation', '<a href="java\tscript:alert(1)">x</a>'],
+  ['img src javascript', '<img src="javascript:alert(1)">'],
+  ['img srcset javascript', '<img srcset="javascript:alert(1) 1x">'],
+  ['video poster javascript', '<video poster="javascript:alert(1)"></video>'],
+  ['button formaction javascript', '<button formaction="javascript:alert(1)">x</button>'],
+  ['data attribute javascript', '<div data="javascript:alert(1)">x</div>'],
+  ['style url javascript', '<div style="background:url(javascript:alert(1))">x</div>'],
+  ['style url remote beacon', '<div style="background:url(https://evil.test/beacon)">x</div>'],
+  ['style escaped url', '<div style="background:u\\72l(https://evil.test/beacon)">x</div>'],
+])('Oros articleJsx rejects unsafe URL/style: %s', (_, html) => {
+  expect(() => articleJsx(html)).toThrow(/unsafe (URL|style)/);
+});
+
+test('Oros articleJsx keeps legitimate Markdown markup and canonical HTML attribute names', () => {
+  const output = articleJsx(
+    '<p class="intro">Hello &amp; world</p>' +
+      '<a href="/guide/" aria-label="Guide" aria-labelledby="title" data-x="1">x</a>' +
+      '<img src="/a.png" srcset="/a.png 1x, /b.png 2x" alt="a" />' +
+      '<input type="checkbox" disabled checked />' +
+      '<details open><summary>s</summary></details>' +
+      '<div tabindex="0" style="color:red">x</div>' +
+      '<button formaction="/go">go</button>' +
+      '<h2 id="title">Title<a class="heading-anchor" href="#title" aria-label="Link">#</a></h2>',
+  );
+  for (const expected of [
+    'class={"intro"}',
+    'href={"/guide/"}',
+    'aria-label={"Guide"}',
+    'aria-labelledby={"title"}',
+    'data-x={"1"}',
+    'src={"/a.png"}',
+    'srcset={"/a.png 1x, /b.png 2x"}',
+    'type={"checkbox"}',
+    'disabled={true}',
+    'checked={true}',
+    'open={true}',
+    'tabindex={0}',
+    'style={"color:red"}',
+    'formaction={"/go"}',
+    'id={"title"}',
+    'href={"#title"}',
+  ]) {
+    expect(output).toContain(expected);
+  }
+  expect(output).not.toContain('httpEquiv');
+});
+
+test('Oros adapter keeps MDX opt-in and fails closed on unsafe MDX elements', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-adapter-mdx-'));
+  try {
+    await mkdir(join(root, 'content'), { recursive: true });
+    await writeFile(
+      join(root, 'content/post.mdx'),
+      '# Post\n\n<base href="https://evil.test/" />\n',
+    );
+    const ctx = { root, addWatchFile: () => {} };
+    // Default: MDX is not compiled/executed without explicit opt-in.
+    await expect(oros({ input: ['content/**/*.mdx'] }).virtualRoutes(ctx as never)).rejects.toThrow(
+      'enable mdx only for trusted sources',
+    );
+    // Explicit opt-in still refuses unsafe document elements from MDX output.
+    await expect(
+      oros({ input: ['content/**/*.mdx'], mdx: true }).virtualRoutes(ctx as never),
+    ).rejects.toThrow(/unsafe document element base/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Oros articleJsx rejects unsafe MDX output after an explicit opt-in', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-mdx-'));
+  try {
+    await writeFile(
+      join(root, 'post.mdx'),
+      '# Post\n\n<link rel="stylesheet" href="https://evil.test/x.css" />\n',
+    );
+    const { buildArticles } = await import('../src/generator.js');
+    const articles = await buildArticles([join(root, 'post.mdx')], { mdx: true });
+    expect(articles).toHaveLength(1);
+    expect(articles[0]!.html).toContain('rel="stylesheet"');
+    expect(() => articleJsx(articles[0]!.html)).toThrow(/unsafe document element link/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('Oros public adapter serves and builds bilingual content through Router', async () => {

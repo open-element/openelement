@@ -35,9 +35,26 @@ export interface HomepageMeasurement {
   readonly gzipBytes: number;
 }
 
+/**
+ * The homepage JavaScript actually downloaded on load: the initial module
+ * graph (scripts + module preloads + static imports, measured by the build
+ * ledger) plus the chunks of islands whose hydration strategy is `load`.
+ * Islands with a `visible` strategy are not part of this number.
+ */
+export interface HomepageJsMetric {
+  readonly rawBytes: number;
+  readonly gzipBytes: number;
+  readonly initialRawBytes: number;
+  readonly initialGzipBytes: number;
+  readonly eagerIslandRawBytes: number;
+  readonly eagerIslandGzipBytes: number;
+}
+
 export interface SiteMetrics {
   readonly homepage: { readonly pages: number } & HomepageMeasurement;
   readonly homepageZh: HomepageMeasurement;
+  readonly homepageJs: HomepageJsMetric;
+  readonly homepageZhJs: HomepageJsMetric;
   readonly islands: readonly IslandMetric[];
   readonly lanes: { readonly element: LaneMetric; readonly lit: LaneMetric };
   readonly hero: { readonly en: HeroSnippet; readonly zh: HeroSnippet };
@@ -59,6 +76,22 @@ export const EMPTY_LANE: LaneMetric = {
 export const EMPTY_SITE_METRICS: SiteMetrics = {
   homepage: { pages: 0, javascriptBytes: 0, gzipBytes: 0 },
   homepageZh: { javascriptBytes: 0, gzipBytes: 0 },
+  homepageJs: {
+    rawBytes: 0,
+    gzipBytes: 0,
+    initialRawBytes: 0,
+    initialGzipBytes: 0,
+    eagerIslandRawBytes: 0,
+    eagerIslandGzipBytes: 0,
+  },
+  homepageZhJs: {
+    rawBytes: 0,
+    gzipBytes: 0,
+    initialRawBytes: 0,
+    initialGzipBytes: 0,
+    eagerIslandRawBytes: 0,
+    eagerIslandGzipBytes: 0,
+  },
   islands: [],
   lanes: { element: EMPTY_LANE, lit: EMPTY_LANE },
   hero: { en: EMPTY_HERO, zh: EMPTY_HERO },
@@ -204,7 +237,9 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
       ? '禁用 JavaScript 时，左侧实时岛仍由 DSD 完整绘制，宿主结构与下面的真实输出一致；页面不下载任何 island chunk。'
       : 'With JavaScript disabled the live island on the left is still fully painted by DSD, its host structure matches the real output below, and no island chunk is downloaded.') +
     '</p>' +
-    '<pre class="oe-code oe-code-scroll" tabindex="0"><code>' +
+    '<pre class="oe-code oe-code-scroll" tabindex="0" role="region" aria-label="' +
+    (zh ? '无 JS 快照：SSR 宿主标签' : 'No-JS snapshot: SSR host markup') +
+    '"><code>' +
     escapeHtml(hero.hostHtml) +
     '</code></pre>' +
     '<div class="oe-metric-row"><span class="text-muted-foreground">' +

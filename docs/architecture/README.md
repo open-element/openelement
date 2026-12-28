@@ -35,7 +35,6 @@ maintained by hand from those front matter records.
 | M08 list wire protocol | [M08 list wire protocol](./m08-list-wire.md) | The private generated-leaf list wire, canonical primitive keys, occurrence matching, read-only claim verification and permitted seed state. |
 | M08 text boundary protocol | [M08 text boundary protocol](./m08-text-boundary.md) | Generated dynamic-text and condition markers, verification before activation, parser restrictions and claim failure behavior. |
 | M14 full-await definition | [M14 full await](./m14-full-await-definition.md) | The two admitted await positions in async server components and the located OEC9032 diagnostics. |
-| Packages and distribution | [Packages and distribution](./packages-and-distribution.md) | The six public packages for two core products, their boundaries and the distribution contract. |
 | Product scope and accepted direction | [Product model](./product-model.md) | The two public products (Element and Router) and the accepted 2026-11-03 direction. |
 | Production browser entry applicability | [Production browser entry applicability](./p1-applicability-record.md) | What counts as a production browser entry, how the emitted graph is observed, and where coverage requires an explicit candidate receipt. |
 | Router and server runtime | [Router and server runtime](./router-and-server-runtime.md) | HTML-first application layer, HTTP and Hono layering, the Vite adapter, the Nitro output path and the server contract boundary. |
@@ -58,6 +57,7 @@ maintained by hand from those front matter records.
 
 - [Seams registry](./seams.md) — frozen at Beta 3 Checkpoint 0 (2026-12-27), historical evidence only.
 - [Beta 3 architecture proposal](./beta3-step-by-step-plan.md) — superseded by the locked specification.
+- [Packages and distribution](./packages-and-distribution.md) — Beta 2 six-package baseline, superseded by ADR-0205; historical context only.
 
 A second active statement of the same topic is a defect. A change that alters which document is
 active updates the document front matter and this file in the same commit.

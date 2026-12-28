@@ -18,9 +18,9 @@ export default {
   assets: 'public',
   assetFiles,
   theme: 'theme.css',
-  scripts: ['/preference.js'],
+  headScripts: ['/preference.js'],
   header,
   sectionAnchor: (lang, heading) => (lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`),
   alignedSections: true,
-  search: true,
+  search: 'lazy',
 };

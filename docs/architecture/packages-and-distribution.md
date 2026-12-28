@@ -1,20 +1,30 @@
 ---
-status: active
-topic: Packages and distribution
-summary: The six public packages for two core products, their boundaries and the distribution contract.
+status: superseded
+topic: Packages and distribution (Beta 2 baseline)
+summary: Historical Beta 2 six-package/two-product baseline; superseded by ADR-0205 (Beta 3 three packages, Node 22.12). Kept as context only.
 ---
 
 # Packages and distribution
 
-> **Beta 3 status (2026-12-27):** The six-package/two-product description
-> below is the Beta 2 baseline. [ADR-0205](../adr/ADR-0205-beta3-three-package-topology.md)
-> supersedes it for the Beta 3 line: three public packages
-> (`@openelement/element`, `@openelement/router`, `@openelement/create`),
-> compiler and protocol private and inlined, UI stopped, Node `>=22.12.0`, and
-> the Router CLI guarded by `isMainModule` rather than `import.meta.main`.
-> Use ADR-0205 for the current package boundaries and public entries.
+> **Superseded (Beta 3, 2026-12-28).** This document records the **Beta 2
+> six-package/two-product baseline** and is kept as historical context only.
+> [ADR-0205](../adr/ADR-0205-beta3-three-package-topology.md) supersedes it for
+> the Beta 3 line: three public packages (`@openelement/element`,
+> `@openelement/router`, `@openelement/create`); compiler and protocol private
+> and inlined into Element (`./vite`, `./package`); `@openelement/ui` stops
+> publishing; Router declares `@openelement/element` as a runtime dependency;
+> Lit stays an optional renderer; Node floor `>=22.12.0`; public `./cli/*`
+> subpaths are removed and the Router CLI is guarded by `isMainModule` rather
+> than `import.meta.main`. For current package boundaries and public entries use
+> ADR-0205, [Beta 3 capability migration](./beta3-capability-migration.md), and
+> `docs/release/public-interface-snapshot.json`.
+>
+> The rest of this file describes Beta 2 as shipped. Names such as
+> `@openelement/compiler/package`, `@openelement/protocol`, `@openelement/ui`,
+> the six-package roster, `./cli/build`, `./cli/start` and the Node 24.2 floor
+> are historical and no longer match the Beta 3 tree.
 
-The repository publishes six public packages for two core products:
+The Beta 2 repository published six public packages for two core products:
 
 - `@openelement/protocol` — shared contract types both products build on.
 - `@openelement/element` — Element.
@@ -43,7 +53,7 @@ The repository publishes six public packages for two core products:
 - `@openelement/ui` — experimental UI primitives, maintained in this repository outside the
   1.0 stable promise.
 
-The source repository is a pnpm workspace: one root `package.json` is the workspace authority, `pnpm-workspace.yaml` declares membership, and a single `pnpm-lock.yaml` pins the dependency graph. Development, testing, and building run on Node with pnpm — `.node-version` pins the development line, the packed packages declare `node >=24.2`, scripts are driven through pnpm and the `vp` task entry (`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`), and tests run on vitest. Published npm tarballs must install in disposable projects outside the monorepo, resolve standard exports and declarations, and remain free of workspace aliases, private source paths, and unintended server/browser dependency leakage.
+The source repository is a pnpm workspace: one root `package.json` is the workspace authority, `pnpm-workspace.yaml` declares membership, and a single `pnpm-lock.yaml` pins the dependency graph. Development, testing, and building run on Node with pnpm — `.node-version` pins the development line, the Beta 2 packed packages declared `node >=24.2` (Beta 3 publishes `>=22.12.0`), scripts are driven through pnpm and the `vp` task entry (`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`), and tests run on vitest. Published npm tarballs must install in disposable projects outside the monorepo, resolve standard exports and declarations, and remain free of workspace aliases, private source paths, and unintended server/browser dependency leakage.
 
 The workspace typechecks with the classic TypeScript 6.0.3 `tsc` CLI. The
 Element compiler and other AST consumers use the compiler API from that same

@@ -32,6 +32,22 @@ interface LaneMetric {
 interface SiteMetrics {
   homepage: { pages: number; javascriptBytes: number; gzipBytes: number };
   homepageZh: { javascriptBytes: number; gzipBytes: number };
+  homepageJs: {
+    rawBytes: number;
+    gzipBytes: number;
+    initialRawBytes: number;
+    initialGzipBytes: number;
+    eagerIslandRawBytes: number;
+    eagerIslandGzipBytes: number;
+  };
+  homepageZhJs: {
+    rawBytes: number;
+    gzipBytes: number;
+    initialRawBytes: number;
+    initialGzipBytes: number;
+    eagerIslandRawBytes: number;
+    eagerIslandGzipBytes: number;
+  };
   islands: IslandMetric[];
   lanes: { element: LaneMetric; lit: LaneMetric };
   hero: {
@@ -71,7 +87,7 @@ function initialScriptGraph(html: string): { urls: string[]; code: string } {
     if (!existsSync(file)) continue;
     const code = readFileSync(file, 'utf8');
     for (const match of code.matchAll(
-      /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"](\.\.?\/[^'"]+)['"]/g,
+      /(?:import|export)\s*(?:[^'"]*?\s*from\s*)?['"](\.\.?\/[^'"]+)['"]/g,
     )) {
       try {
         queue.push(new URL(match[1]!, 'https://site.invalid' + url).pathname);
@@ -139,10 +155,21 @@ test('current guides have no unresolved content placeholders', () => {
 test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', () => {
   const en = read('index.html');
   const zh = read('zh/index.html');
-  expect(en).toContain(
-    'Build with the browser. 0-JS HTML by default. Compiled Custom Elements where it moves.',
-  );
-  expect(zh).toContain('顺应浏览器而建。默认输出 0-JS HTML，仅在交互处编译为原生 Custom Element。');
+  expect(en).toContain('<span>Build with</span>');
+  expect(en).toContain('<span class="oe-hero-accent">the browser.</span>');
+  expect(en).toContain('Beta 3 ships three packages — Element, Router and Create');
+  expect(zh).toContain('<span>用浏览器原生能力</span>');
+  expect(zh).toContain('<span class="oe-hero-accent">构建应用。</span>');
+  expect(en).toContain('npm create @openelement my-app');
+  expect(en).toContain('Requires Node.js 22.12+.');
+  expect(en).toContain('oe-release');
+  expect(en).toContain('oe-gloss');
+  expect(en).toContain('oe-evidence-grid');
+  expect(en).toContain('From source to browser');
+  expect(en).toContain('Two lanes, one DOM.');
+  expect(zh).toContain('两条轨道，同一份 DOM。');
+  expect(en).toContain('Proof, not promises.');
+  expect(zh).toContain('是实证，不是承诺。');
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
     expect(html).toContain('<oe-xray-tabs');
@@ -154,8 +181,6 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
     expect(html).toContain('defer-hydration');
-    expect(html).toContain('Two Lanes, One DOM');
-    expect(html).toContain('Proof, not promises');
     expect(html).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
     expect(html).not.toContain('data-pagefind-body');
     expect(html).toContain('data-home-metrics');
@@ -168,16 +193,35 @@ test('homepage metrics come from the same production build and the measured chun
   expect(metrics.homepage.javascriptBytes).toBe(ledger.homepage.javascriptBytes);
   expect(metrics.homepage.gzipBytes).toBe(ledger.homepage.gzipBytes);
   expect(metrics.homepage.pages).toBe(ledger.homepage.pages);
+  // The evidence strip reports the JavaScript the browser actually downloads
+  // on load: the ledger's initial module graph plus the `load`-strategy island
+  // chunks. `visible` islands stay out of this number.
+  const eager = metrics.islands.filter((island) => island.strategy === 'load');
+  const eagerRaw = eager.reduce((total, island) => total + island.rawBytes, 0);
+  const eagerGzip = eager.reduce((total, island) => total + island.gzipBytes, 0);
+  expect(metrics.homepageJs.initialRawBytes).toBe(ledger.homepage.javascriptBytes);
+  expect(metrics.homepageJs.initialGzipBytes).toBe(ledger.homepage.gzipBytes);
+  expect(metrics.homepageJs.eagerIslandRawBytes).toBe(eagerRaw);
+  expect(metrics.homepageJs.eagerIslandGzipBytes).toBe(eagerGzip);
+  expect(metrics.homepageJs.rawBytes).toBe(ledger.homepage.javascriptBytes + eagerRaw);
+  expect(metrics.homepageJs.gzipBytes).toBe(ledger.homepage.gzipBytes + eagerGzip);
+  expect(metrics.homepageJs.rawBytes).toBeGreaterThan(ledger.homepage.javascriptBytes);
   const zhPage = ledger.pages.find((page) => page.path === '/zh')!;
   expect(metrics.homepageZh.javascriptBytes).toBe(zhPage.javascriptBytes);
   expect(metrics.homepageZh.gzipBytes).toBe(zhPage.javascriptGzipBytes);
+  expect(metrics.homepageZhJs.rawBytes).toBe(zhPage.javascriptBytes + eagerRaw);
 
   const en = read('index.html');
   expect(en).toContain(`data-pages="${ledger.homepage.pages}"`);
-  expect(en).toContain(`data-js-bytes="${ledger.homepage.javascriptBytes}"`);
-  expect(en).toContain(`data-js-gzip="${ledger.homepage.gzipBytes}"`);
+  expect(en).toContain(`data-js-bytes="${metrics.homepageJs.rawBytes}"`);
+  expect(en).toContain(`data-js-gzip="${metrics.homepageJs.gzipBytes}"`);
+  expect(en).toContain(`data-initial-js-bytes="${ledger.homepage.javascriptBytes}"`);
+  expect(en).toContain(`data-initial-js-gzip="${ledger.homepage.gzipBytes}"`);
+  const hero = metrics.islands.find((island) => island.tag === 'oe-hero-island')!;
+  expect(en).toContain(`data-hero-chunk-bytes="${hero.rawBytes}"`);
+  expect(en).toContain(`data-hero-chunk-gzip="${hero.gzipBytes}"`);
   const zh = read('zh/index.html');
-  expect(zh).toContain(`data-js-bytes="${zhPage.javascriptBytes}"`);
+  expect(zh).toContain(`data-js-bytes="${metrics.homepageZhJs.rawBytes}"`);
 
   const checkClosure = (closureFiles: string[], raw: number, gzip: number, label: string) => {
     let measuredRaw = 0;
@@ -340,17 +384,19 @@ test('no page ships inline executable scripts and every page preloads the font',
 
 test('header/footer, exact language alternates and docs navigation are server-rendered', () => {
   const doc = read('core/components/index.html');
-  expect(doc).toContain('href="/zh/core/components"');
+  expect(doc).toContain('href="/zh/core/components/"');
   expect(doc).toContain('aria-current="page"');
   expect(doc).toContain('oe-header');
   expect(doc).toContain('oe-footer');
   expect(doc).toContain('data-theme-toggle');
-  expect(doc).toContain('<doc-search></doc-search>');
+  expect(doc).toContain('data-theme-system');
+  expect(doc).toContain('<doc-search>');
+  expect(doc).toContain('data-search-fallback');
   const zhDoc = read('zh/core/components/index.html');
-  expect(zhDoc).toContain('href="/core/components"');
+  expect(zhDoc).toContain('href="/core/components/"');
   expect(zhDoc).toContain('lang="zh"');
   const home = read('index.html');
-  expect(home).toContain('href="/zh"');
+  expect(home).toContain('href="/zh/"');
   expect(read('zh/index.html')).toContain('href="/"');
 });
 
@@ -414,6 +460,142 @@ test('theme preference runs before first paint and all internal links resolve', 
         target = join(output, url, 'index.html');
       if (!existsSync(target) && !existsSync(join(output, url)))
         throw new Error(`${page.path} links to missing ${url}`);
+    }
+  }
+});
+
+test('the old site chrome is restored: brand, centred nav, search, theme controls, GitHub and footer', () => {
+  const home = read('index.html');
+  expect(home).toContain('class="oe-header"');
+  expect(home).toContain('class="oe-brand"');
+  expect(home).toContain('openElement');
+  for (const label of ['Docs', 'Core', 'Guides', 'Reference']) {
+    expect(home).toContain('>' + label + '</a>');
+  }
+  expect(home).toContain('data-theme-toggle');
+  expect(home).toContain('data-theme-system');
+  expect(home).toContain('aria-label="GitHub repository"');
+  expect(home).toContain('class="oe-lang"');
+  expect(home).toContain('data-search-fallback');
+  expect(home).toContain('class="oe-footer"');
+  expect(home).toContain('class="oe-footer-label"');
+  expect(home).toContain('MIT License');
+  expect(home).toContain('Oros 0.3.0');
+  // The old homepage IA: release chip, two-line display title, install command,
+  // glossary, product window, evidence strip, three steps, closing band.
+  expect(home).toContain('class="oe-release"');
+  expect(home).toContain('class="oe-hero-title"');
+  expect(home).toContain('id="home-install-command"');
+  expect(home).toContain('class="oe-gloss"');
+  expect(home).toContain('class="oe-window"');
+  expect(home).toContain('class="oe-evidence"');
+  expect(home).toContain('class="oe-steps"');
+  expect(home).toContain('oe-next-grid');
+  expect(home).toContain('id="home-live-demo"');
+  expect(home).toContain('data-copy-target="home-install-command"');
+  expect(home).toContain('data-copy-target="hero-source-code"');
+  expect(home).toContain('data-source-toggle="hero-source-view"');
+  // Copy/source controls are server-rendered hidden so they never appear as
+  // dead buttons without JavaScript.
+  expect(home).toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
+});
+
+test('docs and reference use the old three-column reading shell with a rail and native disclosures', () => {
+  const doc = read('core/components/index.html');
+  expect(doc).toContain('class="oe-doc-shell"');
+  expect(doc).toContain('class="oe-doc-sidebar"');
+  expect(doc).toContain('class="oe-doc-rail"');
+  expect(doc).toContain('class="oe-rail-label"');
+  expect(doc).toContain('On this page');
+  expect(doc).toContain('class="oe-doc-breadcrumb"');
+  expect(doc).toContain('class="oe-doc-title"');
+  expect(doc).toContain('class="oe-mobile-nav"');
+  expect(doc).toContain('class="oe-rail-mobile"');
+  expect(doc).toContain('data-rail-link');
+  expect(doc).toContain('href="#declare-a-component"');
+  expect(doc).toContain('class="oe-doc-pager"');
+  expect(doc).toContain('class="oe-nav-group-label"');
+  expect(doc).not.toContain('<h2 class="oe-nav-group-label"');
+  // The first heading in the document is the page H1, not a sidebar label.
+  const firstHeading = /<h[1-6][^>]*>/.exec(doc)?.[0] ?? '';
+  expect(firstHeading).toContain('<h1');
+  const zhDoc = read('zh/core/components/index.html');
+  expect(zhDoc).toContain('本页目录');
+  expect(zhDoc).toContain('浏览文档');
+
+  const reference = read('reference/element/index.html');
+  expect(reference).toContain('class="oe-reference"');
+  expect(reference).toContain('data-ref-filter');
+  expect(reference).toContain('data-ref-input');
+  expect(reference).toContain('class="oe-ref-jumps"');
+  expect(reference).toContain('class="oe-ref-entry"');
+  expect(reference).toContain('id="api-element"');
+  expect(reference).toContain('data-symbol="defineelement"');
+  expect(reference).toContain('class="oe-reference-list"');
+  expect(reference).toContain('href="#api-element"');
+  const errors = read('reference/errors/index.html');
+  expect(errors).toContain('class="oe-error-list"');
+  expect(errors).toContain('OE-ROUTE-006');
+  expect(errors).toContain('href="#errors-oe-route"');
+});
+
+test('every page carries page-specific Open Graph, Twitter, canonical and hreflang metadata', () => {
+  const pages = [
+    ['index.html', 'https://openelement.org/', 'en'],
+    ['zh/index.html', 'https://openelement.org/zh/', 'zh-CN'],
+    ['core/components/index.html', 'https://openelement.org/core/components/', 'en'],
+    ['zh/core/components/index.html', 'https://openelement.org/zh/core/components/', 'zh-CN'],
+    ['reference/element/index.html', 'https://openelement.org/reference/element/', 'en'],
+    ['reference/errors/index.html', 'https://openelement.org/reference/errors/', 'en'],
+  ] as const;
+  const titles = new Set<string>();
+  for (const [file, canonical, selfHreflang] of pages) {
+    const html = read(file);
+    const title = /<meta property="og:title" content="([^"]+)"/.exec(html)?.[1] ?? '';
+    expect(title, file + ' og:title').not.toBe('');
+    expect(title, file + ' og:title is page-specific').not.toBe('OpenElement');
+    titles.add(title);
+    expect(html, file + ' og:description').toMatch(
+      /<meta property="og:description" content="[^"]{20,}"/,
+    );
+    expect(html, file + ' og:url').toContain(
+      '<meta property="og:url" content="' + canonical + '">',
+    );
+    expect(html, file + ' og:image').toContain(
+      '<meta property="og:image" content="https://openelement.org/brand/og-default.png">',
+    );
+    expect(html, file + ' twitter:card').toContain('name="twitter:card"');
+    expect(html, file + ' twitter:title').toContain('name="twitter:title"');
+    expect(html, file + ' canonical').toContain('<link rel="canonical" href="' + canonical + '">');
+    expect(html, file + ' self hreflang').toContain(
+      'href="' + canonical + '" hreflang="' + selfHreflang + '"',
+    );
+    expect(html, file + ' x-default').toContain('hreflang="x-default"');
+    expect(html, file + ' color-scheme').toContain('name="color-scheme"');
+  }
+  expect(titles.size).toBe(pages.length);
+});
+
+test('the 404 document stays out of the page ledger and sitemap, is noindex and has no canonical', () => {
+  expect(ledger.pages.some((page) => page.path === '/404')).toBe(false);
+  expect(read('sitemap.xml')).not.toContain('/404');
+  const notFound = read('404.html');
+  expect(notFound).toContain('name="robots" content="noindex"');
+  expect(notFound).not.toContain('rel="canonical"');
+  expect(notFound).toContain('Page not found');
+  expect(notFound).not.toContain('og:url');
+});
+
+test('internal links use the canonical trailing-slash form and resolve', () => {
+  for (const page of ledger.pages) {
+    const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
+    for (const match of html.matchAll(/href="(\/[^"#?]*)/g)) {
+      const url = match[1]!;
+      if (url.startsWith('//')) continue;
+      if (url.endsWith('/')) continue;
+      // Files (assets, llms.txt, favicon) keep their extension; every page
+      // link must use the trailing-slash canonical form.
+      expect(url, `${page.path} links to ${url}`).toMatch(/\.[a-z0-9]+$/i);
     }
   }
 });

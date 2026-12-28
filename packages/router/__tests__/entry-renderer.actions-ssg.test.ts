@@ -278,6 +278,34 @@ test('renderEntry: the action error/redirect channels are imported runtime calls
   expect(code.includes("title: 'Internal Server Error'")).toBeFalsy();
 });
 
+test('renderEntry: GET and post-action loader redirect Responses use the shared safe-Location check', () => {
+  const desc = buildEntryDescriptor(basicRoutes, {});
+  const code = renderEntry(desc);
+
+  expect(code).toContain(
+    "import { redirectLocationFromResponse as __redirectLocationFromResponse } from '@openelement/router/internal/server-runtime'",
+  );
+  // GET loader: validate before preserving the author status; fail closed on
+  // protocol-relative/backslash targets.
+  expect(code).toContain(
+    'const __loaderRedirectLocation = __redirectLocationFromResponse(__data);',
+  );
+  expect(code).toContain(
+    'if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header',
+  );
+  // Thrown 3xx Response uses the same helper instead of a leading-slash regex.
+  expect(code).toContain('const __thrownRedirectLocation = __redirectLocationFromResponse(err);');
+  expect(code.includes('!/^[\\\\/]{2}/.test(err.headers.get("Location"))')).toBeFalsy();
+  expect(code).toContain(
+    'return __actionRedirectResponse(c, __thrownRedirectLocation, __actionState.isFetch);',
+  );
+  // The POST action's post-action loader redirect is validated too (native
+  // channel only; the fetch channel answers before the loader runs).
+  expect(code).toContain(
+    'if (__loaderRedirectLocation === undefined) throw new Error("loader redirect Response must carry a safe Location header");',
+  );
+});
+
 test('renderEntry: the action protocol wiring is emitted once for many routes (#1098)', () => {
   const routes: RouteEntry[] = Array.from({ length: 30 }, (_, index) => ({
     path: `/page-${index}`,

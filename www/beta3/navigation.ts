@@ -4,6 +4,10 @@
  * Kept free of Node built-ins so route modules and components can import it in
  * the SSR bundle. `site.ts` reads the content collections and owns the
  * generated sidebar rows; the header/footer derive their section links here.
+ *
+ * Public URLs always end in `/` (the canonical form Cloudflare Pages serves
+ * without a redirect). Route paths used by the build stay slash-free; use
+ * `publicUrlPath` when turning a route path into an href.
  */
 export type SiteLang = 'en' | 'zh';
 
@@ -21,8 +25,9 @@ export interface PagerLink {
 export const SECTIONS = [
   {
     key: 'start',
-    href: '/start/getting-started',
+    href: '/start/getting-started/',
     label: { en: 'Start', zh: '开始' },
+    navLabel: { en: 'Docs', zh: '文档' },
     blurb: {
       en: 'Three things on day one: routes, components and forms.',
       zh: '第一天只学三件事：路由、组件、表单。',
@@ -30,8 +35,9 @@ export const SECTIONS = [
   },
   {
     key: 'core',
-    href: '/core/components',
+    href: '/core/components/',
     label: { en: 'Core', zh: '核心' },
+    navLabel: { en: 'Core', zh: '核心' },
     blurb: {
       en: 'Components, routing and the rendering model that stays in the browser.',
       zh: '组件、路由，以及最终留在浏览器里的渲染模型。',
@@ -39,8 +45,9 @@ export const SECTIONS = [
   },
   {
     key: 'guides',
-    href: '/guides/styling',
+    href: '/guides/styling/',
     label: { en: 'Guides', zh: '指南' },
+    navLabel: { en: 'Guides', zh: '指南' },
     blurb: {
       en: 'Styling, forms, security and the path from Beta 2.',
       zh: '样式、表单、安全，以及从 Beta 2 迁移的路径。',
@@ -48,8 +55,9 @@ export const SECTIONS = [
   },
   {
     key: 'reference',
-    href: '/reference/element',
+    href: '/reference/element/',
     label: { en: 'Reference', zh: '参考' },
+    navLabel: { en: 'Reference', zh: '参考' },
     blurb: {
       en: 'Generated API reference, error codes and the agent index.',
       zh: '自动生成的 API 参考、错误代码与 Agent 索引。',
@@ -64,15 +72,22 @@ export function isZhLang(lang: string): boolean {
   return lang.toLowerCase().startsWith('zh');
 }
 
-export function homeHref(lang: string): string {
-  return isZhLang(lang) ? '/zh' : '/';
+/** Public URL path with the canonical trailing slash. */
+export function publicUrlPath(path: string): string {
+  if (!path || path === '/') return '/';
+  return path.endsWith('/') ? path : path + '/';
 }
 
-/** Mirror a site path into the other locale (the site mirrors every route). */
+export function homeHref(lang: string): string {
+  return isZhLang(lang) ? '/zh/' : '/';
+}
+
+/** Mirror a public site path into the other locale (the site mirrors every route). */
 export function alternateSitePath(path: string): string {
-  if (path === '/zh' || path === '/zh/') return '/';
-  if (path.startsWith('/zh/')) return path.slice(3);
-  return path === '/' ? '/zh' : '/zh' + path;
+  const normalized = publicUrlPath(path);
+  if (normalized === '/zh/') return '/';
+  if (normalized.startsWith('/zh/')) return normalized.slice(3);
+  return normalized === '/' ? '/zh/' : '/zh' + normalized;
 }
 
 export function otherLang(lang: string): SiteLang {
@@ -80,7 +95,7 @@ export function otherLang(lang: string): SiteLang {
 }
 
 export function sectionHref(href: string, lang: string): string {
-  return isZhLang(lang) ? '/zh' + href : href;
+  return isZhLang(lang) ? '/zh' + publicUrlPath(href) : publicUrlPath(href);
 }
 
 /** The section key whose prefix owns a route path, or undefined for `/`. */
@@ -117,7 +132,7 @@ export function headerNavHtml(lang: string, path?: string): string {
       '"' +
       current +
       '>' +
-      escapeHtml(section.label[zh ? 'zh' : 'en']) +
+      escapeHtml(section.navLabel[zh ? 'zh' : 'en']) +
       '</a>'
     );
   }).join('');
@@ -127,16 +142,20 @@ export function headerNavHtml(lang: string, path?: string): string {
 export function sidebarNavHtml(
   groups: readonly { group: string; items: readonly NavItem[] }[],
   path: string,
+  lang = 'en',
 ): string {
+  const zh = isZhLang(lang);
   return (
-    '<nav aria-label="Documentation">' +
+    '<nav class="oe-doc-nav" aria-label="' +
+    (zh ? '文档导航' : 'Documentation') +
+    '">' +
     groups
       .map((group) => {
         const links = group.items
           .map((item) => {
             const current = item.href === path ? ' aria-current="page"' : '';
             return (
-              '<a href="' +
+              '<a class="oe-doc-nav-link" href="' +
               escapeHtml(item.href) +
               '"' +
               current +
@@ -148,9 +167,19 @@ export function sidebarNavHtml(
           .join('');
         if (group.group.startsWith('Beta 2'))
           return (
-            '<details><summary>' + escapeHtml(group.group) + '</summary>' + links + '</details>'
+            '<details class="oe-nav-archive"><summary>' +
+            escapeHtml(group.group) +
+            '</summary>' +
+            links +
+            '</details>'
           );
-        return '<section><h2>' + escapeHtml(group.group) + '</h2>' + links + '</section>';
+        return (
+          '<section class="oe-nav-group"><p class="oe-nav-group-label">' +
+          escapeHtml(group.group) +
+          '</p>' +
+          links +
+          '</section>'
+        );
       })
       .join('') +
     '</nav>'

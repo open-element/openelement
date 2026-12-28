@@ -123,6 +123,44 @@ export function readPackageSourceManifest(dir: string): {
   };
 }
 
+/**
+ * Materialize the packed `dependencies` from the source-derived map.
+ *
+ * Only peers the SOURCE manifest explicitly declares optional are pruned from
+ * dependencies. A workspace runtime dependency is never downgraded to an
+ * optional peer here: ADR-0205 keeps Router's runtime import of
+ * `@openelement/element` as a hard dependency, so a standalone
+ * `npm install @openelement/router` installs Element instead of failing on
+ * its first `@openelement/element` import.
+ */
+export function applyPackedDependencyPolicy(
+  pkgJson: Record<string, unknown>,
+  dependencies: Record<string, string>,
+  sourceManifest: {
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  },
+): void {
+  pkgJson.peerDependencies = {
+    ...((pkgJson.peerDependencies ?? {}) as Record<string, string>),
+    ...(sourceManifest.peerDependencies ?? {}),
+  };
+  pkgJson.peerDependenciesMeta = {
+    ...((pkgJson.peerDependenciesMeta ?? {}) as Record<string, { optional?: boolean }>),
+    ...(sourceManifest.peerDependenciesMeta ?? {}),
+  };
+  const packedDependencies: Record<string, string> = {
+    ...dependencies,
+    ...((pkgJson.dependencies ?? {}) as Record<string, string>),
+  };
+  for (const [name, metadata] of Object.entries(
+    pkgJson.peerDependenciesMeta as Record<string, { optional?: boolean }>,
+  )) {
+    if (metadata.optional) delete packedDependencies[name];
+  }
+  pkgJson.dependencies = packedDependencies;
+}
+
 export async function packPackage(
   pkg: PackageInfo,
   dependencies: Record<string, string>,
@@ -234,34 +272,10 @@ export async function packPackage(
       ...pkgJson.peerDependenciesMeta,
       ...sourceManifest.peerDependenciesMeta,
     };
-    pkgJson.dependencies = {
-      ...dependencies,
-      ...(pkgJson.dependencies ?? {}),
-    };
-    // Only the Native adapter requires Element. Workspace sources still
-    // need it to build that adapter and its declarations; the compiler
-    // inlines into Element (ADR-0205) and is never a Router dependency.
-    const optionalWorkspacePeers =
-      pkg.name === '@openelement/router' ? ['@openelement/element'] : [];
-    for (const name of optionalWorkspacePeers) {
-      const version = pkgJson.dependencies[name];
-      if (version) {
-        delete pkgJson.dependencies[name];
-        pkgJson.peerDependencies = {
-          ...pkgJson.peerDependencies,
-          [name]: version,
-        };
-        pkgJson.peerDependenciesMeta = {
-          ...pkgJson.peerDependenciesMeta,
-          [name]: { optional: true },
-        };
-      }
-    }
-    for (const [name, metadata] of Object.entries(pkgJson.peerDependenciesMeta ?? {})) {
-      if ((metadata as { optional?: boolean }).optional) {
-        delete pkgJson.dependencies[name];
-      }
-    }
+    // ADR-0205: Router imports @openelement/element at runtime, so packed
+    // Router keeps Element as a hard dependency. Only optional peers declared
+    // by the source manifest (lit, vite, ...) are pruned from dependencies.
+    applyPackedDependencyPolicy(pkgJson, dependencies, sourceManifest);
     // Declaration integrity proof: every public types target exists and the
     // relative declaration edges close inside the package root. Verbatim
     // asset exports (e.g. @openelement/ui's ./theme.css — the C2 @theme

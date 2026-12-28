@@ -62,6 +62,13 @@ export const RouteAuthoringErrorCode = {
   STATIC_PATHS_REQUIRED: 'OE-ROUTE-007',
   /** A dynamic route's `staticPaths()` returns duplicate parameter sets. */
   STATIC_PATHS_DUPLICATE: 'OE-ROUTE-008',
+  /**
+   * A static page (`render` omitted or `'static'`) explicitly exports route
+   * middleware. Middleware is request-time only and static output bypasses it,
+   * so D4 rejects the combination at compile time instead of silently dropping
+   * the guard from the deployed page.
+   */
+  STATIC_MIDDLEWARE: 'OE-ROUTE-009',
   /** Historical `_app`/`_middleware`/`_404`/`_500` file; migrate to the Beta 3 shape. */
   MIGRATE_FILES: 'OE-MIGRATE-001',
   /** Historical `app/islands/` directory; move components to `app/components/`. */

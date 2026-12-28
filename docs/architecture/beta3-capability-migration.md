@@ -8,8 +8,9 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 
 权威来源：[beta3-spec.md（锁稿，Single Source of Truth）](./beta3-spec.md)。
 本表只回答「谁唯一拥有、删还是留、何时执行、拿什么验收」，不新增裁决。
-删除轮次在 Checkpoint 3（D8）；Checkpoint 0–2 期间旧实现仍在仓内，
-不得把本表读成「已删除」。每项删除前核对真实消费者与生成产物。
+删除轮次在 Checkpoint 3（D8）已执行；旧实现、旧入口与旧站点已按本表删除，
+当前树即删除后的候选树，下表保留每项的唯一所有者与验收证据。Checkpoint 0–2
+的迁移过程见 [beta3-spec.md](./beta3-spec.md) 与 Git 历史。
 
 ## 唯一所有者与处置
 
@@ -27,7 +28,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | Lit 渲染器 | `router/lit`、`router/lit/hydrate` | 可选保留、非默认开、可选 peer；与 Element native 并列收编 | peer 有/无双验收 |
 | 表单与渐进增强 | `router` 的 `<Form>` | 唯一公开 API；`data-open-enhance` 仅内部 wire 属性（D5） | 无 JS + 增强双路径 |
 | `defineElement(Comp, options)` | `element` 根入口 | 第二层唯一逃生舱（D2） | 快照 Diff |
-| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选四项均已从作者面删除：`defineIslandConfig` → 纯对象 `export const openElement = { ... }` sidecar；`definePage` → direct function page（内部 `@openelement/router/internal/page` helper 非作者导出）；`defineConfig`/`openPipeline` 已删 | 候选快照不得含四项导出；旧词仅保留迁移指南/Changelog/历史 ADR |
+| `definePage`、`defineIslandConfig`、`defineConfig`、`openPipeline` | 无 | 彻底删除，零兼容债（D2）。当前候选四项均已从作者面删除：`defineIslandConfig` → 纯对象 `export const openElement = { ... }` sidecar；`definePage` → direct function page（内部 `@openelement/router/internal/page` helper 非作者导出）；`defineConfig`/`openPipeline` 已删 | 候选快照不得含四项导出；旧词仅保留迁移指南/Changelog/历史 ADR 与拒绝诊断/测试 |
 | 嵌套 `routes/_middleware.ts`、`app/islands/`、`_app`/`_404`/`_500` | 无 | 删除并由 `OE-MIGRATE-001/002` 拦截指路（D3）。当前候选：默认岛屿目录已切到 `app/components/`，`app/islands/` 默认报 `OE-MIGRATE-002`；嵌套/根 `_middleware.ts` 统一报 `OE-MIGRATE-001`，只保留 `app/middleware.ts` + 路由/布局 `export const middleware` | 路由诊断测试；`directory-contract.test.ts`；全仓目录迁移 |
 | `<oe-c is="...">` 统一宿主 | 无 | 放弃；活组件用自主 Custom Element 标签（D7） | CP2 原型① |
 | Tailwind / 样式扫描 | 应用侧官方 `@tailwindcss/vite`；Light DOM 显式 CSS import | 编译器零 PostCSS/候选扫描；DSD 共享样式 URL 方案待 CP2 定案 | CP2 原型③ |
@@ -52,12 +53,12 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 
 ## 新轻门禁与候选快照 Diff（现状、差距、轻量补法）
 
-现状（2026-12-27 实查）：`tools/repo/gate.ts` 的 `source` 描述符含
+现状（2026-12-28 复核）：`tools/repo/gate.ts` 的 `source` 描述符含
 `snapshot` 阶段（`check-public-interface-snapshot.ts`）与 `lint-docs`
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
 阶段同样跑 seams 与快照检查。快照
 `docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create），当前 285,042 B。作者公开入口已按 ADR-0205 及
+（element/router/create），当前 285,046 B。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
 `./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
 router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、
@@ -67,14 +68,17 @@ router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`
 `./internal/build-utils`、`./internal/compiled/*`；router 4 个：
 `./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`、
 `./internal/page`），
-它们不是作者 API，在快照中与作者面分账前仍会计入字节数。
+它们不是作者 API，在快照中与作者面分账前仍会计入字节数。打包后的 Element 还会
+生成 `./internal/_protocol/*` 与 `./internal/_compiler/*` 两个通配入口承载内联的
+私有 Protocol/Compiler 实现（见 element README），同样不是作者 API，且不进入
+公开接口快照。
 
 差距：快照检查器只做逐字节比对（漂移即报错、`--write` 重新生成），
 不输出「新增/删除符号」语义 Diff、不查禁用名
 （`definePage` 等、Hono 类型泄漏）、不报体积；锁稿 ≤60 KB 仅为审查
-参考量级，当前无任何门禁计量。seams 已停更（见
-[seams.md](./seams.md) 停更标注），但 `check-seams.ts` 仍在门禁中，
-移除属代码改动，Checkpoint 0 只标注、不动代码，列为 CP1 前的跟进项。
+参考量级，当前无任何门禁计量。seams 已在 Checkpoint 0 冻结并随 CP3 同步
+迁移/退役行（见 [seams.md](./seams.md)）；`check-seams.ts` 仍在 `source` 与
+`release` 门禁中执行，当前 186 行全部 guarded，不要从门禁移除。
 
 轻量补法（文档流程，不做大工程）：每次候选快照更新必须附 Diff 说明——
 先 `node tools/repo/check-public-interface-snapshot.ts` 确认漂移，

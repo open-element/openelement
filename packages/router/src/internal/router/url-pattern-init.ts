@@ -31,7 +31,7 @@ type InputMember =
   | 'protocol'
   | 'search'
   | 'username';
-type InputSnapshot = Partial<Record<InputMember, string>>;
+type InputSnapshot = Record<InputMember, string | undefined>;
 type PatternInput = string | URL | PatternInit;
 type PatternResult = {
   pathname: { input: string; groups: Record<string, string | undefined> };
@@ -99,15 +99,17 @@ const INPUT_RESULT_ORDER: readonly InputMember[] = [
 
 /** Snapshot a URLPatternInit (or URL, which exposes the same members). */
 function snapshotInput(input: object): InputSnapshot {
-  const raw: InputSnapshot = {};
+  const raw = {} as Record<InputMember, string | undefined>;
   for (const member of INPUT_READ_ORDER) {
     const value = (input as Record<string, unknown>)[member];
-    if (value !== undefined) raw[member] = `${value}`;
+    raw[member] = value === undefined ? undefined : `${value}`;
   }
-  const snapshot: InputSnapshot = {};
+  const snapshot = {} as InputSnapshot;
   for (const member of INPUT_RESULT_ORDER) {
-    const value = raw[member];
-    if (value !== undefined) snapshot[member] = value;
+    // Native URLPattern exposes every URLPatternInit member on result.inputs
+    // (absent members are present with value undefined), in URL-component
+    // order with baseURL last. Keep that shape instead of dropping absent keys.
+    snapshot[member] = raw[member];
   }
   return snapshot;
 }
@@ -144,8 +146,13 @@ type SentinelCall = { pattern: PolyfillPattern; input: string | PatternInit; inp
  * The sentinel pattern is rebuilt from a snapshot of every resolved component
  * getter (not from `#init`, which is absent for string/URL construction and
  * loses hostname/protocol/search/hash/baseURL constraints) and the constructor
- * options, so constraints and `ignoreCase` survive reconstruction. Inputs that
- * are not `//`-leading delegate untouched.
+ * options, so constraints and `ignoreCase` survive reconstruction. This applies
+ * to EVERY pattern shape (including pathnames that start with a named group,
+ * regex or modifier rather than `/` or `*`): only a `//`-leading input takes
+ * the sentinel path, and prefixing the same literal segment to both sides
+ * preserves match verdicts and capture groups. Inputs that are not
+ * `//`-leading delegate untouched (with their object inputs normalized to the
+ * native `inputs` snapshot shape).
  */
 export class ServerURLPattern extends PolyfillCtor {
   readonly #snapshot: ComponentSnapshot;
@@ -169,10 +176,6 @@ export class ServerURLPattern extends PolyfillCtor {
     for (const component of PATTERN_COMPONENTS) snapshot[component] = this[component];
     this.#snapshot = snapshot;
     this.#options = { ignoreCase };
-  }
-
-  #canSentinel(): boolean {
-    return this.#snapshot.pathname === '*' || this.#snapshot.pathname.startsWith('/');
   }
 
   #sentinel(): PolyfillPattern {
@@ -266,7 +269,6 @@ export class ServerURLPattern extends PolyfillCtor {
   }
 
   #prepare(input: PatternInput | undefined, baseURL: string | undefined): SentinelCall | undefined {
-    if (!this.#canSentinel()) return undefined;
     if (typeof input === 'string') return this.#prepareString(input, baseURL);
     if (input === undefined) return undefined;
     const candidate: unknown = input;
@@ -287,7 +289,18 @@ export class ServerURLPattern extends PolyfillCtor {
 
   override exec(input?: PatternInput, baseURL?: string): PatternResult {
     const sentinel = this.#prepare(input, baseURL);
-    if (sentinel === undefined) return super.exec(input, baseURL);
+    if (sentinel === undefined) {
+      const result = super.exec(input, baseURL);
+      if (result !== null && result !== undefined && typeof input === 'object' && input !== null) {
+        try {
+          result.inputs = [snapshotInput(input)];
+        } catch {
+          // Keep the polyfill's inputs when the caller's getters throw on the
+          // second read; the match verdict was already decided above.
+        }
+      }
+      return result;
+    }
     const result = sentinel.pattern.exec(sentinel.input);
     if (result === null) return null;
     if (result.pathname.input.startsWith(SENTINEL)) {

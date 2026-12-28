@@ -1,8 +1,9 @@
 import { RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
 import { reportRuntimeErrorEvent } from '../../core/errors.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
+import { isMarkedStyleDeliveryNode } from '../style-link-tags.ts';
 import { asciiLower } from '../runtime/claim-invariants.ts';
-import { claimRecipe, insertRecipe, type Projection, type Recipe } from '../runtime/recipe.ts';
+import type { Projection } from '../runtime/recipe.ts';
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -16,11 +17,20 @@ export interface ClaimRecoveryLedger {
 }
 
 export interface GeneratedClaimRecoveryRequest {
-  readonly recipe: Recipe<Record<string, unknown>>;
   readonly owner: LifetimeScope;
   readonly instance: LifetimeScope | null;
   readonly ledger: ClaimRecoveryLedger | undefined;
   readonly expectedTag: string;
+  /** Claim an existing region against a root (the live root or a staging clone). */
+  readonly claim: (
+    owner: LifetimeScope,
+    root: HTMLElement | ShadowRoot,
+  ) => Projection<Record<string, unknown>>;
+  /** Mount a fresh region into a root; used by the host-remount fallback. */
+  readonly mount: (
+    owner: LifetimeScope,
+    root: HTMLElement | ShadowRoot,
+  ) => Projection<Record<string, unknown>>;
 }
 
 interface Draft {
@@ -183,7 +193,7 @@ function rehearseLocalCandidate(
   const rehearsalOwner = request.owner.child();
   let rehearsed = false;
   try {
-    claimRecipe(rehearsalOwner, request.recipe, staging);
+    request.claim(rehearsalOwner, staging);
     rehearsed = true;
   } catch {
     rehearsed = false;
@@ -225,7 +235,7 @@ function tryLocalRecovery(
     liveNode.parentNode.removeChild(liveNode);
     abortLedgerPass(request.ledger, request.instance);
     try {
-      const projection = claimRecipe(request.owner, request.recipe, root);
+      const projection = request.claim(request.owner, root);
       restoreDrafts(root, drafts);
       onRecovered();
       return projection;
@@ -237,11 +247,21 @@ function tryLocalRecovery(
   return null;
 }
 
+/**
+ * Keep the borrowed component stylesheet delivery nodes across a remount:
+ * the canonical marked external `<link>` / inline `<style data-oe-static-styles>`
+ * forms (the same predicate the claim prefix walk consumes) plus ordinary
+ * stylesheet links. Everything else is generated content the remount replaces.
+ */
+function isPreservedStyleNode(child: Node): boolean {
+  if (child.nodeType !== 1) return false;
+  return isMarkedStyleDeliveryNode(child) || (child as Element).matches('link[rel="stylesheet"]');
+}
+
 function clearNonStyleChildren(root: HTMLElement | ShadowRoot): void {
   for (let child = root.firstChild; child !== null;) {
     const next = child.nextSibling;
-    const keep = child.nodeType === 1 && (child as Element).matches('link[rel="stylesheet"]');
-    if (!keep) root.removeChild(child);
+    if (!isPreservedStyleNode(child)) root.removeChild(child);
     child = next;
   }
 }
@@ -298,7 +318,7 @@ export function recoverGeneratedClaim(
   clearNonStyleChildren(root);
   abortLedgerPass(request.ledger, request.instance);
   try {
-    const projection = insertRecipe(request.owner, request.recipe, root);
+    const projection = request.mount(request.owner, root);
     restoreDrafts(root, drafts);
     reportRecovered(cause, 'remount', originalMessage);
     return projection;

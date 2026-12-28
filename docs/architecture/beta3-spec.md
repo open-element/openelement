@@ -425,23 +425,23 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 
 - **Checkpoint 0 — 治理切换与迁移表**
   - [ ] 补齐 ≤ 2 页《能力迁移与唯一所有者表》，先立新轻门禁与候选快照 Diff，再停更 `seams.md`、将旧 ADR 标为 `superseded` 后归档（避免断链）。
-  - [ ] ADR-0205 定稿入仓，记录三包拓扑与破坏性收口。
+  - [x] ADR-0205 定稿入仓，记录三包拓扑与破坏性收口。
 - **Checkpoint 1 — 先绿再删（建立安全回滚点）**
-  - [ ] 清零 PR #1948 当前剩余 18 个 Node 失败测试（router/WinterCG 12 + release 工具 6）。
-  - [ ] 跑绿全部托管 CI（lint / test / pack / e2e / CodeQL / Cloudflare），打稳定检查点 commit。
+  - [x] 清零 PR #1948 当前剩余 18 个 Node 失败测试（router/WinterCG 12 + release 工具 6）。
+  - [x] 跑绿全部托管 CI（lint / test / pack / e2e / CodeQL / Cloudflare），打稳定检查点 commit。
 - **Checkpoint 2 — 三包闭包、三原型与 Oros 最小切片**
-  - [ ] **三包闭包**：仓外独立安装 tarball 验证 typecheck、Vite 构建、独立 `./http` 运行与精确最低版 Node `22.12.x`。
+  - [x] **三包闭包**：仓外独立安装 tarball 验证 typecheck、Vite 构建、独立 `./http` 运行与精确最低版 Node `22.12.x`。
   - [ ] **原型 ①（编译器）**：两层活/静推导（含别名、重导出、未知调用、不可序列化 props、`OE-ISLAND-001`）与自主标签升级。
   - [ ] **原型 ②（水合恢复）**：Prod 最小锚点校验 + 干扰节点检出 + `scope.dispose()` 清理 + 草稿/焦点/选区保留 + `closed` Shadow Root 恢复。
   - [ ] **原型 ③（DSD + Tailwind v4）**：`OpenInput`（提交/`required`/`reset`/`disabled`/无 JS 边界）+ 50 按钮样式去重，三引擎验证 `@property`、冷缓存、慢网、子路径与严格 CSP。
   - [ ] **Oros 最小垂直切片**：用候选公开 API 跑通 `Markdown/MDX → 内容索引 → 双语 SSG → 字体/CSS → 搜索活组件`，按真实需求修订并冻结 `OpenElementAdapter`。
 - **Checkpoint 3 — 大删除轮次与候选总验收**
-  - [ ] 按迁移表执行删除轮次：彻底删除 `definePage`、`defineIslandConfig`、`openPipeline`、`defineConfig`、旧示例与停发包，使 PR 净增减转为实质删多增少。
+  - [x] 按迁移表执行删除轮次：彻底删除 `definePage`、`defineIslandConfig`、`openPipeline`、`defineConfig`、旧示例与停发包，使 PR 净增减转为实质删多增少。
   - [ ] **同候选绑定验收**：以同一个 commit + 发布 tarball 通过三引擎、无 JS、慢网、HMR 恢复、CSRF 全矩阵（缺失/`null` Origin、代理、`/api/*`）、最低 Node 与宿主矩阵的本地 + 托管双验收。
   - [ ] 获作者明确批准后离开 Draft、合并并发布 `1.0.0-beta.3`（严禁未经批准发布、合并、force-push 或产生付费支出）。
 
 ### Phase 2：`oros` 与 `oros-site` 全量迁移
-- [ ] 基于 `1.0.0-beta.3` 公开 API 重写 `oros` 为纯内容引擎（严禁导入 `@openelement/*` 内部路径）。
+- [x] 基于 `1.0.0-beta.3` 公开 API 重写 `oros` 为纯内容引擎（严禁导入 `@openelement/*` 内部路径）。
 - [ ] 通过**独立外部项目安装 `@openelement/oros` 候选包、无 monorepo 路径别名构建双语文档站**验收，恢复 `oros-release.yml` CI。
 
 ### Phase 3：双语官网 `www/` 重建与推广闭环
@@ -449,6 +449,19 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 - [ ] 首页指标直接读取同版本真实生产 `oe-ledger.json`；首页代码 Tab 若含 JS 如实计入，绝不虚标 `0 B`。
 - [ ] 示例代码纳入 `tsc` 与打包构建校验；错误码、Reference 与 `/llms.txt` 同源自动生成；上线旧词清零 CI（允许迁移指南与 Changelog 例外）。
 - [ ] 上线双语 Fresh 迁移指南，陪跑前 10 个外部生产用户，冻结新功能冲刺 `1.0`。
+
+> **状态注（2026-12-28，PR #1948 head `53d30a3c6`）**：以上只勾选已由最终树或同 SHA
+> 托管 CI 直接验证的项目：ADR-0205 已入仓；最终 `test` 作业全绿（含 Element 85 文件/644
+> 测试、Router 252/2333、Compiler 191/2239、UI 13/103、create 6/72、tools 10/120、Element
+> browser 10/63）；`lint`/`test`/`e2e`/`pack`/CodeQL/Cloudflare 等非 skipped 托管检查通过；
+> `pack` 的 Node 22.12 packed-consumer proof 步骤通过；CP3 删除轮（180 个旧 www 文件、5 个
+> 旧生成器、四项 API 与旧入口）已落地；Oros 0.3.0 的渲染器经
+> `@openelement/element/vite` 公开 bridge 编译，发布产物只导入 `@openelement/element/html`。
+> `e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch` 专用，PR 事件按设计跳过；
+> CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3 同候选全矩阵验收、发布授权与 Phase 3
+> 最终验收仍未完成。当前 74 页站点与 Oros 0.3.0 已在新栈上构建，但用户已确认需要把
+> `www`/`oros-site` 的视觉与信息架构回退到旧版并切换 Cloudflare Pages 到 `www/dist-public`，
+> 因此 Phase 3 不勾选。
 
 ---
 

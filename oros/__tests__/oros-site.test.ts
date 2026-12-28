@@ -28,21 +28,24 @@ async function buildSiteToTemp() {
   return { config, output };
 }
 
-test('oros-site builds a self-contained Basecoat docs shell without the old theme', async () => {
+test('oros-site builds a self-contained Oros 0.3.0 docs shell without the retired theme', async () => {
   const theme = await readFile(join(siteRoot, 'theme.css'), 'utf8');
   expect(theme).toMatch(/^@import "tailwindcss";/);
-  expect(theme).toContain('@import "basecoat-css/sera";');
   expect(theme).toContain('@import "./docs-prose.css";');
   expect(theme).toContain('@import "./highlight.css";');
   expect(theme).toContain('@import "./oe-tokens.css";');
   expect(theme).not.toContain('@reference');
   expect(theme).not.toContain('@openelement/ui');
+  // The restored Starlight-inspired shell is site-owned CSS: Basecoat Sera's
+  // square editorial layer (~275 KB of components) must not ship again.
+  expect(theme).not.toContain('basecoat-css');
 
   const manifest = JSON.parse(await readFile(join(siteRoot, 'package.json'), 'utf8'));
   const deps = Object.keys(manifest.devDependencies);
   expect(deps).toContain('@openelement/oros');
   expect(deps).not.toContain('@openelement/compiler');
   expect(deps).not.toContain('@openelement/ui');
+  expect(deps).not.toContain('basecoat-css');
   expect(manifest.devDependencies['@openelement/oros']).toBe('workspace:*');
 
   const configSource = await readFile(join(siteRoot, 'oros.config.js'), 'utf8');
@@ -73,8 +76,28 @@ test('oros-site builds a self-contained Basecoat docs shell without the old them
     expect(start).toContain('href="/oros-theme.css"');
     expect(index).not.toContain('/oros.css');
     expect(css).toContain('--primary:light-dark(#404fe2,#a8b2ff)');
-    expect(css).toContain('.btn');
+    expect(css).toContain('.oros-pages');
+    expect(css).toContain('.oros-home');
+    expect(css).toContain('.sample');
     expect(css).not.toContain('@reference');
+    // The old reading surface was ~33 KB of CSS; keep the Tailwind-compiled
+    // theme in the same budget class instead of the 330 KB Sera bundle.
+    expect(Buffer.byteLength(css)).toBeLessThan(120_000);
+
+    // Theme bootstrap is a synchronous same-origin script in <head> so a
+    // stored preference paints on the first frame; Pagefind's component UI is
+    // deferred (the index and search markup still ship) and loaded on intent.
+    expect(index).toMatch(/<head>[\s\S]*<script src="\/preference\.js"><\/script>[\s\S]*<\/head>/);
+    expect(index).not.toMatch(/<body>[\s\S]*<script src="\/preference\.js">/);
+    expect(index).not.toContain('pagefind/pagefind-component-ui.js');
+    expect(index).not.toContain('pagefind/pagefind-component-ui.css');
+    expect(index).toContain('<pagefind-modal-trigger');
+    expect(index).toContain('<pagefind-modal');
+    expect(files).toContain('pagefind/pagefind-entry.json');
+    expect(files).toContain('pagefind/pagefind-component-ui.js');
+    expect(files).toContain('pagefind/pagefind-component-ui.css');
+    expect(preference).toContain("import('/pagefind/pagefind-component-ui.js')");
+    expect(preference).toContain("link.dataset.pagefindUi = ''");
 
     // Oros docs are static: no Lit, no DSD, no Basecoat JavaScript.
     expect(index).not.toContain('shadowrootmode');

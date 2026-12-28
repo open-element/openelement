@@ -8,7 +8,19 @@ import type { BuildLedger } from '../adapter.ts';
 type Node = DefaultTreeAdapterTypes.Node;
 const origin = 'https://open-element.invalid';
 
-/** Measure the emitted document and the statically discoverable browser module graph. */
+/**
+ * Measure the emitted document and the statically discoverable browser module
+ * graph.
+ *
+ * The initial graph is every module the document declares eagerly: module
+ * `<script src>` roots, inline module script code, and
+ * `<link rel="modulepreload" href>` roots, each followed through its static
+ * import closure (a URL is counted once no matter how many roots or preloads
+ * name it). Dynamic `import()` targets are not initial; they extend
+ * `reachableJavascriptBytes` only. Missing files, external/bare specifiers,
+ * unparseable modules and non-literal dynamic imports are recorded in
+ * `unresolvedScripts` instead of silently contributing zero.
+ */
 export async function createBuildLedger(
   pages: readonly { path: string; html: string }[],
   assets: readonly { fileName: string; source: string | Uint8Array; sizeBytes: number }[],
@@ -19,6 +31,7 @@ export async function createBuildLedger(
     const document = parseHtml(html);
     let domNodes = 0;
     const scripts: { url?: string; code?: string }[] = [];
+    const modulepreloads: string[] = [];
     function visit(node: Node): void {
       domNodes++;
       if ('tagName' in node && node.tagName === 'script') {
@@ -32,6 +45,14 @@ export async function createBuildLedger(
                 .map((child) => (child.nodeName === '#text' && 'value' in child ? child.value : ''))
                 .join(''),
             });
+        }
+      }
+      if ('tagName' in node && node.tagName === 'link') {
+        const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+        const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+        const href = attrs.get('href');
+        if (rel.includes('modulepreload') && href !== undefined && href.trim() !== '') {
+          modulepreloads.push(href);
         }
       }
       if ('childNodes' in node) for (const child of node.childNodes) visit(child);
@@ -95,6 +116,7 @@ export async function createBuildLedger(
       if (script.url !== undefined) load(script.url, path, false);
       else walk(script.code ?? '', path + '#inline-' + index, false);
     }
+    for (const href of modulepreloads) load(href, path, false);
     const bytes = (value: string) => Buffer.byteLength(value);
     const sum = (values: Iterable<string>, size: (value: string) => number) =>
       [...values].reduce((total, value) => total + size(value), 0);

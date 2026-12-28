@@ -1,18 +1,20 @@
 /*
- * openElement design tokens.
+ * openElement design tokens — the pre-Beta-3 site world.
  *
- * One palette serves the document, the Basecoat components, the DSD shadow
- * tree and the Lit shadow lane: every surface reads the same `:root` custom
- * properties (Basecoat tokens are inherited across shadow boundaries), and
- * `.dark` mirrors every value. `preference.js` writes the class before first
- * paint; the media query keeps no-JS system-dark readers in the same palette.
+ * A flat canvas (#f7f7f7 light / #0e0e0e dark), near-black ink, hairline
+ * rules, one ink accent and no decorative colour. One palette serves the
+ * document, the Basecoat components, the DSD shadow tree and the Lit shadow
+ * lane: every surface reads the same `:root` custom properties (Basecoat
+ * tokens are inherited across shadow boundaries), and `.dark` mirrors every
+ * value. `preference.js` writes the class before first paint; the media query
+ * keeps no-JS system-dark readers in the same palette.
  */
 @theme inline {
   --font-sans:
     "Inter", "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
     sans-serif;
   --font-mono:
-    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "JetBrains Mono", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas,
     monospace;
   --color-brand: var(--oe-brand);
   --color-brand-soft: var(--oe-brand-soft);
@@ -25,61 +27,92 @@
   color-scheme: light;
   --radius: 0.75rem;
 
-  --background: oklch(0.985 0.004 270);
-  --foreground: oklch(0.19 0.02 270);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.19 0.02 270);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.19 0.02 270);
-  --primary: oklch(0.47 0.21 268);
-  --primary-foreground: oklch(0.99 0.002 270);
-  --secondary: oklch(0.955 0.01 270);
-  --secondary-foreground: oklch(0.24 0.02 270);
-  --muted: oklch(0.955 0.008 270);
-  --muted-foreground: oklch(0.48 0.02 270);
-  --accent: oklch(0.94 0.02 270);
-  --accent-foreground: oklch(0.24 0.02 270);
-  --destructive: oklch(0.58 0.22 25);
-  --border: oklch(0.9 0.012 270);
-  --input: oklch(0.88 0.012 270);
-  --ring: oklch(0.55 0.2 268);
+  --background: #f7f7f7;
+  --foreground: #151515;
+  --card: #ffffff;
+  --card-foreground: #151515;
+  --popover: #ffffff;
+  --popover-foreground: #151515;
+  --primary: #151515;
+  --primary-foreground: #ffffff;
+  --secondary: #efefef;
+  --secondary-foreground: #151515;
+  --muted: #efefef;
+  --muted-foreground: #595959;
+  --accent: #e9e9e9;
+  --accent-foreground: #151515;
+  --destructive: #b42318;
+  --border: rgb(0 0 0 / 0.12);
+  --input: rgb(0 0 0 / 0.18);
+  --ring: #151515;
 
-  --oe-brand: oklch(0.47 0.21 268);
-  --oe-brand-soft: oklch(0.945 0.025 268);
-  --oe-code-bg: oklch(0.965 0.008 270);
-  --oe-ok: oklch(0.55 0.16 150);
-  --oe-warn: oklch(0.66 0.16 75);
-  --oe-grid-line: oklch(0.9 0.012 270);
+  --oe-brand: #151515;
+  --oe-brand-soft: #e4e4e4;
+  --oe-code-bg: #f4f4f4;
+  --oe-ok: #1a7f37;
+  --oe-warn: #9a6700;
+  --oe-grid-line: rgb(0 0 0 / 0.08);
+
+  /* Site aliases consumed by the authored chrome layer. */
+  --site-ground: #f7f7f7;
+  --site-ink: #151515;
+  --site-ink-soft: #363636;
+  --site-muted: #595959;
+  --site-hairline: rgb(0 0 0 / 0.12);
+  --site-hairline-strong: #7d7d7d;
+  --site-panel: #ffffff;
+  --site-panel-raised: #efefef;
+  --site-panel-selected: #e4e4e4;
+  --site-code: #f4f4f4;
+  --site-code-foreground: #363636;
+  --site-accent: #151515;
+  --site-accent-muted: #6f6f6f;
+  --scrim-ink: #080808;
 }
 
-.dark {
+:root.dark,
+:root[data-theme="dark"] {
   color-scheme: dark;
 
-  --background: oklch(0.15 0.015 270);
-  --foreground: oklch(0.96 0.005 270);
-  --card: oklch(0.195 0.017 270);
-  --card-foreground: oklch(0.96 0.005 270);
-  --popover: oklch(0.195 0.017 270);
-  --popover-foreground: oklch(0.96 0.005 270);
-  --primary: oklch(0.78 0.13 268);
-  --primary-foreground: oklch(0.18 0.03 268);
-  --secondary: oklch(0.26 0.02 270);
-  --secondary-foreground: oklch(0.96 0.005 270);
-  --muted: oklch(0.24 0.018 270);
-  --muted-foreground: oklch(0.74 0.015 270);
-  --accent: oklch(0.3 0.025 270);
-  --accent-foreground: oklch(0.96 0.005 270);
-  --destructive: oklch(0.7 0.17 25);
-  --border: oklch(0.3 0.02 270);
-  --input: oklch(0.34 0.02 270);
-  --ring: oklch(0.72 0.14 268);
+  --background: #0e0e0e;
+  --foreground: #f2f2f2;
+  --card: #191919;
+  --card-foreground: #f2f2f2;
+  --popover: #191919;
+  --popover-foreground: #f2f2f2;
+  --primary: #f2f2f2;
+  --primary-foreground: #0e0e0e;
+  --secondary: #232323;
+  --secondary-foreground: #f2f2f2;
+  --muted: #232323;
+  --muted-foreground: #a5a5a5;
+  --accent: #2a2a2a;
+  --accent-foreground: #f2f2f2;
+  --destructive: #ff8a80;
+  --border: rgb(255 255 255 / 0.14);
+  --input: rgb(255 255 255 / 0.22);
+  --ring: #f2f2f2;
 
-  --oe-brand: oklch(0.78 0.13 268);
-  --oe-brand-soft: oklch(0.25 0.04 268);
-  --oe-code-bg: oklch(0.17 0.017 270);
-  --oe-ok: oklch(0.72 0.14 150);
-  --oe-warn: oklch(0.78 0.14 75);
-  --oe-grid-line: oklch(0.3 0.02 270);
+  --oe-brand: #f2f2f2;
+  --oe-brand-soft: #333333;
+  --oe-code-bg: #121212;
+  --oe-ok: #4ac26b;
+  --oe-warn: #d4a72c;
+  --oe-grid-line: rgb(255 255 255 / 0.08);
+
+  --site-ground: #0e0e0e;
+  --site-ink: #f2f2f2;
+  --site-ink-soft: #d6d6d6;
+  --site-muted: #a5a5a5;
+  --site-hairline: rgb(255 255 255 / 0.14);
+  --site-hairline-strong: #858585;
+  --site-panel: #191919;
+  --site-panel-raised: #232323;
+  --site-panel-selected: #333333;
+  --site-code: #121212;
+  --site-code-foreground: #d6d6d6;
+  --site-accent: #f2f2f2;
+  --site-accent-muted: #9a9a9a;
 }
 
 /* No-JS fallback: follow the system when no explicit preference was written. */
@@ -87,51 +120,65 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --background: oklch(0.15 0.015 270);
-    --foreground: oklch(0.96 0.005 270);
-    --card: oklch(0.195 0.017 270);
-    --card-foreground: oklch(0.96 0.005 270);
-    --popover: oklch(0.195 0.017 270);
-    --popover-foreground: oklch(0.96 0.005 270);
-    --primary: oklch(0.78 0.13 268);
-    --primary-foreground: oklch(0.18 0.03 268);
-    --secondary: oklch(0.26 0.02 270);
-    --secondary-foreground: oklch(0.96 0.005 270);
-    --muted: oklch(0.24 0.018 270);
-    --muted-foreground: oklch(0.74 0.015 270);
-    --accent: oklch(0.3 0.025 270);
-    --accent-foreground: oklch(0.96 0.005 270);
-    --destructive: oklch(0.7 0.17 25);
-    --border: oklch(0.3 0.02 270);
-    --input: oklch(0.34 0.02 270);
-    --ring: oklch(0.72 0.14 268);
+    --background: #0e0e0e;
+    --foreground: #f2f2f2;
+    --card: #191919;
+    --card-foreground: #f2f2f2;
+    --popover: #191919;
+    --popover-foreground: #f2f2f2;
+    --primary: #f2f2f2;
+    --primary-foreground: #0e0e0e;
+    --secondary: #232323;
+    --secondary-foreground: #f2f2f2;
+    --muted: #232323;
+    --muted-foreground: #a5a5a5;
+    --accent: #2a2a2a;
+    --accent-foreground: #f2f2f2;
+    --destructive: #ff8a80;
+    --border: rgb(255 255 255 / 0.14);
+    --input: rgb(255 255 255 / 0.22);
+    --ring: #f2f2f2;
 
-    --oe-brand: oklch(0.78 0.13 268);
-    --oe-brand-soft: oklch(0.25 0.04 268);
-    --oe-code-bg: oklch(0.17 0.017 270);
-    --oe-ok: oklch(0.72 0.14 150);
-    --oe-warn: oklch(0.78 0.14 75);
-    --oe-grid-line: oklch(0.3 0.02 270);
+    --oe-brand: #f2f2f2;
+    --oe-brand-soft: #333333;
+    --oe-code-bg: #121212;
+    --oe-ok: #4ac26b;
+    --oe-warn: #d4a72c;
+    --oe-grid-line: rgb(255 255 255 / 0.08);
+
+    --site-ground: #0e0e0e;
+    --site-ink: #f2f2f2;
+    --site-ink-soft: #d6d6d6;
+    --site-muted: #a5a5a5;
+    --site-hairline: rgb(255 255 255 / 0.14);
+    --site-hairline-strong: #858585;
+    --site-panel: #191919;
+    --site-panel-raised: #232323;
+    --site-panel-selected: #333333;
+    --site-code: #121212;
+    --site-code-foreground: #d6d6d6;
+    --site-accent: #f2f2f2;
+    --site-accent-muted: #9a9a9a;
   }
 }
 
 /* Chinese typography: taller leading, looser CJK tracking, calmer headings. */
 :root:lang(zh) {
   --oe-cjk: 1;
+}
 
-  h1,
-  h2,
-  h3,
-  h4 {
-    letter-spacing: -0.01em;
-    line-height: 1.3;
-  }
+:root:lang(zh) h1,
+:root:lang(zh) h2,
+:root:lang(zh) h3,
+:root:lang(zh) h4 {
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
 
-  p,
-  li,
-  dd {
-    line-height: 1.85;
-  }
+:root:lang(zh) p,
+:root:lang(zh) li,
+:root:lang(zh) dd {
+  line-height: 1.85;
 }
 
 :root:lang(zh) .docs-prose :is(h2, h3, h4) {

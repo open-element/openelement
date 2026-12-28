@@ -112,6 +112,18 @@ export interface GeneratedRegionProjectionOptions {
   readonly ledger?: ClaimRecoveryLedger;
 }
 
+export interface RecoveringRegionAttempt {
+  readonly canClaim: boolean;
+  readonly claim: (
+    owner: LifetimeScope,
+    parent: HTMLElement | ShadowRoot,
+  ) => Projection<Record<string, unknown>>;
+  readonly mount: (
+    owner: LifetimeScope,
+    parent: HTMLElement | ShadowRoot,
+  ) => Projection<Record<string, unknown>>;
+}
+
 function isRecoverableInitialClaimMismatch(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   if (!('code' in error) || error.code !== LEAF_CLAIM_MISMATCH) return false;
@@ -126,23 +138,29 @@ function isRecoverableInitialClaimMismatch(error: unknown): boolean {
   );
 }
 
-export function projectGeneratedRegion(
+/**
+ * Project one generated region through the shared initial-claim recovery gate.
+ * Both the recipe-backed full shell and the direct shadow lane call this with
+ * their own claim/mount attempts, so both recover a first-connect SSR mismatch
+ * the same way and report the same telemetry.
+ */
+export function projectRecoveringRegion(
   state: { regionState: RegionState },
   owner: LifetimeScope,
-  recipe: Recipe<Record<string, unknown>>,
   parent: HTMLElement | ShadowRoot,
+  attempt: RecoveringRegionAttempt,
   options?: GeneratedRegionProjectionOptions,
 ): Projection<Record<string, unknown>> {
   if (state.regionState === 'present' || state.regionState === 'mounted-only') {
     try {
-      const projection = claimRecipe(owner, recipe, parent);
+      const projection = attempt.claim(owner, parent);
       everProjectedStates.add(state);
       return projection;
     } catch (error) {
       if (
         options?.allowRecovery !== true ||
         state.regionState !== 'present' ||
-        recipe.claim === undefined ||
+        !attempt.canClaim ||
         everProjectedStates.has(state) ||
         !parent.isConnected ||
         !isRecoverableInitialClaimMismatch(error)
@@ -151,21 +169,42 @@ export function projectGeneratedRegion(
       }
       const info = getClaimMismatchInfo(error);
       const projection = recoverGeneratedClaim(parent, error, {
-        recipe,
         owner,
         instance: options.instance ?? null,
         ledger: options.ledger,
         expectedTag: info?.expectedTag ?? '',
+        claim: (claimOwner, target) => attempt.claim(claimOwner, target),
+        mount: (mountOwner, target) => attempt.mount(mountOwner, target),
       });
       everProjectedStates.add(state);
       state.regionState = 'present';
       return projection;
     }
   }
-  const projection = insertRecipe(owner, recipe, parent);
+  const projection = attempt.mount(owner, parent);
   everProjectedStates.add(state);
-  state.regionState = recipe.claim === undefined ? 'mounted-only' : 'present';
+  state.regionState = attempt.canClaim ? 'present' : 'mounted-only';
   return projection;
+}
+
+export function projectGeneratedRegion(
+  state: { regionState: RegionState },
+  owner: LifetimeScope,
+  recipe: Recipe<Record<string, unknown>>,
+  parent: HTMLElement | ShadowRoot,
+  options?: GeneratedRegionProjectionOptions,
+): Projection<Record<string, unknown>> {
+  return projectRecoveringRegion(
+    state,
+    owner,
+    parent,
+    {
+      canClaim: recipe.claim !== undefined,
+      claim: (claimOwner, target) => claimRecipe(claimOwner, recipe, target),
+      mount: (mountOwner, target) => insertRecipe(mountOwner, recipe, target),
+    },
+    options,
+  );
 }
 
 /** A mounted recipe without a claim body must release its nodes before a remount. */

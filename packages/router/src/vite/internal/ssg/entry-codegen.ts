@@ -214,9 +214,16 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
     lines.push(
       `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
     );
-    // `return redirect(...)` from a GET loader: keep the author's status.
+    // `return redirect(...)` (or a raw 3xx Response) from a GET loader: keep
+    // the author's status only when the Location passes the same safety check
+    // as redirect(). A protocol-relative or backslash-escaped target is
+    // rejected instead of becoming an off-origin Location header.
     lines.push(
-      `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status) && __data.headers.get("Location")) {`,
+      `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status)) {`,
+    );
+    lines.push(`      const __loaderRedirectLocation = __redirectLocationFromResponse(__data);`);
+    lines.push(
+      `      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header (no protocol-relative //host, backslash-escaped host, control characters or dangerous scheme)");`,
     );
     lines.push(
       `      return new Response(__data.body, { status: __data.status, headers: __data.headers });`,
@@ -411,16 +418,17 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(`      return c.redirect(err.location, err.status)`);
   }
   lines.push(`    }`);
-  lines.push(
-    `    if (err instanceof Response && [301, 302, 303, 307, 308].includes(err.status) && err.headers.get("Location") && !/^[\\\\/]{2}/.test(err.headers.get("Location"))) {`,
-  );
+  lines.push(`    if (err instanceof Response) {`);
+  lines.push(`      const __thrownRedirectLocation = __redirectLocationFromResponse(err);`);
+  lines.push(`      if (__thrownRedirectLocation !== undefined) {`);
   if (isAction) {
     lines.push(
-      `      return __actionRedirectResponse(c, err.headers.get("Location"), __actionState.isFetch);`,
+      `        return __actionRedirectResponse(c, __thrownRedirectLocation, __actionState.isFetch);`,
     );
   } else {
-    lines.push(`      return err;`);
+    lines.push(`        return err;`);
   }
+  lines.push(`      }`);
   lines.push(`    }`);
   lines.push(`    if (__isOpenElementNotFound(err)) {`);
   lines.push(

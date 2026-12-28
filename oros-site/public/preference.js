@@ -1,4 +1,6 @@
 {
+  // Runs synchronously from <head> so an explicit reader preference paints on
+  // the first frame. No inline script, no storage access after paint.
   const root = document.documentElement;
   const system = matchMedia('(prefers-color-scheme: dark)');
   let preference;
@@ -7,74 +9,209 @@
   } catch {
     // Privacy settings may limit the preference to this page.
   }
-  const apply = () => {
-    const dark = preference === 'dark' || (preference !== 'light' && system.matches);
-    root.dataset.theme = dark ? 'dark' : 'light';
-    // Basecoat's dark variant keys off `html.dark`; keep it in sync with the
-    // data attribute and CSS `color-scheme` so tokens and components agree.
-    root.classList.toggle('dark', dark);
-    const toggle = document.querySelector('[data-theme-toggle]');
-    if (!toggle) return;
-    toggle.title = root.lang.startsWith('zh')
+  const themeLabel = (dark) =>
+    root.lang.startsWith('zh')
       ? dark
         ? '切换到浅色模式'
         : '切换到深色模式'
       : dark
         ? 'Switch to light mode'
         : 'Switch to dark mode';
+  const apply = () => {
+    const dark = preference === 'dark' || (preference !== 'light' && system.matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.classList.toggle('dark', dark);
+    const toggle = document.querySelector('[data-theme-toggle]');
+    if (!toggle) return;
+    toggle.title = themeLabel(dark);
     toggle.setAttribute('aria-label', toggle.title);
     toggle.hidden = false;
   };
   apply();
   system.addEventListener('change', apply);
+
   document.addEventListener('DOMContentLoaded', () => {
     apply();
-    const results = document.querySelector('pagefind-modal-body');
-    if (results) {
-      // The modal handles Escape before the input can clear its value.
-      const modal = document.querySelector('pagefind-modal');
+    const modal = document.querySelector('pagefind-modal');
+    const lazy = document.querySelector('[data-search-lazy]');
+
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    const mac = /mac|iphone|ipad|ipod/i.test(platform);
+    const modifier = document.querySelector('[data-search-mod]');
+    if (modifier) modifier.textContent = mac ? '⌘' : 'Ctrl';
+    if (lazy) lazy.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
+
+    const retryKey = () =>
+      'oros:retry:' + (document.querySelector('link[rel="canonical"]')?.href || '');
+
+    // Pagefind owns the modal, focus trap and Escape handling. Wire the
+    // search-help template once the native dialog body exists.
+    const injectHelp = () => {
+      const body = document.querySelector('pagefind-modal-body');
+      const template = document.querySelector('#search-help');
+      if (!body || !template || body.querySelector('.search-help')) return;
+      body.append(template.content.cloneNode(true));
+      const summary = body.querySelector('pagefind-summary');
+      const grouping = body.querySelector('.search-grouping');
+      if (summary && grouping) summary.after(grouping);
+      const retry = body.querySelector('.search-failure button');
+      if (retry) {
+        retry.onclick = () => {
+          if (!navigator.onLine) return;
+          try {
+            sessionStorage.setItem(retryKey(), modal.querySelector('input[type=search]').value);
+          } catch {
+            // Storage can be disabled.
+          }
+          location.reload();
+        };
+      }
+      for (const button of body.querySelectorAll('.search-help button')) {
+        button.onclick = () => location.reload();
+      }
+    };
+
+    const openModal = () => {
+      const trigger = document.querySelector('pagefind-modal-trigger');
+      if (!trigger) return;
+      if (typeof trigger.openModal === 'function') trigger.openModal();
+      else trigger.querySelector('.pf-trigger-btn')?.click();
+    };
+
+    let ready = false;
+    let loading = null;
+    let pendingOpen = false;
+
+    // On first intent only: no Pagefind CSS/JS on the critical path.
+    const loadSearch = () => {
+      if (ready) return Promise.resolve();
+      if (loading) return loading;
+      loading = new Promise((resolve, reject) => {
+        if (!document.querySelector('link[data-pagefind-ui]')) {
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = '/pagefind/pagefind-component-ui.css';
+          link.dataset.pagefindUi = '';
+          document.head.append(link);
+        }
+        const finish = () => {
+          ready = true;
+          const settle = () => {
+            if (document.querySelector('pagefind-modal-body')) {
+              injectHelp();
+              resolve();
+            } else {
+              requestAnimationFrame(settle);
+            }
+          };
+          settle();
+        };
+        if (customElements.get('pagefind-modal-trigger')) {
+          finish();
+          return;
+        }
+        import('/pagefind/pagefind-component-ui.js')
+          .then(() =>
+            Promise.all([
+              customElements.whenDefined('pagefind-modal-trigger'),
+              customElements.whenDefined('pagefind-modal'),
+            ]),
+          )
+          .then(finish)
+          .catch((error) => {
+            loading = null;
+            reject(error);
+          });
+      });
+      return loading;
+    };
+
+    const requestOpen = () => {
+      pendingOpen = true;
+      loadSearch()
+        .then(() => {
+          if (!pendingOpen) return;
+          pendingOpen = false;
+          openModal();
+        })
+        .catch(() => {
+          pendingOpen = false;
+          if (!lazy) return;
+          lazy.dataset.searchFailed = '';
+          lazy.title = root.lang.startsWith('zh')
+            ? '搜索加载失败，点击重试'
+            : 'Search failed to load — click to retry';
+        });
+    };
+
+    if (lazy) {
+      lazy.addEventListener('click', requestOpen);
+      lazy.addEventListener('pointerenter', () => void loadSearch().catch(() => {}), {
+        once: true,
+      });
+      lazy.addEventListener('focus', () => void loadSearch().catch(() => {}), { once: true });
+      document.addEventListener('keydown', (event) => {
+        if (ready) return;
+        if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        requestOpen();
+      });
+    }
+
+    if (modal) {
       modal.addEventListener('focusin', (event) => {
-        const input = event.target.closest('pagefind-input');
-        if (!input) return;
-        const search = input.instance;
+        const input = event.target.closest?.('pagefind-input');
+        const search = input?.instance;
+        if (!search) return;
+        // The modal handles Escape before the input can clear its value.
         search.deregisterShortcut('esc', input);
         search.registerShortcut(
           { label: 'esc', description: search.translate('keyboard_close') },
           input,
         );
       });
-      results.append(document.querySelector('#search-help').content.cloneNode(true));
-      results.querySelector('pagefind-summary').after(results.querySelector('.search-grouping'));
-      // A failed dynamic import stays cached until navigation. Restore only
-      // the query the reader explicitly asked to retry, once, in this tab.
-      // Router swaps the canonical link, and a reload may drop the .html suffix.
-      const retryKey = () => 'oros:retry:' + document.querySelector('link[rel="canonical"]').href;
-      const retry = results.querySelector('.search-failure button');
-      retry.onclick = () => {
-        if (!navigator.onLine) return;
-        try {
-          sessionStorage.setItem(retryKey(), modal.querySelector('input[type=search]').value);
-        } catch {
-          // Storage can be disabled.
-        }
-        location.reload();
-      };
-      try {
-        const key = retryKey();
-        const query = sessionStorage.getItem(key);
-        if (query !== null) {
-          sessionStorage.removeItem(key);
-          document.querySelector('.pf-trigger-btn').click();
-          const input = modal.querySelector('input[type=search]');
-          input.value = query;
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-      } catch {
-        // Search still works without storage.
-      }
-      for (const button of results.querySelectorAll('.search-help button'))
-        button.onclick = () => location.reload();
     }
+
+    // Eager Pagefind (default `search: true`) is already upgraded here; keep
+    // its help wiring identical to the lazy path.
+    if (customElements.get('pagefind-modal-trigger')) {
+      ready = true;
+      const settle = () => {
+        if (document.querySelector('pagefind-modal-body')) injectHelp();
+        else requestAnimationFrame(settle);
+      };
+      settle();
+      if (lazy) lazy.dataset.searchReady = '';
+    }
+
+    // A failed dynamic import stays cached until navigation. Restore the query
+    // only when the reader explicitly asked to retry, once, in this tab.
+    try {
+      const key = retryKey();
+      const query = sessionStorage.getItem(key);
+      if (query !== null) {
+        sessionStorage.removeItem(key);
+        requestOpen();
+        loadSearch()
+          .then(() => {
+            const input = modal?.querySelector('input[type=search]');
+            if (!input) return;
+            input.value = query;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // Search still works without storage.
+    }
+
     document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
       preference = root.dataset.theme === 'dark' ? 'light' : 'dark';
       apply();

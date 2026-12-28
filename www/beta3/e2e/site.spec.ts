@@ -4,7 +4,7 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   page,
 }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('0-JS HTML');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
 
   // Left lane of the hero: real compiled oe element, shadow DSD, signals + validation.
   const seats = page.locator('oe-hero-island #hero-seats');
@@ -17,16 +17,16 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await expect(page.locator('oe-hero-island output')).toHaveText('$96');
 
   // Right: Basecoat tabs driven by a light-DOM oe element; four views.
-  await expect(page.getByRole('tab', { name: '01 SSR HTML' })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: /01 SSR HTML/ })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="ssr"]')).toContainText('<oe-hero-island');
-  await page.getByRole('tab', { name: '02 DSD <template>' }).click();
+  await page.getByRole('tab', { name: /02 DSD/ }).click();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="dsd"]')).toContainText('shadowrootmode="open"');
-  await page.getByRole('tab', { name: '03 Island JS' }).click();
+  await page.getByRole('tab', { name: /03 Island JS/ }).click();
   await expect(page.locator('[data-xray-panel="js"] [data-island="oe-hero-island"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="js"]')).toContainText('gzip');
 
@@ -64,12 +64,12 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   // Theme Sync: one header switch flips both shadow trees through :root tokens.
   const laneColors = () =>
     page.evaluate(() => {
+      // Both shadow trees read the same :root foreground token: the compiled
+      // island's host text colour and the Lit card's text colour must flip
+      // together when the header switch changes the theme.
       const hero = document.querySelector('oe-hero-island')?.shadowRoot?.querySelector('.island');
       const lit = document.querySelector('oe-lit-quote')?.shadowRoot?.querySelector('.lit-card');
-      return [
-        hero ? getComputedStyle(hero).backgroundColor : '',
-        lit ? getComputedStyle(lit).backgroundColor : '',
-      ];
+      return [hero ? getComputedStyle(hero).color : '', lit ? getComputedStyle(lit).color : ''];
     });
   const lightColors = await laneColors();
   await page.locator('[data-theme-toggle]').click();
@@ -84,8 +84,8 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   // Language switch keeps the page and flips the document language.
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('顺应浏览器而建');
-  await page.getByRole('link', { name: '快速开始' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('用浏览器原生能力');
+  await page.getByRole('link', { name: '开始构建' }).click();
   await expect(page.getByRole('heading', { name: '环境要求' })).toBeVisible();
 });
 
@@ -131,7 +131,7 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
   try {
     const page = await context.newPage();
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('0-JS HTML');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
     // The DSD shadow tree paints the live island; the static snapshot is the
     // X-Ray fallback; the tabs and toggle stay hidden without JS.
     await expect(page.locator('oe-hero-island h2')).toContainText('Live seat quote');
@@ -143,7 +143,7 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     await expect(page.locator('oe-lit-quote').locator('h3')).toContainText('Lit mirror lane');
     await page.getByRole('link', { name: '中文' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('顺应浏览器而建');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('用浏览器原生能力');
 
     await page.goto('/core/components');
     await expect(page.getByRole('heading', { level: 1, name: 'Components' })).toBeVisible();
@@ -209,4 +209,115 @@ test('saved dark preference is applied before first paint', async ({ page }) => 
       : false;
   expect(dark, background).toBe(true);
   await expect(page.locator('[data-theme-toggle]')).toBeVisible();
+});
+
+test('search opens from the header and Cmd/Ctrl+K, closes on Escape and announces results', async ({
+  page,
+}) => {
+  await page.goto('/core/components/');
+  await page.keyboard.press('ControlOrMeta+k');
+  const dialog = page.locator('dialog.oe-search-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await page.getByRole('searchbox').fill('routing');
+  await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.oe-search-status')).toContainText(/result/i);
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search docs' })).toBeFocused();
+});
+
+test('without JavaScript the search fallback is a real link and copy controls stay hidden', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  try {
+    const page = await context.newPage();
+    await page.goto('/core/components/');
+    const fallback = page.locator('[data-search-fallback]');
+    await expect(fallback).toBeVisible();
+    await expect(fallback).toHaveAttribute('href', '/reference/element/');
+    await expect(page.locator('[data-copy-target]')).toHaveCount(0);
+    await expect(page.locator('.oe-code-copy')).toHaveCount(0);
+    await expect(page.locator('.oe-doc-rail')).toBeVisible();
+    await expect(page.locator('.oe-doc-rail a[href="#declare-a-component"]')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('install command and source copy buttons work and the source toggle expands', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // Chromium exposes the clipboard permission; Firefox/WebKit exercise the
+  // selection-based fallback path in `copyText` instead.
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  }
+  await page.goto('/');
+  const copy = page.locator('[data-copy-target="home-install-command"]');
+  await expect(copy).toBeVisible();
+  await copy.click();
+  await expect(copy).toHaveText('Copied');
+  if (browserName === 'chromium') {
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toBe('npm create @openelement my-app');
+  }
+  const toggle = page.locator('[data-source-toggle="hero-source-view"]');
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(page.locator('#hero-source-view')).toHaveClass(/is-expanded/);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('docs rail highlights the current section and the mobile disclosures work', async ({
+  page,
+}) => {
+  await page.goto('/core/components/');
+  await page.evaluate(() => document.getElementById('vite')?.scrollIntoView({ block: 'start' }));
+  await expect
+    .poll(() => page.locator('.oe-doc-rail a[aria-current="location"]').textContent())
+    .toContain('Vite');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const browse = page.locator('.oe-mobile-nav');
+  await expect(browse).toBeVisible();
+  await browse.locator('summary').first().click();
+  await expect(browse.locator('a[href="/core/components/"]')).toBeVisible();
+  const rail = page.locator('.oe-rail-mobile');
+  await expect(rail).toBeVisible();
+  await rail.locator('summary').click();
+  await expect(rail.locator('a[href="#vite"]')).toBeVisible();
+});
+
+test('reference filter narrows the symbol list and the mobile menu exposes the section nav', async ({
+  page,
+}) => {
+  await page.goto('/reference/element/');
+  const filter = page.locator('[data-ref-input]');
+  await expect(filter).toBeVisible();
+  await filter.fill('defineElement');
+  await expect(page.locator('.oe-ref-item[data-symbol="defineelement"]')).toBeVisible();
+  await expect(page.locator('.oe-ref-item[data-symbol="signal"]')).toBeHidden();
+  await expect(page.locator('.oe-ref-status')).toContainText(/symbol/i);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.oe-menu-trigger').click();
+  await expect(page.locator('.oe-menu-panel a[href="/reference/element/"]')).toBeVisible();
+});
+
+test('the system theme button follows the OS preference and the toggle overrides it', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect(page.locator('[data-theme-system]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-theme-toggle]').click();
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  await expect(page.locator('[data-theme-system]')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-theme-system]').click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect(page.locator('[data-theme-system]')).toHaveAttribute('aria-pressed', 'true');
 });

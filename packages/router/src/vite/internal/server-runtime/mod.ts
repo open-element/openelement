@@ -47,6 +47,7 @@ export {
   createActionBodyLimit,
   runActionProtocol,
 } from './action-runtime.ts';
+export { redirectLocationFromResponse } from '../../../authoring-signals.ts';
 export type {
   ActionExecution,
   ActionLoadContext,

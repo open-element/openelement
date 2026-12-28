@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { isSafeAttributeName, unsafeUrlSchemeAttribute } from '@openelement/element';
 import { fromHtml } from 'hast-util-from-html';
 import { buildArticles } from './generator.js';
 import { sitemapXml } from './application/sitemap.js';
@@ -23,16 +24,126 @@ const voidTags = new Set([
   'wbr',
 ]);
 
+// Document content may not carry executable, metadata, hiding, foreign-content
+// or form elements: these either run script, rewrite document-wide URL
+// resolution (`base`), load remote resources (`link`, `meta`), or open a
+// second parsing context (`svg`, `math`, `template`). Ordinary Markdown output
+// never needs them.
+const unsafeElements = new Set([
+  'applet',
+  'base',
+  'embed',
+  'form',
+  'frame',
+  'frameset',
+  'iframe',
+  'link',
+  'math',
+  'meta',
+  'noscript',
+  'object',
+  'portal',
+  'script',
+  'style',
+  'svg',
+  'template',
+]);
+
+// URL-carrying attributes screened before any markup reaches the compiler.
+// The value judgment is the shared protocol predicate (entity decoding and
+// control-character stripping included) instead of a second scheme regex.
+const urlAttributes = new Set([
+  'action',
+  'background',
+  'cite',
+  'data',
+  'formaction',
+  'href',
+  'icon',
+  'imagesrcset',
+  'longdesc',
+  'manifest',
+  'ping',
+  'poster',
+  'src',
+  'srcset',
+  'xlink:href',
+]);
+
+// property-information gives hast properties camelCase names. Emit the HTML
+// spelling the browser parses: `httpEquiv` → `http-equiv`, `xLinkHref` →
+// `xlink:href`; everything else folds to its canonical lowercase attribute
+// name (`tabIndex` → `tabindex`, `srcSet` → `srcset`).
+const attributeNames = {
+  acceptCharset: 'accept-charset',
+  className: 'class',
+  htmlFor: 'for',
+  httpEquiv: 'http-equiv',
+  xLinkActuate: 'xlink:actuate',
+  xLinkArcrole: 'xlink:arcrole',
+  xLinkHref: 'xlink:href',
+  xLinkRole: 'xlink:role',
+  xLinkShow: 'xlink:show',
+  xLinkTitle: 'xlink:title',
+  xLinkType: 'xlink:type',
+  xmlBase: 'xml:base',
+  xmlLang: 'xml:lang',
+  xmlSpace: 'xml:space',
+  xmlnsXLink: 'xmlns:xlink',
+};
+
 function attributeName(name) {
-  if (name === 'className') return 'class';
-  if (name === 'htmlFor') return 'for';
-  if (/^(aria|data)[A-Z]/.test(name)) {
+  if (Object.hasOwn(attributeNames, name)) return attributeNames[name];
+  // property-information models ARIA attributes as `aria` + PascalCase; the
+  // HTML spelling lowercases the suffix after the `aria-` prefix
+  // (`ariaLabelledBy` -> `aria-labelledby`), not word-by-word kebab.
+  if (/^aria[A-Z]/.test(name)) return 'aria-' + name.slice(4).toLowerCase();
+  if (/^data[A-Z]/.test(name)) {
     return name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
   }
-  return name;
+  return name.toLowerCase();
 }
 
-/** Convert Oros's sanitized HTML tree to static JSX for the Router compiler. */
+function urlCandidates(name, value) {
+  const texts = (Array.isArray(value) ? value : [value]).map((part) => String(part));
+  if (name === 'srcset' || name === 'imagesrcset') {
+    return texts.flatMap((text) =>
+      text.split(',').map((candidate) => candidate.trim().split(/\s+/)[0] ?? ''),
+    );
+  }
+  if (name === 'ping') {
+    return texts.flatMap((text) => text.trim().split(/\s+/).filter(Boolean));
+  }
+  return texts;
+}
+
+// Inline CSS can beacon or load remote resources without script execution.
+// Fold comments and CSS escapes so `u\72l(...)` / `@im/**\/port` cannot evade
+// the URL/import check, while benign declarations such as `color:red` stay
+// available to explicitly MDX-trusted content.
+function assertSafeStyle(value) {
+  const folded = String(value)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_match, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return code === 0 || code > 0x10ffff ? '\uFFFD' : String.fromCodePoint(code);
+    })
+    .replace(/\\(.)/g, '$1')
+    .replace(/[\t\n\r\f]/g, '')
+    .toLowerCase();
+  if (
+    /(?:url\(|expression\(|@import|javascript:|vbscript:|data:|behavior:|-moz-binding)/.test(folded)
+  ) {
+    throw Error('Oros: unsafe style attribute in document content');
+  }
+}
+
+/**
+ * Convert Oros's sanitized HTML tree to static JSX for the Router compiler.
+ * Fails closed on executable/metadata/foreign-content elements, unsafe
+ * attribute names (event handlers, `srcdoc`, `innerHTML`-style sinks), unsafe
+ * URL schemes and CSS-valued `style` declarations.
+ */
 export function articleJsx(html, rewriteHref = (href) => href) {
   const tree = fromHtml(html, { fragment: true });
   function render(node) {
@@ -42,19 +153,16 @@ export function articleJsx(html, rewriteHref = (href) => href) {
     if (node.type !== 'element' || !/^[a-z][a-z0-9.-]*$/i.test(node.tagName)) {
       throw Error('Oros: unsupported document node ' + node.type);
     }
-    if (['script', 'iframe', 'object', 'embed'].includes(node.tagName.toLowerCase())) {
-      throw Error('Oros: executable document element ' + node.tagName);
+    if (unsafeElements.has(node.tagName.toLowerCase())) {
+      throw Error('Oros: unsafe document element ' + node.tagName);
     }
     const attrs = Object.entries(node.properties)
       .flatMap(([key, value]) => {
         const name = attributeName(key);
-        if (
-          !/^[a-z_:][a-z0-9_:.-]*$/i.test(name) ||
-          /^on/i.test(name) ||
-          value == null ||
-          value === false
-        )
-          return [];
+        if (!isSafeAttributeName(name)) {
+          throw Error('Oros: unsafe document attribute ' + name);
+        }
+        if (value == null || value === false) return [];
         const normalized =
           name === 'href' && typeof value === 'string'
             ? rewriteHref(value)
@@ -64,6 +172,13 @@ export function articleJsx(html, rewriteHref = (href) => href) {
         if (!['string', 'number', 'boolean'].includes(typeof normalized)) {
           throw Error('Oros: unsupported attribute ' + name);
         }
+        if (urlAttributes.has(name)) {
+          const unsafe = urlCandidates(name, normalized).some((candidate) =>
+            unsafeUrlSchemeAttribute('href', candidate),
+          );
+          if (unsafe) throw Error('Oros: unsafe URL in document attribute ' + name);
+        }
+        if (name === 'style') assertSafeStyle(normalized);
         return [' ' + name + '={' + JSON.stringify(normalized) + '}'];
       })
       .join('');
@@ -91,6 +206,10 @@ export function articleJsx(html, rewriteHref = (href) => href) {
  *   navigation?: Record<string, readonly { label: string, href: string, group: string }[]>,
  *   transformText?: (text: string) => string, notice?: (article: import('./generator.js').Article) => string | undefined,
  *   title?: string }} options
+ *
+ * `.mdx` is opt-in: `mdx` defaults to `false` and must be set to `true` (or
+ * a renderer object) only when every author and imported module is trusted.
+ * MDX and its renderers execute build-time code with Node.js privileges.
  * @returns {import('@openelement/router/vite').OpenElementAdapter}
  */
 export function oros(options) {
@@ -142,7 +261,9 @@ export function oros(options) {
         ctx.addWatchFile(prefix.endsWith('/') ? prefix : dirname(prefix));
       }
       articles = await buildArticles(input, {
-        mdx: options.mdx ?? true,
+        // Fail closed: `.mdx` executes trusted modules at build time, so the
+        // adapter follows the documented explicit-opt-in contract.
+        mdx: options.mdx ?? false,
         reservedIds: options.reservedIds,
         language: options.language,
         transformText: options.transformText,

@@ -82,7 +82,7 @@ jobs:
               'pnpm run pages:build',
               'pnpm --filter @openelement/www run build',
           }
-          canonical_destination_dirs = {'www/dist', 'dist'}
+          canonical_destination_dirs = {'www/dist-public', 'www/dist', 'dist'}
           safe_root_dirs = {'www', '.'}
           branch_pattern = re.compile(r'[A-Za-z0-9._/-]{1,100}')
           domain_pattern = re.compile(r'[a-z0-9.-]{1,253}')

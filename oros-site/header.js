@@ -15,24 +15,45 @@ const repositoryIcon = `
   <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
 </svg>`;
 
+const searchIcon = `
+<svg width="14" height="14" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+  <path d="M12.7549 11.255H11.9649L11.6849 10.985C12.6649 9.845 13.2549 8.365 13.2549 6.755C13.2549 3.165 10.3449 0.255005 6.75488 0.255005C3.16488 0.255005 0.254883 3.165 0.254883 6.755C0.254883 10.345 3.16488 13.255 6.75488 13.255C8.36488 13.255 9.84488 12.665 10.9849 11.685L11.2549 11.965V12.755L16.2549 17.745L17.7449 16.255L12.7549 11.255ZM6.75488 11.255C4.26488 11.255 2.25488 9.245 2.25488 6.755C2.25488 4.26501 4.26488 2.255 6.75488 2.255C9.24488 2.255 11.2549 4.26501 11.2549 6.755C11.2549 9.245 9.24488 11.255 6.75488 11.255Z" fill="currentColor" />
+</svg>`;
+
 export function Identity({ home }) {
   return `
-<div class="oe-header-identity flex min-w-0 items-center gap-2.5">
-  <a class="oe-brand flex min-w-0 items-center gap-2 no-underline text-foreground" href="${home}">
+<div class="oe-header-identity">
+  <a class="oe-brand" href="${home}">
     <span class="oe-brand-mark" aria-hidden="true"></span>
-    <span class="text-[1.0625rem] font-semibold leading-none tracking-tight">Oros</span>
-    <span class="badge hidden sm:inline-flex" data-variant="secondary">Manual</span>
+    Oros
   </a>
-  <a class="oe-publisher hidden min-h-11 items-center text-xs text-muted-foreground no-underline hover:text-foreground md:inline-flex" href="https://openelement.org/" lang="en">by openElement</a>
+  <a class="publisher" href="https://openelement.org/" lang="en">by openElement</a>
 </div>`;
 }
 
 export function Actions({ theme, source }) {
   return `
-<div class="oe-header-actions flex items-center gap-0.5">
-  <button class="btn" data-variant="ghost" data-size="icon-sm" data-theme-toggle type="button" hidden aria-label="${theme}" title="${theme}">${themeIcon}</button>
-  <a class="btn" data-variant="ghost" data-size="icon-sm" href="https://github.com/open-element/openelement/tree/main/oros" aria-label="${source}" title="${source}">${repositoryIcon}</a>
+<div class="oe-header-actions">
+  <button class="oe-theme-control" type="button" data-theme-toggle hidden aria-label="${theme}">
+    ${themeIcon}
+  </button>
+  <a class="oe-header-repo" href="https://github.com/open-element/openelement/tree/main/oros" aria-label="${source}">
+    ${repositoryIcon}
+  </a>
 </div>`;
+}
+
+// The search pill renders before the Pagefind component UI is upgraded so the
+// header keeps its shape and stays keyboard reachable. `/preference.js`
+// upgrades it on first intent (click, Ctrl/Cmd+K, hover or focus) and hides
+// this button once the real `<pagefind-modal-trigger>` is defined.
+export function Search({ label }) {
+  return `
+<button type="button" class="oe-search-lazy" data-search-lazy aria-haspopup="dialog" aria-label="${label}">
+  <span class="oe-search-lazy-icon" aria-hidden="true">${searchIcon}</span>
+  <span class="oe-search-lazy-text">${label}</span>
+  <span class="oe-search-lazy-shortcut" aria-hidden="true"><kbd data-search-mod>⌘</kbd><kbd>K</kbd></span>
+</button>`;
 }
 
 export function SearchHelp(p) {
@@ -41,7 +62,7 @@ export function SearchHelp(p) {
   <p class="search-grouping">${p.grouping}</p>
   <div class="search-failure" role="alert">
     ${p.failure}
-    <button type="button" class="btn" data-variant="outline" data-size="sm">${p.resume}</button>
+    <button type="button">${p.resume}</button>
   </div>
   <div class="search-help">
     <div class="search-empty">
@@ -49,12 +70,12 @@ export function SearchHelp(p) {
       <details>
         <summary>${p.trouble}</summary>
         ${p.connection}
-        <button type="button" class="btn" data-variant="ghost" data-size="sm">${p.retry}</button>
+        <button type="button">${p.retry}</button>
       </details>
     </div>
     <div class="search-slow">
       <span role="status">${p.slow}</span>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm">${p.retry}</button>
+      <button type="button">${p.retry}</button>
     </div>
   </div>
 </template>`;
@@ -87,6 +108,7 @@ export function header({ lang }) {
     Actions({
       theme: zh ? '切换主题' : 'Switch theme',
       source: zh ? '在 GitHub 查看 Oros 源码' : 'Oros source on GitHub',
-    })
+    }) +
+    Search({ label: zh ? '搜索文档' : 'Search docs' })
   );
 }

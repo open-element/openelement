@@ -80,7 +80,7 @@ coordinator accepts both forms and stops on the first failure.
 | Compiler tests | `vp run --no-cache --fail-if-no-match --filter @openelement/compiler test` |
 | UI / create / site tests | `vp run --no-cache --fail-if-no-match --filter @openelement/ui test` / `vp run --no-cache --fail-if-no-match --filter @openelement/create test` / `vp run --no-cache --fail-if-no-match --filter @openelement/www test` |
 | Local full verification (check + test + gates) | `vp run verify` |
-| Build the docs site into `www/dist` | `vp run site:build` |
+| Build the docs site into `www/dist-public` (mirrored to `www/dist`) | `vp run site:build` |
 | Site verify build | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
 | Site app and Playwright typecheck | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
@@ -116,7 +116,7 @@ separate authorization.
 | `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
 | `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
 | `packages/ui/custom-elements.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-cem` | `@openelement/ui#ui-cem:check` (in `gate:release`) |
-| `www/dist/**` and `www/dist-public/**` | **Git-ignored** (build output; `.gitignore`: `dist/`, `dist-public/`) | `vp run site:build` builds into `www/beta3/dist*` and copies both trees to the deployment locations | the site build (two-pass measurement assertion), `www` tests and the Playwright E2E gates |
+| `www/dist/**` and `www/dist-public/**` | **Git-ignored** (build output; `.gitignore`: `dist/`, `dist-public/`) | `vp run site:build` builds into `www/beta3/dist*`, finalizes `dist-public`, and copies the finalized public tree to `www/dist-public` (the deployment tree) and its compatibility mirror `www/dist` | the site build (two-pass measurement assertion), `www` tests and the Playwright E2E gates |
 
 Trackedness changes what a bad edit looks like, not whether the file is
 generated. Editing a **tracked** surface either makes a paired `--check` fail
@@ -160,8 +160,13 @@ The Beta 3 site builds through `node www/beta3/build.mjs`. Vite and Router
 invoke the Oros content adapter (`www/beta3/site-docs.ts`) and the reference
 adapter (`www/beta3/reference.ts`); the site head adapter adds the font
 preload, and the adapters write the Pagefind index, sitemap and ledger. The
-build measures its output in two passes and copies `dist` and `dist-public` to
-`www/dist` and `www/dist-public` for the existing upload setting. The root
+build measures its output in two passes and finalizes `dist-public` (inlined
+DSD styles, measured ledger, sitemap, Pagefind assets). **`www/dist-public` is
+the deployment tree for the official site.** `www/dist` is retained only as a
+compatibility mirror of the finalized public tree; the raw pre-post-pass
+`beta3/dist` tree is not a deployment artifact. Set the Cloudflare Pages
+destination directory to `www/dist-public`; the discovery workflow accepts
+`www/dist-public`, `www/dist` and `dist` while the setting moves. The root
 `site:build` and `pages:build` tasks delegate to the www `build` task.
 
 ### Local verification and hosted qualification
@@ -215,7 +220,7 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
 [setup](../tests/e2e/starter-smoke/setup.ts)).
 
 1. Find the route in `dist/island-manifests/page-*.json` (for example,
-   `rg -l '"route": "/core/components"' www/dist/island-manifests`). Read each
+   `rg -l '"route": "/core/components"' www/dist-public/island-manifests`). Read each
    island's `tagName`, `chunkUrl` and `strategy`. Compare the actual route HTML,
    scripts and module preloads. The manifest projects the page's islands and
    `none` disables client activation. Also inspect authored scripts and
@@ -249,9 +254,12 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
 
 ## Reading build failures: the diagnostics envelope (#1612)
 
-One machine-readable JSON shape answers every build failure; it is owned by
-`@openelement/protocol` (the `./diagnostics` subpath) and produced by every
-coded failure surface.
+One machine-readable JSON shape answers every build failure; it is owned by the
+workspace-private Protocol package and inlined into `@openelement/element`,
+which exports the public report types and builders (`DiagnosticEnvelope`,
+`DiagnosticReport`, `diagnosticReport`, `compilerDiagnosticsToEnvelopes`,
+`errorToEnvelope`, `serializeDiagnosticReport`). `@openelement/protocol` itself
+is not published or installable in Beta 3.
 
 - One diagnostic is a `DiagnosticEnvelope`: `code` (the producer's stable
   code — `OEC####` compiler diagnostics, `OE_SSG_*`, `OE_PRESET_*`),
@@ -265,14 +273,14 @@ coded failure surface.
   stderr, and `openelement build --diagnostics-file=<path>` writes the same
   document to a file. A build with no diagnostics writes nothing on either
   channel; the flags never change the verdict or the exit code.
-- Consumers parse with `parseDiagnosticReport` from
-  `@openelement/protocol/diagnostics`. It fails closed: truncated JSON, a
-  foreign format tag, or a structurally broken diagnostic raises
-  `DiagnosticReportParseError`. Pass `{ openVocabulary: true }` to read a
-  `ParsedDiagnosticReport` with string-valued severity and phase. Either
-  call preserves future strings, codes, and additional fields through a
-  parse and serialize round trip. Use `report.ok` as the verdict because
-  a future severity can explain a failing report.
+- Published consumers read the JSON emitted by those flags and check
+  `format === 'openelement.diagnostics/1'` and `report.ok` themselves. The
+  fail-closed `parseDiagnosticReport` helper lives in the workspace-private
+  `@openelement/protocol/diagnostics` module and is not part of the published
+  Beta 3 surface; inside the monorepo it rejects truncated JSON, a foreign
+  format tag, or a structurally broken diagnostic. Keep severity and phase as
+  open vocabulary — a future producer can add values — and preserve unknown
+  fields and strings across a parse/serialize round trip.
 - Producers map their already-structured records INTO the envelope
   (`compilerDiagnosticsToEnvelopes` in the compiler, the admission scan's
   coded warnings, `errorToEnvelope` for the `OpenElementError` dialect); the
@@ -289,30 +297,28 @@ diagnostics_dir=$(mktemp -d)
 openelement build --diagnostics-file="$diagnostics_dir/report.json"
 ```
 
-The one-argument TypeScript signature still returns `DiagnosticReport` for
-existing source. It types severity and phase as the producer's closed unions
-even though parsing preserves future values. An exhaustive lookup can fail
-at runtime on such a value. When consuming CLI reports, pass
-`{ openVocabulary: true }` and narrow the returned string before indexing a
-lookup keyed by the producer severity union.
+Consumer parsing should stay open: `severity` and `phase` are strings from the
+producer, so narrow them before indexing a closed lookup, and use `report.ok`
+as the verdict because a future severity can explain a failing report. Import
+the report type from the public `@openelement/element` root; do not import
+`@openelement/protocol`.
 
 ```ts
-import { parseDiagnosticReport, type DiagnosticSeverity } from '@openelement/protocol/diagnostics';
+import type { DiagnosticReport } from '@openelement/element';
 
-const labels: Record<DiagnosticSeverity, string> = {
+const labels: Record<string, string> = {
   error: 'Error',
   warning: 'Warning',
   info: 'Info',
 };
 
 export function printDiagnostics(text: string): boolean {
-  const report = parseDiagnosticReport(text, { openVocabulary: true });
+  const report = JSON.parse(text) as DiagnosticReport;
+  if (report.format !== 'openelement.diagnostics/1') {
+    throw new Error('Unexpected diagnostics format');
+  }
   for (const { severity, phase, code, message } of report.diagnostics) {
-    const label =
-      severity === 'error' || severity === 'warning' || severity === 'info'
-        ? labels[severity]
-        : severity;
-    console.error(`[${label} / ${phase}] ${code} ${message}`);
+    console.error(`[${labels[severity] ?? severity} / ${phase}] ${code} ${message}`);
   }
   return report.ok;
 }

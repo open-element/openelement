@@ -1,129 +1,464 @@
 /**
- * Site search — a plain vanilla custom element (no framework runtime, no Lit,
- * no component-library JavaScript). It opens a native <dialog> and lazily
- * loads the Pagefind index (or the dev server's JSON search endpoint).
+ * Site interactions — one small deferred vanilla script, no framework
+ * runtime, no Lit, no component-library JavaScript:
+ *
+ *   - `doc-search`: upgrades the server-rendered fallback link into a native
+ *     <dialog> search over the Pagefind index (or the dev server's JSON
+ *     endpoint). Cmd/Ctrl+K opens it; Escape closes it; focus returns to the
+ *     trigger; results are announced through a live region.
+ *   - code copy buttons inside `.docs-prose pre` (added only when JS runs).
+ *   - the install-command / source copy buttons and the "View source" toggle.
+ *   - the "On this page" rail scrollspy (desktop rail + mobile disclosure).
+ *   - the reference symbol filter.
  */
-class DocSearch extends HTMLElement {
-  connectedCallback() {
-    if (this.querySelector('button')) return;
-    const zh = document.documentElement.lang === 'zh';
-    const label = zh ? '搜索文档' : 'Search docs';
+(() => {
+  const root = document.documentElement;
+  const zh = () => root.lang.startsWith('zh');
+  const t = (en, cn) => (zh() ? cn : en);
+  const isBeta2Archive = (url) => String(url || '').includes('/guides/migration/beta2/');
 
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'btn oe-search-trigger';
-    button.dataset.variant = 'outline';
-    button.dataset.size = 'sm';
-    button.setAttribute('aria-label', label);
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('width', '14');
-    icon.setAttribute('height', '14');
-    icon.setAttribute('viewBox', '0 0 16 16');
-    icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', 'currentColor');
-    icon.setAttribute('stroke-width', '1.4');
-    icon.setAttribute('aria-hidden', 'true');
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    circle.setAttribute('cx', '7');
-    circle.setAttribute('cy', '7');
-    circle.setAttribute('r', '4.5');
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    line.setAttribute('d', 'm10.5 10.5 3 3');
-    icon.append(circle, line);
-    const text = document.createElement('span');
-    text.textContent = label;
-    button.append(icon, text);
-
-    const dialog = document.createElement('dialog');
-    dialog.className = 'oe-search-dialog';
-    dialog.setAttribute('aria-label', label);
-    const panel = document.createElement('div');
-    panel.className = 'oe-search-panel';
-    const header = document.createElement('header');
-    const title = document.createElement('h2');
-    title.textContent = label;
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'btn';
-    close.dataset.variant = 'ghost';
-    close.dataset.size = 'sm';
-    close.textContent = zh ? '关闭' : 'Close';
-    close.addEventListener('click', () => dialog.close());
-    header.append(title, close);
-    const input = document.createElement('input');
-    input.type = 'search';
-    input.setAttribute('aria-label', label);
-    input.placeholder = zh ? '搜索文档…' : 'Search docs…';
-    input.autocomplete = 'off';
-    const results = document.createElement('ul');
-    const hint = document.createElement('p');
-    hint.className = 'oe-search-hint';
-    hint.textContent = zh ? '输入关键词开始搜索。' : 'Type a keyword to search the docs.';
-    panel.append(header, input, hint, results);
-    dialog.append(panel);
-    this.append(button, dialog);
-
-    let engine;
-    let sequence = 0;
-    const loadEngine = () => (engine ??= import('/pagefind/pagefind.js').catch(() => null));
-    button.addEventListener('click', () => {
-      dialog.showModal();
-      input.focus();
-      void loadEngine();
+  const announce = (message) => {
+    let region = document.querySelector('[data-site-status]');
+    if (!region) {
+      region = document.createElement('div');
+      region.className = 'sr-only';
+      region.setAttribute('role', 'status');
+      region.setAttribute('aria-live', 'polite');
+      region.dataset.siteStatus = '';
+      document.body.append(region);
+    }
+    region.textContent = '';
+    requestAnimationFrame(() => {
+      region.textContent = message;
     });
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-    input.addEventListener('input', async () => {
-      const current = ++sequence;
-      const query = input.value.trim();
-      if (!query) {
-        results.replaceChildren();
-        hint.hidden = false;
-        return;
-      }
-      hint.hidden = true;
-      let data;
+  };
+
+  const copyText = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to a temporary selection for browsers without clipboard
+      // permission (or insecure local preview origins).
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      let ok = false;
       try {
-        const searchEngine = await loadEngine();
-        if (searchEngine) {
-          const search = await searchEngine.search(query);
-          data = await Promise.all(search.results.slice(0, 12).map((result) => result.data()));
-        } else {
-          const response = await fetch(
-            '/__oros/search?' +
-              new URLSearchParams({ q: query, lang: document.documentElement.lang }),
-          );
-          if (!response.ok) throw Error('Search failed');
-          data = (await response.json()).map((item) => ({
-            url: item.url,
-            meta: { title: item.title },
-          }));
-        }
+        ok = document.execCommand('copy');
       } catch {
-        if (current === sequence) {
-          results.textContent = '';
-          hint.hidden = false;
-          hint.textContent = zh ? '搜索暂不可用。' : 'Search is unavailable.';
+        ok = false;
+      }
+      area.remove();
+      return ok;
+    }
+  };
+
+  const wireCopyButtons = () => {
+    for (const button of document.querySelectorAll('[data-copy-target]')) {
+      if (button.dataset.copyWired === 'true') continue;
+      button.dataset.copyWired = 'true';
+      button.hidden = false;
+      const label = button.dataset.copyLabel || t('Copy', '复制');
+      const copied = button.dataset.copiedLabel || t('Copied', '已复制');
+      let timer;
+      button.addEventListener('click', async () => {
+        const target = document.getElementById(button.dataset.copyTarget || '');
+        if (!target) return;
+        const text = target.textContent || '';
+        const ok = await copyText(text);
+        button.textContent = ok ? copied : t('Copy failed', '复制失败');
+        button.dataset.copied = ok ? 'true' : 'false';
+        announce(
+          ok ? t('Copied to clipboard.', '已复制到剪贴板。') : t('Copy failed.', '复制失败。'),
+        );
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          button.textContent = label;
+          delete button.dataset.copied;
+        }, 1800);
+      });
+    }
+  };
+
+  const wireSourceToggles = () => {
+    for (const button of document.querySelectorAll('[data-source-toggle]')) {
+      if (button.dataset.sourceWired === 'true') continue;
+      button.dataset.sourceWired = 'true';
+      button.hidden = false;
+      const view = document.getElementById(button.dataset.sourceToggle || '');
+      if (!view) continue;
+      const viewLabel = button.dataset.viewLabel || t('View source', '查看源码');
+      const hideLabel = button.dataset.hideLabel || t('Hide source', '收起源码');
+      const suffix = button.textContent.includes('·')
+        ? ' · ' + button.textContent.split('·').slice(1).join('·').trim()
+        : '';
+      button.setAttribute('aria-expanded', 'false');
+      button.addEventListener('click', () => {
+        const expanded = view.classList.toggle('is-expanded');
+        button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        button.textContent = (expanded ? hideLabel : viewLabel) + suffix;
+      });
+    }
+  };
+
+  const wireCodeCopy = () => {
+    for (const pre of document.querySelectorAll('.docs-prose pre')) {
+      if (
+        pre.dataset.copyWired === 'true' ||
+        pre.closest('.oe-code') ||
+        pre.closest('.oe-reference')
+      )
+        continue;
+      pre.dataset.copyWired = 'true';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'oe-code-copy';
+      button.textContent = t('Copy', '复制');
+      button.setAttribute('aria-label', t('Copy code block', '复制代码块'));
+      let timer;
+      button.addEventListener('click', async () => {
+        const code = pre.querySelector('code');
+        const ok = await copyText((code || pre).textContent || '');
+        button.textContent = ok ? t('Copied', '已复制') : t('Copy failed', '复制失败');
+        announce(
+          ok
+            ? t('Code copied to clipboard.', '代码已复制到剪贴板。')
+            : t('Copy failed.', '复制失败。'),
+        );
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          button.textContent = t('Copy', '复制');
+        }, 1800);
+      });
+      pre.append(button);
+    }
+  };
+
+  const wireRail = () => {
+    const links = [...document.querySelectorAll('[data-rail-link]')];
+    if (links.length === 0) return;
+    const byId = new Map();
+    for (const link of links) {
+      const id = (link.getAttribute('href') || '').replace(/^#/, '');
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(link);
+    }
+    const ordered = [...byId.keys()]
+      .map((id) => ({ id, target: document.getElementById(id) }))
+      .filter((item) => item.target);
+    if (ordered.length === 0) return;
+    const current = document.querySelector('[data-rail-current]');
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const offset =
+        (document.querySelector('.oe-header')?.getBoundingClientRect().height || 0) + 128;
+      let active = ordered[0];
+      for (const item of ordered) {
+        if (item.target.getBoundingClientRect().top <= offset) active = item;
+      }
+      // A short final section can never reach the offset; at the bottom of
+      // the document the last heading is the current one.
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        active = ordered[ordered.length - 1];
+      }
+      for (const link of links) {
+        if (link.getAttribute('href') === '#' + active.id)
+          link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+      if (current) {
+        const label = byId.get(active.id)?.[0]?.textContent || '';
+        if (label) current.textContent = label;
+      }
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    update();
+    for (const link of links) {
+      link.addEventListener('click', () => {
+        const details = link.closest('details');
+        if (details) details.open = false;
+      });
+    }
+  };
+
+  const wireReferenceFilter = () => {
+    const filter = document.querySelector('[data-ref-filter]');
+    if (!filter) return;
+    filter.hidden = false;
+    const input = filter.querySelector('[data-ref-input]');
+    const status = filter.querySelector('[data-ref-status]');
+    const items = [...document.querySelectorAll('.oe-ref-item')];
+    const entries = [...document.querySelectorAll('[data-ref-entry]')];
+    if (!input || items.length === 0) return;
+    const update = () => {
+      const query = input.value.trim().toLowerCase();
+      let visible = 0;
+      for (const item of items) {
+        const match =
+          !query ||
+          (item.dataset.symbol || '').includes(query) ||
+          item.textContent.toLowerCase().includes(query);
+        item.hidden = !match;
+        if (match) visible += 1;
+      }
+      for (const entry of entries) {
+        const any = [...entry.querySelectorAll('.oe-ref-item')].some((item) => !item.hidden);
+        entry.hidden = !any;
+      }
+      if (status) {
+        status.textContent = query
+          ? visible === 0
+            ? t('No symbols match.', '没有匹配的符号。')
+            : t(`${visible} symbol${visible === 1 ? '' : 's'}`, `${visible} 个符号`)
+          : '';
+      }
+    };
+    input.addEventListener('input', update);
+    update();
+  };
+
+  class DocSearch extends HTMLElement {
+    connectedCallback() {
+      if (this.dataset.searchWired === 'true') return;
+      this.dataset.searchWired = 'true';
+      const fallback = this.querySelector('[data-search-fallback]');
+      const label = t('Search docs', '搜索文档');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'oe-search-trigger';
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-label', label);
+      button.title = t('Search docs (⌘K)', '搜索文档（⌘K）');
+      if (fallback) {
+        button.append(...fallback.childNodes);
+        fallback.replaceWith(button);
+      } else {
+        button.textContent = label;
+        this.append(button);
+      }
+
+      const dialog = document.createElement('dialog');
+      dialog.className = 'oe-search-dialog';
+      dialog.setAttribute('aria-label', label);
+      const panel = document.createElement('div');
+      panel.className = 'oe-search-panel';
+      const head = document.createElement('div');
+      head.className = 'oe-search-head';
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('width', '16');
+      icon.setAttribute('height', '16');
+      icon.setAttribute('viewBox', '0 0 16 16');
+      icon.setAttribute('fill', 'none');
+      icon.setAttribute('stroke', 'currentColor');
+      icon.setAttribute('stroke-width', '1.4');
+      icon.setAttribute('stroke-linecap', 'round');
+      icon.setAttribute('aria-hidden', 'true');
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', '7');
+      circle.setAttribute('cy', '7');
+      circle.setAttribute('r', '4.5');
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.setAttribute('d', 'm10.5 10.5 3 3');
+      icon.append(circle, line);
+      const input = document.createElement('input');
+      input.type = 'search';
+      input.className = 'oe-search-input';
+      input.setAttribute('aria-label', label);
+      input.placeholder = t('Search the docs…', '搜索文档…');
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.setAttribute('aria-describedby', 'oe-search-status');
+      input.setAttribute('aria-controls', 'oe-search-results');
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'oe-search-close';
+      close.textContent = t('Close', '关闭');
+      close.setAttribute('aria-label', t('Close', '关闭'));
+      head.append(icon, input, close);
+      const status = document.createElement('p');
+      status.className = 'oe-search-status';
+      status.id = 'oe-search-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      status.textContent = t('Type a keyword to search the docs.', '输入关键词开始搜索。');
+      const results = document.createElement('ul');
+      results.className = 'oe-search-results';
+      results.id = 'oe-search-results';
+      results.setAttribute('aria-label', t('Search results', '搜索结果'));
+      panel.append(head, status, results);
+      dialog.append(panel);
+      this.append(dialog);
+
+      let engine;
+      let sequence = 0;
+      const loadEngine = () => (engine ??= import('/pagefind/pagefind.js').catch(() => null));
+      const open = () => {
+        if (dialog.open) return;
+        dialog.showModal();
+        input.focus();
+        input.select();
+        void loadEngine();
+      };
+      button.addEventListener('click', open);
+      close.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing) {
+          event.preventDefault();
+          dialog.close();
         }
-        return;
-      }
-      if (current !== sequence) return;
-      results.replaceChildren(
-        ...data.map((item) => {
-          const li = document.createElement('li');
-          const link = document.createElement('a');
-          link.href = item.url;
-          link.textContent = item.meta.title || item.url;
-          li.append(link);
-          return li;
-        }),
-      );
-      if (data.length === 0) {
-        hint.hidden = false;
-        hint.textContent = zh ? '没有匹配的文档。' : 'No matching documents.';
-      }
-    });
+      });
+      dialog.addEventListener('close', () => {
+        button.focus();
+      });
+      document.addEventListener('keydown', (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          open();
+        }
+      });
+
+      const setStatus = (message) => {
+        status.textContent = message;
+      };
+      const render = (items, query) => {
+        results.replaceChildren(
+          ...items.map((item) => {
+            const li = document.createElement('li');
+            li.className = 'oe-search-result';
+            const link = document.createElement('a');
+            link.href = item.url;
+            const title = document.createElement('span');
+            title.className = 'oe-search-result-title';
+            title.textContent = item.meta?.title || item.url;
+            link.append(title);
+            if (isBeta2Archive(item.url)) {
+              const badge = document.createElement('span');
+              badge.className = 'oe-search-result-badge';
+              badge.textContent = t('Beta 2 archive', 'Beta 2 归档');
+              link.append(badge);
+            }
+            if (item.excerpt) {
+              const excerpt = document.createElement('span');
+              excerpt.className = 'oe-search-result-excerpt';
+              excerpt.innerHTML = item.excerpt;
+              for (const element of excerpt.querySelectorAll('*')) {
+                if (element.tagName !== 'MARK') element.replaceWith(...element.childNodes);
+                else element.removeAttribute('class');
+              }
+              link.append(excerpt);
+            }
+            li.append(link);
+            return li;
+          }),
+        );
+        if (items.length === 0) {
+          setStatus(t(`No matching documents for “${query}”.`, `没有匹配“${query}”的文档。`));
+        } else {
+          setStatus(
+            t(
+              `${items.length} result${items.length === 1 ? '' : 's'} for “${query}”`,
+              `“${query}” 的 ${items.length} 条结果`,
+            ),
+          );
+        }
+      };
+      input.addEventListener('input', async () => {
+        const current = ++sequence;
+        const query = input.value.trim();
+        if (!query) {
+          results.replaceChildren();
+          setStatus(t('Type a keyword to search the docs.', '输入关键词开始搜索。'));
+          return;
+        }
+        setStatus(t('Searching…', '正在搜索…'));
+        let data;
+        try {
+          const searchEngine = await loadEngine();
+          if (searchEngine) {
+            const search = await searchEngine.search(query);
+            data = await Promise.all(search.results.slice(0, 12).map((result) => result.data()));
+          } else {
+            const response = await fetch(
+              '/__oros/search?' +
+                new URLSearchParams({ q: query, lang: document.documentElement.lang }),
+            );
+            if (!response.ok) throw Error('Search failed');
+            data = (await response.json()).map((item) => ({
+              url: item.url,
+              meta: { title: item.title },
+            }));
+          }
+        } catch {
+          if (current === sequence) {
+            results.replaceChildren();
+            setStatus(t('Search is unavailable right now.', '搜索暂不可用。'));
+          }
+          return;
+        }
+        if (current !== sequence) return;
+        // Current documentation leads; archived Beta 2 pages follow.
+        data = [...data].sort(
+          (a, b) => Number(isBeta2Archive(a.url)) - Number(isBeta2Archive(b.url)),
+        );
+        render(data, query);
+      });
+      input.addEventListener('keydown', (event) => {
+        // IME-confirming Enter/Arrow presses (CJK input) must reach the
+        // composition, never trigger result navigation or a jump.
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'ArrowDown') {
+          const first = results.querySelector('a');
+          if (first) {
+            event.preventDefault();
+            first.focus();
+          }
+        } else if (event.key === 'Enter') {
+          const first = results.querySelector('a');
+          if (first) {
+            event.preventDefault();
+            first.click();
+          }
+        }
+      });
+      results.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const links = [...results.querySelectorAll('a')];
+        const index = links.indexOf(document.activeElement);
+        if (index === -1) return;
+        event.preventDefault();
+        if (event.key === 'ArrowDown') {
+          if (index + 1 < links.length) links[index + 1].focus();
+        } else if (index === 0) {
+          input.focus();
+        } else {
+          links[index - 1].focus();
+        }
+      });
+    }
   }
-}
-customElements.define('doc-search', DocSearch);
+  if (!customElements.get('doc-search')) customElements.define('doc-search', DocSearch);
+
+  const init = () => {
+    wireCopyButtons();
+    wireSourceToggles();
+    wireCodeCopy();
+    wireRail();
+    wireReferenceFilter();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

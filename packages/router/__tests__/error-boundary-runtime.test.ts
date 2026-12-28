@@ -155,6 +155,45 @@ export default function BrokenTrigger() {
   return <main data-broken-trigger>trigger</main>;
 }
 `,
+  'app/routes/loader-redirect-safe.tsx': `
+export const render = 'dynamic';
+export const loader = async () => new Response(null, { status: 302, headers: { Location: '/safe-target' } });
+export default function LoaderRedirectSafe() {
+  return <main data-never>never</main>;
+}
+`,
+  'app/routes/loader-redirect-unsafe.tsx': `
+export const render = 'dynamic';
+export const loader = async () => new Response(null, { status: 302, headers: { Location: '//evil.example/steal' } });
+export default function LoaderRedirectUnsafe() {
+  return <main data-never>never</main>;
+}
+`,
+  'app/routes/loader-redirect-backslash.tsx': `
+export const render = 'dynamic';
+export const loader = async () => new Response(null, { status: 302, headers: { Location: '/\\\\evil.example/steal' } });
+export default function LoaderRedirectBackslash() {
+  return <main data-never>never</main>;
+}
+`,
+  'app/routes/loader-throw-unsafe.tsx': `
+export const render = 'dynamic';
+export const loader = async () => {
+  throw new Response(null, { status: 302, headers: { Location: '//evil.example/steal' } });
+};
+export default function LoaderThrowUnsafe() {
+  return <main data-never>never</main>;
+}
+`,
+  'app/routes/action-loader-unsafe.tsx': `
+import { fail } from '@openelement/router';
+export const render = 'dynamic';
+export const loader = async () => new Response(null, { status: 302, headers: { Location: '//evil.example/steal' } });
+export const action = async () => fail(422, { error: 'bad input' });
+export default function ActionLoaderUnsafe() {
+  return <form method="post"><button type="submit">go</button></form>;
+}
+`,
 };
 
 const tempRoots: string[] = [];
@@ -316,6 +355,41 @@ test('_error.tsx catches route failures in dev and static build while skipping r
     expect(notFoundResponse.html).toContain('unstable gone');
     expect(notFoundResponse.html).not.toContain(ROOT_ERROR);
 
+    // 3xx Responses returned by a GET loader keep the author status only when
+    // their Location passes the redirect() safety contract; protocol-relative
+    // and backslash-escaped off-origin targets fail closed (500, no Location).
+    const safeLoaderRedirect = await get('/loader-redirect-safe');
+    expect(safeLoaderRedirect.status).toBe(302);
+    expect(safeLoaderRedirect.headers.get('location')).toBe('/safe-target');
+    for (const path of ['/loader-redirect-unsafe', '/loader-redirect-backslash']) {
+      const unsafe = await get(path);
+      expect(unsafe.status, path).toBe(500);
+      expect(unsafe.headers.get('location'), path).toBeNull();
+      expect(unsafe.html, path).not.toContain('evil.example');
+    }
+    const unsafeThrown = await get('/loader-throw-unsafe');
+    expect(unsafeThrown.status).toBe(500);
+    expect(unsafeThrown.headers.get('location')).toBeNull();
+    expect(unsafeThrown.html).not.toContain('evil.example');
+
+    // Native POST runs the loader after a failed action: an unsafe loader
+    // redirect fails closed into the error boundary. The fetch action channel
+    // answers the 422 failure before the loader runs, so it is unaffected and
+    // keeps problem+json.
+    const unsafeAction = await post('/action-loader-unsafe');
+    expect(unsafeAction.status).toBe(500);
+    expect(unsafeAction.headers.get('location')).toBeNull();
+    expect(unsafeAction.html).toContain(ROOT_ERROR);
+    const fetchActionOnLoaderRoute = await post('/action-loader-unsafe', {
+      'x-openelement-action': 'true',
+    });
+    expect(fetchActionOnLoaderRoute.status).toBe(422);
+    expect(fetchActionOnLoaderRoute.headers.get('content-type') ?? '').toContain(
+      'application/json',
+    );
+    expect(fetchActionOnLoaderRoute.html).toContain('"type":"failure"');
+    expect(fetchActionOnLoaderRoute.html).not.toContain(ROOT_ERROR);
+
     await server.close();
     server = undefined;
 
@@ -373,6 +447,12 @@ test('_error.tsx catches route failures in dev and static build while skipping r
     expect(builtAction.status).toBe(500);
     expect(builtAction.html).toContain(ROOT_ERROR);
     expect(builtAction.html).toContain('root-error:500:action boom');
+    const builtSafeRedirect = await call('/loader-redirect-safe');
+    expect(builtSafeRedirect.status).toBe(302);
+    expect(builtSafeRedirect.headers.get('location')).toBe('/safe-target');
+    const builtUnsafeRedirect = await call('/loader-redirect-unsafe');
+    expect(builtUnsafeRedirect.status).toBe(500);
+    expect(builtUnsafeRedirect.headers.get('location')).toBeNull();
   } finally {
     errorSpy.mockRestore();
     await server?.close();

@@ -12,10 +12,10 @@
 | --- | --- | --- |
 | **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
 | **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
-| **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | Zero Hono/Vite/Nitro/Element/Node imports in the runtime module graph |
+| **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | No Hono/Vite/Nitro/Node-only host imports in the runtime module graph; shared Protocol helpers are inlined in the Element runtime dependency (`./client` is Element-free) |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-> **Boundary**: Element and Compiler are optional peers — Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
+> **Boundary**: Element is a runtime dependency of Router — Router imports it for the Native renderer and the shared inlined Protocol helpers; there is no separate Compiler or Protocol package to install. Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
 
 The generated runtime ABI is intentionally **internal**, not author API:
 `@openelement/router/internal/server-runtime`,
@@ -220,8 +220,10 @@ import '@openelement/router/lit/hydrate';
 import { hydrateLitElements } from '@openelement/router/lit/hydrate';
 ```
 
-Import `createRequestContext()` from the package root. It works with Router
-alone. Native component applications also install Element and Compiler.
+Import `createRequestContext()` from the package root. Router's runtime
+dependency on Element supplies the inlined Protocol helpers, so no separate
+Compiler or Protocol package is needed; Native component applications use
+Element's carried compiler capability through `@openelement/element/vite`.
 
 ## Authoring API
 
@@ -280,24 +282,24 @@ so the runtime import surface stays free of host dependencies.
 npm install @openelement/router
 ```
 
-The package root and Route Mode work with this installation. Native
-applications using `@openelement/router/vite` also need Element and the
-compiler. The Starter supplies both. When upgrading an existing Native
-application, add the compiler to your development dependencies before
-running dev or build.
+The package root, explicit HTTP entries and Route Mode work with this
+installation; Element is installed as Router's runtime dependency. Native
+applications using `@openelement/router/vite` and the `openelement` / `oe` CLI
+also need Vite as an optional peer; the Starter supplies it. The compiler
+capability is carried by `@openelement/element/vite` and
+`@openelement/element/package`; there is no separate Compiler or Protocol
+package to install.
 
 ```bash
-npm install @openelement/element
-npm install --save-dev @openelement/compiler "vite@>=8.1.7 <9"
+npm install --save-dev "vite@>=8.1.7 <9"
 ```
 
 ### Upgrading from Alpha 20
 
-Update the Native compiler, Element, Router and any precompiled UI packages
-together. Keep the lockfile and deployable output of the last working build.
-Check `npm ls @openelement/compiler @openelement/element vite` in the build
-environment, then rebuild the application. An HTTP-only Lit app can omit
-Compiler and Element when it imports neither package.
+Update Element, Router and Vite together. Keep the lockfile and deployable
+output of the last working build. Check `npm ls @openelement/element @openelement/router vite` in the build environment, then rebuild the
+application. Route Mode and explicit HTTP entries do not load Vite, Hono or
+Node-only host tooling; no separate Compiler or Protocol package is installed.
 
 Upload new immutable assets before switching the HTML and server together.
 Keep the previous assets available to open tabs through the rollback window.

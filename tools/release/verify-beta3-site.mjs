@@ -8,6 +8,10 @@ import assert from 'node:assert/strict';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 if (!process.argv[2]) throw Error('Pass the directory containing the three Beta 3 tarballs');
 const candidate = resolve(process.argv[2]);
+const productVersion = JSON.parse(
+  await readFile(join(repo, 'packages/router/package.json'), 'utf8'),
+).version;
+const orosVersion = JSON.parse(await readFile(join(repo, 'oros/package.json'), 'utf8')).version;
 const root = await mkdtemp(join(tmpdir(), 'oe-beta3-site-'));
 const site = join(root, 'www');
 await mkdir(site);
@@ -17,7 +21,7 @@ execFileSync('pnpm', ['pack', '--pack-destination', root], {
   stdio: 'inherit',
   env: { ...process.env, npm_config_ignore_scripts: 'true' },
 });
-const orosTarball = join(root, 'openelement-oros-0.2.1.tgz');
+const orosTarball = join(root, `openelement-oros-${orosVersion}.tgz`);
 await writeFile(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 execFileSync(
   'npm',
@@ -27,7 +31,7 @@ execFileSync(
     '--no-audit',
     '--no-fund',
     ...['element', 'router', 'create'].map((name) =>
-      join(candidate, `openelement-${name}-1.0.0-beta.3.tgz`),
+      join(candidate, `openelement-${name}-${productVersion}.tgz`),
     ),
     orosTarball,
     'vite@8.1.7',

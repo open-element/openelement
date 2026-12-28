@@ -1,6 +1,11 @@
 // openElement theme preference bootstrap.
 // Runs synchronously in <head> so a saved dark preference paints dark before
-// first paint (no white flash). It is the only eager script; search is deferred.
+// first paint (no white flash). It is the only eager script; search and the
+// small reading enhancements are deferred.
+//
+// Three modes, matching the old site's header controls: light, dark and
+// system. `open-theme` stores "light" or "dark"; "system" (or no value)
+// follows `prefers-color-scheme` and keeps the system button pressed.
 {
   const root = document.documentElement;
   const storageKey = 'open-theme';
@@ -11,45 +16,81 @@
   } catch {
     // Storage can be disabled; the preference stays in memory for this page.
   }
-  const dark = () => preference === 'dark' || (preference !== 'light' && system.matches);
+  const mode = () => (preference === 'light' || preference === 'dark' ? preference : 'system');
+  const isDark = () => {
+    const current = mode();
+    return current === 'dark' || (current === 'system' && system.matches);
+  };
   const apply = () => {
-    const isDark = dark();
-    root.classList.toggle('dark', isDark);
-    root.dataset.theme = isDark ? 'dark' : 'light';
-    if (preference !== 'light' && preference !== 'dark') root.dataset.themeMode = 'system';
-    else root.dataset.themeMode = preference;
+    const dark = isDark();
+    const current = mode();
+    root.classList.toggle('dark', dark);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.themeMode = current;
     root.dataset.js = '1';
   };
   apply();
   system.addEventListener('change', apply);
-  document.addEventListener('DOMContentLoaded', () => {
-    apply();
-    const toggle = document.querySelector('[data-theme-toggle]');
-    if (!toggle) return;
-    const label = () => {
-      const zh = root.lang.startsWith('zh');
-      const isDark = root.classList.contains('dark');
-      return zh
-        ? isDark
+
+  const labels = () => {
+    const zh = root.lang.startsWith('zh');
+    const dark = root.classList.contains('dark');
+    return {
+      toggle: zh
+        ? dark
           ? '切换到浅色模式'
           : '切换到深色模式'
-        : isDark
+        : dark
           ? 'Switch to light mode'
-          : 'Switch to dark mode';
+          : 'Switch to dark mode',
+      system: zh ? '跟随系统主题' : 'Follow system theme',
     };
-    toggle.hidden = false;
-    toggle.setAttribute('aria-label', label());
-    toggle.title = label();
-    toggle.addEventListener('click', () => {
-      preference = root.classList.contains('dark') ? 'light' : 'dark';
-      apply();
-      toggle.setAttribute('aria-label', label());
-      toggle.title = label();
+  };
+  const sync = () => {
+    const text = labels();
+    const toggle = document.querySelector('[data-theme-toggle]');
+    const systemButton = document.querySelector('[data-theme-system]');
+    if (toggle) {
+      toggle.setAttribute('aria-label', text.toggle);
+      toggle.title = text.toggle;
+    }
+    if (systemButton) {
+      systemButton.setAttribute('aria-label', text.system);
+      systemButton.title = text.system;
+      systemButton.setAttribute('aria-pressed', mode() === 'system' ? 'true' : 'false');
+    }
+  };
+  const persist = (next) => {
+    preference = next;
+    if (next === 'system') {
       try {
-        localStorage.setItem(storageKey, preference);
+        localStorage.removeItem(storageKey);
       } catch {
         // Keep the in-memory selection.
       }
-    });
-  });
+    } else {
+      try {
+        localStorage.setItem(storageKey, next);
+      } catch {
+        // Keep the in-memory selection.
+      }
+    }
+    apply();
+    sync();
+  };
+  const wire = () => {
+    sync();
+    const toggle = document.querySelector('[data-theme-toggle]');
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        persist(root.classList.contains('dark') ? 'light' : 'dark');
+      });
+    }
+    const systemButton = document.querySelector('[data-theme-system]');
+    if (systemButton) {
+      systemButton.addEventListener('click', () => persist('system'));
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
 }

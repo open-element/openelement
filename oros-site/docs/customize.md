@@ -34,11 +34,10 @@ Add `layout: home` between the two `---` lines at the top of `docs/index.md`. Th
 
 Oros ships no default CSS. Create `theme.css` next to `oros.config.mjs` and declare it in the config. Oros compiles that entry with Vite and Tailwind CSS into `dist/oros-theme.css` and links it on every page. Without `theme`, the HTML is unstyled; use `stylesheet` for a ready-made CSS URL instead.
 
-A theme entry is ordinary CSS. Import Tailwind and a pure-CSS component library such as Basecoat, then set semantic tokens or style the shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`). Install any imported package in your project first.
+A theme entry is ordinary CSS. Import Tailwind, set semantic tokens or style the shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`). A pure-CSS component library can be imported too; install any imported package in your project first.
 
 ```css
 @import "tailwindcss";
-@import "basecoat-css/sera";
 
 :root {
   --primary: #3844cc;
@@ -63,4 +62,4 @@ export default {
 
 Restart the dev server after editing the config. Edit and save `theme.css` to see the compiled styles change. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
 
-See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header, local fonts and a Tailwind + Basecoat theme. Ready to [deploy](./deploy.md)?
+See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header, local fonts and a Tailwind theme (with `headScripts` for first-paint preferences and `search: 'lazy'` for on-demand search). Ready to [deploy](./deploy.md)?

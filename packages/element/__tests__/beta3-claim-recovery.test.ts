@@ -43,11 +43,12 @@ interface RecModuleShape {
     root: HTMLElement,
     cause: unknown,
     request: {
-      recipe: RecipeLike;
       owner: ScopeLike;
       instance: ScopeLike | null;
       ledger: unknown;
       expectedTag: string;
+      claim(owner: ScopeLike, root: HTMLElement): unknown;
+      mount(owner: ScopeLike, root: HTMLElement): unknown;
     },
   ): unknown;
 }
@@ -583,26 +584,22 @@ describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
           });
           const cause = mod.leafClaimMismatch("expected element 'button' at /0/1");
           const owner = new mod.LifetimeScope();
-          const recipe = mod.createRecipe({
-            definitionOwner: owner,
-            claim() {
-              throw cause;
-            },
-            mount() {
-              const stray = document.createElement('input');
-              stray.name = 'stray';
-              root.append(stray);
-              throw mod.leafClaimMismatch('forced mount failure');
-            },
-          });
           let thrownCode: string | null = null;
           try {
             mod.recoverGeneratedClaim(root, cause, {
-              recipe,
               owner,
               instance: null,
               ledger: undefined,
               expectedTag: 'button',
+              claim() {
+                throw cause;
+              },
+              mount(_owner, target) {
+                const stray = document.createElement('input');
+                stray.name = 'stray';
+                target.append(stray);
+                throw mod.leafClaimMismatch('forced mount failure');
+              },
             });
           } catch (error) {
             thrownCode = (error as { code?: string }).code ?? null;
@@ -670,6 +667,131 @@ describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
           return { errors };
         }, PANEL_TAG);
         expect(result.errors).toEqual(['OEIR_LEAF_CLAIM_MISMATCH']);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('inline marked DSD style delivery survives local subtree repair', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({
+              code: event.code,
+              phase: event.phase,
+              recoverable: event.recoverable,
+              message: event.message,
+            });
+          });
+          const inlineStyle = '<style data-oe-static-styles>section{color:rgb(1,2,3)}</style>';
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(
+            mod
+              .panelSsrHost(undefined)
+              .replace(/(<template shadowrootmode="open">)/, `$1${inlineStyle}`),
+          );
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          const shadow = host.shadowRoot!;
+          const input = shadow.querySelector('input')!;
+          input.value = 'draft-kept';
+          input.focus();
+          input.setSelectionRange(1, 4);
+          const styleBefore = shadow.querySelectorAll('style[data-oe-static-styles]').length;
+          // An extra foreign node forces the local subtree-repair path.
+          shadow.querySelector('button')!.after(document.createElement('span'));
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          const button = shadow.querySelector('button')!;
+          button.click();
+          await tick();
+          unhook();
+          return {
+            styleBefore,
+            styleAfter: shadow.querySelectorAll('style[data-oe-static-styles]').length,
+            outputText: shadow.querySelector('output')?.textContent,
+            buttonText: button.textContent,
+            inputValue: shadow.querySelector('input')?.value,
+            events,
+          };
+        }, PANEL_TAG);
+        expect(result).toMatchObject({
+          styleBefore: 1,
+          styleAfter: 1,
+          outputText: '1',
+          buttonText: 'Save1',
+          inputValue: 'draft-kept',
+        });
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0]).toMatchObject({ phase: 'claim', recoverable: true });
+        expect(String(result.events[0]!.message)).toContain('local subtree repair');
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('inline marked DSD style delivery survives host remount recovery without duplication', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const events: Array<Record<string, unknown>> = [];
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({
+              code: event.code,
+              phase: event.phase,
+              recoverable: event.recoverable,
+              message: event.message,
+            });
+          });
+          const inlineStyle = '<style data-oe-static-styles>section{color:rgb(1,2,3)}</style>';
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(
+            mod
+              .panelSsrHost(undefined)
+              .replace(/(<template shadowrootmode="open">)/, `$1${inlineStyle}`),
+          );
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          const shadow = host.shadowRoot!;
+          const oldInput = shadow.querySelector('input')!;
+          oldInput.value = 'draft-kept';
+          oldInput.focus();
+          oldInput.setSelectionRange(1, 4);
+          const styleBefore = shadow.querySelectorAll('style[data-oe-static-styles]').length;
+          // Removing the expected <output> makes local repair impossible and
+          // forces the host-remount path.
+          shadow.querySelector('output')!.replaceWith(document.createElement('div'));
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          const button = shadow.querySelector('button')!;
+          button.click();
+          await tick();
+          unhook();
+          return {
+            styleBefore,
+            styleAfter: shadow.querySelectorAll('style[data-oe-static-styles]').length,
+            outputText: shadow.querySelector('output')?.textContent,
+            buttonText: button.textContent,
+            inputValue: shadow.querySelector('input')?.value,
+            events,
+          };
+        }, PANEL_TAG);
+        expect(result).toMatchObject({
+          styleBefore: 1,
+          styleAfter: 1,
+          outputText: '1',
+          buttonText: 'Save1',
+          inputValue: 'draft-kept',
+        });
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0]).toMatchObject({ phase: 'claim', recoverable: true });
+        expect(String(result.events[0]!.message)).toContain('host remount');
       } finally {
         await page.close();
       }

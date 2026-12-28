@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <title>404 — Page not found</title>
+    <meta
+      name="description"
+      content="The requested openElement page does not exist. Head back to the documentation or the homepage."
+    />
+    <meta property="og:title" content="404 — Page not found — openElement" />
+    <meta property="og:description" content="The requested openElement page does not exist. Head back to the documentation or the homepage." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="openElement" />
+    <meta property="og:image" content="https://openelement.org/brand/og-default.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="404 — Page not found — openElement" />
+    <meta name="twitter:image" content="https://openelement.org/brand/og-default.png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/site.css" />
+    <script src="/preference.js"></script>
+    <script defer src="/search.js"></script>
+    <style>
+      :root {
+        --nf-ground: #f7f7f7;
+        --nf-ink: #151515;
+        --nf-soft: #595959;
+        --nf-rule: rgb(0 0 0 / 0.12);
+        --nf-panel: #ffffff;
+        color-scheme: light dark;
+      }
+      html.dark,
+      :root[data-theme="dark"] {
+        --nf-ground: #0e0e0e;
+        --nf-ink: #f2f2f2;
+        --nf-soft: #a5a5a5;
+        --nf-rule: rgb(255 255 255 / 0.14);
+        --nf-panel: #191919;
+      }
+      html {
+        background: var(--nf-ground);
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--nf-ground);
+        color: var(--nf-ink);
+        font-family: Inter, "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      .nf-shell {
+        display: flex;
+        min-height: 100dvh;
+        flex-direction: column;
+      }
+      .nf-header {
+        border-bottom: 1px solid var(--nf-rule);
+      }
+      .nf-header-inner,
+      .nf-main,
+      .nf-footer-inner {
+        width: min(100% - 2rem, 88rem);
+        margin-inline: auto;
+      }
+      .nf-header-inner {
+        display: flex;
+        min-height: 4rem;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-block: 0.5rem;
+      }
+      .nf-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.9375rem;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        text-decoration: none;
+      }
+      .nf-brand svg {
+        width: 26px;
+        height: 26px;
+      }
+      .nf-nav {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+        letter-spacing: 0.02em;
+      }
+      .nf-nav a {
+        display: inline-flex;
+        min-height: 2.75rem;
+        align-items: center;
+        padding-inline: 0.65rem;
+        color: var(--nf-soft);
+        text-decoration: none;
+      }
+      .nf-nav a:hover {
+        color: var(--nf-ink);
+        text-decoration: underline;
+        text-underline-offset: 0.25em;
+      }
+      .nf-icon {
+        display: inline-flex;
+        width: 2.5rem;
+        height: 2.5rem;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--nf-rule);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--nf-ink);
+        cursor: pointer;
+      }
+      .nf-icon:hover {
+        border-color: var(--nf-ink);
+      }
+      .nf-icon .nf-sun,
+      html.dark .nf-icon .nf-moon,
+      :root[data-theme="dark"] .nf-icon .nf-moon {
+        display: none;
+      }
+      html.dark .nf-icon .nf-sun,
+      :root[data-theme="dark"] .nf-icon .nf-sun {
+        display: block;
+      }
+      :root:not([data-js]) .nf-icon {
+        display: none;
+      }
+      .nf-main {
+        display: grid;
+        flex: 1;
+        place-items: center;
+        padding-block: clamp(2.5rem, 8vh, 5rem);
+      }
+      .nf-card {
+        width: min(100%, 56rem);
+        text-align: center;
+      }
+      .nf-code {
+        display: flex;
+        justify-content: center;
+        align-items: baseline;
+        margin: 0;
+        font-family: Inter, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+        font-size: clamp(7rem, 24vw, 17rem);
+        font-weight: 800;
+        line-height: 0.82;
+        letter-spacing: -0.07em;
+        user-select: none;
+      }
+      .nf-code .stroke {
+        color: transparent;
+        -webkit-text-stroke: 1.5px var(--nf-ink);
+        text-stroke: 1.5px var(--nf-ink);
+      }
+      .nf-code .solid {
+        color: var(--nf-ink);
+      }
+      h1 {
+        margin: clamp(1.5rem, 4vh, 2.5rem) 0 0;
+        font-family: Inter, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+        font-size: clamp(1.5rem, 3vw, 2.25rem);
+        font-style: normal;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        color: var(--nf-soft);
+      }
+      .nf-lede {
+        max-width: 38rem;
+        margin: 1rem auto 0;
+        color: var(--nf-soft);
+        font-family: Inter, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+        font-size: 1rem;
+        line-height: 1.65;
+      }
+      .nf-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem;
+        margin-top: 2rem;
+      }
+      .nf-button {
+        display: inline-flex;
+        min-height: 2.75rem;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--nf-ink);
+        border-radius: 8px;
+        padding-inline: 1.1rem;
+        font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-decoration: none;
+        transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+      }
+      .nf-button:hover {
+        transform: translateY(-1px);
+      }
+      .nf-button-primary {
+        background: var(--nf-ink);
+        color: var(--nf-ground);
+      }
+      .nf-button-primary:hover {
+        background: color-mix(in srgb, var(--nf-ink) 84%, transparent);
+      }
+      .nf-button-ghost {
+        background: transparent;
+      }
+      .nf-button-ghost:hover {
+        background: var(--nf-panel);
+      }
+      .nf-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.5rem 1.25rem;
+        margin-top: 2rem;
+        font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+        color: var(--nf-soft);
+      }
+      .nf-links a {
+        display: inline-flex;
+        min-height: 2.5rem;
+        align-items: center;
+        color: var(--nf-ink);
+        text-decoration: underline;
+        text-underline-offset: 0.25em;
+      }
+      .nf-links a:hover {
+        color: var(--nf-soft);
+      }
+      .nf-footer {
+        border-top: 1px solid var(--nf-rule);
+        color: var(--nf-soft);
+        font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+      }
+      .nf-footer-inner {
+        display: flex;
+        min-height: 3.5rem;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-block: 0.75rem;
+      }
+      :focus-visible {
+        outline: 2px solid var(--nf-ink);
+        outline-offset: 2px;
+      }
+      @media (max-width: 40rem) {
+        .nf-nav a:not(.nf-nav-home) {
+          display: none;
+        }
+        .nf-footer-inner {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 0.25rem;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .nf-button {
+          transition: none;
+        }
+        .nf-button:hover {
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="nf-shell">
+      <header class="nf-header">
+        <div class="nf-header-inner">
+          <a class="nf-brand" href="/" aria-label="openElement home">
+            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path
+                fill="currentColor"
+                fill-rule="evenodd"
+                d="M16 2A14 14 0 1 0 30 16Z M14 11A7 7 0 0 1 14 25A7 7 0 0 1 14 11Z"
+              />
+            </svg>
+            <span>openElement</span>
+          </a>
+          <nav class="nf-nav" aria-label="Primary">
+            <a class="nf-nav-home" href="/">Home</a>
+            <a href="/start/getting-started/">Start</a>
+            <a href="/core/components/">Core</a>
+            <a href="/guides/styling/">Guides</a>
+            <a href="/reference/element/">Reference</a>
+            <a href="/zh/" hreflang="zh-CN" lang="zh">中文</a>
+          </nav>
+          <doc-search><a data-search-fallback href="/reference/element/">Search docs</a></doc-search>
+          <button
+            class="nf-icon"
+            type="button"
+            data-theme-toggle
+            aria-label="Toggle light and dark theme"
+            title="Toggle light and dark theme"
+          >
+            <svg class="nf-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9.1A6 6 0 0 1 6.9 2a6 6 0 1 0 7.1 7.1Z"/></svg>
+            <svg class="nf-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1m8 8 1 1M3 13l1-1m8-8 1-1"/></svg>
+          </button>
+        </div>
+      </header>
+      <main class="nf-main" id="main-content" tabindex="-1">
+        <div class="nf-card">
+          <p class="nf-code" aria-hidden="true">
+            <span class="stroke">4</span><span class="solid">0</span><span class="stroke">4</span>
+          </p>
+          <h1>Page not found</h1>
+          <p class="nf-lede">
+            This link may be out of date, or the page may have moved.
+            <span lang="zh">页面不存在或已移动。</span>
+          </p>
+          <div class="nf-actions">
+            <a class="nf-button nf-button-primary" href="/">Back home</a>
+            <a class="nf-button nf-button-ghost" href="/start/getting-started/">Read the docs</a>
+          </div>
+          <nav class="nf-links" aria-label="Useful links">
+            <span>Useful links</span>
+            <a href="/start/getting-started/">Get started</a>
+            <a href="/reference/element/">API reference</a>
+            <a href="/llms.txt">llms.txt</a>
+          </nav>
+        </div>
+      </main>
+      <footer class="nf-footer">
+        <div class="nf-footer-inner">
+          <span>openElement · 1.0.0-beta.3</span>
+          <span>Built on browser standards</span>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

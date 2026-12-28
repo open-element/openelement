@@ -85,6 +85,16 @@ function __resolvePageTag(routeModule, fallback) {
 function __routeMeta() { return {}; }
 function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
+function __redirectLocationFromResponse(response) {
+  if (!response || typeof response.status !== "number") return undefined;
+  if (![301, 302, 303, 307, 308].includes(response.status)) return undefined;
+  const location = response.headers && response.headers.get && response.headers.get("location");
+  if (!location) return undefined;
+  if (location.startsWith("//")) return undefined;
+  if (location.includes(String.fromCharCode(92))) return undefined;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(location) && !/^https?:/i.test(location)) return undefined;
+  return location;
+}
 function __statusHtml(title, message) { return "<main><h1>" + title + "</h1><p>" + message + "</p></main>"; }
 function wrapInDocument(content, opts) {
   const styleLinks = (opts.styleLinks || [])
@@ -223,4 +233,32 @@ test('renderRoute: redirect and not-found still short-circuit with status pages'
   const notFoundResult = await notFound('/boom');
   expect(notFoundResult.status).toEqual(404);
   expect(notFoundResult.errors).toEqual([]);
+});
+
+test('renderRoute: loader Response redirects are validated; unsafe targets fail closed', async () => {
+  const safe = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody: 'async () => new Response(null, { status: 302, headers: { Location: "/login" } })',
+  });
+  const safeResult = await safe('/boom');
+  expect(safeResult.status).toEqual(302);
+  expect(safeResult.redirect).toEqual({ location: '/login', status: 302 });
+
+  const unsafeReturn = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody:
+      'async () => new Response(null, { status: 302, headers: { Location: "//evil.example/steal" } })',
+  });
+  const unsafeReturnResult = await unsafeReturn('/boom');
+  expect(unsafeReturnResult.status).toEqual(500);
+  expect(unsafeReturnResult.redirect).toEqual(undefined);
+
+  const unsafeThrow = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody:
+      'async () => { throw new Response(null, { status: 302, headers: { Location: "//evil.example/steal" } }); }',
+  });
+  const unsafeThrowResult = await unsafeThrow('/boom');
+  expect(unsafeThrowResult.status).toEqual(500);
+  expect(unsafeThrowResult.redirect).toEqual(undefined);
 });

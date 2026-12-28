@@ -43,6 +43,16 @@ export interface BuildLedger {
    * Per-page measurements. `domNodes` counts every visited parse5 node in the
    * parsed HTML document: document root, element nodes, text/comment nodes and
    * template content fragments (not just element tags).
+   *
+   * - `javascriptBytes` / `javascriptGzipBytes`: the initial HTML-declared
+   *   module graph — external module scripts, inline module script code and
+   *   `<link rel="modulepreload" href>` roots, each followed through its static
+   *   import closure (every URL counted once).
+   * - `reachableJavascriptBytes`: the initial graph plus every dynamic-import
+   *   target reachable from it (the lazy closure; no gzip counterpart).
+   * - `unresolvedScripts`: graph edges the ledger could not measure — missing
+   *   files, external or bare specifiers, unparseable modules, and non-literal
+   *   dynamic imports (`<url> (dynamic import)`).
    */
   readonly pages: readonly {
     readonly path: string;

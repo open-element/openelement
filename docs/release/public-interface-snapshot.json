@@ -569,7 +569,7 @@
           ]
         },
         "./internal/server-runtime": {
-          "publicShapeSha256": "b02394f7ef420547375506d7b3c1432f7630ec1f8e23baf28f47333e6115ef77",
+          "publicShapeSha256": "3d7e0ab713e14895e027c00a845747f51ac33e30376546ad8adbd971dbb0eb4a",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "ActionExecution=type:{actionResult?:union(undefined|{data:unknown;kind:\"failure\";status:number}|{data:unknown;kind:\"success\"}|{kind:\"redirect\";location:string;status:number});response?:union(Response|undefined)}",
@@ -632,6 +632,7 @@
             "mergeChannelHeaders=value:{call:(response:Response,channel:Headers,policy:union(\"channel-wins\"|\"protocol-response-wins\"))=>Response}",
             "normalizeRouteMiddleware=value:{call:(value:unknown)=>array({call:(request:Request,next:{call:()=>Promise<Response>})=>union(Promise<Response>|Response)})}",
             "pageDefinition=value:{call:(routeModule:unknown)=>{index:string=>unknown}}",
+            "redirectLocationFromResponse=value:{call:(response:unknown)=>union(string|undefined)}",
             "renderFunctionPage=value:{call:(page:unknown,props:{index:string=>unknown})=>string}",
             "renderFunctionPageAwaited=value:{call:(page:unknown,props:{index:string=>unknown})=>Promise<string>}",
             "routeMeta=value:{call:(routeModule:unknown)=>Record<string, unknown>}",

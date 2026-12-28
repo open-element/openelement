@@ -33,7 +33,7 @@ lists the behavior to verify for each supported case.
   compiler lowers `onConnect`, `onDispose`, `onPropertyChange`, `onError`,
   `ref` and the context intrinsics in their admitted positions. Check the
   author APIs and their subpath declarations for callback signatures and
-  placement. [Lifecycle intrinsics](../../packages/element/src/lifecycle.ts) ·
+  placement. [Lifecycle intrinsics](../../packages/element/src/internal/core/compile-lifecycle.ts) ·
   [Capability decisions](../adr/ADR-0190-generated-component-capabilities.md)
 
 ## Admission and failures

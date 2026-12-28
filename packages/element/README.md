@@ -6,7 +6,7 @@
 
 [Documentation](https://openelement.org/guide/core-concepts/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
 
-Pair `@openelement/element` with `@openelement/compiler` to compile TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals.
+Use `@openelement/element` to compile TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals. The compiler and protocol capability ships inside the element package through its `./vite` and `./package` entries; there is no separate compiler package to install and no public protocol subpath.
 
 Key primitives included:
 
@@ -19,9 +19,12 @@ Key primitives included:
 
 ```bash
 npm install @openelement/element
-# add the compiler when authoring TSX components:
-npm install -D @openelement/compiler
 ```
+
+`@openelement/compiler` and `@openelement/protocol` are workspace-private source
+packages inlined into Element; neither is published or installable, and no
+separate compiler or protocol package is needed. The compiler capability is
+carried by `@openelement/element/vite` and `@openelement/element/package`.
 
 ## Usage
 
@@ -80,10 +83,10 @@ import; internal entries are not public author API.
 | `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); packed Router-internal import target, not author API. |
 
 The former `./authoring` and `./logger` aliases were removed from the public
-surface. Authoring guards live in the import-free `@openelement/protocol/*`
-contracts (with the error class and shared helpers also on the package root),
-and the structured logger (`createLogger`, `createWarnScope`, `warnOnce`) is
-imported from `@openelement/element`.
+surface. Authoring guards ship inside the element package and are reached
+through `@openelement/element` (the error class and shared helpers live on the
+package root), and the structured logger (`createLogger`, `createWarnScope`,
+`warnOnce`) is imported from `@openelement/element`.
 
 In a compiled component, import `provideContext`, `useContext`, and the other
 lifecycle intrinsics from `@openelement/element`: call
@@ -94,11 +97,13 @@ across reconnects and its `current` value is cleared on detach.
 Generated elements carry their mount and claim functions. Reconnect uses
 the element's retained instance and DOM ownership record.
 
-The compiler (`@openelement/compiler`, including the standalone `element()`
-Vite plugin at `@openelement/compiler/vite`) is a separate package since the
-#1557 split: it imports the TypeScript compiler API and must never be reached
-from browser/runtime entry points. The shared lowering types, generated host markers, error codes, and admission
-descriptors live in `@openelement/protocol`.
+The compiler — including the standalone `element()` Vite plugin exported from
+`@openelement/element/vite` — carries the TypeScript compiler API for build
+time only and must never be reached from browser/runtime entry points. The
+shared lowering types, generated host markers, error codes and admission
+descriptors live in the inlined private protocol modules behind
+`@openelement/element/internal/_protocol/*`; those entries are internal ABI for
+generated output and Router's build, not author API.
 
 ## Boundary
 
@@ -115,23 +120,44 @@ MIT
 ## Offline task — Register a prebuilt element in a browser
 
 - Environment: `Browser`
-- Dependency: `@openelement/ui/open-code-block`
-- Symbols: `CustomElementRegistry`, `customElements.define`, `attachShadow`
+- Dependency: `@openelement/element`
+- Symbols: `CustomElementRegistry`, `customElements.define`, `attachShadow`, `signal`
 
-Import the constructor from the component library. For example, with the
-matching UI package installed, use the following module.
+Build a minimal prebuilt element with `signal` from the package root, then
+register it in a scoped `CustomElementRegistry` so it shares a tag with another
+library without changing the global registry.
 
 ```js
-import { OpenCodeBlockElement } from '@openelement/ui/open-code-block';
-customElements.define('open-code-block', OpenCodeBlockElement);
+import { signal } from '@openelement/element';
+
+class OpenCodeBlockElement extends HTMLElement {
+  count = signal(0);
+  connectedCallback() {
+    const output = document.createElement('output');
+    const button = document.createElement('button');
+    button.textContent = 'Increment';
+    button.addEventListener('click', () => {
+      this.count.value += 1;
+      output.textContent = String(this.count.value);
+    });
+    this.append(button, output);
+    output.textContent = String(this.count.value);
+  }
+}
+
+const registry = new CustomElementRegistry();
+registry.define('open-code-block', OpenCodeBlockElement);
+const host = document.createElement('div');
+const root = host.attachShadow({ mode: 'open', customElementRegistry: registry });
+root.innerHTML = '<open-code-block></open-code-block>';
+document.body.append(host);
 ```
 
-When two libraries share a tag, give each shadow tree its own
-`new CustomElementRegistry()`. Call `registry.define(tag, Constructor)`
-and pass `{ mode: 'open', customElementRegistry: registry }` to
-`attachShadow`. Check that each element's constructor matches its library
-and that the global definition is unchanged. A second definition in one
-registry throws. If scoped registries are unavailable, keep readable
-fallback HTML and avoid registering the competing definitions globally.
+`customElements.define` owns global registration; `registry.define` is scoped to
+the shadow tree created with that registry. Check that each element's
+constructor matches its library and that the global definition is unchanged. A
+second definition in one registry throws. If scoped registries are unavailable,
+keep readable fallback HTML and avoid registering the competing definitions
+globally.
 
 The installed `./agent-docs.json` index links to this task for the exact package version.

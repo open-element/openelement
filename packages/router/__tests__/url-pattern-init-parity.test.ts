@@ -541,6 +541,63 @@ for (const [implementationName, getConstructor] of DIRECT_IMPLEMENTATIONS) {
       );
     });
 
+    test('pattern shape beyond / and * keeps // capture groups and verdicts', () => {
+      const Ctor = getConstructor();
+      const named = new Ctor({ pathname: ':rest(.*)' });
+      expectExec(named, 'https://host//a', {
+        pathnameInput: '//a',
+        groups: { rest: '//a' },
+        inputs: ['https://host//a'],
+      });
+      expectExec(named, 'https://host//', {
+        pathnameInput: '//',
+        groups: { rest: '//' },
+        inputs: ['https://host//'],
+      });
+      expect(named.test('https://host//')).toBe(true);
+      expectExec(
+        named,
+        { pathname: '//a/b' },
+        {
+          pathnameInput: '//a/b',
+          groups: { rest: '//a/b' },
+          inputs: [{ pathname: '//a/b' }],
+        },
+      );
+
+      // Alternation at the start must not let the polyfill collapse the input
+      // or mis-match a longer pathname.
+      const alternation = new Ctor({ pathname: '(//a|/b)' });
+      expect(alternation.test('https://host//a')).toBe(true);
+      expect(alternation.test('https://host//a/b')).toBe(false);
+      expectExec(
+        alternation,
+        { pathname: '//a' },
+        {
+          pathnameInput: '//a',
+          groups: { 0: '//a' },
+          inputs: [{ pathname: '//a' }],
+        },
+      );
+
+      // A leading optional group captures the whole // pathname, not `/`.
+      const optional = new Ctor({ pathname: '{*}?' });
+      expectExec(optional, 'https://host//a', {
+        pathnameInput: '//a',
+        groups: { 0: '//a' },
+        inputs: ['https://host//a'],
+      });
+
+      // Non-special URL schemes keep their own pathname canonicalization.
+      const dataUrl = new Ctor({ pathname: ':rest(.*)', protocol: 'data' });
+      expect(dataUrl.test('data://x//y')).toBe(true);
+      expectExec(dataUrl, 'data://x//y', {
+        pathnameInput: '//y',
+        groups: { rest: '//y' },
+        inputs: ['data://x//y'],
+      });
+    });
+
     test('exec keeps baseURL inputs and aligns URL-object inputs with native', () => {
       const Ctor = getConstructor();
 
@@ -613,6 +670,35 @@ for (const [implementationName, getConstructor] of DIRECT_IMPLEMENTATIONS) {
         search: 'q=1',
         hash: 'frag',
       });
+
+      // Object inputs outside the // sentinel path still normalize to the
+      // native URLPatternInit snapshot shape and order.
+      const single = new Ctor({ pathname: '/a' });
+      expectExec(single, new URL('https://host/a'), {
+        pathnameInput: '/a',
+        groups: {},
+        inputs: [
+          {
+            protocol: 'https:',
+            username: '',
+            password: '',
+            hostname: 'host',
+            port: '',
+            pathname: '/a',
+            search: '',
+            hash: '',
+          },
+        ],
+      });
+      expectExec(
+        single,
+        { pathname: '/a', hostname: 'host' },
+        {
+          pathnameInput: '/a',
+          groups: {},
+          inputs: [{ hostname: 'host', pathname: '/a' }],
+        },
+      );
     });
   });
 }

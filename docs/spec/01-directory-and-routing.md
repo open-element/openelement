@@ -41,6 +41,7 @@ Tailwind 插件。无 `defineConfig`（D2 删除）。
 报 `OE-ROUTE-002`；缺少默认页面导出报 `OE-ROUTE-001`；缺少 API 方法报
 `OE-ROUTE-003`；布局/错误边界缺默认导出或无效类型分别报 `OE-ROUTE-004`/`005`。
 缺少 `staticPaths` 报 `OE-ROUTE-007`，`staticPaths()` 返回重复参数集报 `OE-ROUTE-008`。
+静态页显式导出 `middleware` 报 `OE-ROUTE-009`。
 布局自身抛错交给上一级边界（同目录 `_error.tsx` 不会被失败的 `_layout.tsx` 选中），
 根布局失败由内置最小 HTML 页处理；错误边界自身失败也回退内置 500 页。
 redirect/notFound/3xx Response 先于错误边界处理；fetch JSON action 通道保持
@@ -59,7 +60,7 @@ problem+json，不回退到 HTML 错误页。
 `(request, next) => Promise<Response>`，Hono 仅在内部封装（D6）。
 
 静态页护栏（D4）：`render = 'static'` 路由若显式挂了 `middleware`，
-编译期直接报错并提示切 `render = 'dynamic'`；静态页安全头/CSP 在构建期
+编译期直接报 `OE-ROUTE-009` 并提示切 `render = 'dynamic'`；静态页安全头/CSP 在构建期
 分离输出为平台 `_headers` 或静态服务统一响应头，禁止安全基线静默失效。
 
 ## 静态生成与表单（D5）

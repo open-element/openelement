@@ -40,7 +40,10 @@ export type SiteOptions = ArticleOptions & {
   input?: string[];
   output?: string;
   base?: string;
-  search?: boolean;
+  /** Emit Pagefind search. `true` loads the Pagefind component UI eagerly; `'lazy'` emits the
+   * index and search markup but leaves loading the UI stylesheet/module to the site until the
+   * reader shows search intent (click, keyboard shortcut or focus). Defaults to `true`. */
+  search?: boolean | 'lazy';
   /** Match translated sections by position when outlines have the same length and IDs differ. */
   alignedSections?: boolean;
   /** Partial UI translations by BCP 47 locale. Pagefind localizes its own dialog. */
@@ -75,6 +78,12 @@ export type SiteOptions = ArticleOptions & {
   /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
    * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */
   scripts?: readonly string[];
+  /** Trusted classic scripts from assets emitted synchronously in <head> after the stylesheets,
+   * e.g. ['/preference.js']. Use root-relative .js URLs including the site base. Intended for
+   * first-paint bootstrapping such as restoring a stored color preference before the body paints.
+   * The files must be present in `assets`; no inline script is emitted, so CSP script-src 'self'
+   * keeps working. */
+  headScripts?: readonly string[];
   /** Trusted build code returning the contents of the site header. */
   header?: (page: { lang: string; title: string; href: string }) => string;
 };

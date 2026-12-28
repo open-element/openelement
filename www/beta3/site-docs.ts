@@ -15,12 +15,19 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
 import { buildArticles, indexSite, type Article } from '@openelement/oros/generator';
-import { isZhLang, SECTIONS, sectionHref, type NavItem, type PagerLink } from './navigation.ts';
+import {
+  isZhLang,
+  publicUrlPath,
+  SECTIONS,
+  sectionHref,
+  type NavItem,
+  type PagerLink,
+} from './navigation.ts';
+import { pageHead } from './head.ts';
 import { renderDocShell } from './site-html.ts';
 import { classifySitePath, historicalText, mapSitePath, siteNavigation } from './site.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
-const ORIGIN = 'https://openelement.org';
 const HTML_PAGE = join(root, 'components/html-page.tsx');
 
 interface NavGroup {
@@ -86,13 +93,19 @@ function hrefRewriter(
     // Links inside archived Beta 2 guides that pointed at the retired site's
     // index routes; keep them useful instead of dead.
     const aliases: Record<string, string> = {
-      '/docs': '/start/getting-started',
-      '/errors': '/reference/errors',
-      '/changelog': '/guides/updates/a-clearer-open-element-site',
-      '/architecture': '/guides/migration/beta2/architecture/architecture',
+      '/docs': '/start/getting-started/',
+      '/errors': '/reference/errors/',
+      '/changelog': '/guides/updates/a-clearer-open-element-site/',
+      '/architecture': '/guides/migration/beta2/architecture/architecture/',
+      '/reference': '/reference/element/',
     };
     const alias = aliases[key];
     if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + url.hash;
+    // Any other site-root link is a page link: use the canonical trailing
+    // slash so it never takes a redirect on the static host.
+    if (href.startsWith('/') && !href.startsWith('//') && !/\.[a-z0-9]+(?:[?#]|$)/i.test(href)) {
+      return publicUrlPath(url.pathname) + url.search + url.hash;
+    }
     return href;
   };
 }
@@ -190,7 +203,7 @@ export function siteDocs(): OpenElementAdapter {
 
       const paths = new Map<string, string>();
       for (const article of articles) {
-        const path = mapSitePath(article.path, article.lang);
+        const path = publicUrlPath(mapSitePath(article.path, article.lang));
         paths.set(article.path.replace(/\.zh$/, '') + '|' + article.lang, path);
       }
 
@@ -198,7 +211,8 @@ export function siteDocs(): OpenElementAdapter {
       await mkdir(folder, { recursive: true });
       const routes = [];
       for (const article of articles) {
-        const path = mapSitePath(article.path, article.lang);
+        const routePath = mapSitePath(article.path, article.lang);
+        const path = publicUrlPath(routePath);
         const other = article.lang === 'zh' ? 'en' : 'zh';
         const alternate = paths.get(article.path.replace(/\.zh$/, '') + '|' + other);
         const name = createHash('sha256').update(article.path).digest('hex').slice(0, 20);
@@ -208,11 +222,20 @@ export function siteDocs(): OpenElementAdapter {
         const sectionKey = archived ? 'guides' : group.toLowerCase();
         const section = SECTIONS.find((item) => item.key === sectionKey) ?? SECTIONS[0];
         const pager = pagerFor(groups, path);
+        const lede =
+          typeof article.metadata.lede === 'string' && article.metadata.lede.trim()
+            ? article.metadata.lede.trim()
+            : undefined;
+        const metaLine = isZhLang(article.lang)
+          ? '适用于 1.0.0-beta.3 · 仓库基线'
+          : 'Applies to 1.0.0-beta.3 · repository baseline';
         const data = {
           lang: article.lang,
           path,
-          alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh'),
+          alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh/'),
           title: article.title,
+          ...(lede ? { lede } : {}),
+          metaLine,
           sectionLabel: archived
             ? isZhLang(article.lang)
               ? '指南'
@@ -220,28 +243,29 @@ export function siteDocs(): OpenElementAdapter {
             : section.label[article.lang === 'zh' ? 'zh' : 'en'],
           sectionHref: sectionHref(section.href, article.lang),
           html: rewriteArticleHtml(article, paths),
+          outline: article.outline,
           ...(noticeFor(article) ? { notice: noticeFor(article) } : {}),
           ...(pager.prev ? { prev: pager.prev } : {}),
           ...(pager.next ? { next: pager.next } : {}),
         };
-        const head = {
+        const head = pageHead({
           title: article.title,
           lang: article.lang,
-          ...(article.description ? { description: article.description } : {}),
-          canonical: ORIGIN + path,
-          alternates: alternate
-            ? [{ href: ORIGIN + alternate, hreflang: other === 'zh' ? 'zh-CN' : 'en' }]
-            : [],
-        };
+          description: article.description || article.title,
+          path,
+        });
         const body = renderDocShell({
           lang: article.lang,
           path,
           alternate: data.alternate,
           title: article.title,
+          ...(lede ? { lede } : {}),
+          metaLine,
           sectionLabel: data.sectionLabel,
           sectionHref: data.sectionHref,
           navGroups: groups,
           html: data.html,
+          outline: article.outline,
           ...(data.notice ? { notice: data.notice } : {}),
           ...(data.prev ? { prev: data.prev } : {}),
           ...(data.next ? { next: data.next } : {}),
@@ -258,7 +282,7 @@ export function siteDocs(): OpenElementAdapter {
         ].join('\n');
         const previous = await readFile(moduleId, 'utf8').catch(() => undefined);
         if (previous !== source) await writeFile(moduleId, source);
-        routes.push({ path, moduleId });
+        routes.push({ path: routePath, moduleId });
       }
       return routes;
     },

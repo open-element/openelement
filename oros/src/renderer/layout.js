@@ -59,6 +59,7 @@ function render(page, index, options, locale, datedPosts) {
     base,
     stylesheet,
     search,
+    headScripts = [],
     nav,
     feedHref,
     feedTitle,
@@ -112,13 +113,20 @@ function render(page, index, options, locale, datedPosts) {
       scripts.push({ type: 'module', src: island.script });
     }
   }
-  if (search) {
+  if (search && search !== 'lazy') {
     links.push({ rel: 'stylesheet', href: base + 'pagefind/pagefind-component-ui.css' });
     scripts.push({ type: 'module', src: base + 'pagefind/pagefind-component-ui.js' });
   }
-  const headExtras = feedHref
+  const feedHead = feedHref
     ? `<link rel="alternate" type="application/rss+xml" title="${escapeAttr(feedTitle ?? brand ?? 'RSS')}" href="${escapeAttr(feedHref)}">`
     : '';
+  // Site-declared classic scripts that must run before the body paints, e.g.
+  // restoring a stored color preference. External same-origin files only; no
+  // inline script is emitted, so a strict script-src CSP stays satisfied.
+  const headScriptTags = headScripts
+    .map((src) => `<script src="${escapeAttr(src)}"></script>`)
+    .join('\n  ');
+  const headExtras = [feedHead, headScriptTags].filter(Boolean).join('\n  ');
   if (origin) {
     links.push(
       { rel: 'canonical', href: canonicalUrl(options, href) },
@@ -267,6 +275,7 @@ function render(page, index, options, locale, datedPosts) {
     meta: { description: page.description, tags: metaTags },
     links,
     headExtras,
+    allowHeadExtrasScripts: headScripts.length > 0,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
 }
@@ -308,11 +317,14 @@ export async function writeSite(articles, options) {
     stylesheet,
     theme,
     scripts = [],
+    headScripts = [],
     islands: rawIslands = [],
     feed = false,
     drafts = false,
   } = options;
   checkBase(base);
+  if (search !== undefined && typeof search !== 'boolean' && search !== 'lazy')
+    throw Error("Oros: search must be true, false or 'lazy'");
   if (theme !== undefined && (typeof theme !== 'string' || !theme))
     throw Error('Oros: theme must be a path to a local CSS file');
   const islands = validateIslands(rawIslands, base);
@@ -342,6 +354,17 @@ export async function writeSite(articles, options) {
     )
   ) {
     throw Error('Oros: expected root-relative .js asset paths under base');
+  }
+  if (
+    !Array.isArray(headScripts) ||
+    headScripts.some(
+      (src) =>
+        typeof src !== 'string' ||
+        !src.startsWith(base) ||
+        !/^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.js$/.test(src),
+    )
+  ) {
+    throw Error('Oros: expected root-relative .js head script paths under base');
   }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
@@ -435,7 +458,7 @@ export async function writeSite(articles, options) {
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('../oros.js'));
   if (theme) files.set(THEME_ASSET, await buildTheme({ base, theme }));
-  const pendingScripts = new Set(scripts);
+  const pendingScripts = new Set([...scripts, ...headScripts]);
   async function addAsset(name, source) {
     if (
       files.has(name) ||

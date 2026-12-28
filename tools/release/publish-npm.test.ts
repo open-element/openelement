@@ -23,7 +23,9 @@ import {
 } from './publish-npm-candidate.ts';
 import { NpmViewError } from './npm-release-verifier.ts';
 import { deriveDependencies } from './npm-manifest-dependencies.ts';
+import { applyPackedDependencyPolicy, readPackageSourceManifest } from './publish-npm-pack.ts';
 import { expect, test } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
 function pkg(short: string, version = '1.0.0-alpha.20'): PackageInfo {
   return {
@@ -575,4 +577,56 @@ test('deriveDependencies materializes external packages imported via bare subpat
     '@scope/adapter': '>=2.3.0',
     hono: '>=5.0.0',
   });
+});
+
+test('packed Router keeps @openelement/element as a hard dependency (ADR-0205)', () => {
+  const router = pkg('router', '1.0.0-beta.3');
+  const element = pkg('element', '1.0.0-beta.3');
+  const dependencies = deriveDependencies(router, [element, router], {
+    readPkgJson: () => ({ imports: {} }),
+    readRootJson: () => ({
+      imports: {
+        srvx: 'npm:srvx@1.0.11',
+        vite: 'npm:vite@8.1.7',
+      },
+    }),
+    readSrcFiles: () => [
+      "import { signal } from '@openelement/element';",
+      "import { NodeRequest } from 'srvx/node';",
+      "import { defineConfig } from 'vite';",
+    ],
+  });
+  // Source imports derive the workspace runtime dependency; private packages
+  // (compiler/protocol) are inlined into Element and never become Router deps.
+  expect(dependencies['@openelement/element']).toEqual('>=1.0.0-beta.3');
+  expect(dependencies.vite).toEqual('>=8.1.7');
+  expect(dependencies['@openelement/compiler']).toBeUndefined();
+  expect(dependencies['@openelement/protocol']).toBeUndefined();
+
+  const sourceManifest = readPackageSourceManifest(
+    fileURLToPath(new URL('../../packages/router', import.meta.url)),
+  );
+  const packed: Record<string, unknown> = { name: '@openelement/router' };
+  applyPackedDependencyPolicy(packed, dependencies, sourceManifest);
+  const manifest = packed as {
+    dependencies: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+
+  // Router's runtime import of Element (./vite builds, root authoring helpers,
+  // theme/Error classes) means Element must be installed by npm automatically.
+  expect(manifest.dependencies['@openelement/element']).toEqual('>=1.0.0-beta.3');
+  expect(manifest.peerDependencies?.['@openelement/element']).toBeUndefined();
+  expect(manifest.peerDependenciesMeta?.['@openelement/element']).toBeUndefined();
+  expect(manifest.dependencies['@openelement/compiler']).toBeUndefined();
+  expect(manifest.dependencies['@openelement/protocol']).toBeUndefined();
+
+  // Source-declared optional peers are still pruned from hard dependencies
+  // and remain optional peer metadata.
+  expect(manifest.peerDependencies?.vite).toEqual('>=8.1.7');
+  expect(manifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
+  expect(manifest.dependencies.vite).toBeUndefined();
+  expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
+  expect(manifest.dependencies.lit).toBeUndefined();
 });

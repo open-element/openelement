@@ -1,5 +1,9 @@
 @import "tailwindcss";
-@import "basecoat-css/sera";
+/* Oros 0.3.0 theme entry: Vite + Tailwind v4 compile this file to
+   `oros-theme.css`. The Starlight-inspired Oros shell is site-owned CSS in
+   `docs-prose.css`, colors live in `oe-tokens.css`, and syntax colors come
+   from the public Oros highlight stylesheet. No Basecoat, Lit or default Oros
+   theme runtime is imported. */
 @import "./docs-prose.css";
 @import "./highlight.css";
 @import "./oe-tokens.css";

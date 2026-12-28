@@ -56,6 +56,9 @@ export default defineConfig({
       tailwind: false,
       head: {
         title: 'OpenElement',
+        description:
+          'openElement — build apps with native Web Components. Beta 3 ships Element, Router and Create; pages arrive as ready-to-read HTML and JavaScript loads only where users interact.',
+        ogImage: 'https://openelement.org/brand/og-default.png',
         stylesheets: ['/site.css'],
         scripts: [{ src: '/preference.js' }, { src: '/search.js', defer: true }],
         favicon: '/favicon.svg',
@@ -70,7 +73,9 @@ export default defineConfig({
               ...head,
               dangerouslyHeadFragments: [
                 ...(head.dangerouslyHeadFragments ?? []),
+                '<meta name="color-scheme" content="light dark">',
                 '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
+                '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/jetbrains-mono.woff2">',
               ],
             };
           },
@@ -98,12 +103,16 @@ export default defineConfig({
               join(outDir, 'oe-site-metrics.json'),
               JSON.stringify(siteMetrics, null, 2) + '\n',
             );
-            const urls = ledger.pages.map(
-              ({ path }) =>
-                '<url><loc>https://openelement.org' +
-                path.replaceAll('&', '&amp;') +
-                '</loc></url>',
-            );
+            const urls = ledger.pages
+              .filter(({ path }) => path !== '/404')
+              .map(({ path }) => {
+                const publicPath = path === '/' ? '/' : path.endsWith('/') ? path : path + '/';
+                return (
+                  '<url><loc>https://openelement.org' +
+                  publicPath.replaceAll('&', '&amp;') +
+                  '</loc></url>'
+                );
+              });
             await writeFile(
               join(outDir, 'sitemap.xml'),
               '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +

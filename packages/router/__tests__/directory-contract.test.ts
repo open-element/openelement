@@ -114,7 +114,8 @@ export default function Layout(props: { children: string }) { return props.child
   );
   await writeFile(
     join(root, 'app', 'routes', 'index.tsx'),
-    `export const middleware = [async (request, next) => {
+    `export const render = 'dynamic';
+export const middleware = [async (request, next) => {
   const response = await next();
   response.headers.set('x-route', '1');
   return response;
@@ -148,6 +149,23 @@ export default function Page() { return <main>fixture</main>; }
   expect(globalIndex, code).toBeGreaterThan(-1);
   expect(layoutIndex, code).toBeGreaterThan(globalIndex);
   expect(pageIndex, code).toBeGreaterThan(layoutIndex);
+});
+
+test('D4: a static page exporting middleware fails during route scanning with OE-ROUTE-009', async () => {
+  const bodies = [
+    "export const middleware = [async (_request, next) => { const response = await next(); response.headers.set('x-mw', '1'); return response; }];",
+    "export const middleware = [() => new Response('Forbidden', { status: 403 })];",
+  ];
+  for (const middleware of bodies) {
+    const root = await createProject();
+    await writeFile(
+      join(root, 'app', 'routes', 'index.tsx'),
+      `${middleware}\nexport default function Page() { return <main>fixture</main>; }\n`,
+    );
+    const error = await catchError(scanRoutes('app/routes', '', { root }));
+    expect(error.code).toBe(RouteAuthoringErrorCode.STATIC_MIDDLEWARE);
+    expect(error.message).toContain("render = 'dynamic'");
+  }
 });
 
 test('the repository fixtures, templates and examples contain no app/islands directories', () => {

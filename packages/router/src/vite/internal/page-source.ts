@@ -785,15 +785,26 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
       `${RouteAuthoringErrorCode.ACTIONS_CONFLICT} ${id}: export action or actions, one per page`,
     );
   }
-  {
-    const render = unwrapExpression(bindings.get('render') as ts.Expression | undefined);
-    const isDynamic = render && ts.isStringLiteralLike(render) && render.text === 'dynamic';
-    if (dynamic && !isDynamic && !names.has('staticPaths')) {
-      throw buildError(
-        RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED,
-        `${RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED} ${id}: static parameter routes require staticPaths() or export const render = 'dynamic'`,
-      );
-    }
+  const render = unwrapExpression(bindings.get('render') as ts.Expression | undefined);
+  const isDynamic =
+    render !== undefined && ts.isStringLiteralLike(render) && render.text === 'dynamic';
+  // D4: middleware is request-time only, while static output is served
+  // directly from the build artifacts. Reject an explicitly exported
+  // middleware on a static page at compile time instead of letting the build
+  // silently drop the guard from the deployed page.
+  if (names.has('middleware') && !isDynamic) {
+    throw buildError(
+      RouteAuthoringErrorCode.STATIC_MIDDLEWARE,
+      `${RouteAuthoringErrorCode.STATIC_MIDDLEWARE} ${id}: route middleware is request-time only, ` +
+        "but this page renders as static (the default, or export const render = 'static'). " +
+        "Add export const render = 'dynamic' to run middleware on every request, or remove export const middleware.",
+    );
+  }
+  if (dynamic && !isDynamic && !names.has('staticPaths')) {
+    throw buildError(
+      RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED,
+      `${RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED} ${id}: static parameter routes require staticPaths() or export const render = 'dynamic'`,
+    );
   }
 
   // OE-ROUTE-004: literal `?/name` Form selectors must name a declared action in

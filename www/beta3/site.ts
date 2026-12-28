@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publicUrlPath } from './navigation.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const labels = {
@@ -58,7 +59,7 @@ export function siteNavigation() {
       result[lang]!.push({
         group: archived ? (lang === 'zh' ? 'Beta 2 归档' : 'Beta 2 archive') : labels[lang][group],
         label: title,
-        href: mapSitePath(path, lang),
+        href: publicUrlPath(mapSitePath(path, lang)),
       });
     }
   }
@@ -67,13 +68,13 @@ export function siteNavigation() {
       ...['element', 'router'].map((name) => ({
         group: labels[lang].Reference,
         label: name === 'element' ? 'Element API' : 'Router API',
-        href: (lang === 'zh' ? '/zh' : '') + '/reference/' + name,
+        href: (lang === 'zh' ? '/zh' : '') + '/reference/' + name + '/',
       })),
     );
     result[lang].push({
       group: labels[lang].Reference,
       label: lang === 'zh' ? '错误代码' : 'Error codes',
-      href: (lang === 'zh' ? '/zh' : '') + '/reference/errors',
+      href: (lang === 'zh' ? '/zh' : '') + '/reference/errors/',
     });
     const order = Object.values(labels[lang]);
     const rank = (group: string) => (order.includes(group) ? order.indexOf(group) : order.length);

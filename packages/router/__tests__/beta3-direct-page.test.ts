@@ -28,6 +28,36 @@ test('direct page contracts reject ambiguous actions and missing static paths', 
   ).toThrow('OE-ROUTE-004');
 });
 
+test('D4: static pages reject explicit route middleware at compile time', () => {
+  const page = 'export default function Page() { return <main />; }';
+  const headerMiddleware =
+    "export const middleware = [async (_request: Request, next: () => Promise<Response>) => { const response = await next(); response.headers.set('x-mw', '1'); return response; }]; ";
+  const shortCircuitMiddleware =
+    "export const middleware = [() => new Response('Forbidden', { status: 403 })]; ";
+  for (const middleware of [headerMiddleware, shortCircuitMiddleware]) {
+    // Both explicit `render = 'static'` and the default static mode reject
+    // route middleware: static output never runs the request-time chain.
+    for (const prefix of ['', "export const render = 'static'; "]) {
+      expect(() => validateDirectPage(prefix + middleware + page, 'page.tsx', false)).toThrow(
+        'OE-ROUTE-009',
+      );
+      expect(() => validateDirectPage(prefix + middleware + page, 'page.tsx', false)).toThrow(
+        "render = 'dynamic'",
+      );
+    }
+    expect(() =>
+      validateDirectPage(
+        "export const render = 'dynamic'; " + middleware + page,
+        'page.tsx',
+        false,
+      ),
+    ).not.toThrow();
+  }
+  expect(() =>
+    validateDirectPage("export const render = 'static'; " + page, 'page.tsx', false),
+  ).not.toThrow();
+});
+
 test('direct page normalization lowers functions and leaves ordinary helpers alone', () => {
   expect(
     normalizePageSource('export default function Page() { return <main />; }', 'index.tsx'),

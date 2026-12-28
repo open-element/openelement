@@ -1,18 +1,23 @@
 # Oros by openElement release
 
-[ADR-0194](../adr/ADR-0194-oros.md) keeps Oros outside the six-package framework
-train. Change only its [manifest version](../../oros/package.json) and add a
-matching heading and release notes to the [Oros changelog](../../oros/CHANGELOG.md).
-Keep the framework ledger, admitted train and framework tags unchanged. Use the
-matching prerelease channel (`alpha`, `beta` or `rc`) or `latest` for a stable
-version, including when the framework has the same version.
+[ADR-0194](../adr/ADR-0194-oros.md) keeps Oros outside the three-package
+framework train. Change only its [manifest version](../../oros/package.json) and
+add a matching heading and release notes to the
+[Oros changelog](../../oros/CHANGELOG.md). Keep the framework ledger, admitted
+train and framework tags unchanged. Use the matching prerelease channel
+(`alpha`, `beta` or `rc`) or `latest` for a stable version, including when the
+framework has the same version.
 
-> **Tooling note (2026-12-22).** The custom `oros-release.yml` workflow and its
-> rehearsal/consumer scripts (`oros-dry-run.ts`, `consumer-packaged-oros*.ts`,
-> `consumer-packaged-site.ts`, `version-bump`) were removed in the Beta 1
-> tooling reduction. Oros is not part of the automated framework release train;
-> publishing `@openelement/oros` is an explicit maintainer action after the
-> local checks below. The historical orchestration procedure is in Git history.
+> **Tooling note (revised 2026-12-28).** Oros is not part of the framework
+> release train. Its explicit [Oros release workflow](../../.github/workflows/oros-release.yml)
+> runs only on `workflow_dispatch`, binds the run to a reviewed `main` commit
+> (`expected_sha`), and separates `operation: dry-run` from
+> `operation: publish`. No push, pull request, merge or framework release
+> triggers it. The older helper scripts (`oros-dry-run.ts`,
+> `consumer-packaged-oros*`, `consumer-packaged-site.ts`, `version-bump`)
+> remain retired; `oros/scripts/stage.js` owns the staged candidate and the
+> workflow owns OIDC trusted publishing. Publishing `@openelement/oros` is
+> still an explicit maintainer action after the local checks below.
 
 ## Local checks
 
@@ -39,9 +44,9 @@ release the framework dependency first.
 
 An owner must confirm control of `@openelement/oros`, name clearance and the
 package's [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/)
-before the first upload. The trusted-publisher configuration must name a
-workflow that exists in the repository; the removed `oros-release.yml` is not
-part of the current automation. Never add a fallback npm token.
+before the first upload. The trusted-publisher configuration must name the
+repository's existing `oros-release.yml` workflow, which is the only automation
+permitted to publish Oros. Never add a fallback npm token.
 
 Publishing is an explicit, owner-authorized manual action with the matching
 prerelease channel or `latest`; no push, merge or CI success publishes Oros.
@@ -90,5 +95,8 @@ pnpm --dir www run build
 
 The Oros site's header is a plain build-time JavaScript module; no compiler is
 required. The linked Oros package supplies the site generator. Deploy
-`oros-site/dist` and `www/dist-public` only after
-checking both production outputs. Never deploy an unpublished rehearsal.
+`oros-site/dist` and `www/dist-public` only after checking both production
+outputs; `www/dist-public` is the finalized public tree for the official site
+(the Cloudflare Pages destination should be `www/dist-public`; `www/dist` is
+retained only as a compatibility mirror until that setting moves). Never deploy
+an unpublished rehearsal.

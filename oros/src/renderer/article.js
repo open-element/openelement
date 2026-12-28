@@ -33,6 +33,8 @@ export function article(
       props.href = '#' + defaultSchema.clobberPrefix + props.href.slice(1);
   });
   let index = 0;
+  let codeRegions = 0;
+  let tableRegions = 0;
   visit(tree, 'element', (node, _, parent) => {
     if ((rendered || parent === tree) && /^h[1-6]$/.test(node.tagName)) {
       if (!headings[index]) throw Error(path + ': inconsistent component headings');
@@ -58,7 +60,14 @@ export function article(
         throw Error(path + ': unsupported URL ' + href);
       node.properties.href = href;
     }
-    if (node.tagName === 'table' || node.tagName === 'pre') node.properties.tabIndex = 0;
+    if (node.tagName === 'table' || node.tagName === 'pre') {
+      node.properties.tabIndex = 0;
+      node.properties.role = 'region';
+      node.properties.ariaLabel ??=
+        node.tagName === 'pre'
+          ? (lang === 'zh' ? '代码示例 ' : 'Code example ') + ++codeRegions
+          : (lang === 'zh' ? '数据表格 ' : 'Data table ') + ++tableRegions;
+    }
     if (
       node.tagName === 'pre' &&
       highlight &&

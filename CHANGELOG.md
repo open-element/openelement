@@ -20,8 +20,10 @@ Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
   own `package.json` instead of the root workspace engine floor. Dependencies in
   packed manifests are derived from emitted JavaScript externals, never
   `workspace:*` ranges or unpublished workspace packages.
-- `@openelement/router` depends on `@openelement/element` as a single-direction
-  runtime dependency; generated component packages declare a peer range of
+- `@openelement/router` declares `@openelement/element` as a single-direction
+  runtime dependency in its packed manifest: Router imports Element at runtime
+  for the Native renderer and the shared inlined Protocol helpers, and Element
+  never depends on Router. Generated component packages declare a peer range of
   `@openelement/element` (e.g. `>=1.0.0-beta.3 <1.0.0` for a beta compile) and
   validate the consumer runtime version against that range (`RUNTIME_MISMATCH`).
 
@@ -50,8 +52,16 @@ Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
   `openelement.config.ts` now default-exports a plain object typed with
   `OpenElementUserConfig`:
   `export default { ... } satisfies OpenElementUserConfig`.
-- `definePage` and `defineIslandConfig` remain the application authoring
-  surface in Beta 3; they are not retired in this release. Lit is retained
+- `definePage`, `defineIslandConfig`, `defineConfig` and `openPipeline` are
+  removed from the author surface with no compatibility shims. Page modules
+  default-export a function page and declare optional named `head`, `render`,
+  `loader`, `action`, `actions`, `staticPaths` and `middleware` exports; an
+  island sidecar is a plain `openElement` object. `app/components` is the
+  island directory (`app/islands` fails with `OE-MIGRATE-002`), nested
+  `routes/_middleware.ts` is refused with `OE-MIGRATE-001`, and `_error.tsx`
+  boundaries catch nearest-up page, layout and render errors while preserving
+  `redirect()`, `notFound()` and fetch-action channels. The `./lifecycle`
+  entry and public `./cli/*` subpaths are no longer exported. Lit is retained
   as an optional renderer (`./lit`, `./lit/hydrate`) alongside the Element
   native renderer, and Hono remains the default composition engine inside
   the WinterCG runtime, encapsulated behind the WinterCG author contract.

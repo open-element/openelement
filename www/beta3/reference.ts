@@ -3,15 +3,21 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
-import { alternateSitePath, isZhLang, sectionHref, type NavItem } from './navigation.ts';
-import { renderDocShell } from './site-html.ts';
+import {
+  alternateSitePath,
+  isZhLang,
+  publicUrlPath,
+  sectionHref,
+  type NavItem,
+} from './navigation.ts';
+import { pageHead } from './head.ts';
+import { renderDocShell, type OutlineItem } from './site-html.ts';
 import { siteNavigation } from './site.ts';
 import { errorCodes as elementErrors } from '@openelement/element';
 import { errorCodes as routerErrors } from '@openelement/router';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const HTML_PAGE = join(root, 'components/html-page.tsx');
-const ORIGIN = 'https://openelement.org';
 
 const entries = new Set([
   '@openelement/element',
@@ -127,6 +133,14 @@ function escapeHtml(value: string): string {
     .replaceAll('"', '&quot;');
 }
 
+function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/^@openelement\//, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 function moduleSpecifier(fromFile: string, toFile: string): string {
   const path = relative(dirname(fromFile), toFile).split(sep).join('/');
   return path.startsWith('.') ? path : './' + path;
@@ -142,38 +156,142 @@ function navGroups(lang: string): { group: string; items: NavItem[] }[] {
   return [...groups].map(([group, items]) => ({ group, items }));
 }
 
-function referenceHtml(selected: EntryRecord[]): string {
-  return selected
-    .map(
-      ({ entry, symbols }) =>
-        '<section><h2>' +
+interface ReferenceView {
+  html: string;
+  outline: OutlineItem[];
+}
+
+function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
+  const zh = isZhLang(lang);
+  const outline: OutlineItem[] = selected.map(({ entry }) => ({
+    id: 'api-' + slug(entry),
+    label: entry,
+    level: 2,
+  }));
+  const jumps = selected
+    .map(({ entry }) => '<a href="#api-' + slug(entry) + '">' + escapeHtml(entry) + '</a>')
+    .join('');
+  const sections = selected
+    .map(({ entry, symbols }) => {
+      const ids = new Map<string, number>();
+      const symbolIds = symbols.map((symbol) => {
+        const base = 'api-' + slug(entry) + '-' + slug(symbol.name);
+        const count = (ids.get(base) ?? 0) + 1;
+        ids.set(base, count);
+        return count === 1 ? base : base + '-' + count;
+      });
+      return (
+        '<section class="oe-ref-entry" id="api-' +
+        slug(entry) +
+        '" data-ref-entry>' +
+        '<h2>' +
         escapeHtml(entry) +
         '</h2>' +
         (symbols.length
           ? '<ul class="oe-reference-list">' +
             symbols
-              .map(
-                (symbol) =>
-                  '<li><h3>' +
+              .map((symbol, index) => {
+                const id = symbolIds[index]!;
+                return (
+                  '<li class="oe-ref-item" data-symbol="' +
+                  escapeHtml(symbol.name.toLowerCase()) +
+                  '"><h3 id="' +
+                  id +
+                  '">' +
                   escapeHtml(symbol.name) +
-                  '</h3><pre><code>' +
+                  '</h3><pre tabindex="0" role="region" aria-label="' +
+                  escapeHtml(entry + ' — ' + symbol.name + ' (' + (index + 1) + ')') +
+                  '"><code>' +
                   escapeHtml(symbol.signature) +
                   '</code></pre>' +
                   (symbol.description ? '<p>' + escapeHtml(symbol.description) + '</p>' : '') +
-                  '</li>',
-              )
+                  '</li>'
+                );
+              })
               .join('') +
             '</ul>'
-          : '<p>No public symbols are listed.</p>') +
-        '</section>',
+          : '<p class="oe-ref-empty">' +
+            (zh ? '没有列出公开符号。' : 'No public symbols are listed.') +
+            '</p>') +
+        '</section>'
+      );
+    })
+    .join('');
+  const filter =
+    '<div class="oe-ref-filter" data-ref-filter hidden>' +
+    '<label for="ref-filter">' +
+    (zh ? '查找导出符号' : 'Find an exported symbol') +
+    '</label>' +
+    '<input id="ref-filter" type="search" autocomplete="off" placeholder="' +
+    (zh ? '例如 defineElement' : 'e.g. defineElement') +
+    '" data-ref-input>' +
+    '<p class="oe-ref-status" role="status" aria-live="polite" data-ref-status></p>' +
+    '</div>';
+  return {
+    html:
+      '<div class="oe-reference" data-reference>' +
+      filter +
+      '<nav class="oe-ref-jumps" aria-label="' +
+      (zh ? '包' : 'Packages') +
+      '">' +
+      jumps +
+      '</nav>' +
+      sections +
+      '</div>',
+    outline,
+  };
+}
+
+function errorGroup(code: string): string {
+  const match = /^OE[-_]([A-Z]+)/.exec(code);
+  return match ? 'OE-' + match[1] : code.split('_')[0] || 'Other';
+}
+
+function errorsHtml(codes: readonly string[], lang: string): ReferenceView {
+  const zh = isZhLang(lang);
+  const groups = new Map<string, string[]>();
+  for (const code of codes) {
+    const key = errorGroup(code);
+    const list = groups.get(key) ?? [];
+    list.push(code);
+    groups.set(key, list);
+  }
+  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b));
+  const outline: OutlineItem[] = sorted.map(([key]) => ({
+    id: 'errors-' + slug(key),
+    label: key,
+    level: 2,
+  }));
+  const sections = sorted
+    .map(
+      ([key, list]) =>
+        '<section class="oe-ref-entry" id="errors-' +
+        slug(key) +
+        '"><h2>' +
+        escapeHtml(key) +
+        '</h2><ul class="oe-error-list">' +
+        list.map((code) => '<li><code>' + escapeHtml(code) + '</code></li>').join('') +
+        '</ul></section>',
     )
     .join('');
+  return {
+    html:
+      '<div class="oe-reference" data-reference>' +
+      '<p class="oe-ref-intro">' +
+      (zh
+        ? 'Element 与 Router 在构建期和运行期发出的错误代码。'
+        : 'Error codes emitted by Element and Router at build time and at runtime.') +
+      '</p>' +
+      sections +
+      '</div>',
+    outline,
+  };
 }
 
 function writeModule(
   moduleId: string,
   data: Record<string, unknown>,
-  head: Record<string, unknown>,
+  head: unknown,
 ): Promise<void> {
   const { body } = data as { body: string };
   const source = [
@@ -201,69 +319,81 @@ export function siteReference(): OpenElementAdapter {
       await mkdir(dir, { recursive: true });
       const routes = [];
       for (const lang of ['en', 'zh']) {
+        const zh = isZhLang(lang);
         const groups = navGroups(lang);
         for (const name of ['element', 'router']) {
           const selected = entries.filter(
             ({ entry }) =>
               entry === '@openelement/' + name || entry.startsWith('@openelement/' + name + '/'),
           );
-          const title = name === 'element' ? 'Element' : 'Router';
-          const path = (lang === 'zh' ? '/zh' : '') + '/reference/' + name;
+          const title = name === 'element' ? 'Element API' : 'Router API';
+          const routePath = (lang === 'zh' ? '/zh' : '') + '/reference/' + name;
+          const path = publicUrlPath(routePath);
           const alternate = alternateSitePath(path);
+          const lede = zh
+            ? `查阅 @openelement/${name} 的公开导入路径、类型签名与源码说明。`
+            : `Look up import paths, signatures and source notes for the public @openelement/${name} surface.`;
+          const view = referenceHtml(selected, lang);
           const body = renderDocShell({
             lang,
             path,
             alternate,
             title,
-            sectionLabel: isZhLang(lang) ? '参考' : 'Reference',
-            sectionHref: sectionHref('/reference/element', lang),
+            lede,
+            metaLine: zh
+              ? '由当前源码生成 · 1.0.0-beta.3'
+              : 'Generated from the current source · 1.0.0-beta.3',
+            sectionLabel: zh ? '参考' : 'Reference',
+            sectionHref: sectionHref('/reference/element/', lang),
             navGroups: groups,
-            html: referenceHtml(selected),
+            html: view.html,
+            outline: view.outline,
           });
           const data = { body };
-          const head = {
+          const head = pageHead({
             title,
             lang,
-            description:
-              lang === 'zh'
-                ? `${title} 公开 API 参考，由当前源码生成的类型签名。`
-                : `${title} public API reference generated from the current source.`,
-            canonical: ORIGIN + path,
-            alternates: [{ href: ORIGIN + alternate, hreflang: lang === 'zh' ? 'en' : 'zh-CN' }],
-          };
+            description: lede,
+            path,
+          });
           const file = join(dir, lang + '-' + name + '.tsx');
           await writeModule(file, data, head);
-          routes.push({ path, moduleId: file });
+          routes.push({ path: routePath, moduleId: file });
         }
-        const title = lang === 'zh' ? '错误代码' : 'Error codes';
-        const path = (lang === 'zh' ? '/zh' : '') + '/reference/errors';
+        const title = zh ? '错误代码' : 'Error codes';
+        const routePath = (lang === 'zh' ? '/zh' : '') + '/reference/errors';
+        const path = publicUrlPath(routePath);
         const alternate = alternateSitePath(path);
+        const lede = zh
+          ? 'openElement 构建与运行时错误代码清单。'
+          : 'The openElement build and runtime error code reference.';
         const codes = [...new Set([...elementErrors, ...routerErrors])].sort();
+        const view = errorsHtml(codes, lang);
         const body = renderDocShell({
           lang,
           path,
           alternate,
           title,
-          sectionLabel: isZhLang(lang) ? '参考' : 'Reference',
-          sectionHref: sectionHref('/reference/element', lang),
+          lede,
+          metaLine: zh
+            ? '由当前源码生成 · 1.0.0-beta.3'
+            : 'Generated from the current source · 1.0.0-beta.3',
+          sectionLabel: zh ? '参考' : 'Reference',
+          sectionHref: sectionHref('/reference/element/', lang),
           navGroups: groups,
-          html:
-            '<ul>' + codes.map((code) => '<li><code>' + code + '</code></li>').join('') + '</ul>',
+          html: view.html,
+          outline: view.outline,
         });
         const data = { body };
-        const head = {
+        const head = pageHead({
           title,
           lang,
-          description:
-            lang === 'zh'
-              ? 'openElement 构建与运行时错误代码清单。'
-              : 'The openElement build and runtime error code reference.',
-          canonical: ORIGIN + path,
-          alternates: [{ href: ORIGIN + alternate, hreflang: lang === 'zh' ? 'en' : 'zh-CN' }],
-        };
+          description: lede,
+          path,
+        });
         const errorFile = join(dir, lang + '-errors.tsx');
         await writeModule(errorFile, data, head);
-        routes.push({ path, moduleId: errorFile });
+        routes.push({ path: routePath, moduleId: errorFile });
       }
       return routes;
     },
@@ -276,7 +406,27 @@ export function siteReference(): OpenElementAdapter {
           2,
         ) + '\n',
       );
-      const lines = ['# OpenElement', '', '## Public API', ''];
+      const lines = [
+        '# OpenElement',
+        '',
+        '## Documentation',
+        '',
+        '- [Getting started](https://openelement.org/start/getting-started/)',
+        '- [Tutorial](https://openelement.org/start/tutorial/)',
+        '- [Core: components](https://openelement.org/core/components/)',
+        '- [Core: routing](https://openelement.org/core/routing/)',
+        '- [Guides: styling and DSD](https://openelement.org/guides/styling/)',
+        '- [Guides: forms](https://openelement.org/guides/forms/)',
+        '- [Guides: security](https://openelement.org/guides/security/)',
+        '- [Migrate from Beta 2](https://openelement.org/guides/migration/)',
+        '- [Element API](https://openelement.org/reference/element/)',
+        '- [Router API](https://openelement.org/reference/router/)',
+        '- [Error codes](https://openelement.org/reference/errors/)',
+        '- [中文文档](https://openelement.org/zh/)',
+        '',
+        '## Public API',
+        '',
+      ];
       for (const { entry, symbols } of entries) {
         lines.push(
           '### ' + entry,
