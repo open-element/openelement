@@ -107,8 +107,8 @@ function changelogHtml(lang: string): string {
       : '<strong>Removed APIs</strong>: <code>definePage</code>, <code>defineIslandConfig</code>, <code>defineConfig</code> and <code>openPipeline</code> are removed with no compatibility shims; islands live in <code>app/components</code>.') +
     '</li><li>' +
     (zh
-      ? '<strong>Oros 0.2.2</strong>：内容管线与离线手册生成器，主题由站点自有；本站的文档、参考与首页指标由同一次生产构建生成。'
-      : '<strong>Oros 0.2.2</strong>: content pipeline and offline manual generator with site-owned themes; this site’s docs, reference and homepage metrics come from the same production build.') +
+      ? '<strong>Oros 0.2.2</strong>：内容管线与离线手册生成器，内置 Basecoat 默认主题；本站的文档、参考与首页指标由同一次生产构建生成。'
+      : '<strong>Oros 0.2.2</strong>: content pipeline and offline manual generator with a built-in Basecoat default theme; this site’s docs, reference and homepage metrics come from the same production build.') +
     '</li><li>' +
     (zh
       ? '<strong>站点</strong>：Tailwind v4 + Basecoat（仅 CSS，0 B JS）承载布局与组件；Element 编译首屏交互岛，Lit 为可选的按需 DSD 通道。'

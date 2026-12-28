@@ -499,10 +499,8 @@ test('the Oros template defaults to my-docs and hands off to its Markdown entry'
     expect(readFileSync(join(root, 'my-docs/docs/index.md'), 'utf8')).toContain(
       'Welcome to my-docs',
     );
-    expect(readFileSync(join(root, 'my-docs/oros.config.mjs'), 'utf8')).toContain(
-      "theme: './theme.css'",
-    );
-    expect(readFileSync(join(root, 'my-docs/theme.css'), 'utf8')).toContain('.oros-layout');
+    expect(readFileSync(join(root, 'my-docs/oros.config.mjs'), 'utf8')).toContain('search: true');
+    expect(existsSync(join(root, 'my-docs/theme.css'))).toBeFalsy();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

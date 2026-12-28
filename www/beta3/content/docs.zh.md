@@ -64,7 +64,7 @@ export default function SiteCounter() {
 - **直接页面函数**：页面默认导出函数，用 `head`、`render`、`loader`、`action`、`actions`、`staticPaths`、`middleware` 等具名导出声明能力，不再需要额外的页面定义包装。
 - **组件与岛屿同目录**：`app/components` 同时容纳服务器组件和交互组件，非空的 `app/islands` 目录会报 `OE-MIGRATE-002`。
 - **`_error.tsx` 错误边界**：最近的边界捕获 loader、action 与渲染异常；`redirect()`、`notFound()` 不进入边界。未匹配路径由 `404.tsx` 渲染。
-- **Oros 0.2.2 与站点自有主题**：文档站不再自带默认样式，主题由站点自己的 CSS 入口编译。本站用 Basecoat（纯 CSS）与 Tailwind v4 搭建阅读界面，这些不是 Router 应用的必需依赖。
+- **Oros 0.2.2 与内置 Basecoat 默认主题**：文档生成器现以内置 Basecoat（纯 CSS）+ Tailwind v4 文档主题作为默认样式，可用 `theme` 覆盖，也可用 `theme: false` 退出。本站仍使用自己的 TSX 页面外壳和主题入口；Basecoat 与 Tailwind v4 不是 Router 应用的必需依赖。
 - **Element 与 Lit**：Element 把 TSX 函数组件编译为原生 Custom Element，并支持声明式 Shadow DOM；Router 仍提供可选的 Lit DSD SSR 适配器（`@openelement/router/lit`）。
 
 ## 项目与资源

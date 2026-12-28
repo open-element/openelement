@@ -21,7 +21,7 @@ export default {
 };
 ```
 
-Keep the path out of `origin`. Set `base` to `/` for a site at the root. If you declared a `theme`, Oros builds it as `oros-theme.css` under the output directory, so its public URL is `/library/oros-theme.css`. A `stylesheet` is loaded as written; give it its public path, such as `/library/site.css`.
+Keep the path out of `origin`. Set `base` to `/` for a site at the root. Oros compiles the active theme (the built-in default, or the `theme` entry you declared) as `oros-theme.css` under the output directory, so its public URL is `/library/oros-theme.css`; set `theme: false` to omit it. A `stylesheet` is loaded as written; give it its public path, such as `/library/site.css`.
 
 ## Build and upload
 

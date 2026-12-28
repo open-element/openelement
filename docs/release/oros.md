@@ -10,8 +10,8 @@ framework has the same version.
 
 The scaffolded Oros starter floor lives in
 [`OROS_STARTER_VERSION`](../../packages/create/src/version.ts); keep it aligned
-with the Oros manifest when a starter-visible change (such as the site-owned
-starter `theme.css`) needs a newer floor. The create tests compare the two.
+with the Oros manifest when a starter-visible change (such as the built-in
+default theme) needs a newer floor. The create tests compare the two.
 
 > **Tooling note (revised 2026-12-28).** Oros is not part of the framework
 > release train. Its explicit [Oros release workflow](../../.github/workflows/oros-release.yml)
@@ -71,8 +71,11 @@ The two sites import published package exports. Neither site imports the
 package source or runs its build scripts.
 
 - `src/content/` adapts Doc Kit sections, MDX and Markdoc into documents.
-- `src/renderer/` renders articles and the Element shell. The site owns its CSS
-  entry; `src/theme/` ships only the `highlight.css` contract and build copies.
+- `src/renderer/` renders articles and the Element shell. `src/theme/` ships the
+  built-in Basecoat Nova default theme (`theme.css`, tokens, shell, prose and
+  the `highlight.css` contract); site themes can extend or replace it.
+- `src/starter-templates/` holds the real starter Markdown and config files
+  copied by `src/starter.js`; no starter content or CSS is embedded in JS.
 - `src/client/` enhances the static HTML. It shares URL rules with the
   renderer through `src/paths.ts`.
 - `scripts/build.js` generates JavaScript and declarations in `dist/`.
@@ -82,8 +85,9 @@ Doc Kit Core supplies metadata. Element renders the TSX shell and API pages
 as HTML. Router enhances compatible chapter links after the page loads.
 Pagefind indexes the generated pages and supplies its search UI.
 Vite bundles the Router client at package time. At site build time Vite and
-the Tailwind plugin compile only the declared site `theme` entry in memory;
-sites without a theme receive no stylesheet.
+the Tailwind plugin compile the active theme entry in memory: the built-in
+default theme unless the site declares another `theme` entry, and no stylesheet
+when `theme` is `false`.
 Oros checks file ownership before writing output. Only the static files ship
 to readers. The CLI uses Vite for dev and preview.
 

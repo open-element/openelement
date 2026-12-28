@@ -1,7 +1,7 @@
 // Plain build-time HTML: Oros hands this to the page shell as trusted markup.
 // Header controls are Basecoat components (`.btn`, data-variant/size,
 // `.kbd`) composed with Tailwind utilities; the Starlight-inspired spacing
-// and colors come from the Basecoat tokens in oe-tokens.css.
+// and colors come from the Oros default theme tokens.
 
 const themeIcon = `
 <svg class="size-4" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -47,7 +47,7 @@ export function Actions({ theme, source }) {
 
 // The search pill stays in the header while Pagefind's component UI loads on
 // first intent (click, focus, hover or Ctrl/Cmd+K). It uses Basecoat's button
-// + kbd components with Tailwind utilities; `docs-prose.css` only toggles its
+// + kbd components with Tailwind utilities; `site.css` only toggles its
 // display against the native `<pagefind-modal-trigger>`.
 export function Search({ label }) {
   return `

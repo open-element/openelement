@@ -1,0 +1,93 @@
+/* Oros default theme tokens: the Oros palette mapped onto Basecoat Nova's
+   semantic tokens. Basecoat supplies the component layer (buttons, badges,
+   cards, kbd, inputs, tables); this file defines the palette, reading shell
+   dimensions and code surface. Sites override these variables in their own
+   theme entry after importing `@openelement/oros/theme.css`. */
+
+/* `light-dark()` follows the system preference before JavaScript runs;
+   `.dark` and `data-theme` let a site lock an explicit reader choice. */
+:root {
+  color-scheme: light dark;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Oros palette (light / dark). Sites may override these variables after
+     importing the default theme. */
+  --paper: light-dark(#ffffff, #111219);
+  --ink: light-dark(#191b24, #f7f8fc);
+  --text: light-dark(#343743, #d9dbe6);
+  --muted-fg: light-dark(#585e70, #aeb3c5);
+  --line: light-dark(#e1e4ed, #303340);
+  --chrome: light-dark(#f6f7fb, #191b25);
+  --caption: light-dark(#edf0f7, #222533);
+  --edge: light-dark(#cbd0df, #454a5e);
+  --accent-fg: light-dark(#3845cf, #a8b2ff);
+  --wash: light-dark(#eef0ff, #252a48);
+  --key: light-dark(#404fe2, #a8b2ff);
+  --on-key: light-dark(#ffffff, #121631);
+  --surface-code: light-dark(#f7f8fc, #181a23);
+  --surface-code-foreground: var(--text);
+  --scrim: rgb(10 14 38 / 43%);
+
+  /* Reading shell dimensions used by the Oros markup. */
+  --rail: clamp(15rem, 21vw, 19rem);
+  --gutter: clamp(1rem, 3vw, 3rem);
+  --header-height: 4rem;
+  --anchor-offset: 5.5rem;
+
+  /* Basecoat semantic tokens — the only palette the components read. */
+  --radius: 0.5rem;
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--surface-code);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: light-dark(#404fe2, #a8b2ff);
+  --primary-foreground: var(--on-key);
+  --secondary: var(--caption);
+  --secondary-foreground: var(--ink);
+  --muted: var(--chrome);
+  --muted-foreground: var(--muted-fg);
+  --accent: var(--wash);
+  --accent-foreground: var(--accent-fg);
+  --destructive: light-dark(#c62828, #ff8a8a);
+  --border: var(--line);
+  --input: var(--edge);
+  --ring: var(--accent-fg);
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--text);
+  --sidebar-primary: var(--key);
+  --sidebar-primary-foreground: var(--on-key);
+  --sidebar-accent: var(--wash);
+  --sidebar-accent-foreground: var(--accent-fg);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--accent-fg);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+}
+
+/* Chinese copy reads better with a little more line height and looser display
+   tracking; code stays untouched. The fallback stack adds Noto Sans SC. */
+:root:lang(zh) {
+  --font-sans: "Inter", ui-sans-serif, system-ui, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+:lang(zh) main {
+  line-height: 1.82;
+}
+
+:lang(zh) main :is(h1, h2, h3) {
+  letter-spacing: -0.01em;
+}
+
+:lang(zh) main.oros-home > h1 {
+  letter-spacing: -0.04em;
+}

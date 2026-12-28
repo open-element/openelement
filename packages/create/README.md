@@ -39,12 +39,13 @@ npm run dev
 ```
 
 Omit the project name to use `my-docs`, or replace it with your own name.
-The project includes an English and Chinese guide, an API example, search and a
-site-owned `theme.css` wired through `theme: './theme.css'`. Edit
-`./theme.css` for colors and typography, or edit `./docs/index.md` and save to
-see the page reload. Run `npm run build` and `npm run preview` to check the
-static site, or `npm run manual` to generate an offline index. The only direct
-dependency is `@openelement/oros >=0.2.2`.
+The project includes an English and Chinese guide, an API example, search and
+Oros's built-in Basecoat documentation theme. To override colors and
+typography, add a `theme.css` entry and import `@openelement/oros/theme.css`
+before your own tokens, then set `theme: './theme.css'` in `oros.config.mjs`.
+Or edit `./docs/index.md` and save to see the page reload. Run `npm run build`
+and `npm run preview` to check the static site, or `npm run manual` to generate
+an offline index. The only direct dependency is `@openelement/oros >=0.2.2`.
 
 ### Create an explicit HTTP app
 

@@ -45,6 +45,9 @@ export async function buildOros(root) {
   );
   await rm(join(out, 'client'), { recursive: true, force: true });
   await cp(join(product, 'src/theme'), join(out, 'theme'), { recursive: true });
+  await cp(join(product, 'src/starter-templates'), join(out, 'starter-templates'), {
+    recursive: true,
+  });
   for (const name of ['shell', 'reference-view'])
     await writeFile(join(out, 'renderer', name + '.js'), await compile(name));
 

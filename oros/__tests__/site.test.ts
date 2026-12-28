@@ -49,7 +49,7 @@ test('a rejected output does not poison the next concurrent generator', async ()
   }
 });
 
-test('a site theme is compiled and linked only when declared', async () => {
+test('Oros ships a default theme, a site theme overrides it, and theme:false opts out', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oros-theme-'));
   try {
     const docs = join(root, 'docs');
@@ -57,18 +57,51 @@ test('a site theme is compiled and linked only when declared', async () => {
     await mkdir(docs, { recursive: true });
     await writeFile(join(docs, 'index.md'), '# Theme probe\n\nStyled body.\n');
     const { buildSite } = await import('../dist/generator.js');
+
+    // No theme option: the built-in Basecoat theme is compiled and linked.
+    await buildSite({ input: [join(docs, '*.md')], output });
+    const defaultHtml = await readFile(join(output, 'index.html'), 'utf8');
+    const defaultCss = await readFile(join(output, 'oros-theme.css'), 'utf8');
+    expect(defaultHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
+    expect(defaultHtml).toContain('<meta name="color-scheme" content="light dark">');
+    expect(defaultCss).toContain('.oros-layout');
+    expect(defaultCss).toContain('.sample');
+    expect(defaultCss).not.toContain('.oros-fixture-theme');
+    expect(existsSync(join(output, 'oros.css'))).toBe(false);
+
+    // A site theme replaces the compiled entry.
     await buildSite({
       input: [join(docs, '*.md')],
       output,
       theme: join(import.meta.dirname, 'fixtures/site-theme.css'),
     });
-    const html = await readFile(join(output, 'index.html'), 'utf8');
-    const css = await readFile(join(output, 'oros-theme.css'), 'utf8');
-    expect(html).toContain('<link rel="stylesheet" href="/oros-theme.css">');
-    expect(html).not.toContain('rel="stylesheet" href="/oros.css"');
-    expect(css).toContain('.oros-fixture-theme');
-    expect(css).toContain('underline');
-    expect(existsSync(join(output, 'oros.css'))).toBe(false);
+    const customHtml = await readFile(join(output, 'index.html'), 'utf8');
+    const customCss = await readFile(join(output, 'oros-theme.css'), 'utf8');
+    expect(customHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
+    expect(customHtml).not.toContain('rel="stylesheet" href="/oros.css"');
+    expect(customCss).toContain('.oros-fixture-theme');
+    expect(customCss).not.toContain('.oros-layout');
+
+    // theme:false keeps semantic HTML without a theme stylesheet or color-scheme meta.
+    await buildSite({ input: [join(docs, '*.md')], output, theme: false });
+    const bareHtml = await readFile(join(output, 'index.html'), 'utf8');
+    expect(bareHtml).not.toContain('rel="stylesheet" href="/oros-theme.css"');
+    expect(bareHtml).not.toContain('name="color-scheme"');
+    expect(existsSync(join(output, 'oros-theme.css'))).toBe(false);
+
+    // An explicit stylesheet and colorScheme pair with theme:false.
+    await buildSite({
+      input: [join(docs, '*.md')],
+      output,
+      theme: false,
+      stylesheet: '/site.css',
+      colorScheme: 'dark',
+    });
+    const externalHtml = await readFile(join(output, 'index.html'), 'utf8');
+    expect(externalHtml).toContain('<link rel="stylesheet" href="/site.css">');
+    expect(externalHtml).not.toContain('rel="stylesheet" href="/oros-theme.css"');
+    expect(externalHtml).toContain('<meta name="color-scheme" content="dark">');
+    expect(existsSync(join(output, 'oros-theme.css'))).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

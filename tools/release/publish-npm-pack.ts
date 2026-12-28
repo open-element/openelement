@@ -227,6 +227,11 @@ export async function packPackage(
         new URL('../../oros/src/starter.js', import.meta.url),
         join(pkgRoot, 'templates/oros/starter.js'),
       );
+      await cp(
+        new URL('../../oros/src/starter-templates', import.meta.url),
+        join(pkgRoot, 'templates/oros/starter-templates'),
+        { recursive: true },
+      );
     }
     const { stageManual } = await import(
       new URL('../../oros/scripts/stage.js', import.meta.url).href

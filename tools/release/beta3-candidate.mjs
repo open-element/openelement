@@ -34,6 +34,9 @@ for (const name of names) {
     const starter = join(target, 'templates', 'oros', 'starter.js');
     await mkdir(dirname(starter), { recursive: true });
     await cp('oros/src/starter.js', starter);
+    await cp('oros/src/starter-templates', join(target, 'templates', 'oros', 'starter-templates'), {
+      recursive: true,
+    });
   }
   const manifest = synthesizedPackedManifest(pkg);
   manifest.dependencies = deps;

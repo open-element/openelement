@@ -65,8 +65,9 @@ export type SiteOptions = ArticleOptions & {
    * A site-absolute path (`/og-default.png`) or an absolute http(s) URL. Emitted as
    * `og:image` and `twitter:image` (absolute when `origin` is set). */
   image?: string;
-  /** Value for `<meta name="color-scheme">`, e.g. `'light dark'`. Omit when the theme
-   * does not support the declared schemes; the meta tag is only emitted when set. */
+  /** Value for `<meta name="color-scheme">`. Defaults to `'light dark'` while a
+   * theme is active (the default Basecoat theme supports both schemes); set
+   * `'light'`/`'dark'` for a single-scheme custom theme, or omit with `theme: false`. */
   colorScheme?: 'light' | 'dark' | 'light dark';
   /** Optional top-level navigation links rendered in the site header (ideal for personal sites and blogs). */
   nav?: readonly { label: string; href: string }[];
@@ -79,8 +80,12 @@ export type SiteOptions = ArticleOptions & {
   assets?: string;
   /** Additional public filenames mapped to local package assets, such as font files and licenses. */
   assetFiles?: Record<string, URL>;
-  /** Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it for unstyled HTML. */
-  theme?: string;
+  /** Site theme CSS entry compiled by Vite and Tailwind into `oros-theme.css`.
+   * Omitted: the built-in Basecoat Nova default theme (`@openelement/oros/theme.css`)
+   * is compiled and linked. Set a local CSS path to replace it (import
+   * `@openelement/oros/theme.css` first to extend the default theme), or `false` to
+   * emit semantic HTML with no theme stylesheet. */
+  theme?: string | false;
   /** Additional stylesheet URL linked as-is. */
   stylesheet?: string;
   /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs

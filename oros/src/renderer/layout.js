@@ -5,6 +5,7 @@ import { escapeAttr, trustedHtml, wrapInDocument } from '@openelement/element/ht
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { checkBase, cleanPath } from '../paths.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from '../search.js';
@@ -34,6 +35,7 @@ import {
 } from './shell.js';
 
 const THEME_ASSET = 'oros-theme.css';
+const DEFAULT_THEME_ENTRY = fileURLToPath(new URL('../theme/theme.css', import.meta.url));
 
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
@@ -94,8 +96,8 @@ function render(page, index, options, locale, datedPosts) {
         label: new Intl.DisplayNames([item.lang], { type: 'language' }).of(item.lang),
       }),
     );
-  // A site theme is opt-in: without `theme`, Oros emits no stylesheet at all.
-  const links = options.theme ? [{ rel: 'stylesheet', href: base + THEME_ASSET }] : [];
+  // The built-in Basecoat theme is the default; `theme: false` opts out.
+  const links = options.theme === false ? [] : [{ rel: 'stylesheet', href: base + THEME_ASSET }];
   if (options.icon) links.push({ rel: 'icon', href: options.icon });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
   const scripts = [
@@ -312,7 +314,7 @@ function render(page, index, options, locale, datedPosts) {
     : document;
 }
 
-// Compile only the site-declared theme entry. Oros ships no default stylesheet.
+// Compile the active theme entry: the built-in default unless the site overrides it.
 async function buildTheme({ base = '/', theme }) {
   const [{ build }, { default: tailwind }] = await Promise.all([
     import('vite'),
@@ -363,8 +365,9 @@ export async function writeSite(articles, options) {
     throw Error("Oros: colorScheme must be 'light', 'dark' or 'light dark'");
   if (options.decorateHtml !== undefined && typeof options.decorateHtml !== 'function')
     throw Error('Oros: decorateHtml must be a function');
-  if (theme !== undefined && (typeof theme !== 'string' || !theme))
-    throw Error('Oros: theme must be a path to a local CSS file');
+  if (theme !== undefined && theme !== false && (typeof theme !== 'string' || !theme))
+    throw Error('Oros: theme must be false or a path to a local CSS file');
+  const effectiveColorScheme = colorScheme ?? (theme === false ? undefined : 'light dark');
   const islands = validateIslands(rawIslands, base);
   const feedConfig = feed
     ? {
@@ -467,7 +470,15 @@ export async function writeSite(articles, options) {
       render(
         page,
         index,
-        { ...options, base, scripts, islands, feedHref, feedTitle: feedConfig?.title },
+        {
+          ...options,
+          colorScheme: effectiveColorScheme,
+          base,
+          scripts,
+          islands,
+          feedHref,
+          feedTitle: feedConfig?.title,
+        },
         locale(page.lang),
         datedPosts,
       ),
@@ -506,7 +517,8 @@ export async function writeSite(articles, options) {
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('../oros.js'));
-  if (theme) files.set(THEME_ASSET, await buildTheme({ base, theme }));
+  if (theme !== false)
+    files.set(THEME_ASSET, await buildTheme({ base, theme: theme ?? DEFAULT_THEME_ENTRY }));
   const pendingScripts = new Set([...scripts, ...headScripts]);
   const pendingPreloads = new Set(fontPreloads);
   async function addAsset(name, source) {

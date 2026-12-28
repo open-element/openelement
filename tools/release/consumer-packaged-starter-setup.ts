@@ -144,7 +144,6 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
   for (const file of [
     '.gitignore',
     'oros.config.mjs',
-    'theme.css',
     'docs/index.md',
     'docs/guide.md',
     'docs/api.md',
@@ -153,8 +152,8 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
     'docs/zh/api.md',
   ])
     assert.ok(existsSync(join(docs, file)), 'Missing Oros file ' + file);
-  assert.match(await readFile(join(docs, 'oros.config.mjs'), 'utf8'), /theme: '\.\/theme\.css'/);
-  assert.match(await readFile(join(docs, 'theme.css'), 'utf8'), /\.oros-layout/);
+  assert.ok(!existsSync(join(docs, 'theme.css')), 'The default theme ships inside Oros');
+  assert.match(await readFile(join(docs, 'oros.config.mjs'), 'utf8'), /search: true/);
   assert.match(await readFile(join(docs, 'docs/index.md'), 'utf8'), /Welcome to my-docs/);
   assert.ok(!existsSync(join(docs, 'app')));
 

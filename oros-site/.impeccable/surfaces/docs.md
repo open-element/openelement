@@ -3,9 +3,9 @@
 A bilingual static manual that demonstrates the Oros 0.2.2 generator readers
 install. The surface was rebuilt to the pre-0.2.2 Oros site: Starlight-inspired
 reading layout on the Oros 0.2.2 Tailwind v4 theme pipeline, with Basecoat
-(Nova) as the real component/token base, `decorateHtml` adding Basecoat and
-Tailwind classes to generated markup, and only a thin prose/site layer in
-`docs-prose.css`.
+(Nova) as the real component/token base in the Oros default theme,
+`decorateHtml` adding Basecoat and Tailwind classes to generated markup, and
+only site-brand overrides in `site.css`.
 
 - **Mode:** Read for documentation; the `/` home page is a Persuade entry into
   the manual. Visitor job: run the first local command, then find the right

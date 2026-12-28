@@ -92,29 +92,30 @@ search pill, a white reading page, rounded code samples, and a three-column
 documentation grid with a blue selected chapter and an “On this page” outline.
 
 `theme.css` is the single theme entry. Oros 0.2.2 compiles it with Vite and
-Tailwind CSS v4 into `oros-theme.css`: `@import "tailwindcss"` →
-`@import "basecoat-css/nova"` → `oe-tokens.css` → `docs-prose.css` →
-`highlight.css`. **Basecoat Nova is the component and token base**: buttons,
-kbd, cards, tables, alerts and the reset come from Basecoat, compiled by
-Tailwind from its `@apply` sources. `oe-tokens.css` re-points Basecoat's
-semantic tokens (`--background`, `--foreground`, `--primary`, `--muted`,
-`--accent`, `--secondary`, `--border`, `--input`, `--ring`, `--radius`, …) to
-the Oros palette. `decorateHtml` (trusted build hook in `decorate.js`) adds
-Basecoat/Tailwind classes to the markup Oros generates: Basecoat `.btn` for
-the home CTAs, `.card` for the three home features (flattened with utilities
-to the old hairline columns), `.table-container` + `.table` for Markdown
-tables, and the shell/sidebar/outline utility classes. `header.js` and
-`404.html` carry Basecoat `.btn`/`.kbd`/`.card` classes directly.
-`docs-prose.css` is the thin site layer (~625 lines after the earlier 1,450
-line rewrite) for Markdown prose, code samples/copy, Pagefind states, the
-handbook pseudo-element and the 404 shell. No Lit, Basecoat JS or retired Oros
-theme runtime ships.
+Tailwind CSS v4 into `oros-theme.css`: `@import "@openelement/oros/theme.css"`
+→ `site.css`. **The Oros default theme owns Basecoat Nova as the component and
+token base**: `oros/src/theme/theme.css` imports `tailwindcss`,
+`basecoat-css/nova`, `tokens.css` (the Oros palette, reading dimensions and
+code surface), `shell.css` (layout, header, navigation, mobile and print),
+`prose.css` (Markdown, tables, code samples/copy, Pagefind `--pf-*` variables)
+and `highlight.css`. Oros-site's `site.css` (~243 lines) keeps only
+oros.openelement.org-specific rules: local font faces, the brand mark and
+theme control, the home handbook pseudo-element, lazy-search and enhanced
+outline refinements, and the 404/footer composition. `decorateHtml` (trusted
+build hook in `decorate.js`) adds Basecoat/Tailwind classes to the markup Oros
+generates: Basecoat `.btn` for the home CTAs, `.card` for the three home
+features (flattened with utilities to the old hairline columns),
+`.table-container` + `.table` for Markdown tables, and the
+shell/sidebar/outline utility classes. `header.js` and `404.html` carry
+Basecoat `.btn`/`.kbd`/`.card` classes directly. No Lit, Basecoat JS or
+retired Oros theme runtime ships.
 
 ## Colors and type
 
-`oe-tokens.css` owns one semantic palette, declared with `light-dark()` so the
-system preference works without JavaScript; `data-theme` and `html.dark` lock
-an explicit choice. Basecoat's tokens are the public names: `--background`
+Oros's default `oros/src/theme/tokens.css` owns one semantic palette, declared
+with `light-dark()` so the system preference works without JavaScript;
+`data-theme` and `html.dark` lock an explicit choice. Basecoat's tokens are
+the public names: `--background`
 (paper `#ffffff` / `#111219`), `--foreground` (ink `#191b24` / `#f7f8fc`),
 `--muted` (chrome `#f6f7fb` / `#191b25`), `--muted-foreground` (`#585e70` /
 `#aeb3c5`), `--secondary` (caption `#edf0f7` / `#222533`), `--input` (edge
@@ -186,7 +187,8 @@ owned by other libraries:** the Pagefind dialog input/buttons are rendered by
 Pagefind, so they cannot carry Basecoat `.input`/`.field` classes and are
 themed through `--pf-*` variables mapped to the Basecoat/Oros palette; the
 Oros code samples keep Oros's documented `.sample`/figcaption structure for
-Shiki highlighting, with only their caption/copy chrome in `docs-prose.css`.
+Shiki highlighting, with their caption/copy chrome in the Oros default theme's
+`prose.css`.
 
 Search is Pagefind's native modal with the Oros palette mapped onto its
 `--pf-*` variables (8px field radius, 12px modal radius, `--wash` hover,

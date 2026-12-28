@@ -1,0 +1,243 @@
+/* Oros-site overrides layered on top of the Oros default theme
+   (`@openelement/oros/theme.css`). The default theme owns the palette tokens,
+   Basecoat Nova, shell layout, prose, code samples and Pagefind variables;
+   this file keeps only the oros.openelement.org brand, its header controls,
+   home illustration, search help and 404/footer composition. */
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: optional;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+  /* Basic Latin only: arrows and symbols keep falling back to system-ui like
+     the old site instead of picking Arial from this metric face. */
+  unicode-range: U+0000-00FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: optional;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Menlo");
+  ascent-override: 102%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  size-adjust: 100%;
+  unicode-range: U+0000-00FF;
+}
+
+
+:root {
+  --font-sans: "Inter Variable", "Inter Fallback", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono Fallback", ui-monospace, Menlo, monospace;
+  --brand-mark: light-dark(#5046cc, #ada6ff);
+}
+
+:root:lang(zh) {
+  --font-sans: "Inter Variable", "Inter Fallback", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+@layer components {
+/* Oros-site brand mark and header controls layered over Oros's default theme. */
+.oe-brand-mark {
+  @apply inline-block size-8 shrink-0;
+  background: var(--brand-mark);
+  mask: url("/mark.svg") center / contain no-repeat;
+}
+
+
+@media (max-width: 480px) {
+  .oe-brand-mark {
+    @apply size-7;
+  }
+}
+
+@media (max-width: 399px) {
+  .oe-brand-mark {
+    @apply size-[1.625rem];
+  }
+}
+
+/* JS-only controls: the head script already set data-theme before paint. */
+.oe-theme-control {
+  display: none !important;
+}
+
+:root[data-theme] .oe-theme-control {
+  display: inline-flex !important;
+}
+
+.oe-search-lazy {
+  display: none;
+}
+
+:root[data-theme] .oe-search-lazy {
+  display: inline-flex;
+}
+
+header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
+  display: none !important;
+}
+
+@media (max-width: 70rem) {
+  :root:has(.oros-outline.enhanced) {
+    --anchor-offset: 8rem;
+  }
+
+  .oros-outline.enhanced {
+    @apply sticky top-16 z-10 max-h-[calc(100dvh-5rem)] bg-background;
+  }
+}
+
+@media (max-width: 50rem) {
+  header pagefind-modal-trigger {
+    @apply w-11;
+  }
+
+  header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) {
+    display: none !important;
+  }
+
+  header .pf-trigger-btn {
+    border-color: transparent !important;
+    background: transparent !important;
+  }
+
+  /* Oros emits the mobile chapter list open for no-JS/desktop; its client
+     collapses it on phones. Collapse it from the first paint when JS runs,
+     then `.enhanced` (added after the client ran) re-enables user toggles so
+     the article never jumps when the module closes the list. */
+  :root[data-theme] .oros-pages:not(.enhanced) > nav {
+    display: none;
+  }
+}
+
+/* Home: only the handbook pseudo-element is not expressible as markup classes. */
+main.oros-home::before {
+  content: "";
+  @apply col-start-2 row-span-4 row-start-1 w-full max-w-2xl justify-self-center;
+  aspect-ratio: 6 / 5;
+  background: url("/handbook.svg") center / contain no-repeat;
+}
+
+@media (max-width: 48rem) {
+  main.oros-home::before {
+    @apply mx-auto mb-4 block w-52;
+  }
+}
+
+.search-grouping {
+  @apply mx-4 my-2 hidden text-sm text-muted-foreground;
+}
+
+pagefind-modal-body:has(.pf-result-link) .search-grouping {
+  @apply block;
+}
+
+.search-help {
+  @apply mx-4 my-3 hidden text-sm leading-normal;
+  color: var(--text);
+}
+
+pagefind-modal-body:has(.pf-summary:not(:empty)):has(.pf-results[aria-busy="false"]:empty)
+  .search-help {
+  @apply block;
+}
+
+pagefind-modal-body:has(.pf-results[aria-busy="false"]) .search-slow,
+pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-empty {
+  display: none;
+}
+
+pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
+  @apply block;
+  animation: reveal-help 0s 3s backwards;
+}
+
+@keyframes reveal-help {
+  from {
+    visibility: hidden;
+  }
+
+  to {
+    visibility: visible;
+  }
+}
+
+.search-help summary {
+  @apply cursor-pointer leading-10 text-accent-foreground;
+}
+
+.search-failure {
+  @apply m-4 hidden text-sm;
+  color: var(--text);
+}
+
+pagefind-modal:has(.pf-error) :is(.pf-error, pagefind-summary, .search-help, .search-grouping) {
+  display: none !important;
+}
+
+pagefind-modal:has(.pf-error) .search-failure {
+  @apply block;
+}
+
+/* Standalone 404 page and its small site footer. */
+.oros-notfound {
+  @apply mx-auto flex min-h-[calc(100dvh-8rem)] w-full max-w-3xl flex-col justify-center px-6 py-16;
+}
+
+.oros-notfound-code {
+  @apply m-0 text-[clamp(5rem,16vw,9rem)] leading-none font-bold tracking-[-0.06em] text-foreground;
+}
+
+.oros-notfound h1 {
+  @apply mt-4 mb-3 text-3xl font-bold tracking-tight text-foreground;
+}
+
+.oros-notfound-lede {
+  @apply m-0 max-w-xl text-lg leading-relaxed;
+  color: var(--text);
+}
+
+.oros-notfound-actions {
+  @apply mt-8 flex flex-wrap items-center gap-4;
+}
+
+.oros-notfound-links {
+  @apply mt-10 flex flex-wrap gap-x-6 gap-y-1 text-sm;
+}
+
+.oros-site-footer {
+  @apply border-t border-border;
+}
+
+.oros-site-footer > div {
+  @apply mx-auto flex w-full max-w-5xl flex-col gap-3 px-6 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between;
+}
+
+.oros-site-footer a {
+  @apply text-muted-foreground no-underline hover:text-foreground hover:underline;
+}
+
+.oe-footer-brand {
+  @apply inline-flex items-center gap-2 font-semibold text-foreground no-underline hover:no-underline;
+}
+
+.oe-footer-links {
+  @apply flex flex-wrap items-center gap-4;
+}
+}

@@ -27,15 +27,9 @@ if (!['init', 'dev', 'preview', 'build', 'manual', 'content'].includes(command) 
     throw Error('Oros: keep existing docs and configuration. Run oros build instead.');
   await mkdir('docs/zh', { recursive: true });
   const { starter } = await import('./starter.js');
-  for (const [file, content] of Object.entries(starter())) {
-    try {
-      await writeFile(file, content, { flag: 'wx' });
-    } catch (error) {
-      // Never replace an existing theme.css: the site may already own one.
-      if (file !== 'theme.css' || error?.code !== 'EEXIST') throw error;
-    }
-  }
-  console.log('Created docs, oros.config.mjs and theme.css. Run npx oros dev.');
+  for (const [file, content] of Object.entries(starter()))
+    await writeFile(file, content, { flag: 'wx' });
+  console.log('Created docs and oros.config.mjs. Run npx oros dev.');
 } else {
   const options = existsSync(config) ? { ...(await import(pathToFileURL(config))).default } : {};
   if (port) options.server = { ...options.server, port, strictPort: true };

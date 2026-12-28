@@ -21,8 +21,9 @@ translationKey: reference
 | `title` | 页面布局共用的站点名称。 |
 | `origin` | 用于生成规范链接的站点源地址，需包含协议。 |
 | `assets` | 静态资源目录，其中的文件会复制到输出目录。 |
-| `theme` | 本地 CSS 入口，由 Vite 和 Tailwind 编译为 `oros-theme.css`。省略时页面不链接任何样式表。 |
+| `theme` | 本地 CSS 入口，由 Vite 和 Tailwind 编译为 `oros-theme.css`。省略时使用内置 Basecoat 主题；设为 `false` 时不加载主题样式。 |
 | `stylesheet` | 页面加载的样式表 URL。 |
+| `colorScheme` | `<meta name="color-scheme">` 的值。启用主题时默认为 `'light dark'`。 |
 | `scripts` | 按顺序加载的本地脚本路径数组，例如 `['/library/theme.js']`。把文件放在资源目录里，路径要包含 `base`。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
 | `alignedSections` | 译文章节顺序相同时可设为 `true`。切换语言时优先匹配相同 ID，目录等长时再按位置匹配。 |

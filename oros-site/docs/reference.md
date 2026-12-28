@@ -21,8 +21,9 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 | `title` | Site name for the shared page layout. |
 | `origin` | Absolute site origin for canonical links. |
 | `assets` | Directory whose contents are copied to the output. |
-| `theme` | Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it and no stylesheet is linked. |
+| `theme` | Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it for the built-in Basecoat theme; set `false` to omit theme styling. |
 | `stylesheet` | URL of the stylesheet to load. |
+| `colorScheme` | Value for `<meta name="color-scheme">`. Defaults to `'light dark'` while a theme is active. |
 | `scripts` | Ordered local scripts such as `['/library/theme.js']`. Put the files in the assets directory and include `base` in each URL. |
 | `header` | Trusted function receiving `lang`, `title` and `href` and returning HTML. |
 | `alignedSections` | Set to `true` for translations with matching section order. Language links match IDs first, then use position if the outlines have equal length. |

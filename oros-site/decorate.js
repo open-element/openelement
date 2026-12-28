@@ -2,8 +2,9 @@
 // Markdown without author classes, so this adds the Basecoat component classes
 // and Tailwind utilities for the generated markup: Basecoat buttons for the
 // home CTAs, Basecoat cards (flattened to the old columns) for the features,
-// Basecoat tables, and the utility classes for the Oros shell. Only prose and
-// the few pseudo-element hooks stay in docs-prose.css.
+// Basecoat tables, and the utility classes for the Oros shell. Shared shell,
+// prose and pseudo-element hooks live in the Oros default theme; site-only
+// rules live in site.css.
 
 const HOME =
   'oros-home mx-auto grid max-w-none grid-cols-[minmax(0,5fr)_minmax(0,4fr)] grid-rows-[1fr_auto_auto_1fr_auto] items-center gap-x-[clamp(1.25rem,4vw,6rem)] border-0 px-[clamp(1.5rem,5vw,8rem)] py-16 max-[60rem]:gap-x-5 max-[60rem]:px-6 max-[50rem]:py-10 max-[48rem]:block max-[48rem]:pt-5 max-[48rem]:text-center';
@@ -29,7 +30,7 @@ const PAGES =
 const OUTLINE =
   'oros-outline sticky top-16 col-start-3 row-start-1 max-h-[calc(100dvh-4rem)] overflow-auto py-6 pe-6 ps-7 text-sm leading-5 max-[70rem]:static max-[70rem]:col-start-2 max-[70rem]:row-start-1 max-[70rem]:max-h-none max-[70rem]:border-b max-[70rem]:border-border max-[70rem]:px-[var(--gutter)] max-[70rem]:py-2 max-[50rem]:px-4 max-[50rem]:py-0';
 const SUMMARY =
-  'list-item list-none text-base leading-10 font-semibold text-foreground max-[70rem]:truncate max-[50rem]:text-sm [&::-webkit-details-marker]:hidden';
+  'text-base leading-10 font-semibold text-foreground max-[70rem]:truncate max-[50rem]:text-sm';
 const NAV = 'mt-1 grid gap-1 max-[50rem]:pb-3';
 const PAGE_LINK =
   'flex items-center rounded-md px-3 py-2 leading-[1.3125rem] text-muted-foreground no-underline hover:bg-accent hover:text-accent-foreground aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground aria-[current=page]:hover:bg-primary aria-[current=page]:hover:text-primary-foreground';

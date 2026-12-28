@@ -24,7 +24,7 @@ The build runs in Node.js 22.12 or later from a library root. The website is sta
 
 ## Brand Commitments
 
-Use “Oros by openElement” and the mark in www/BRAND.md. Keep openElement fonts and theme preferences with the restored Starlight-inspired documentation layout: cool-grey masthead, white reading page, indigo brand and links, rounded 8–12px surfaces, three-column docs and an indigo selected chapter. Ship it on the Oros 0.2.2 Tailwind v4 theme pipeline (`theme.css` → `oros-theme.css`) with Basecoat (Nova) as the component and token base, no retired default theme runtime, a real 404 page, security/cache headers and social preview metadata. Keep the site independent of the main website runtime, bootstrap theme preference before first paint, preload the webfonts and load search on reader intent.
+Use “Oros by openElement” and the mark in www/BRAND.md. Keep openElement fonts and theme preferences with the restored Starlight-inspired documentation layout: cool-grey masthead, white reading page, indigo brand and links, rounded 8–12px surfaces, three-column docs and an indigo selected chapter. Ship it on the Oros 0.2.2 Tailwind v4 theme pipeline: `theme.css` imports the built-in Basecoat (Nova) Oros default theme and layers only site-brand overrides from `site.css`, compiled to `oros-theme.css`, with no retired theme runtime, a real 404 page, security/cache headers and social preview metadata. Keep the site independent of the main website runtime, bootstrap theme preference before first paint, preload the webfonts and load search on reader intent.
 
 ## Evidence on Hand
 

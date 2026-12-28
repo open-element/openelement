@@ -2,15 +2,21 @@
 
 ## 0.2.2
 
-- **Site-owned themes**: Oros ships no default CSS and no longer writes or
-  links `oros.css`. Declare `theme` to compile that entry with Vite and
-  Tailwind into `oros-theme.css`; omit it to emit semantic, unstyled HTML.
-  Theme entries import Tailwind or prebuilt CSS directly—`@reference "oros-theme"`
-  is gone. `@openelement/oros/highlight.css` remains for Shiki token colors.
-- **Starter theme**: `npm create @openelement -- --template oros` and
-  `oros init` now write a site-owned `theme.css` and wire it through
-  `theme: './theme.css'`, so a fresh project is styled out of the box. The
-  Oros template floor is `@openelement/oros >=0.2.2`.
+- **Built-in Basecoat theme**: Oros ships a real default documentation theme
+  as `@openelement/oros/theme.css` (Tailwind CSS v4 + Basecoat Nova): semantic
+  tokens, the three-column shell, Markdown prose, responsive/print rules,
+  Pagefind variables and Shiki token colors. Every site build (`oros build` /
+  `buildSite`) compiles it with Vite and Tailwind into `oros-theme.css`, links
+  it on every page and defaults `colorScheme` to `'light dark'`. Declare
+  `theme` to override or extend it (import `@openelement/oros/theme.css` first
+  to keep the default), or set `theme: false` to emit semantic, unstyled HTML.
+  `@openelement/oros/highlight.css` remains available for standalone shells,
+  and `@reference "oros-theme"` is gone.
+- **Template-backed starter**: `npm create @openelement -- --template oros` and
+  `oros init` now read real template files under `oros/src/starter-templates/`
+  and generate a minimal `oros.config.mjs` plus English and Chinese Markdown
+  pages. The starter emits no CSS and uses the built-in default theme. The Oros
+  template floor is `@openelement/oros >=0.2.2`.
 - **Link resolution context**: `normalizeHref(href, { path, lang })` now
   receives the article path and language, so a custom site shell can map
   localized and information-architecture links before HTML serialization.

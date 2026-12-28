@@ -1,10 +1,5 @@
-@import "tailwindcss";
-/* Oros 0.2.2 theme entry. Vite + Tailwind compile this file to `oros-theme.css`.
-   Basecoat (Nova) is the component + token base; `oe-tokens.css` re-points its
-   semantic palette to the restored Oros colors, `docs-prose.css` holds only
-   the Oros-generated skeleton and Markdown prose, and `highlight.css` adds
-   the public Oros Shiki tokens. */
-@import "basecoat-css/nova";
-@import "./oe-tokens.css";
-@import "./docs-prose.css";
-@import "./highlight.css";
+/* Oros-site theme: the Oros default Basecoat theme plus oros.openelement.org
+   brand overrides. Edit site.css for site-only changes; edit
+   oros/src/theme/ for the theme every Oros site receives. */
+@import "@openelement/oros/theme.css";
+@import "./site.css";

@@ -21,7 +21,7 @@ export default {
 };
 ```
 
-`origin` 只写协议和域名，路径写在 `base` 里。部署到根目录时用 `/`。如果声明了 `theme`，Oros 会把它构建为输出目录里的 `oros-theme.css`，公开地址就是 `/library/oros-theme.css`。`stylesheet` 会按原样加载，请直接写出它的公开路径，例如 `/library/site.css`。
+`origin` 只写协议和域名，路径写在 `base` 里。部署到根目录时用 `/`。Oros 会把当前生效的主题（内置默认主题，或你声明的 `theme` 入口）构建为输出目录里的 `oros-theme.css`，公开地址就是 `/library/oros-theme.css`；设置 `theme: false` 可省略它。`stylesheet` 会按原样加载，请直接写出它的公开路径，例如 `/library/site.css`。
 
 ## 构建并上传
 

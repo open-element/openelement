@@ -55,7 +55,7 @@ cd my-docs
 npm run dev
 ```
 
-The starter ships a site-owned `theme.css` wired through `theme: './theme.css'`, so the generated site is styled out of the box; edit it to change colors and typography. Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+The starter uses Oros's built-in Basecoat documentation theme, so the generated site is styled out of the box without a theme file. Add `theme: './theme.css'` and import `@openelement/oros/theme.css` when you want to override colors or typography. Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
 
 ## For an existing package
 
@@ -70,9 +70,9 @@ npx oros manual
 ```
 
 In a package without docs, `npx oros init` writes bilingual Markdown, an API
-example, one `oros.config.mjs` and a site-owned `theme.css`. It refuses to
-overwrite an existing docs directory or config; an existing `theme.css` is
-left untouched. Add the following scripts to your project.
+example and one `oros.config.mjs`. The generated site uses Oros's built-in
+default theme. It refuses to overwrite an existing docs directory or config.
+Add the following scripts to your project.
 
 ```json
 {
@@ -153,30 +153,38 @@ translations, open the current language to choose another. Chapter and
 language links work without JavaScript. A custom header owns the sizing of
 its own content.
 
-## Style the site with your own theme
+## Use the default theme or bring your own
 
-Oros ships no default stylesheet and injects no CSS unless the site asks
-for it. Set `theme: './theme.css'` in `oros.config.mjs` and create that file
-next to the config. Oros compiles the entry with Vite and Tailwind CSS into
-`oros-theme.css` and links that file only on sites that declare `theme`.
-Omit `theme` to emit semantic, unstyled HTML, or use `stylesheet` for an
-existing CSS URL that needs no processing.
+Oros ships a built-in documentation theme on Tailwind CSS v4 and Basecoat
+Nova: semantic tokens, the three-column shell, Markdown prose, code samples
+and Pagefind variables. Every site build (`oros build` / `buildSite`) compiles
+it with Vite and Tailwind CSS into `oros-theme.css`, links it on every page and
+sets `<meta name="color-scheme" content="light dark">`. The starter needs no
+theme file.
 
-A theme entry is ordinary CSS: import Tailwind, design tokens, or a pure-CSS
-component library you install in your project. Use semantic custom properties
-for your palette and style the shell classes (`oros-layout`, `oros-pages`,
-`oros-outline`, `sample`, and so on) or your own header. The Oros site itself
-uses Tailwind + Basecoat (Nova) in `oros-site/theme.css`: `oe-tokens.css`
-re-points Basecoat's semantic tokens to the Oros palette, and generated
-markup is decorated with Basecoat/Tailwind classes where plain Markdown cannot
-carry them (see `decorateHtml` below).
+To customize it, create `theme.css` next to `oros.config.mjs`, set
+`theme: './theme.css'` and import the default theme before overriding it:
 
 ```css
-@import "tailwindcss";
-@import "basecoat-css/nova";
+@import "@openelement/oros/theme.css";
 
 :root { --radius: 0.5rem; --primary: #404fe2; }
 ```
+
+A theme entry is ordinary CSS: import `@openelement/oros/theme.css` to extend
+the built-in shell and prose, or import Tailwind, Basecoat and your own
+tokens to replace them. The default theme already includes
+`@openelement/oros/highlight.css`; a standalone custom theme that does not
+import the default needs to include it for Shiki token colors. Install any
+other imported package in your project. Use `stylesheet` for an existing CSS
+URL that needs no processing. Set `theme: false` to skip the built-in theme
+(with or without `stylesheet`), emitting semantic HTML with no `oros-theme.css`
+link and no default `color-scheme` meta.
+
+The Oros site itself imports `@openelement/oros/theme.css` in
+`oros-site/theme.css` and keeps only brand and page-specific overrides in
+`oros-site/site.css`; generated markup is decorated with Basecoat/Tailwind
+classes where plain Markdown cannot carry them (see `decorateHtml` below).
 
 Dev watches the theme entry. Restart after editing imported CSS files.
 
@@ -251,7 +259,9 @@ keeps working. `fontPreloads` lists root-relative `.woff2` URLs from `assets`
 and emits `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous">`
 so webfonts are ready before the first layout; the files must exist in the
 output. `colorScheme` (`'light'`, `'dark'` or `'light dark'`) emits
-`<meta name="color-scheme">`. `image` supplies the default social preview
+`<meta name="color-scheme">`; it defaults to `'light dark'` while a theme is
+active, and can be set explicitly for a single-scheme theme or alongside
+`theme: false`. `image` supplies the default social preview
 image (site-absolute path or `https://` URL) for pages without front-matter
 `image`; it is resolved against `origin` for `og:image`/`twitter:image` and
 also enables `twitter:title`/`twitter:description`.
@@ -261,8 +271,10 @@ classes to Markdown-generated markup the author cannot annotate (buttons,
 cards, tables); escape or validate anything you interpolate and never accept
 the callback from page content.
 Oros emits highlighted code blocks by default and enhances them with copy
-controls at runtime; include `@openelement/oros/highlight.css` in your theme
-for Shiki token colors and style the `oros-*` classes in your theme.
+controls at runtime. The built-in default theme imports
+`@openelement/oros/highlight.css` for Shiki token colors; a custom theme that
+does not import `@openelement/oros/theme.css` should include it and style the
+`oros-*` classes in your theme.
 For a custom shell, use `createCodeHighlighter(languages)` from
 `@openelement/oros/highlight`. Await the result, call `render(code, language)`
 for loaded languages and call `dispose()` after the build.

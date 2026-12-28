@@ -700,17 +700,28 @@ test('Create and all support-distribution packages share one release version', (
   expect([...new Set(versions)]).toEqual([resolveVersions().router]);
 });
 
-test('the Oros template ships a site-owned starter theme and pins the current Oros floor', async () => {
+test('the Oros template uses the default theme, real Markdown templates and the current Oros floor', async () => {
   const orosManifest = JSON.parse(
     readFileSync(join(packageDir, '..', '..', 'oros', 'package.json'), 'utf8'),
   ) as { version: string };
   expect(OROS_STARTER_VERSION).toEqual(orosManifest.version);
   const templates = await buildTemplates(resolveVersions(), 'my-docs', 'oros');
-  expect(templates['theme.css']).toContain('@import "@openelement/oros/highlight.css"');
-  expect(templates['theme.css']).toContain('.oros-layout');
-  expect(templates['theme.css']).toContain('.sample');
-  expect(templates['oros.config.mjs']).toContain("theme: './theme.css'");
-  expect(templates['oros.config.mjs']).toContain("colorScheme: 'light dark'");
+  expect(Object.keys(templates).sort()).toEqual([
+    '.gitignore',
+    '.node-version',
+    'docs/api.md',
+    'docs/guide.md',
+    'docs/index.md',
+    'docs/zh/api.md',
+    'docs/zh/guide.md',
+    'docs/zh/index.md',
+    'oros.config.mjs',
+    'package.json',
+  ]);
+  expect(templates['oros.config.mjs']).toBe(
+    "export default { title: 'my-docs', base: '/', search: true };\n",
+  );
+  expect(templates['theme.css']).toBeUndefined();
   const manifest = JSON.parse(templates['package.json']!) as {
     devDependencies: Record<string, string>;
   };

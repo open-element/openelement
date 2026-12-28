@@ -55,14 +55,25 @@ test('buildArticles highlights fenced code by default and honors a custom highli
 
 test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeline', async () => {
   const theme = await readFile(join(siteRoot, 'theme.css'), 'utf8');
-  expect(theme).toMatch(/^@import "tailwindcss";/);
-  expect(theme).toContain('@import "basecoat-css/nova";');
-  expect(theme).toContain('@import "./docs-prose.css";');
-  expect(theme).toContain('@import "./highlight.css";');
-  expect(theme).toContain('@import "./oe-tokens.css";');
+  expect(theme).toContain('@import "@openelement/oros/theme.css";');
+  expect(theme).toContain('@import "./site.css";');
   expect(theme).not.toContain('@reference');
   expect(theme).not.toContain('@openelement/ui');
-  expect(theme).not.toContain('basecoat-css/sera');
+  const orosTheme = await readFile(join(orosRoot, 'src/theme/theme.css'), 'utf8');
+  expect(orosTheme).toMatch(/^@import "tailwindcss";/);
+  expect(orosTheme).toContain('@import "basecoat-css/nova";');
+  expect(orosTheme).toContain('@import "./tokens.css";');
+  expect(orosTheme).toContain('@import "./shell.css";');
+  expect(orosTheme).toContain('@import "./prose.css";');
+  expect(orosTheme).toContain('@import "./highlight.css";');
+  expect(orosTheme).not.toContain('basecoat-css/sera');
+  const site = await readFile(join(siteRoot, 'site.css'), 'utf8');
+  expect(site).toContain('.oe-brand-mark');
+  expect(site).not.toContain('--primary:');
+  expect(site.split('\n').length).toBeLessThan(400);
+  expect(existsSync(join(siteRoot, 'docs-prose.css'))).toBe(false);
+  expect(existsSync(join(siteRoot, 'oe-tokens.css'))).toBe(false);
+  expect(existsSync(join(siteRoot, 'highlight.css'))).toBe(false);
 
   const manifest = JSON.parse(await readFile(join(siteRoot, 'package.json'), 'utf8'));
   const deps = Object.keys(manifest.devDependencies);
@@ -97,7 +108,7 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     const css = await readFile(join(output, 'oros-theme.css'), 'utf8');
     const preference = await readFile(join(output, 'preference.js'), 'utf8');
 
-    // The compiled theme replaces the retired default stylesheet.
+    // The default Oros theme plus site overrides compile into oros-theme.css.
     expect(files).toContain('oros-theme.css');
     expect(files).not.toContain('oros.css');
     expect(index).toContain('href="/oros-theme.css"');
@@ -113,12 +124,9 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(css).toContain('.table');
     expect(css).toContain('.alert');
     expect(css).not.toContain('@reference');
-    // Basecoat Nova (compiled by Tailwind via @apply) + the Oros site layer.
+    // Basecoat Nova (compiled by Tailwind via @apply) + the shared Oros theme.
     expect(Buffer.byteLength(css)).toBeLessThan(420_000);
-    // The site layer stays a thin layer over Basecoat rather than a second
-    // component library: docs-prose.css is far below the old ~1,450 lines.
-    const prose = await readFile(join(siteRoot, 'docs-prose.css'), 'utf8');
-    expect(prose.split('\n').length).toBeLessThan(700);
+    expect(css).toContain('--primary:light-dark(#404fe2,#a8b2ff)');
 
     // Basecoat components + Tailwind utilities decorate generated markup.
     expect(index).toMatch(/<a class="btn [^"]*" href="\.\/start\.html">Get started/);
