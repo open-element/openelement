@@ -27,10 +27,11 @@ typography:
     lineHeight: 1.7
   display:
     fontFamily: "Inter, Inter Variable, sans-serif"
-    size: "clamp(3.25rem, 5.5vw, 6.5rem)"
+    size: "clamp(3.25rem, 6.1vw, 4.75rem)"
     weight: 560
     lineHeight: 0.98
     letterSpacing: "-0.02em"
+    zhSize: "clamp(2.75rem, 5.4vw, 4.5rem)"
   heading2:
     size: "1.5rem–1.75rem"
     weight: 650
@@ -68,37 +69,64 @@ the saved choice before first paint; `color-scheme: light dark` and
 `light-dark()`-equivalent media fallbacks cover no-JS system preference.
 
 Inter carries reading and display copy; JetBrains Mono carries labels,
-captions, metadata and code. The 404 headline is Inter 600 normal at the old
-site's `clamp(1.5rem, 3vw, 2.25rem)` size — the old `.serif-line` class was
-overridden to the sans stack, so no italic serif is used. CJK uses the same stacks with the
-site's native Chinese fallbacks and calmer heading tracking.
+captions, metadata, evidence values and code. The 404 headline is Inter 600
+normal at `clamp(1.5rem, 3vw, 2.25rem)` — no italic serif is used. CJK uses
+the same stacks with the site's native Chinese fallbacks and calmer heading
+tracking. Section H2s are `clamp(2rem, 3.4vw, 3.25rem)` at weight 560, docs H1
+is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
+20px/560 and the hero description is 18px/1.5. Labels never drop below 12px.
 
 ## Layout
 
-- Wide chrome container: `min(100% - 2rem, 88rem)`, gutter
+- Wide chrome container: `min(78rem, 100% - 2 * gutter)`, gutter
   `clamp(1.125rem, 5vw, 6rem)`.
-- Header: 72px desktop / 64px mobile, sticky, hairline bottom border; brand
-  left, centred section nav, search + language + theme/system + GitHub right;
-  native disclosure menu below 900px.
-- Homepage hero: two columns at desktop (~0.92fr / 1.08fr), single column
-  below 1024px; the product window begins at the same top line as the intro.
-- Docs: sidebar `clamp(15rem, 21vw, 19rem)`, reading column up to 47.5rem,
-  outline rail `clamp(16rem, 18vw, 22rem)`; outline and navigation collapse
-  to native `<details>` below their breakpoints.
-- Code blocks keep the old square-ish 8px radius, a 44px caption bar with
-  copy and an accessible scroll region.
+- Header: 64px at every breakpoint (`--oe-header-h: 4rem`), sticky, hairline
+  bottom border; brand left, centred Docs/Blog navigation, and the right-side
+  order theme controls → GitHub → search → locale → native mobile menu.
+- Homepage hero: two columns at desktop (~0.9fr / 1fr), single column below
+  1024px; the product window follows the intro and precedes the glossary on
+  mobile, while desktop places the glossary in the left column under the
+  intro. The evidence strip, “From source to browser”, the two-lane exhibit,
+  proof links and the closing band follow.
+- Docs: sidebar `clamp(12.5rem, 18vw, 16.5rem)`, reading column up to 47.5rem,
+  outline rail `clamp(12rem, 15vw, 13.5rem)`; navigation and rail collapse to
+  native `<details>` below 1024px. Sidebar groups are Start / Core / Guides /
+  Reference / Project plus the Beta 2 archive disclosure; Blog lives in the
+  header and footer, not the docs sidebar.
+- Header nav has only **Docs** (`/docs/`) and **Blog** (`/blog/`), with active
+  state spanning the documentation or blog subtree. The footer carries Docs
+  (Documentation, Getting Started, API Reference, Error Codes) and Project
+  (Blog, Changelog, Contributing, Roadmap) plus © 2026 openElement / MIT.
+- Prose code blocks keep a 12px radius, hairline frame and a copy button in
+  the top-right strip; tables, blockquotes and inline code share the hairline
+  system.
 
-## Components
+## Styling architecture (Tailwind v4 + Basecoat)
 
-Header actions are 40px circles with hairline borders; the search trigger is
-a bordered pill with a `⌘K` hint and a plain reference link fallback when no
-JavaScript is available. Primary buttons are solid ink with white/ground text;
-secondary buttons are white/panel with hairline borders. Panels use hairline
-frames rather than shadows. The product window carries the layer strip,
-live seat quote, X-Ray tabs and source reader; tabs use `role=tablist`, arrow
-keys, Home/End, a visible border/indicator for selection and a keyboard-
-reachable panel. The 404 keeps its own self-contained document so Cloudflare
-Pages serves it with status 404.
+The old visual world is built on **Tailwind v4 utilities + Basecoat (Nova)**,
+not a bespoke component stylesheet:
+
+- `site.css` imports `tailwindcss` and `basecoat-css/nova` and keeps only the
+  document base, self-hosted fonts, state rules (theme icons, mobile menu,
+  X-Ray visibility, source expansion), the search dialog and code-copy control.
+- `docs-prose.css` keeps only the generated-article typography and a neutral
+  reset for reference markup.
+- `oe-tokens.css` maps Basecoat semantic variables (`--background`,
+  `--foreground`, `--primary`, `--border`, `--ring`, `--radius`, …) onto the
+  old palette and 8px/16px corner language.
+- Markup uses Basecoat components: `.btn` (+ `data-variant`/`data-size`) for
+  every button, CTA, copy control, theme toggle, GitHub/search trigger and
+  menu trigger; `.badge` for the release chip and lane tags; `.card` for the
+  product window, evidence cells, lane cards and proof items; `.input` for the
+  reference filter and range; `.kbd` for `⌘K`; `.tabs`/`[role=tablist]`
+  `data-variant="line"` for X-Ray; `.alert` for the archive notice.
+
+The product window carries the layer strip, live seat quote, X-Ray tabs and
+source reader; tabs use `role=tablist`, arrow keys, Home/End, a visible
+underline/weight indicator for selection and a keyboard-reachable panel. The
+404 is a top-level document with the **same** header/footer builders injected
+by `build.mjs`, noindex, no canonical/og:url, and the outlined 4 / solid 0 /
+outlined 4 composition; Cloudflare Pages serves it with status 404.
 
 ## Motion
 
@@ -115,4 +143,5 @@ global `0.01ms` kill is not restored.
   `www/app/layout.tsx`, `www/app/routes/404.tsx`,
   `www/assets/site-chrome*.css`, `www/site-css.css`.
 - Current source of truth: `www/beta3/app/styles/{site,docs-prose,oe-tokens}.css`,
-  `www/beta3/site-html.ts`, `www/beta3/head.ts`, `www/beta3/components/`.
+  `www/beta3/site-html.ts`, `www/beta3/site-pages.ts`, `www/beta3/head.ts`,
+  `www/beta3/components/`, Basecoat `node_modules/basecoat-css/dist/styles/nova.css`.

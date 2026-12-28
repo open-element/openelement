@@ -65,6 +65,12 @@ export const SECTIONS = [
   },
 ] as const;
 
+/** The old site's top-level navigation: Docs and Blog only. */
+export const HEADER_NAV = [
+  { key: 'docs', href: '/docs/', label: { en: 'Docs', zh: '文档' } },
+  { key: 'blog', href: '/blog/', label: { en: 'Blog', zh: '博客' } },
+] as const;
+
 export const LOCALE_LABEL: Record<SiteLang, string> = { en: 'English', zh: '中文' };
 export const LOCALE_HREFLANG: Record<SiteLang, string> = { en: 'en', zh: 'zh-CN' };
 
@@ -116,23 +122,43 @@ function escapeHtml(value: string): string {
     .replaceAll('"', '&quot;');
 }
 
+/** True for every documentation-family route (Docs stays active across them). */
+export function isDocsPath(path: string): boolean {
+  const bare = publicUrlPath(path.startsWith('/zh/') ? path.slice(3) : path);
+  return (
+    bare === '/docs/' ||
+    ['/start/', '/core/', '/guides/', '/reference/', '/errors/'].some((prefix) =>
+      bare.startsWith(prefix),
+    )
+  );
+}
+
+/** True for the blog index and its articles. */
+export function isBlogPath(path: string): boolean {
+  const bare = publicUrlPath(path.startsWith('/zh/') ? path.slice(3) : path);
+  return bare === '/blog/' || bare.startsWith('/blog/');
+}
+
 /**
- * Header section links as trusted HTML. The generated server-component list
- * model only lowers `.map` over a prop array, so the chrome builds its small
- * repeated markup as a string and injects it at the one trusted boundary.
+ * Header section links as trusted HTML. The old site's header carried only
+ * Docs and Blog; their active state spans the whole documentation or blog
+ * subtree. The generated server-component list model lowers `.map` over a
+ * prop array, so the chrome builds its small markup as a string.
  */
 export function headerNavHtml(lang: string, path?: string): string {
   const zh = isZhLang(lang);
-  const active = path ? sectionOfPath(path) : undefined;
-  return SECTIONS.map((section) => {
-    const current = active === section.key ? ' aria-current="page"' : '';
+  const current = path ?? '';
+  return HEADER_NAV.map((item) => {
+    const active = item.key === 'docs' ? isDocsPath(current) : isBlogPath(current);
     return (
-      '<a class="oe-nav-link" href="' +
-      escapeHtml(sectionHref(section.href, lang)) +
+      '<a class="oe-nav-link inline-flex min-h-11 items-center rounded-md px-3 py-2 font-mono text-[13px] leading-none tracking-[0.01em] text-foreground no-underline transition-colors hover:bg-foreground/5' +
+      (active ? ' font-bold underline decoration-1 underline-offset-[6px]' : ' font-medium') +
+      '" href="' +
+      escapeHtml(sectionHref(item.href, lang)) +
       '"' +
-      current +
+      (active ? ' aria-current="page"' : '') +
       '>' +
-      escapeHtml(section.navLabel[zh ? 'zh' : 'en']) +
+      escapeHtml(item.label[zh ? 'zh' : 'en']) +
       '</a>'
     );
   }).join('');
@@ -155,7 +181,7 @@ export function sidebarNavHtml(
           .map((item) => {
             const current = item.href === path ? ' aria-current="page"' : '';
             return (
-              '<a class="oe-doc-nav-link" href="' +
+              '<a class="oe-doc-nav-link -ml-3 block border-l-2 border-transparent py-1.5 pr-2 pl-3 text-[13.5px] leading-[1.45] text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground" href="' +
               escapeHtml(item.href) +
               '"' +
               current +
@@ -167,14 +193,14 @@ export function sidebarNavHtml(
           .join('');
         if (group.group.startsWith('Beta 2'))
           return (
-            '<details class="oe-nav-archive"><summary>' +
+            '<details class="oe-nav-archive group mb-6"><summary class="mb-1.5 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase [&::-webkit-details-marker]:hidden"><span>' +
             escapeHtml(group.group) +
-            '</summary>' +
+            '</span><span aria-hidden="true" class="pr-1 text-xs transition-transform group-open:rotate-90">›</span></summary>' +
             links +
             '</details>'
           );
         return (
-          '<section class="oe-nav-group"><p class="oe-nav-group-label">' +
+          '<section class="oe-nav-group mb-6"><p class="oe-nav-group-label mb-1.5 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase">' +
           escapeHtml(group.group) +
           '</p>' +
           links +

@@ -1,0 +1,6 @@
+# The blog moved from /guides/updates/<slug>/ to /blog/<slug>/ with the
+# restored old-site IA. Keep old links working with a permanent redirect.
+/guides/updates/a-clearer-open-element-site/ /blog/a-clearer-open-element-site/ 301
+/guides/updates/a-clearer-open-element-site /blog/a-clearer-open-element-site/ 301
+/zh/guides/updates/a-clearer-open-element-site/ /zh/blog/a-clearer-open-element-site/ 301
+/zh/guides/updates/a-clearer-open-element-site /zh/blog/a-clearer-open-element-site/ 301

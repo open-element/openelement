@@ -127,7 +127,7 @@ export function renderIslandJsHtml(metrics: SiteMetrics, lang: string): string {
   const rows = metrics.islands
     .map(
       (island) =>
-        '<div class="oe-metric-row" data-island="' +
+        '<div class="flex items-baseline justify-between gap-4 border-b border-dashed border-border py-2 text-[13px] last:border-b-0" data-island="' +
         escapeHtml(island.tag) +
         '" data-chunk-bytes="' +
         island.rawBytes +
@@ -138,12 +138,12 @@ export function renderIslandJsHtml(metrics: SiteMetrics, lang: string): string {
         '" data-closure-gzip="' +
         island.closureGzipBytes +
         '">' +
-        '<code>' +
+        '<code class="font-mono text-[11px] leading-relaxed text-muted-foreground">' +
         escapeHtml(island.tag) +
         '<br />' +
         escapeHtml(island.chunkFile) +
         '</code>' +
-        '<span class="oe-metric-value" title="' +
+        '<span class="font-semibold whitespace-nowrap tabular-nums" title="' +
         escapeHtml(island.strategy) +
         '">' +
         formatBytes(island.rawBytes) +
@@ -175,7 +175,7 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
   const lit = metrics.lanes.lit;
   const max = Math.max(element.closureGzipBytes, lit.closureGzipBytes, 1);
   const row = (lane: LaneMetric, kind: 'element' | 'lit', title: string, sub: string): string =>
-    '<div class="oe-cost-bar" data-lane="' +
+    '<div class="grid gap-1 text-xs" data-lane="' +
     kind +
     '" data-closure-bytes="' +
     lane.closureRawBytes +
@@ -186,18 +186,18 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
     escapeHtml(title) +
     ' <span class="text-muted-foreground">' +
     escapeHtml(sub) +
-    '</span></span><span class="oe-metric-value">' +
+    '</span></span><span class="font-semibold whitespace-nowrap tabular-nums">' +
     formatBytes(lane.closureRawBytes) +
     ' raw · ' +
     formatBytes(lane.closureGzipBytes) +
     ' gzip</span></div>' +
-    '<div class="oe-cost-track"><div class="oe-cost-fill ' +
-    (kind === 'lit' ? 'lit' : '') +
+    '<div class="h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full ' +
+    (kind === 'lit' ? 'bg-muted-foreground' : 'bg-foreground') +
     '" style="width:' +
     barPercent(lane.closureGzipBytes, max) +
     '%"></div></div></div>';
   return (
-    '<div class="oe-cost" data-lane-cost data-element-bytes="' +
+    '<div class="mt-3 grid gap-2" data-lane-cost data-element-bytes="' +
     element.closureRawBytes +
     '" data-element-gzip="' +
     element.closureGzipBytes +
@@ -218,7 +218,7 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
       zh ? '右轨 · Lit Adapter' : 'Right lane · Lit Adapter',
       zh ? '（按需 chunk 闭包）' : '(on-demand chunk closure)',
     ) +
-    '<p class="oe-optin-note">Lit Adapter is opt-in: 0 bytes on pages without Lit islands.</p>' +
+    '<p class="text-xs leading-relaxed text-muted-foreground italic">Lit Adapter is opt-in: 0 bytes on pages without Lit islands.</p>' +
     '</div>'
   );
 }
@@ -227,7 +227,7 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
   const zh = lang.startsWith('zh');
   return (
     '<div class="grid gap-3" data-nojs-snapshot>' +
-    '<div class="flex items-center justify-between gap-2"><span class="oe-snapshot-note">' +
+    '<div class="flex items-center justify-between gap-2"><span class="oe-snapshot-note badge h-auto rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] font-normal text-muted-foreground" data-variant="outline">' +
     (zh ? 'No-JS 快照' : 'No-JS snapshot') +
     '</span><span class="text-xs text-muted-foreground">' +
     (zh ? '静态 HTML · 不请求岛 JavaScript' : 'Static HTML · no island JavaScript') +
@@ -237,14 +237,14 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
       ? '禁用 JavaScript 时，左侧实时岛仍由 DSD 完整绘制，宿主结构与下面的真实输出一致；页面不下载任何 island chunk。'
       : 'With JavaScript disabled the live island on the left is still fully painted by DSD, its host structure matches the real output below, and no island chunk is downloaded.') +
     '</p>' +
-    '<pre class="oe-code oe-code-scroll" tabindex="0" role="region" aria-label="' +
+    '<pre class="oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]" tabindex="0" role="region" aria-label="' +
     (zh ? '无 JS 快照：SSR 宿主标签' : 'No-JS snapshot: SSR host markup') +
     '"><code>' +
     escapeHtml(hero.hostHtml) +
     '</code></pre>' +
-    '<div class="oe-metric-row"><span class="text-muted-foreground">' +
+    '<div class="flex items-baseline justify-between gap-4 border-b border-dashed border-border py-2 text-[13px]"><span class="text-muted-foreground">' +
     (zh ? '首页初始脚本（同版账本）' : 'Homepage initial scripts (same ledgers)') +
-    '</span><span class="oe-metric-value">' +
+    '</span><span class="font-semibold whitespace-nowrap tabular-nums">' +
     formatBytes(metrics.homepage.javascriptBytes) +
     ' · ' +
     formatBytes(metrics.homepage.gzipBytes) +

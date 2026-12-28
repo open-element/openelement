@@ -155,14 +155,16 @@ test('current guides have no unresolved content placeholders', () => {
 test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', () => {
   const en = read('index.html');
   const zh = read('zh/index.html');
-  expect(en).toContain('<span>Build with</span>');
-  expect(en).toContain('<span class="oe-hero-accent">the browser.</span>');
+  expect(en).toContain('<span class="block">Build with</span>');
+  expect(en).toContain('oe-hero-accent block text-[var(--site-accent-muted)]');
+  expect(en).toContain('the browser.');
   expect(en).toContain('Beta 3 ships three packages — Element, Router and Create');
-  expect(zh).toContain('<span>用浏览器原生能力</span>');
-  expect(zh).toContain('<span class="oe-hero-accent">构建应用。</span>');
+  expect(zh).toContain('<span class="block">用浏览器原生能力</span>');
+  expect(zh).toContain('oe-hero-accent block text-[var(--site-accent-muted)]');
+  expect(zh).toContain('构建应用。');
   expect(en).toContain('npm create @openelement my-app');
   expect(en).toContain('Requires Node.js 22.12+.');
-  expect(en).toContain('oe-release');
+  expect(en).toContain('oe-release badge');
   expect(en).toContain('oe-gloss');
   expect(en).toContain('oe-evidence-grid');
   expect(en).toContain('From source to browser');
@@ -186,6 +188,14 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain('data-home-metrics');
     expect(html).toContain('data-island-js');
     expect(html).toContain('data-lane-cost');
+    // Basecoat components carry the UI: badges, buttons, cards and tabs.
+    expect(html).toContain('badge ');
+    expect(html).toContain('btn ');
+    expect(html).toContain('card ');
+    expect(html).toContain('tabs ');
+    expect(html).toContain('data-variant="line"');
+    // The mobile order puts the product window before the glossary in the DOM.
+    expect(html.indexOf('id="home-live-demo"')).toBeLessThan(html.indexOf('oe-gloss'));
   }
 });
 
@@ -390,7 +400,7 @@ test('header/footer, exact language alternates and docs navigation are server-re
   expect(doc).toContain('oe-footer');
   expect(doc).toContain('data-theme-toggle');
   expect(doc).toContain('data-theme-system');
-  expect(doc).toContain('<doc-search>');
+  expect(doc).toContain('<doc-search');
   expect(doc).toContain('data-search-fallback');
   const zhDoc = read('zh/core/components/index.html');
   expect(zhDoc).toContain('href="/core/components/"');
@@ -414,7 +424,7 @@ test('homepage and first-layer docs contain no retired layer vocabulary', () => 
       'guides/forms',
       'guides/security',
       'guides/migration',
-      'guides/updates/a-clearer-open-element-site',
+      'blog/a-clearer-open-element-site',
     ].flatMap((path) => [path + '/index.html', 'zh/' + path + '/index.html']),
   ];
   for (const page of pages) {
@@ -464,82 +474,233 @@ test('theme preference runs before first paint and all internal links resolve', 
   }
 });
 
-test('the old site chrome is restored: brand, centred nav, search, theme controls, GitHub and footer', () => {
+test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search→locale→menu, old footer', () => {
   const home = read('index.html');
-  expect(home).toContain('class="oe-header"');
-  expect(home).toContain('class="oe-brand"');
-  expect(home).toContain('openElement');
-  for (const label of ['Docs', 'Core', 'Guides', 'Reference']) {
-    expect(home).toContain('>' + label + '</a>');
+  const header = home.slice(home.indexOf('<header'), home.indexOf('</header>'));
+  expect(header).toContain('class="oe-header');
+  expect(header).toContain('class="oe-brand');
+  expect(header).toContain('openElement');
+  // The old header carries only Docs and Blog.
+  expect(header).toContain('>Docs</a>');
+  expect(header).toContain('>Blog</a>');
+  expect(header).not.toContain('>Core</a>');
+  expect(header).not.toContain('>Guides</a>');
+  expect(header).not.toContain('>Reference</a>');
+  expect(header).toContain('href="/docs/"');
+  expect(header).toContain('href="/blog/"');
+  // Right-side visual order from the old screenshots:
+  // locale → search(⌘K) → theme controls → GitHub → mobile menu.
+  const order = [
+    'class="oe-lang',
+    '<doc-search',
+    'data-theme-toggle',
+    'data-theme-system',
+    'aria-label="GitHub repository"',
+    'oe-site-menu',
+  ].map((needle) => header.indexOf(needle));
+  for (const position of order) expect(position).toBeGreaterThan(-1);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+
+  const footer = home.slice(home.indexOf('<footer'), home.indexOf('</footer>'));
+  expect(footer).toContain('class="oe-footer');
+  expect(footer).toContain('class="oe-footer-label');
+  expect(footer).toContain('>Docs</p>');
+  expect(footer).toContain('>Project</p>');
+  for (const href of [
+    '/docs/',
+    '/start/getting-started/',
+    '/reference/',
+    '/errors/',
+    '/blog/',
+    '/changelog/',
+    '/contributing/',
+    '/roadmap/',
+  ]) {
+    expect(footer, href).toContain('href="' + href + '"');
   }
-  expect(home).toContain('data-theme-toggle');
-  expect(home).toContain('data-theme-system');
-  expect(home).toContain('aria-label="GitHub repository"');
-  expect(home).toContain('class="oe-lang"');
-  expect(home).toContain('data-search-fallback');
-  expect(home).toContain('class="oe-footer"');
-  expect(home).toContain('class="oe-footer-label"');
-  expect(home).toContain('MIT License');
-  expect(home).toContain('Oros 0.3.0');
+  expect(footer).toContain('MIT License');
+  // The new project links (GitHub, agent contract, llms.txt, Oros) moved out
+  // of the old footer; /docs/ carries them instead.
+  expect(footer).not.toContain('GitHub');
+  expect(footer).not.toContain('Agent contract');
+  expect(footer).not.toContain('llms.txt');
+  expect(footer).not.toContain('Oros 0.3.0');
+  const docsHub = read('docs/index.html');
+  expect(docsHub).toContain('https://github.com/open-element/openelement');
+  expect(docsHub).toContain('Agent contract');
+  expect(docsHub).toContain('llms.txt');
+  expect(docsHub).toContain('Oros 0.3.0');
+
   // The old homepage IA: release chip, two-line display title, install command,
   // glossary, product window, evidence strip, three steps, closing band.
-  expect(home).toContain('class="oe-release"');
-  expect(home).toContain('class="oe-hero-title"');
+  expect(home).toContain('oe-release badge');
+  expect(home).toContain('oe-hero-title');
   expect(home).toContain('id="home-install-command"');
-  expect(home).toContain('class="oe-gloss"');
-  expect(home).toContain('class="oe-window"');
-  expect(home).toContain('class="oe-evidence"');
-  expect(home).toContain('class="oe-steps"');
+  expect(home).toContain('oe-gloss');
+  expect(home).toContain('oe-window');
+  expect(home).toContain('oe-evidence');
+  expect(home).toContain('oe-steps');
   expect(home).toContain('oe-next-grid');
   expect(home).toContain('id="home-live-demo"');
   expect(home).toContain('data-copy-target="home-install-command"');
   expect(home).toContain('data-copy-target="hero-source-code"');
   expect(home).toContain('data-source-toggle="hero-source-view"');
-  // Copy/source controls are server-rendered hidden so they never appear as
-  // dead buttons without JavaScript.
+  expect(home).toContain('data-theme-demo');
   expect(home).toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
+});
+
+test('the zh locale switch stays short on narrow screens and links to the mirrored page', () => {
+  // English pages keep 中文; Chinese pages carry the full label plus the short
+  // EN label shown by the mobile media rule.
+  expect(read('index.html')).toContain('>中文</a>');
+  const zhHome = read('zh/index.html');
+  expect(zhHome).toContain(
+    '<span class="oe-locale-full">English</span><span class="oe-locale-short">EN</span>',
+  );
+  expect(zhHome).toContain('href="/"');
+  expect(zhHome).toContain('hreflang="en"');
 });
 
 test('docs and reference use the old three-column reading shell with a rail and native disclosures', () => {
   const doc = read('core/components/index.html');
-  expect(doc).toContain('class="oe-doc-shell"');
-  expect(doc).toContain('class="oe-doc-sidebar"');
-  expect(doc).toContain('class="oe-doc-rail"');
-  expect(doc).toContain('class="oe-rail-label"');
+  expect(doc).toContain('class="oe-doc-shell');
+  expect(doc).toContain('class="oe-doc-sidebar');
+  expect(doc).toContain('class="oe-doc-rail');
+  expect(doc).toContain('class="oe-rail-label');
   expect(doc).toContain('On this page');
-  expect(doc).toContain('class="oe-doc-breadcrumb"');
-  expect(doc).toContain('class="oe-doc-title"');
-  expect(doc).toContain('class="oe-mobile-nav"');
-  expect(doc).toContain('class="oe-rail-mobile"');
+  expect(doc).toContain('class="oe-doc-breadcrumb');
+  expect(doc).toContain('class="oe-doc-title');
+  expect(doc).toContain('class="oe-mobile-nav');
+  expect(doc).toContain('class="oe-rail-mobile');
   expect(doc).toContain('data-rail-link');
   expect(doc).toContain('href="#declare-a-component"');
-  expect(doc).toContain('class="oe-doc-pager"');
-  expect(doc).toContain('class="oe-nav-group-label"');
+  expect(doc).toContain('class="oe-doc-pager');
+  expect(doc).toContain('class="oe-nav-group-label');
   expect(doc).not.toContain('<h2 class="oe-nav-group-label"');
+  expect(doc).toContain('id="page-outline"');
   // The first heading in the document is the page H1, not a sidebar label.
   const firstHeading = /<h[1-6][^>]*>/.exec(doc)?.[0] ?? '';
   expect(firstHeading).toContain('<h1');
+  // Old sidebar groups in order: Start / Core / Guides / Reference / Project.
+  const groups = [...doc.matchAll(/oe-nav-group-label[^>]*>([^<]+)</g)].map((match) => match[1]);
+  expect(groups.slice(0, 5)).toEqual(['Start', 'Core', 'Guides', 'Reference', 'Project']);
+  expect(groups).not.toContain('Blog');
+  // Project group order: Roadmap, Changelog, Contributing.
+  const project = doc.slice(doc.indexOf('>Project<'), doc.indexOf('Beta 2 archive'));
+  expect(project.indexOf('href="/roadmap/"')).toBeLessThan(project.indexOf('href="/changelog/"'));
+  expect(project.indexOf('href="/changelog/"')).toBeLessThan(
+    project.indexOf('href="/contributing/"'),
+  );
+  // The blog article is not a docs sidebar entry.
+  expect(doc).not.toContain('href="/blog/a-clearer-open-element-site/"');
   const zhDoc = read('zh/core/components/index.html');
   expect(zhDoc).toContain('本页目录');
   expect(zhDoc).toContain('浏览文档');
+  expect(zhDoc).toContain('项目');
 
   const reference = read('reference/element/index.html');
-  expect(reference).toContain('class="oe-reference"');
+  expect(reference).toContain('class="oe-reference');
   expect(reference).toContain('data-ref-filter');
   expect(reference).toContain('data-ref-input');
-  expect(reference).toContain('class="oe-ref-jumps"');
-  expect(reference).toContain('class="oe-ref-entry"');
+  expect(reference).toContain('class="oe-ref-jumps');
+  expect(reference).toContain('class="oe-ref-entry');
   expect(reference).toContain('id="api-element"');
   expect(reference).toContain('data-symbol="defineelement"');
-  expect(reference).toContain('class="oe-reference-list"');
+  expect(reference).toContain('class="oe-reference-list');
   expect(reference).toContain('href="#api-element"');
+  // The seven previously missing public entries are listed.
+  for (const entry of [
+    '@openelement/element/css-modules',
+    '@openelement/element/jsx-runtime',
+    '@openelement/element/jsx-dev-runtime',
+    '@openelement/element/html',
+    '@openelement/element/vite',
+    '@openelement/element/package',
+  ]) {
+    expect(reference, entry).toContain(entry);
+  }
+  const routerReference = read('reference/router/index.html');
+  for (const entry of [
+    '@openelement/router/hono',
+    '@openelement/router/lit',
+    '@openelement/router/lit/hydrate',
+    '@openelement/router/vite/http',
+  ]) {
+    expect(routerReference, entry).toContain(entry);
+  }
   const errors = read('reference/errors/index.html');
-  expect(errors).toContain('class="oe-error-list"');
+  expect(errors).toContain('class="oe-error-list');
   expect(errors).toContain('OE-ROUTE-006');
   expect(errors).toContain('href="#errors-oe-route"');
+  // Reference descriptions/signatures stay at a readable measure.
+  expect(reference).toContain('max-w-[70ch]');
 });
 
-test('every page carries page-specific Open Graph, Twitter, canonical and hreflang metadata', () => {
+test('the old IA pages exist in both locales with unique titles and the blog moved under /blog/', () => {
+  for (const route of [
+    'docs',
+    'blog',
+    'blog/a-clearer-open-element-site',
+    'changelog',
+    'contributing',
+    'roadmap',
+    'reference',
+    'errors',
+  ]) {
+    for (const prefix of ['', 'zh/']) {
+      const html = read(prefix + route + '/index.html');
+      expect(html, prefix + route).toContain('data-pagefind-body');
+      expect(html, prefix + route).toContain('oe-doc-shell');
+      expect(html, prefix + route).toContain('oe-header');
+      expect(html, prefix + route).toContain('oe-footer');
+    }
+  }
+  expect(
+    ledger.pages.some((page) => page.path === '/guides/updates/a-clearer-open-element-site'),
+  ).toBe(false);
+  expect(existsSync(join(output, 'guides/updates/a-clearer-open-element-site/index.html'))).toBe(
+    false,
+  );
+  expect(read('_redirects')).toContain(
+    '/guides/updates/a-clearer-open-element-site/ /blog/a-clearer-open-element-site/ 301',
+  );
+  expect(read('blog/index.html')).toContain('href="/blog/a-clearer-open-element-site/"');
+  const docs = read('docs/index.html');
+  for (const href of [
+    '/start/getting-started/',
+    '/start/tutorial/',
+    '/core/components/',
+    '/core/routing/',
+    '/guides/styling/',
+    '/guides/forms/',
+    '/guides/security/',
+    '/guides/migration/',
+    '/reference/',
+    '/errors/',
+  ]) {
+    expect(docs, href).toContain('href="' + href + '"');
+  }
+  const changelog = read('changelog/index.html');
+  expect(changelog).toContain('1.0.0-beta.3');
+  expect(changelog).toContain('CHANGELOG.md');
+  expect(changelog).toContain('Oros 0.3.0');
+  const contributing = read('contributing/index.html');
+  expect(contributing).toContain('pnpm install --frozen-lockfile');
+  expect(contributing).toContain('git commit -s');
+  const roadmap = read('roadmap/index.html');
+  expect(roadmap).not.toMatch(
+    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/,
+  );
+  expect(roadmap).toContain('not scheduled');
+  const referenceIndex = read('reference/index.html');
+  expect(referenceIndex).toContain('href="/reference/element/"');
+  expect(referenceIndex).toContain('href="/reference/router/"');
+  expect(referenceIndex).toContain('href="/errors/"');
+  const errorHub = read('errors/index.html');
+  expect(errorHub).toContain('OE-ROUTE-006');
+});
+
+test('every page carries page-specific Open Graph, Twitter, canonical, hreflang and unique titles', () => {
   const pages = [
     ['index.html', 'https://openelement.org/', 'en'],
     ['zh/index.html', 'https://openelement.org/zh/', 'zh-CN'],
@@ -547,6 +708,19 @@ test('every page carries page-specific Open Graph, Twitter, canonical and hrefla
     ['zh/core/components/index.html', 'https://openelement.org/zh/core/components/', 'zh-CN'],
     ['reference/element/index.html', 'https://openelement.org/reference/element/', 'en'],
     ['reference/errors/index.html', 'https://openelement.org/reference/errors/', 'en'],
+    ['docs/index.html', 'https://openelement.org/docs/', 'en'],
+    [
+      'blog/a-clearer-open-element-site/index.html',
+      'https://openelement.org/blog/a-clearer-open-element-site/',
+      'en',
+    ],
+    [
+      'zh/blog/a-clearer-open-element-site/index.html',
+      'https://openelement.org/zh/blog/a-clearer-open-element-site/',
+      'zh-CN',
+    ],
+    ['reference/index.html', 'https://openelement.org/reference/', 'en'],
+    ['errors/index.html', 'https://openelement.org/errors/', 'en'],
   ] as const;
   const titles = new Set<string>();
   for (const [file, canonical, selfHreflang] of pages) {
@@ -574,28 +748,88 @@ test('every page carries page-specific Open Graph, Twitter, canonical and hrefla
     expect(html, file + ' color-scheme').toContain('name="color-scheme"');
   }
   expect(titles.size).toBe(pages.length);
+
+  // Every generated page (not only the sample above) has a unique <title>.
+  const byTitle = new Map<string, string[]>();
+  for (const page of ledger.pages) {
+    const file = page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html';
+    const title = /<title>([^<]*)<\/title>/.exec(read(file))?.[1] ?? '';
+    byTitle.set(title, [...(byTitle.get(title) ?? []), file]);
+  }
+  for (const [title, files] of byTitle) {
+    expect(files, `duplicate title ${JSON.stringify(title)}`).toHaveLength(1);
+  }
 });
 
-test('the 404 document stays out of the page ledger and sitemap, is noindex and has no canonical', () => {
+test('the 404 document shares the site chrome, stays out of the ledger, and has valid metadata and links', () => {
   expect(ledger.pages.some((page) => page.path === '/404')).toBe(false);
   expect(read('sitemap.xml')).not.toContain('/404');
   const notFound = read('404.html');
   expect(notFound).toContain('name="robots" content="noindex"');
   expect(notFound).not.toContain('rel="canonical"');
-  expect(notFound).toContain('Page not found');
   expect(notFound).not.toContain('og:url');
+  expect(notFound).toContain('Page not found');
+  expect(notFound).toContain('class="oe-header');
+  expect(notFound).toContain('class="oe-footer');
+  expect(notFound).toContain('>Docs</a>');
+  expect(notFound).toContain('>Blog</a>');
+  expect(notFound).toContain('href="/zh/"');
+  expect(notFound).not.toContain('/zh/404');
+  expect(notFound).toContain('data-search-fallback');
+  expect(notFound).toContain('og:title');
+  expect(notFound).toContain('twitter:card');
+  expect(notFound).toContain('favicon.svg');
+  expect(notFound).not.toContain('<!--OE_HEADER-->');
+  expect(notFound).not.toContain('<!--OE_FOOTER-->');
 });
 
-test('internal links use the canonical trailing-slash form and resolve', () => {
-  for (const page of ledger.pages) {
-    const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
-    for (const match of html.matchAll(/href="(\/[^"#?]*)/g)) {
-      const url = match[1]!;
-      if (url.startsWith('//')) continue;
-      if (url.endsWith('/')) continue;
-      // Files (assets, llms.txt, favicon) keep their extension; every page
-      // link must use the trailing-slash canonical form.
-      expect(url, `${page.path} links to ${url}`).toMatch(/\.[a-z0-9]+$/i);
+test('internal links use the canonical trailing-slash form, resolve, and every hash has a target', () => {
+  const pages = ledger.pages.map((page) => ({
+    path: page.path,
+    html: read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html'),
+  }));
+  pages.push({ path: '/404', html: read('404.html') });
+  const ids = new Map<string, Set<string>>();
+  const fileFor = (url: string) => {
+    if (url === '/' || url === '/404') return url === '/' ? 'index.html' : '404.html';
+    if (url.endsWith('/')) return url.slice(1) + 'index.html';
+    if (/\.[a-z0-9]+$/i.test(url)) return url.slice(1);
+    return url.slice(1) + '/index.html';
+  };
+  for (const page of pages) {
+    const file = fileFor(page.path);
+    ids.set(file, new Set([...page.html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]!)));
+  }
+  for (const page of pages) {
+    for (const match of page.html.matchAll(/href="(\/[^"]*)"/g)) {
+      const href = match[1]!;
+      if (href.startsWith('//')) continue;
+      const [urlPart, hash] = href.split('#');
+      if (/\.[a-z0-9]+(?:\?|$)/i.test(urlPart)) continue;
+      expect(urlPart, `${page.path} links to ${href}`).toMatch(/\/$/);
+      const targetFile = fileFor(decodeURIComponent(urlPart));
+      expect(existsSync(join(output, targetFile)), `${page.path} -> ${href}`).toBe(true);
+      if (hash) {
+        expect(ids.get(targetFile)?.has(decodeURIComponent(hash)), `${page.path} -> ${href}`).toBe(
+          true,
+        );
+      }
     }
+  }
+});
+
+test('_headers covers immutable fonts/client assets, brand caching and security, and redirects keep old URLs alive', () => {
+  const headers = read('_headers');
+  expect(headers).toMatch(
+    /\/assets\/\*\.woff2\s*\n\s+Cache-Control: public, max-age=31536000, immutable/,
+  );
+  expect(headers).toMatch(/\/brand\/\*\s*\n\s+Cache-Control: public, max-age=604800/);
+  expect(headers).toMatch(/\/_redirects\s*\n\s+Cache-Control: no-store/);
+  const redirects = read('_redirects');
+  for (const path of [
+    '/guides/updates/a-clearer-open-element-site/ /blog/a-clearer-open-element-site/ 301',
+    '/zh/guides/updates/a-clearer-open-element-site/ /zh/blog/a-clearer-open-element-site/ 301',
+  ]) {
+    expect(redirects).toContain(path);
   }
 });

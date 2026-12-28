@@ -237,7 +237,7 @@ test('without JavaScript the search fallback is a real link and copy controls st
     await page.goto('/core/components/');
     const fallback = page.locator('[data-search-fallback]');
     await expect(fallback).toBeVisible();
-    await expect(fallback).toHaveAttribute('href', '/reference/element/');
+    await expect(fallback).toHaveAttribute('href', '/reference/');
     await expect(page.locator('[data-copy-target]')).toHaveCount(0);
     await expect(page.locator('.oe-code-copy')).toHaveCount(0);
     await expect(page.locator('.oe-doc-rail')).toBeVisible();
@@ -304,7 +304,8 @@ test('reference filter narrows the symbol list and the mobile menu exposes the s
   await expect(page.locator('.oe-ref-status')).toContainText(/symbol/i);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.oe-menu-trigger').click();
-  await expect(page.locator('.oe-menu-panel a[href="/reference/element/"]')).toBeVisible();
+  await expect(page.locator('.oe-menu-panel a[href="/docs/"]')).toBeVisible();
+  await expect(page.locator('.oe-menu-panel a[href="/blog/"]')).toBeVisible();
 });
 
 test('the system theme button follows the OS preference and the toggle overrides it', async ({
@@ -320,4 +321,218 @@ test('the system theme button follows the OS preference and the toggle overrides
   await page.locator('[data-theme-system]').click();
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.locator('[data-theme-system]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the old header and footer are the only site chrome: Docs/Blog nav and two-column footer', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const header = page.locator('header.oe-header');
+  await expect(header.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
+  expect(
+    await header
+      .locator('.oe-header-nav a')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+  ).toEqual(['/docs/', '/blog/']);
+  // Right-side visual order from the old screenshots:
+  // locale → search(⌘K) → theme controls → GitHub → mobile menu.
+  const order = await header.evaluate((element) => {
+    const selectors = [
+      '.oe-lang',
+      'doc-search',
+      '[data-theme-toggle]',
+      '[data-theme-system]',
+      'a[aria-label="GitHub repository"]',
+      '.oe-site-menu',
+    ];
+    const all = [...element.querySelectorAll('*')];
+    return selectors.map((selector) => {
+      const node = element.querySelector(selector);
+      return node ? all.indexOf(node) : -1;
+    });
+  });
+  expect(order.every((index) => index >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+
+  await page.goto('/docs/');
+  await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Docs');
+  await page.goto('/blog/');
+  await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Blog');
+  await page.goto('/blog/a-clearer-open-element-site/');
+  await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Blog');
+
+  const footer = page.locator('footer.oe-footer');
+  await expect(footer.locator('.oe-footer-label')).toHaveText(['Docs', 'Project']);
+  await expect(footer.locator('nav').first().locator('a')).toHaveText([
+    'Documentation',
+    'Getting Started',
+    'API Reference',
+    'Error Codes',
+  ]);
+  await expect(footer.locator('nav').nth(1).locator('a')).toHaveText([
+    'Blog',
+    'Changelog',
+    'Contributing',
+    'Roadmap',
+  ]);
+});
+
+test('the old IA pages render and the docs sidebar has Project but no Blog group', async ({
+  page,
+}) => {
+  for (const route of [
+    '/docs/',
+    '/blog/',
+    '/blog/a-clearer-open-element-site/',
+    '/changelog/',
+    '/contributing/',
+    '/roadmap/',
+    '/reference/',
+    '/errors/',
+  ]) {
+    const response = await page.goto(route);
+    expect(response?.status(), route).toBe(200);
+    await expect(page.locator('header.oe-header'), route).toBeVisible();
+    await expect(page.locator('footer.oe-footer'), route).toBeVisible();
+    await expect(page.locator('h1'), route).toBeVisible();
+  }
+  await page.goto('/docs/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documentation');
+  await expect(page.locator('.oe-doc-sidebar .oe-nav-group-label')).toHaveText([
+    'Start',
+    'Core',
+    'Guides',
+    'Reference',
+    'Project',
+  ]);
+  await expect(page.locator('.oe-doc-sidebar .oe-nav-group-label')).not.toContainText(['Blog']);
+  await expect(page.locator('.oe-doc-sidebar a[href="/roadmap/"]')).toBeVisible();
+  await expect(
+    page.locator('.oe-doc-sidebar a[href="/blog/a-clearer-open-element-site/"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('.oe-doc-sidebar a[href="/roadmap/"]')).toHaveText('Roadmap');
+  // The old /guides/updates URL redirects permanently to the blog.
+  const redirect = await page.request.get('/guides/updates/a-clearer-open-element-site/', {
+    maxRedirects: 0,
+  });
+  expect([301, 308]).toContain(redirect.status());
+  expect(redirect.headers()['location']).toBe('/blog/a-clearer-open-element-site/');
+});
+
+test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly one dialog', async ({
+  page,
+  request,
+}) => {
+  const response = await page.goto('/404.html');
+  expect(response?.status()).toBe(404);
+  await expect(page.locator('header.oe-header')).toBeVisible();
+  await expect(page.locator('footer.oe-footer')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+  await expect(page.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
+  await expect(page.locator('.oe-lang')).toHaveAttribute('href', '/zh/');
+  // The two doc-search instances use distinct ids and each input points at its
+  // own status/results nodes.
+  const duplicateIds = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    return [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+  });
+  expect(duplicateIds).toEqual([]);
+  const controls = await page.evaluate(() =>
+    [...document.querySelectorAll('input[type="search"]')].map((input) => ({
+      controls: input.getAttribute('aria-controls'),
+      describedby: input.getAttribute('aria-describedby'),
+    })),
+  );
+  expect(controls).toHaveLength(2);
+  expect(new Set(controls.map((item) => item.controls)).size).toBe(2);
+  expect(new Set(controls.map((item) => item.describedby)).size).toBe(2);
+  for (const item of controls) {
+    expect(await page.locator('#' + item.controls).count()).toBe(1);
+    expect(await page.locator('#' + item.describedby).count()).toBe(1);
+  }
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
+  // The body's own search trigger opens its own dialog (still one at a time).
+  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
+  // The 404 is noindex and never advertises a canonical or og:url.
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+  await expect(page.locator('meta[property="og:url"]')).toHaveCount(0);
+  const missing = await request.get('/a-page-that-does-not-exist');
+  expect(missing.status()).toBe(404);
+  expect(await missing.text()).toContain('class="oe-header');
+});
+
+test('320px pages do not overflow and the X-Ray window contains its own scrolling content', async ({
+  page,
+}) => {
+  for (const route of [
+    '/',
+    '/zh/',
+    '/docs/',
+    '/zh/docs/',
+    '/blog/',
+    '/core/components/',
+    '/404.html',
+  ]) {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(route);
+    const metrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(metrics.scrollWidth, route + ' document overflow').toBeLessThanOrEqual(
+      metrics.clientWidth,
+    );
+    const headerOverflow = await page.evaluate(() => {
+      const header = document.querySelector('.oe-header');
+      return header ? header.scrollWidth - header.clientWidth : 0;
+    });
+    expect(headerOverflow, route + ' header overflow').toBeLessThanOrEqual(1);
+  }
+  await page.goto('/');
+  await page.getByRole('tab', { name: /02 DSD/ }).click();
+  const contained = await page.evaluate(() => {
+    const window = document.querySelector('.oe-window');
+    const root = document.querySelector('.xray-root');
+    const panel = document.querySelector('[data-xray-panel="dsd"]');
+    const pre = panel?.querySelector('pre');
+    if (!window || !root || !panel || !pre) return null;
+    const win = window.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    return {
+      winScroll: window.scrollWidth - window.clientWidth,
+      rootScroll: root.scrollWidth - root.clientWidth,
+      rootInside: rootRect.right <= win.right + 1 && rootRect.left >= win.left - 1,
+      panelInside: panelRect.right <= win.right + 1 && panelRect.left >= win.left - 1,
+      preScrolls: pre.scrollWidth > pre.clientWidth,
+    };
+  });
+  expect(contained).not.toBeNull();
+  expect(contained!.rootInside).toBe(true);
+  expect(contained!.panelInside).toBe(true);
+  expect(contained!.winScroll).toBeLessThanOrEqual(1);
+  expect(contained!.rootScroll).toBeLessThanOrEqual(1);
+  expect(contained!.preScrolls).toBe(true);
+});
+
+test('the homepage Theme Sync proof has a local toggle that flips the same preference', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const demo = page.locator('[data-theme-demo]');
+  await demo.scrollIntoViewIfNeeded();
+  await expect(demo).toBeVisible();
+  await page.locator('html').evaluate((element) => element.classList.remove('dark'));
+  await page.evaluate(() => localStorage.removeItem('open-theme'));
+  await demo.click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await demo.click();
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
 });

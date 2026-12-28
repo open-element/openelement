@@ -15,6 +15,9 @@
   const root = document.documentElement;
   const zh = () => root.lang.startsWith('zh');
   const t = (en, cn) => (zh() ? cn : en);
+  // Several pages (the 404, for example) can host more than one doc-search:
+  // the header's is the primary one and owns the global Cmd/Ctrl+K chord.
+  let searchInstances = 0;
   const isBeta2Archive = (url) => String(url || '').includes('/guides/migration/beta2/');
 
   const announce = (message) => {
@@ -233,14 +236,23 @@
       if (this.dataset.searchWired === 'true') return;
       this.dataset.searchWired = 'true';
       const fallback = this.querySelector('[data-search-fallback]');
+      const instance = ++searchInstances;
+      const resultsId = 'oe-search-results-' + instance;
+      const statusId = 'oe-search-status-' + instance;
       const label = t('Search docs', '搜索文档');
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'oe-search-trigger';
+      button.className = (fallback?.className || 'oe-search-trigger') + ' oe-search-trigger';
       button.setAttribute('aria-haspopup', 'dialog');
       button.setAttribute('aria-label', label);
       button.title = t('Search docs (⌘K)', '搜索文档（⌘K）');
       if (fallback) {
+        // Keep the component variant/size the server rendered on the fallback
+        // link so the upgraded trigger stays a ghost button.
+        for (const attribute of ['data-variant', 'data-size']) {
+          const value = fallback.getAttribute(attribute);
+          if (value) button.setAttribute(attribute, value);
+        }
         button.append(...fallback.childNodes);
         fallback.replaceWith(button);
       } else {
@@ -278,8 +290,8 @@
       input.placeholder = t('Search the docs…', '搜索文档…');
       input.autocomplete = 'off';
       input.spellcheck = false;
-      input.setAttribute('aria-describedby', 'oe-search-status');
-      input.setAttribute('aria-controls', 'oe-search-results');
+      input.setAttribute('aria-describedby', statusId);
+      input.setAttribute('aria-controls', resultsId);
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'oe-search-close';
@@ -288,13 +300,13 @@
       head.append(icon, input, close);
       const status = document.createElement('p');
       status.className = 'oe-search-status';
-      status.id = 'oe-search-status';
+      status.id = statusId;
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
       status.textContent = t('Type a keyword to search the docs.', '输入关键词开始搜索。');
       const results = document.createElement('ul');
       results.className = 'oe-search-results';
-      results.id = 'oe-search-results';
+      results.id = resultsId;
       results.setAttribute('aria-label', t('Search results', '搜索结果'));
       panel.append(head, status, results);
       dialog.append(panel);
@@ -324,12 +336,16 @@
       dialog.addEventListener('close', () => {
         button.focus();
       });
-      document.addEventListener('keydown', (event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-          event.preventDefault();
-          open();
-        }
-      });
+      // Only the first (header) instance answers the global chord; a second
+      // search on the 404 opens from its own button without double dialogs.
+      if (instance === 1) {
+        document.addEventListener('keydown', (event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            open();
+          }
+        });
+      }
 
       const setStatus = (message) => {
         status.textContent = message;

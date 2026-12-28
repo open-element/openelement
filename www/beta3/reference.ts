@@ -21,11 +21,18 @@ const HTML_PAGE = join(root, 'components/html-page.tsx');
 
 const entries = new Set([
   '@openelement/element',
+  '@openelement/element/css-modules',
+  '@openelement/element/jsx-runtime',
+  '@openelement/element/jsx-dev-runtime',
   '@openelement/element/html',
   '@openelement/element/vite',
   '@openelement/element/package',
   '@openelement/router',
   '@openelement/router/vite',
+  '@openelement/router/vite/http',
+  '@openelement/router/lit',
+  '@openelement/router/lit/hydrate',
+  '@openelement/router/hono',
   '@openelement/router/client',
   '@openelement/router/http',
   '@openelement/router/middleware',
@@ -122,6 +129,20 @@ function readReference(): EntryRecord[] {
       .sort((a, b) => a.name.localeCompare(b.name));
     records.push({ entry, symbols });
   }
+  // `element/css-modules` is a types-only entry (an ambient `*.css` module
+  // declaration), so it has no runtime module for the type checker to import.
+  // Record it explicitly so the reference lists every public entry point.
+  records.push({
+    entry: '@openelement/element/css-modules',
+    symbols: [
+      {
+        name: '*.css',
+        signature: "declare module '*.css' { const sheet: StyleSheetLike; export default sheet; }",
+        description:
+          'Ambient CSS-module declaration loaded through tsconfig `types`. The default export is the StyleSheetLike the browser or the SSR shim serves.',
+      },
+    ],
+  });
   return records;
 }
 
@@ -149,6 +170,9 @@ function moduleSpecifier(fromFile: string, toFile: string): string {
 function navGroups(lang: string): { group: string; items: NavItem[] }[] {
   const groups = new Map<string, NavItem[]>();
   for (const item of siteNavigation()[lang] ?? []) {
+    // Blog lives in the header and footer; the old docs sidebar has no BLOG
+    // group (the article still uses `group: Blog` for its breadcrumb section).
+    if (item.group === 'Blog' || item.group === '博客') continue;
     const list = groups.get(item.group) ?? [];
     list.push({ group: item.group, label: item.label, href: item.href });
     groups.set(item.group, list);
@@ -169,7 +193,14 @@ function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
     level: 2,
   }));
   const jumps = selected
-    .map(({ entry }) => '<a href="#api-' + slug(entry) + '">' + escapeHtml(entry) + '</a>')
+    .map(
+      ({ entry }) =>
+        '<a class="inline-flex items-center rounded-md border border-border px-2.5 py-1 font-mono text-xs text-foreground no-underline transition-colors hover:bg-muted" href="#api-' +
+        slug(entry) +
+        '">' +
+        escapeHtml(entry) +
+        '</a>',
+    )
     .join('');
   const sections = selected
     .map(({ entry, symbols }) => {
@@ -181,36 +212,40 @@ function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
         return count === 1 ? base : base + '-' + count;
       });
       return (
-        '<section class="oe-ref-entry" id="api-' +
+        '<section class="oe-ref-entry mt-10 scroll-mt-24 first:mt-0" id="api-' +
         slug(entry) +
         '" data-ref-entry>' +
-        '<h2>' +
+        '<h2 class="mb-4 border-b border-border pb-2 font-mono text-base font-semibold text-foreground">' +
         escapeHtml(entry) +
         '</h2>' +
         (symbols.length
-          ? '<ul class="oe-reference-list">' +
+          ? '<ul class="oe-reference-list m-0 grid list-none gap-0 p-0">' +
             symbols
               .map((symbol, index) => {
                 const id = symbolIds[index]!;
                 return (
-                  '<li class="oe-ref-item" data-symbol="' +
+                  '<li class="oe-ref-item min-w-0 border-t border-border py-4 first:border-t-0 first:pt-0" data-symbol="' +
                   escapeHtml(symbol.name.toLowerCase()) +
-                  '"><h3 id="' +
+                  '"><h3 class="mb-1.5 scroll-mt-24 font-mono text-sm font-semibold text-foreground" id="' +
                   id +
                   '">' +
                   escapeHtml(symbol.name) +
-                  '</h3><pre tabindex="0" role="region" aria-label="' +
+                  '</h3><pre class="my-1.5 max-w-[70ch] overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--site-code-foreground)]" tabindex="0" role="region" aria-label="' +
                   escapeHtml(entry + ' — ' + symbol.name + ' (' + (index + 1) + ')') +
                   '"><code>' +
                   escapeHtml(symbol.signature) +
                   '</code></pre>' +
-                  (symbol.description ? '<p>' + escapeHtml(symbol.description) + '</p>' : '') +
+                  (symbol.description
+                    ? '<p class="mt-1.5 max-w-[70ch] text-[13px] leading-relaxed break-words text-muted-foreground">' +
+                      escapeHtml(symbol.description) +
+                      '</p>'
+                    : '') +
                   '</li>'
                 );
               })
               .join('') +
             '</ul>'
-          : '<p class="oe-ref-empty">' +
+          : '<p class="text-[15px] leading-relaxed text-muted-foreground">' +
             (zh ? '没有列出公开符号。' : 'No public symbols are listed.') +
             '</p>') +
         '</section>'
@@ -218,20 +253,20 @@ function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
     })
     .join('');
   const filter =
-    '<div class="oe-ref-filter" data-ref-filter hidden>' +
-    '<label for="ref-filter">' +
+    '<div class="oe-ref-filter mb-6 grid gap-1.5" data-ref-filter hidden>' +
+    '<label class="text-sm font-semibold text-foreground" for="ref-filter">' +
     (zh ? '查找导出符号' : 'Find an exported symbol') +
     '</label>' +
-    '<input id="ref-filter" type="search" autocomplete="off" placeholder="' +
+    '<input class="input h-11 w-full rounded-lg" id="ref-filter" type="search" autocomplete="off" placeholder="' +
     (zh ? '例如 defineElement' : 'e.g. defineElement') +
     '" data-ref-input>' +
-    '<p class="oe-ref-status" role="status" aria-live="polite" data-ref-status></p>' +
+    '<p class="oe-ref-status m-0 min-h-4 font-mono text-[11px] text-muted-foreground" role="status" aria-live="polite" data-ref-status></p>' +
     '</div>';
   return {
     html:
       '<div class="oe-reference" data-reference>' +
       filter +
-      '<nav class="oe-ref-jumps" aria-label="' +
+      '<nav class="oe-ref-jumps mb-8 flex flex-wrap gap-2" aria-label="' +
       (zh ? '包' : 'Packages') +
       '">' +
       jumps +
@@ -265,19 +300,26 @@ function errorsHtml(codes: readonly string[], lang: string): ReferenceView {
   const sections = sorted
     .map(
       ([key, list]) =>
-        '<section class="oe-ref-entry" id="errors-' +
+        '<section class="oe-ref-entry mt-10 scroll-mt-24 first:mt-0" id="errors-' +
         slug(key) +
-        '"><h2>' +
+        '"><h2 class="mb-4 border-b border-border pb-2 font-mono text-base font-semibold text-foreground">' +
         escapeHtml(key) +
-        '</h2><ul class="oe-error-list">' +
-        list.map((code) => '<li><code>' + escapeHtml(code) + '</code></li>').join('') +
+        '</h2><ul class="oe-error-list m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1 p-0">' +
+        list
+          .map(
+            (code) =>
+              '<li class="border-b border-dashed border-border py-1.5"><code class="font-mono text-[13px] text-foreground">' +
+              escapeHtml(code) +
+              '</code></li>',
+          )
+          .join('') +
         '</ul></section>',
     )
     .join('');
   return {
     html:
       '<div class="oe-reference" data-reference>' +
-      '<p class="oe-ref-intro">' +
+      '<p class="mb-6 text-[15px] leading-relaxed text-muted-foreground">' +
       (zh
         ? 'Element 与 Router 在构建期和运行期发出的错误代码。'
         : 'Error codes emitted by Element and Router at build time and at runtime.') +
@@ -327,6 +369,7 @@ export function siteReference(): OpenElementAdapter {
               entry === '@openelement/' + name || entry.startsWith('@openelement/' + name + '/'),
           );
           const title = name === 'element' ? 'Element API' : 'Router API';
+          const headTitle = zh ? title + ' 参考' : title;
           const routePath = (lang === 'zh' ? '/zh' : '') + '/reference/' + name;
           const path = publicUrlPath(routePath);
           const alternate = alternateSitePath(path);
@@ -351,7 +394,7 @@ export function siteReference(): OpenElementAdapter {
           });
           const data = { body };
           const head = pageHead({
-            title,
+            title: headTitle,
             lang,
             description: lede,
             path,

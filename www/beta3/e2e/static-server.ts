@@ -71,6 +71,21 @@ function patternMatches(pattern: string, pathname: string): boolean {
 
 const headerRules = parseHeaders(await readFile(join(ROOT, '_headers'), 'utf8').catch(() => ''));
 
+/** Parse Cloudflare's `_redirects` (source destination [status]) for local E2E. */
+async function parseRedirects(): Promise<Map<string, string>> {
+  const redirects = new Map<string, string>();
+  const source = await readFile(join(ROOT, '_redirects'), 'utf8').catch(() => '');
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [from, to] = line.split(/\s+/);
+    if (from && to) redirects.set(from, to);
+  }
+  return redirects;
+}
+
+const redirects = await parseRedirects();
+
 function applyHeaders(pathname: string, headers: Headers): void {
   for (const rule of headerRules) {
     if (!patternMatches(rule.pattern, pathname)) continue;
@@ -103,6 +118,16 @@ const port = await findPort(PORT);
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const redirect = redirects.get(url.pathname);
+    if (redirect) {
+      const headers: HeadersInit = {
+        location: redirect,
+        'cache-control': 'public, max-age=0, must-revalidate',
+      };
+      response.writeHead(301, headers);
+      response.end();
+      return;
+    }
     let result = tryStatic(ROOT, url.pathname);
     if (!result) result = await errorDocument();
     const headers = new Headers(result.headers);

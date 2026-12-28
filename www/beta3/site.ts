@@ -5,8 +5,22 @@ import { publicUrlPath } from './navigation.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const labels = {
-  en: { Start: 'Start', Core: 'Core', Guides: 'Guides', Reference: 'Reference' },
-  zh: { Start: '开始', Core: '核心', Guides: '指南', Reference: '参考' },
+  en: {
+    Start: 'Start',
+    Core: 'Core',
+    Guides: 'Guides',
+    Blog: 'Blog',
+    Reference: 'Reference',
+    Project: 'Project',
+  },
+  zh: {
+    Start: '开始',
+    Core: '核心',
+    Guides: '指南',
+    Blog: '博客',
+    Reference: '参考',
+    Project: '项目',
+  },
 };
 type Group = keyof typeof labels.en;
 
@@ -21,8 +35,13 @@ export function classifySitePath(path: string): {
     start: 'Start',
     core: 'Core',
     guides: 'Guides',
+    blog: 'Blog',
     reference: 'Reference',
   };
+  // The blog's historical `/guides/updates/...` URL moved to `/blog/...` in
+  // the old-site IA; keep the article in the Blog sidebar group.
+  if (slug === 'a-clearer-open-element-site')
+    return { group: 'Blog', destination: 'blog/a-clearer-open-element-site', archived: false };
   if (first && groups[first]) return { group: groups[first]!, destination: slug, archived: false };
   if (!slug.includes('/'))
     return { group: 'Guides', destination: 'guides/updates/' + slug, archived: false };
@@ -64,6 +83,11 @@ export function siteNavigation() {
     }
   }
   for (const lang of ['en', 'zh'] as const) {
+    result[lang].push({
+      group: labels[lang].Reference,
+      label: lang === 'zh' ? 'API 参考' : 'API Reference',
+      href: (lang === 'zh' ? '/zh' : '') + '/reference/',
+    });
     result[lang].push(
       ...['element', 'router'].map((name) => ({
         group: labels[lang].Reference,
@@ -74,12 +98,41 @@ export function siteNavigation() {
     result[lang].push({
       group: labels[lang].Reference,
       label: lang === 'zh' ? '错误代码' : 'Error codes',
-      href: (lang === 'zh' ? '/zh' : '') + '/reference/errors/',
+      href: (lang === 'zh' ? '/zh' : '') + '/errors/',
     });
+    // The old sidebar's PROJECT group, in its old reading order.
+    result[lang].push(
+      ...[
+        {
+          label: lang === 'zh' ? '路线图' : 'Roadmap',
+          href: (lang === 'zh' ? '/zh' : '') + '/roadmap/',
+        },
+        {
+          label: lang === 'zh' ? '更新日志' : 'Changelog',
+          href: (lang === 'zh' ? '/zh' : '') + '/changelog/',
+        },
+        {
+          label: lang === 'zh' ? '贡献指南' : 'Contributing',
+          href: (lang === 'zh' ? '/zh' : '') + '/contributing/',
+        },
+      ].map((item) => ({ group: labels[lang].Project, ...item })),
+    );
     const order = Object.values(labels[lang]);
     const rank = (group: string) => (order.includes(group) ? order.indexOf(group) : order.length);
+    const projectRank = (href: string) =>
+      href.endsWith('/roadmap/')
+        ? 0
+        : href.endsWith('/changelog/')
+          ? 1
+          : href.endsWith('/contributing/')
+            ? 2
+            : 9;
     result[lang].sort(
-      (a, b) => rank(a.group) - rank(b.group) || a.label.localeCompare(b.label, lang),
+      (a, b) =>
+        rank(a.group) - rank(b.group) ||
+        (a.group === labels[lang].Project
+          ? projectRank(a.href) - projectRank(b.href)
+          : a.label.localeCompare(b.label, lang)),
     );
   }
   return result;

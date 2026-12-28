@@ -43,6 +43,9 @@ function moduleSpecifier(fromFile: string, toFile: string): string {
 function navGroups(lang: string): NavGroup[] {
   const groups = new Map<string, NavItem[]>();
   for (const item of siteNavigation()[lang] ?? []) {
+    // Blog lives in the header and footer; the old docs sidebar has no BLOG
+    // group (the article still uses `group: Blog` for its breadcrumb section).
+    if (item.group === 'Blog' || item.group === '博客') continue;
     const list = groups.get(item.group) ?? [];
     list.push({ group: item.group, label: item.label, href: item.href });
     groups.set(item.group, list);
@@ -88,19 +91,26 @@ function hrefRewriter(
       lang = 'zh';
       key = key.slice(0, -3);
     }
+    // Older docs linked the configuration section as `#middleware-use`; the
+    // generated heading id is `middlewareuse` (and zh uses the same id).
+    const hash =
+      url.hash === '#middleware-use' && key.endsWith('/configuration')
+        ? '#middlewareuse'
+        : url.hash;
     const target = paths.get(key + '|' + lang);
-    if (target) return target + url.search + url.hash;
+    if (target) return target + url.search + hash;
     // Links inside archived Beta 2 guides that pointed at the retired site's
     // index routes; keep them useful instead of dead.
     const aliases: Record<string, string> = {
-      '/docs': '/start/getting-started/',
-      '/errors': '/reference/errors/',
-      '/changelog': '/guides/updates/a-clearer-open-element-site/',
+      '/docs': '/docs/',
+      '/errors': '/errors/',
+      '/changelog': '/changelog/',
       '/architecture': '/guides/migration/beta2/architecture/architecture/',
-      '/reference': '/reference/element/',
+      '/reference': '/reference/',
+      '/guides/updates/a-clearer-open-element-site': '/blog/a-clearer-open-element-site/',
     };
     const alias = aliases[key];
-    if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + url.hash;
+    if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + hash;
     // Any other site-root link is a page link: use the canonical trailing
     // slash so it never takes a redirect on the static host.
     if (href.startsWith('/') && !href.startsWith('//') && !/\.[a-z0-9]+(?:[?#]|$)/i.test(href)) {
@@ -220,7 +230,21 @@ export function siteDocs(): OpenElementAdapter {
         const groups = navGroups(article.lang);
         const { group, archived } = classifySitePath(article.path);
         const sectionKey = archived ? 'guides' : group.toLowerCase();
-        const section = SECTIONS.find((item) => item.key === sectionKey) ?? SECTIONS[0];
+        const section = SECTIONS.find((item) => item.key === sectionKey);
+        const sectionLabel =
+          group === 'Blog'
+            ? isZhLang(article.lang)
+              ? '博客'
+              : 'Blog'
+            : archived
+              ? isZhLang(article.lang)
+                ? '指南'
+                : 'Guides'
+              : section!.label[article.lang === 'zh' ? 'zh' : 'en'];
+        const sectionLink =
+          group === 'Blog'
+            ? sectionHref('/blog/', article.lang)
+            : sectionHref(section!.href, article.lang);
         const pager = pagerFor(groups, path);
         const lede =
           typeof article.metadata.lede === 'string' && article.metadata.lede.trim()
@@ -236,20 +260,22 @@ export function siteDocs(): OpenElementAdapter {
           title: article.title,
           ...(lede ? { lede } : {}),
           metaLine,
-          sectionLabel: archived
-            ? isZhLang(article.lang)
-              ? '指南'
-              : 'Guides'
-            : section.label[article.lang === 'zh' ? 'zh' : 'en'],
-          sectionHref: sectionHref(section.href, article.lang),
+          sectionLabel,
+          sectionHref: sectionLink,
           html: rewriteArticleHtml(article, paths),
           outline: article.outline,
           ...(noticeFor(article) ? { notice: noticeFor(article) } : {}),
           ...(pager.prev ? { prev: pager.prev } : {}),
           ...(pager.next ? { next: pager.next } : {}),
         };
+        // Archived Beta 2 pages share their titles with current chapters;
+        // suffix only the document title so every <title> is unique while the
+        // page H1 keeps the reader-facing chapter name.
+        const headTitle = archived
+          ? article.title + (isZhLang(article.lang) ? '（Beta 2 归档）' : ' (Beta 2 archive)')
+          : article.title;
         const head = pageHead({
-          title: article.title,
+          title: headTitle,
           lang: article.lang,
           description: article.description || article.title,
           path,

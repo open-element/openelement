@@ -90,6 +90,13 @@
     if (systemButton) {
       systemButton.addEventListener('click', () => persist('system'));
     }
+    // Page-local theme buttons (the Theme Sync proof on the homepage) drive
+    // the same preference as the header control.
+    for (const demo of document.querySelectorAll('[data-theme-demo]')) {
+      demo.addEventListener('click', () => {
+        persist(root.classList.contains('dark') ? 'light' : 'dark');
+      });
+    }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
   else wire();

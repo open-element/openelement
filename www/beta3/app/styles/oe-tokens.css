@@ -25,7 +25,9 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.75rem;
+  --radius: 0.5rem;
+  --oe-header-h: 4rem;
+  --site-gutter: clamp(1.125rem, 5vw, 6rem);
 
   --background: #f7f7f7;
   --foreground: #151515;

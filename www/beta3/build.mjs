@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ledgerModuleSource, refreshHeroMetrics } from './site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
 import { inlineDsdStyles } from './inline-dsd-styles.ts';
+import { chromeFooterHtml, chromeHeaderHtml } from './site-html.ts';
 
 const root = new URL('../', import.meta.url);
 const metricsPath = new URL('./.openElement/site-metrics.json', import.meta.url);
@@ -62,8 +63,16 @@ const finalizeHtml = async () => {
   // or page manifests. Cloudflare Pages serves a top-level 404.html with
   // status 404 instead of its single-page-application fallback.
   const notFoundSource = fileURLToPath(new URL('./not-found.html', import.meta.url));
-  await cp(notFoundSource, join(publicDir, '404.html'));
-  await cp(notFoundSource, fileURLToPath(new URL('./dist/404.html', import.meta.url)));
+  const notFoundTarget = join(publicDir, '404.html');
+  await cp(notFoundSource, notFoundTarget);
+  // The error document shares the site's real chrome (brand, Docs/Blog nav,
+  // theme controls, GitHub, search, locale, mobile menu and footer). Injecting
+  // the same builders here keeps 404 visually identical to every other page.
+  const notFoundTemplate = await readFile(notFoundTarget, 'utf8');
+  const notFoundHtml = notFoundTemplate
+    .replace('<!--OE_HEADER-->', chromeHeaderHtml('en', '/404', '/zh/'))
+    .replace('<!--OE_FOOTER-->', chromeFooterHtml('en'));
+  await writeFile(notFoundTarget, notFoundHtml);
   await refreshHeroMetrics(publicDir);
   await refreshLedgerHtml(publicDir);
 };

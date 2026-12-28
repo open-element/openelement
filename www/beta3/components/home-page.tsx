@@ -2,27 +2,26 @@ import type { TrustedHtml } from '@openelement/element';
 import { formatKb } from '../site-metrics-format.ts';
 
 /**
- * The bilingual homepage, rebuilt on the pre-Beta-3 openElement information
+ * The bilingual homepage on the pre-Beta-3 openElement information
  * architecture: release chip, two-line display title, install command and
- * glossary on the left; a real product window on the right; the evidence
- * strip; "From source to browser"; the two-lane showcase; proof links; and
- * the closing "Build your first app" band.
+ * glossary; a real product window with the compiled hero island, the X-Ray
+ * tabs and the real source; the evidence strip; "From source to browser"; the
+ * two-lane Element/Lit showcase; proof links; and the closing band.
  *
- * Every interactive piece is a real site island: `oe-hero-island` (DSD +
- * signals), `oe-xray-tabs` (light-DOM Basecoat tabs), `oe-quote-lane`
- * (light-DOM signals) and the server-rendered Lit lane (`oe-lit-quote`,
- * hydrated only when visible). The copy stays in TSX; the measured build
- * facts arrive from the same production build.
+ * Styling is Tailwind v4 + Basecoat: `.btn`, `.badge`, `.card`, `.kbd`,
+ * `.tabs` and `.alert` carry the components, utilities carry layout and type,
+ * and `oe-tokens.css` maps Basecoat's semantic variables onto the old palette.
+ * Every interactive piece is a real site island (`oe-hero-island`,
+ * `oe-xray-tabs`, `oe-quote-lane`, `oe-lit-quote`); no Basecoat JavaScript is
+ * loaded.
  */
 export interface HomePageProps {
   lang: string;
   headerHtml: TrustedHtml;
   footerHtml: TrustedHtml;
   pages: number;
-  /** Homepage JavaScript loaded on load: initial graph + eager island chunks. */
   homepageJsRaw: number;
   homepageJsGzip: number;
-  /** Initial module graph (scripts + module preloads + static imports). */
   initialJsRaw: number;
   initialJsGzip: number;
   heroChunkRaw: number;
@@ -53,70 +52,104 @@ export default function HomePage(props: HomePageProps) {
   const startHref = zh ? '/zh/start/getting-started/' : '/start/getting-started/';
   const docsHref = zh ? '/zh/core/components/' : '/core/components/';
   const releaseHref = zh
-    ? '/zh/guides/updates/a-clearer-open-element-site/'
-    : '/guides/updates/a-clearer-open-element-site/';
+    ? '/zh/blog/a-clearer-open-element-site/'
+    : '/blog/a-clearer-open-element-site/';
   const comparisonHref = zh
     ? '/zh/guides/migration/beta2/architecture/architecture/'
     : '/guides/migration/beta2/architecture/architecture/';
   const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
-  const glossDsdHref = zh ? '/zh/guides/styling/#shadow-roots' : '/guides/styling/#shadow-roots';
+  const glossDsdHref = zh ? '/zh/guides/styling/#shadow-root' : '/guides/styling/#shadow-roots';
   const glossHydrationHref = zh
     ? '/zh/guides/migration/beta2/guide/islands-and-ssr/'
     : '/guides/migration/beta2/guide/islands-and-ssr/';
   return (
-    <div class='oe-shell'>
+    <div class='oe-shell flex min-h-dvh flex-col bg-background text-foreground'>
       <a class='skip-link' href='#main-content'>
         {zh ? '跳到正文' : 'Skip to content'}
       </a>
       <div class='contents' innerHTML={props.headerHtml} trustedHtml />
-      <main id='main-content' tabindex='-1'>
-        <section class='oe-hero' aria-labelledby='hero-title'>
-          <div class='oe-wrap oe-hero-grid'>
-            <div class='oe-hero-intro'>
-              <a class='oe-release' href={releaseHref}>
-                <span class='oe-release-dot' aria-hidden='true' />
+      <main id='main-content' class='flex-1' tabindex='-1'>
+        <section class='oe-hero pt-5' aria-labelledby='hero-title'>
+          <div class='oe-hero-grid mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-8 pb-9 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]'>
+            <div class='oe-hero-intro min-w-0 lg:col-start-1 lg:row-start-1'>
+              <a
+                class='oe-release badge h-[34px] gap-2 rounded-lg border-border px-3 text-[13px] font-medium text-foreground no-underline hover:bg-muted'
+                data-variant='outline'
+                href={releaseHref}
+              >
+                <span class='size-1.5 rounded-full bg-foreground' aria-hidden='true' />
                 <span>{zh ? 'Beta 3 候选版' : 'Beta 3 candidate'}</span>
-                <span class='oe-release-version'>v1.0.0-beta.3</span>
-                <span class='oe-release-arrow' aria-hidden='true'>
+                <span class='oe-release-version font-mono text-xs font-normal text-muted-foreground'>
+                  v1.0.0-beta.3
+                </span>
+                <span class='text-muted-foreground' aria-hidden='true'>
                   →
                 </span>
               </a>
-              <h1 class='oe-hero-title' id='hero-title'>
-                <span>{zh ? '用浏览器原生能力' : 'Build with'}</span>{' '}
-                <span class='oe-hero-accent'>{zh ? '构建应用。' : 'the browser.'}</span>
+              <h1
+                class={
+                  props.lang === 'zh'
+                    ? 'oe-hero-title mt-3 text-[clamp(2.75rem,5.4vw,4.5rem)] leading-[1.2] font-[560] tracking-[-0.01em] max-lg:text-[clamp(2.5rem,9.5vw,3.25rem)]'
+                    : 'oe-hero-title mt-3 text-[clamp(3.25rem,6.1vw,4.75rem)] leading-[0.98] font-[560] tracking-[-0.02em] max-lg:text-[clamp(2.8rem,11vw,3.5rem)]'
+                }
+                id='hero-title'
+              >
+                <span class='block'>{zh ? '用浏览器原生能力' : 'Build with'}</span>
+                <span class='oe-hero-accent block text-[var(--site-accent-muted)]'>
+                  {zh ? '构建应用。' : 'the browser.'}
+                </span>
               </h1>
-              <p class='oe-hero-desc'>
+              <p class='oe-hero-desc mt-4 max-w-[33rem] text-[1.125rem] leading-[1.5]'>
                 {zh
                   ? '用浏览器原生 Web Components 构建应用。Beta 3 只发布三个包——Element、Router 与 Create；页面以可直接阅读的 HTML 抵达，JavaScript 只在用户交互处加载。'
                   : 'Build apps with native Web Components. Beta 3 ships three packages — Element, Router and Create — and pages arrive as ready-to-read HTML, with JavaScript loading only where users interact.'}
               </p>
-              <div class='oe-hero-actions'>
-                <a class='oe-button oe-button-primary' href={startHref}>
+              <div class='oe-hero-actions mt-6 flex flex-wrap items-center gap-3'>
+                <a
+                  class='oe-button btn h-11 gap-2 rounded-lg px-4 text-[15px] font-semibold'
+                  data-variant='primary'
+                  data-size='lg'
+                  href={startHref}
+                >
                   {zh ? '开始构建' : 'Start building'}
                   <span aria-hidden='true'>→</span>
                 </a>
-                <a class='oe-button oe-button-ghost' href={docsHref}>
+                <a
+                  class='oe-button oe-button-ghost btn h-11 rounded-lg px-4 text-[15px] font-semibold'
+                  data-variant='outline'
+                  data-size='lg'
+                  href={docsHref}
+                >
                   {zh ? '阅读文档' : 'Read the docs'}
                 </a>
               </div>
-              <a class='oe-demo-jump' href='#home-live-demo'>
+              <a
+                class='oe-demo-jump mt-4 inline-block text-sm text-foreground underline underline-offset-4 hover:decoration-2'
+                href='#home-live-demo'
+              >
                 {zh ? '试用实时报价' : 'Try the live quote'}
               </a>
               <div
-                class='oe-command'
+                class='oe-command mt-4 flex min-h-12 items-center gap-2 rounded-xl border border-border px-3 font-mono text-[13px]'
                 role='group'
                 aria-label={zh ? '安装命令' : 'Install command'}
                 aria-describedby='home-install-requirements'
               >
-                <span class='oe-command-prompt' aria-hidden='true'>
+                <span class='text-muted-foreground select-none' aria-hidden='true'>
                   $
                 </span>
-                <code id='home-install-command' tabindex='0'>
+                <code
+                  id='home-install-command'
+                  class='flex-1 overflow-x-auto whitespace-nowrap'
+                  tabindex='0'
+                >
                   npm create @openelement my-app
                 </code>
                 <button
                   type='button'
-                  class='oe-copy'
+                  class='oe-copy btn h-8 rounded-lg px-2.5 font-medium'
+                  data-variant='outline'
+                  data-size='sm'
                   data-copy-target='home-install-command'
                   data-copy-label={zh ? '复制' : 'Copy'}
                   data-copied-label={zh ? '已复制' : 'Copied'}
@@ -125,84 +158,79 @@ export default function HomePage(props: HomePageProps) {
                   {zh ? '复制' : 'Copy'}
                 </button>
               </div>
-              <p id='home-install-requirements' class='oe-command-note'>
+              <p
+                id='home-install-requirements'
+                class='oe-command-note mt-2.5 text-sm leading-relaxed text-muted-foreground'
+              >
                 {zh ? '需要 Node.js 22.12+。' : 'Requires Node.js 22.12+.'}{' '}
-                <a href={startHref}>{zh ? '环境配置指南' : 'Setup guide'}</a>
+                <a
+                  class='text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={startHref}
+                >
+                  {zh ? '环境配置指南' : 'Setup guide'}
+                </a>
               </p>
-              <p class='oe-release-note'>
+              <p class='oe-release-note mt-2.5 text-sm leading-relaxed text-muted-foreground'>
                 {zh
                   ? 'Beta 3 候选版 · 在获得发布授权前通过本地压缩包分发。详见'
                   : 'Beta 3 candidate · distributed as local tarballs until a release is authorized. See the '}
-                <a href={releaseHref}>{zh ? '迁移指南' : 'migration guide'}</a>.
+                <a
+                  class='text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={releaseHref}
+                >
+                  {zh ? '迁移指南' : 'migration guide'}
+                </a>
+                .
               </p>
-              <dl class='oe-gloss'>
-                <dt>
-                  <a href={glossIslandHref}>{zh ? '交互岛（island）' : 'Island'}</a>
-                </dt>
-                <dd>
-                  {zh
-                    ? '一个自行水合的交互组件；页面其余部分已经可读，不必等它。'
-                    : 'one interactive component that hydrates on its own after the page is already readable.'}
-                </dd>
-                <dt>
-                  <a href={glossDsdHref}>
-                    {zh ? '声明式 Shadow DOM（DSD）' : 'Declarative Shadow DOM'}
-                  </a>
-                </dt>
-                <dd>
-                  {zh
-                    ? '浏览器能在脚本加载前直接从 HTML 渲染影子树。'
-                    : 'lets the browser render a shadow root from HTML before JavaScript loads.'}
-                </dd>
-                <dt>
-                  <a href={glossHydrationHref}>{zh ? '水合' : 'Hydration'}</a>
-                </dt>
-                <dd>
-                  {zh
-                    ? '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。'
-                    : 'makes an island’s existing HTML interactive.'}
-                </dd>
-              </dl>
             </div>
 
-            <figure class='oe-window' id='home-live-demo'>
-              <figcaption class='oe-window-head'>
-                <span class='oe-window-file'>oe-hero-island.tsx</span>
-                <span class='oe-window-stamp'>
+            <figure
+              class='oe-window card min-w-0 gap-0 overflow-hidden rounded-lg border border-border bg-card py-0 shadow-none ring-0 lg:col-start-2 lg:row-span-2 lg:row-start-1'
+              id='home-live-demo'
+            >
+              <figcaption class='oe-window-head flex items-baseline justify-between gap-4 px-5 pt-4 pb-1.5 font-mono text-xs'>
+                <span class='oe-window-file font-medium text-foreground'>oe-hero-island.tsx</span>
+                <span class='oe-window-stamp text-xs text-muted-foreground'>
                   {zh ? '构建使用的源码' : 'Source used in this build'}
                 </span>
               </figcaption>
-              <div class='oe-window-body'>
+              <div class='oe-window-body px-5 pb-4'>
                 <div class='oe-demo'>
-                  <div class='oe-demo-head'>
-                    <span class='oe-demo-label'>
-                      <span class='oe-demo-index'>01</span> HTML ·{' '}
+                  <div class='oe-demo-head mb-1.5 flex flex-wrap items-baseline justify-between gap-2 font-mono text-xs'>
+                    <span class='oe-demo-label text-foreground'>
+                      <span class='oe-demo-index text-muted-foreground'>01</span> HTML ·{' '}
                       {zh ? '服务端输出' : 'server output'}
                     </span>
-                    <span class='oe-demo-state'>
-                      <span class='oe-demo-dot' aria-hidden='true' />
+                    <span class='oe-demo-state inline-flex items-center gap-1.5 text-xs text-muted-foreground'>
+                      <span
+                        class='oe-demo-dot size-1.5 rounded-full bg-foreground'
+                        aria-hidden='true'
+                      />
                       {zh ? '由服务端渲染' : 'Rendered on the server'}
                     </span>
                   </div>
-                  <div class='oe-demo-region'>
-                    <span class='oe-region-label'>
+                  <div class='oe-demo-region ml-1.5 border-l border-border pl-4'>
+                    <span class='oe-region-label mb-1.5 block font-mono text-xs text-muted-foreground'>
                       <span class='oe-demo-index'>02</span> DSD · #shadow-root
                     </span>
                     <oe-hero-island price='24' lang={props.lang}></oe-hero-island>
                   </div>
                 </div>
-                <div class='oe-window-rule' />
+                <div class='oe-window-rule my-3 h-px bg-border' />
                 <oe-xray-tabs lang={props.lang}>
-                  <div class='xray-root'>
-                    <div class='xray-toolbar'>
-                      <span class='oe-panel-label'>
-                        <span class='oe-live-dot' aria-hidden='true' />
+                  <div class='xray-root grid min-w-0 gap-3'>
+                    <div class='xray-toolbar flex items-center justify-between gap-3'>
+                      <span class='oe-panel-label inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'>
+                        <span
+                          class='oe-live-dot size-1.5 rounded-full bg-foreground'
+                          aria-hidden='true'
+                        />
                         {zh ? '渲染剖面' : 'Rendering X-Ray'}
                       </span>
                       <button
                         type='button'
-                        class='btn xray-snapshot-toggle'
-                        data-variant='ghost'
+                        class='btn xray-snapshot-toggle h-8 rounded-lg px-2.5 text-xs'
+                        data-variant='outline'
                         data-size='sm'
                         data-xray-toggle
                         aria-pressed='false'
@@ -210,12 +238,13 @@ export default function HomePage(props: HomePageProps) {
                         {zh ? 'No-JS 快照' : 'No-JS Snapshot'}
                       </button>
                     </div>
-                    <div class='tabs xray-tabs'>
+                    <div class='tabs xray-tabs min-w-0' data-variant='line'>
                       <div
                         role='tablist'
                         aria-orientation='horizontal'
                         aria-label={zh ? '渲染层视图' : 'Rendering layers'}
-                        class='xray-tablist'
+                        data-variant='line'
+                        class='xray-tablist flex h-auto w-full min-w-0 justify-start gap-0 overflow-x-auto rounded-none border-b border-border bg-transparent p-0'
                       >
                         <button
                           type='button'
@@ -225,9 +254,12 @@ export default function HomePage(props: HomePageProps) {
                           aria-controls='xray-panel-ssr'
                           aria-selected='true'
                           tabindex='0'
+                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
                           01 SSR HTML{' '}
-                          <span class='oe-tab-reading'>{zh ? '服务端输出' : 'server output'}</span>
+                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
+                            {zh ? '服务端输出' : 'server output'}
+                          </span>
                         </button>
                         <button
                           type='button'
@@ -237,9 +269,12 @@ export default function HomePage(props: HomePageProps) {
                           aria-controls='xray-panel-dsd'
                           aria-selected='false'
                           tabindex='-1'
+                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
                           {'02 DSD <template>'}{' '}
-                          <span class='oe-tab-reading'>{zh ? '影子树' : 'shadow root'}</span>
+                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
+                            {zh ? '影子树' : 'shadow root'}
+                          </span>
                         </button>
                         <button
                           type='button'
@@ -249,24 +284,28 @@ export default function HomePage(props: HomePageProps) {
                           aria-controls='xray-panel-js'
                           aria-selected='false'
                           tabindex='-1'
+                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          03 Island JS <span class='oe-tab-reading'>{zh ? 'chunk' : 'chunk'}</span>
+                          03 Island JS{' '}
+                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
+                            chunk
+                          </span>
                         </button>
                       </div>
                       <div
                         role='tabpanel'
                         id='xray-panel-ssr'
-                        class='xray-panel'
+                        class='xray-panel min-w-0 pt-1'
                         data-xray-panel='ssr'
                         aria-labelledby='xray-tab-ssr'
                       >
-                        <p class='oe-xray-note'>
+                        <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
                           {zh
                             ? 'SSR 真实输出的宿主标签（与页面 DOM 逐字一致）。'
                             : 'The real host tag emitted by SSR (verbatim from this page’s DOM).'}
                         </p>
                         <pre
-                          class='oe-code oe-code-scroll'
+                          class='oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                           tabindex='0'
                           role='region'
                           aria-label={zh ? 'SSR 宿主标签' : 'SSR host markup'}
@@ -277,18 +316,18 @@ export default function HomePage(props: HomePageProps) {
                       <div
                         role='tabpanel'
                         id='xray-panel-dsd'
-                        class='xray-panel'
+                        class='xray-panel min-w-0 pt-1'
                         data-xray-panel='dsd'
                         aria-labelledby='xray-tab-dsd'
                         hidden
                       >
-                        <p class='oe-xray-note'>
+                        <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
                           {zh
                             ? '真实 DSD 模板与极薄结构 CSS，由构建内联进文档。'
                             : 'The real DSD template and its thin structural CSS, inlined into the document by the build.'}
                         </p>
                         <pre
-                          class='oe-code oe-code-scroll'
+                          class='oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                           tabindex='0'
                           data-hero-dsd
                           role='region'
@@ -300,28 +339,33 @@ export default function HomePage(props: HomePageProps) {
                       <div
                         role='tabpanel'
                         id='xray-panel-js'
-                        class='xray-panel'
+                        class='xray-panel min-w-0 pt-1'
                         data-xray-panel='js'
                         aria-labelledby='xray-tab-js'
                         hidden
                       >
-                        <div innerHTML={props.islandJsHtml} trustedHtml />
+                        <div class='min-w-0' innerHTML={props.islandJsHtml} trustedHtml />
                       </div>
                     </div>
-                    <div class='xray-snapshot'>
+                    <div class='xray-snapshot grid min-w-0 gap-3'>
                       <div innerHTML={props.snapshotHtml} trustedHtml />
                     </div>
                   </div>
                 </oe-xray-tabs>
-                <div class='oe-window-rule' />
-                <div class='oe-source'>
-                  <div class='oe-source-head'>
-                    <span class='oe-source-label' id='hero-source-label'>
+                <div class='oe-window-rule my-3 h-px bg-border' />
+                <div class='oe-source min-w-0'>
+                  <div class='oe-source-head mb-2 flex items-center justify-between gap-3'>
+                    <span
+                      class='oe-source-label font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'
+                      id='hero-source-label'
+                    >
                       {zh ? '组件主体' : 'Component body'}
                     </span>
                     <button
                       type='button'
-                      class='oe-copy oe-copy-outline'
+                      class='oe-copy oe-copy-outline btn h-8 rounded-lg px-2.5 font-medium'
+                      data-variant='outline'
+                      data-size='sm'
                       data-copy-target='hero-source-code'
                       data-copy-label={zh ? '复制源码' : 'Copy source'}
                       data-copied-label={zh ? '已复制' : 'Copied'}
@@ -332,7 +376,7 @@ export default function HomePage(props: HomePageProps) {
                   </div>
                   <div class='oe-source-view' id='hero-source-view'>
                     <pre
-                      class='oe-code oe-source-code'
+                      class='oe-code oe-source-code max-h-28 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                       id='hero-source-code'
                       tabindex='0'
                       role='region'
@@ -341,10 +385,12 @@ export default function HomePage(props: HomePageProps) {
                       <code>{props.heroSource}</code>
                     </pre>
                   </div>
-                  <div class='oe-source-foot'>
+                  <div class='oe-source-foot mt-2 flex justify-end'>
                     <button
                       type='button'
-                      class='oe-source-toggle'
+                      class='oe-source-toggle btn h-8 rounded-lg px-2.5 font-mono text-xs font-normal'
+                      data-variant='outline'
+                      data-size='sm'
                       data-source-toggle='hero-source-view'
                       data-view-label={zh ? '查看源码' : 'View source'}
                       data-hide-label={zh ? '收起源码' : 'Hide source'}
@@ -357,16 +403,58 @@ export default function HomePage(props: HomePageProps) {
                 </div>
               </div>
             </figure>
+
+            <dl class='oe-gloss mt-5 grid grid-cols-1 gap-x-3 gap-y-2 text-[13px] leading-normal lg:col-start-1 lg:row-start-2 lg:mt-0 lg:grid-cols-[9.75rem_minmax(0,1fr)]'>
+              <dt>
+                <a
+                  class='text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={glossIslandHref}
+                >
+                  {zh ? '交互岛（island）' : 'Island'}
+                </a>
+              </dt>
+              <dd class='m-0 text-muted-foreground'>
+                {zh
+                  ? '一个自行水合的交互组件；页面其余部分已经可读，不必等它。'
+                  : 'one interactive component that hydrates on its own after the page is already readable.'}
+              </dd>
+              <dt class='max-sm:mt-1'>
+                <a
+                  class='text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={glossDsdHref}
+                >
+                  {zh ? '声明式 Shadow DOM（DSD）' : 'Declarative Shadow DOM'}
+                </a>
+              </dt>
+              <dd class='m-0 text-muted-foreground'>
+                {zh
+                  ? '浏览器能在脚本加载前直接从 HTML 渲染影子树。'
+                  : 'lets the browser render a shadow root from HTML before JavaScript loads.'}
+              </dd>
+              <dt class='max-sm:mt-1'>
+                <a
+                  class='text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={glossHydrationHref}
+                >
+                  {zh ? '水合' : 'Hydration'}
+                </a>
+              </dt>
+              <dd class='m-0 text-muted-foreground'>
+                {zh
+                  ? '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。'
+                  : 'makes an island’s existing HTML interactive.'}
+              </dd>
+            </dl>
           </div>
         </section>
 
-        <section class='oe-evidence' aria-labelledby='home-evidence-title'>
-          <div class='oe-wrap'>
+        <section class='oe-evidence border-y border-border' aria-labelledby='home-evidence-title'>
+          <div class='mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]'>
             <h2 class='sr-only' id='home-evidence-title'>
               {zh ? '证据' : 'Evidence'}
             </h2>
             <div
-              class='oe-evidence-grid'
+              class='oe-evidence-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 lg:px-8'
               data-home-metrics
               data-pages={props.pages}
               data-js-bytes={props.homepageJsRaw}
@@ -376,43 +464,59 @@ export default function HomePage(props: HomePageProps) {
               data-hero-chunk-bytes={props.heroChunkRaw}
               data-hero-chunk-gzip={props.heroChunkGzip}
             >
-              <div class='oe-evidence-cell'>
-                <span class='oe-evidence-value'>0 B</span>
-                <span class='oe-evidence-label'>
+              <div class='oe-evidence-cell card gap-0 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:border-b-0 sm:border-l sm:px-6 sm:first:border-l-0 sm:first:pl-0'>
+                <span class='oe-evidence-value block font-mono text-[clamp(1.5rem,2.2vw,2rem)] leading-[1.1] font-normal tracking-[-0.02em] tabular-nums'>
+                  0 B
+                </span>
+                <span class='oe-evidence-label mt-2 block text-sm leading-snug font-medium'>
                   {zh
                     ? '首屏绘制前所需的框架 JavaScript'
                     : 'framework JavaScript required for first paint'}
                 </span>
-                <span class='oe-evidence-note'>
+                <span class='oe-evidence-note mt-1.5 block text-xs leading-normal text-muted-foreground'>
                   {zh
                     ? '禁用 JavaScript，页面依然完整呈现。'
                     : 'The HTML renders completely with JavaScript disabled.'}
                 </span>
               </div>
-              <div class='oe-evidence-cell'>
-                <span class='oe-evidence-value'>{homepageJsLabel}</span>
-                <span class='oe-evidence-label'>
+              <div class='oe-evidence-cell card gap-0 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:border-b-0 sm:border-l sm:px-6'>
+                <span class='oe-evidence-value block font-mono text-[clamp(1.5rem,2.2vw,2rem)] leading-[1.1] font-normal tracking-[-0.02em] tabular-nums'>
+                  {homepageJsLabel}
+                </span>
+                <span class='oe-evidence-label mt-2 block text-sm leading-snug font-medium'>
                   {zh ? '首页加载时下载的 JavaScript' : 'homepage JavaScript on load'}
                 </span>
-                <span class='oe-evidence-note'>{evidenceJsNote}</span>
+                <span class='oe-evidence-note mt-1.5 block text-xs leading-normal text-muted-foreground'>
+                  {evidenceJsNote}
+                </span>
               </div>
-              <div class='oe-evidence-cell'>
-                <span class='oe-evidence-value'>{heroChunkLabel}</span>
-                <span class='oe-evidence-label'>
+              <div class='oe-evidence-cell card gap-0 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:border-b-0 sm:border-l sm:px-6'>
+                <span class='oe-evidence-value block font-mono text-[clamp(1.5rem,2.2vw,2rem)] leading-[1.1] font-normal tracking-[-0.02em] tabular-nums'>
+                  {heroChunkLabel}
+                </span>
+                <span class='oe-evidence-label mt-2 block text-sm leading-snug font-medium'>
                   {zh ? '首屏交互岛 chunk' : 'hero island chunk'}
                 </span>
-                <span class='oe-evidence-note'>{evidenceHeroNote}</span>
+                <span class='oe-evidence-note mt-1.5 block text-xs leading-normal text-muted-foreground'>
+                  {evidenceHeroNote}
+                </span>
               </div>
-              <a class='oe-evidence-cell oe-evidence-link' href={comparisonHref}>
-                <span class='oe-evidence-value'>
-                  <span class='oe-evidence-link-label'>
+              <a
+                class='oe-evidence-cell oe-evidence-link card group gap-0 rounded-none border-0 border-border bg-transparent px-0 py-6 ring-0 sm:border-l sm:px-6'
+                href={comparisonHref}
+              >
+                <span class='oe-evidence-value block font-mono text-[clamp(1.5rem,2.2vw,2rem)] leading-[1.1] font-normal tracking-[-0.02em]'>
+                  <span class='oe-evidence-link-label flex items-center justify-between gap-4 text-base font-semibold tracking-[-0.01em]'>
                     {zh ? '架构对比' : 'Architecture comparison'}
-                    <span class='oe-evidence-arrow' aria-hidden='true'>
+                    <span
+                      class='oe-evidence-arrow inline-block transition-transform group-hover:translate-x-0.5'
+                      aria-hidden='true'
+                    >
                       →
                     </span>
                   </span>
                 </span>
-                <span class='oe-evidence-note'>
+                <span class='oe-evidence-note mt-1.5 block text-xs leading-normal text-muted-foreground'>
                   {zh ? '只看适配，不做速度排名。' : 'Qualitative fit, no speed ranking.'}
                 </span>
               </a>
@@ -420,50 +524,83 @@ export default function HomePage(props: HomePageProps) {
           </div>
         </section>
 
-        <section class='oe-section oe-features' id='element' aria-labelledby='features-title'>
-          <div class='oe-wrap'>
-            <h2 id='features-title'>{zh ? '从源码到浏览器' : 'From source to browser'}</h2>
-            <p class='oe-section-desc'>
+        <section
+          class='oe-features border-b border-border py-12 md:py-16'
+          id='element'
+          aria-labelledby='features-title'
+        >
+          <div class='mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]'>
+            <h2
+              class='text-[clamp(2rem,3.4vw,3.25rem)] leading-[1.1] font-[560] tracking-[-0.02em]'
+              id='features-title'
+            >
+              {zh ? '从源码到浏览器' : 'From source to browser'}
+            </h2>
+            <p class='mt-3.5 max-w-[42rem] text-base leading-relaxed text-muted-foreground'>
               {zh
                 ? '用 TSX 编写组件，并决定它们何时接管交互。'
                 : 'Write components in TSX and control when they come to life.'}
             </p>
-            <ol class='oe-steps' role='list'>
-              <li>
-                <p class='oe-step-label'>{zh ? '编写' : 'Author'}</p>
-                <h3>{zh ? '原生 Web Components' : 'Native Web Components'}</h3>
-                <p>
+            <ol
+              class='oe-steps mt-10 grid grid-cols-1 border-y border-border md:grid-cols-3'
+              role='list'
+            >
+              <li class='border-t border-border py-7 md:border-t-0 md:border-l md:px-8 md:first:border-l-0 md:first:pl-0'>
+                <p class='oe-step-label mb-3 font-mono text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase'>
+                  {zh ? '编写' : 'Author'}
+                </p>
+                <h3 class='mb-2.5 text-xl leading-[1.25] font-[560] tracking-[-0.01em]'>
+                  {zh ? '原生 Web Components' : 'Native Web Components'}
+                </h3>
+                <p class='mb-5 text-[15px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '把组件定义为 Custom Element，用 TSX 组合，用 signals 管理局部状态。'
                     : 'Define components as Custom Elements. Compose them in TSX and use signals for local state.'}
                 </p>
-                <a class='oe-text-link' href={docsHref}>
+                <a
+                  class='oe-text-link inline-flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={docsHref}
+                >
                   {zh ? '了解组件模型' : 'Explore the architecture'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>
-              <li>
-                <p class='oe-step-label'>{zh ? '渲染' : 'Render'}</p>
-                <h3>{zh ? '首屏即 HTML' : 'HTML on first paint'}</h3>
-                <p>
+              <li class='border-t border-border py-7 md:border-t-0 md:border-l md:px-8'>
+                <p class='oe-step-label mb-3 font-mono text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase'>
+                  {zh ? '渲染' : 'Render'}
+                </p>
+                <h3 class='mb-2.5 text-xl leading-[1.25] font-[560] tracking-[-0.01em]'>
+                  {zh ? '首屏即 HTML' : 'HTML on first paint'}
+                </h3>
+                <p class='mb-5 text-[15px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '在构建时预渲染页面，或按请求渲染；影子树以声明式 Shadow DOM 抵达浏览器。'
                     : 'Pre-render pages at build time or render on request. Shadow roots arrive as Declarative Shadow DOM.'}
                 </p>
-                <a class='oe-text-link' href={zh ? '/zh/guides/styling/' : '/guides/styling/'}>
+                <a
+                  class='oe-text-link inline-flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={zh ? '/zh/guides/styling/' : '/guides/styling/'}
+                >
                   {zh ? '了解 DSD 渲染' : 'See how rendering works'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>
-              <li>
-                <p class='oe-step-label'>{zh ? '激活' : 'Activate'}</p>
-                <h3>{zh ? '只在需要处加载 JavaScript' : 'JavaScript where it matters'}</h3>
-                <p>
+              <li class='border-t border-border py-7 md:border-t-0 md:border-l md:px-8'>
+                <p class='oe-step-label mb-3 font-mono text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase'>
+                  {zh ? '激活' : 'Activate'}
+                </p>
+                <h3 class='mb-2.5 text-xl leading-[1.25] font-[560] tracking-[-0.01em]'>
+                  {zh ? '只在需要处加载 JavaScript' : 'JavaScript where it matters'}
+                </h3>
+                <p class='mb-5 text-[15px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '为每个交互岛选择水合时机：加载时、浏览器空闲时，或滚动进入视口时。'
                     : 'Choose when each interactive island hydrates: on load, when the browser is idle, or when it scrolls into view.'}
                 </p>
-                <a class='oe-text-link' href={glossHydrationHref}>
+                <a
+                  class='oe-text-link inline-flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4 hover:decoration-2'
+                  href={glossHydrationHref}
+                >
                   {zh ? '了解交互岛' : 'Learn about islands'}
                   <span aria-hidden='true'>→</span>
                 </a>
@@ -472,43 +609,61 @@ export default function HomePage(props: HomePageProps) {
           </div>
         </section>
 
-        <section class='oe-section oe-lanes-section' id='lanes' aria-labelledby='lanes-title'>
-          <div class='oe-wrap'>
-            <h2 id='lanes-title'>{zh ? '两条轨道，同一份 DOM。' : 'Two lanes, one DOM.'}</h2>
-            <p class='oe-section-desc'>
+        <section
+          class='oe-lanes-section border-b border-border py-12 md:py-16'
+          id='lanes'
+          aria-labelledby='lanes-title'
+        >
+          <div class='mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]'>
+            <h2
+              class='text-[clamp(2rem,3.4vw,3.25rem)] leading-[1.1] font-[560] tracking-[-0.02em]'
+              id='lanes-title'
+            >
+              {zh ? '两条轨道，同一份 DOM。' : 'Two lanes, one DOM.'}
+            </h2>
+            <p class='mt-3.5 max-w-[42rem] text-base leading-relaxed text-muted-foreground'>
               {zh
                 ? '左轨是编译出的原生元素，右轨是 Lit 生态里的既有组件。两者共享 :root 设计 token 和一个原生 CustomEvent；没有框架桥接，也没有胶水运行时。'
                 : 'The left lane is a compiled native element; the right lane is an existing Lit ecosystem component. They share :root design tokens and one native CustomEvent — no framework bridge, no glue runtime.'}
             </p>
-            <div class='oe-lanes'>
+            <div class='oe-lanes mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2'>
               <oe-quote-lane price='24' lang={props.lang}></oe-quote-lane>
               <div class='contents' innerHTML={props.litHtml} trustedHtml />
             </div>
-            <div class='oe-proof-grid'>
-              <article class='oe-proof'>
-                <h3>{zh ? '主题同步' : 'Theme Sync'}</h3>
-                <p>
+            <div class='oe-proof-grid mt-8 grid grid-cols-1 gap-8 border-t border-border pt-6 md:grid-cols-3'>
+              <article class='oe-proof card gap-1 rounded-none border-0 border-t-0 bg-transparent px-0 py-0 ring-0'>
+                <h3 class='text-[15px] font-semibold'>{zh ? '主题同步' : 'Theme Sync'}</h3>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '用页头的主题开关切换亮/暗：两条轨道都只读 :root 上的同一组 Basecoat 语义变量，没有任何同步代码。'
                     : 'Flip the header theme switch: both lanes read the same Basecoat semantic variables on :root. No sync code at all.'}
                 </p>
-                <p class='oe-optin-note'>
+                <p class='oe-optin-note text-xs leading-relaxed text-muted-foreground italic'>
                   {zh
                     ? '亮暗切换对两轨同时生效，包括 DSD 与 Lit 的 Shadow DOM。'
                     : 'Light/dark reaches both lanes, inside DSD and the Lit shadow root alike.'}
                 </p>
+                <button
+                  type='button'
+                  class='btn mt-1 h-11 w-fit rounded-lg px-3 text-xs font-medium'
+                  data-variant='outline'
+                  data-size='sm'
+                  data-theme-demo
+                >
+                  {zh ? '切换本页主题' : 'Toggle this page’s theme'}
+                </button>
               </article>
-              <details class='oe-proof'>
-                <summary>
+              <details class='oe-proof group'>
+                <summary class='cursor-pointer text-sm font-semibold text-foreground'>
                   {zh ? '原生互操作 · 查看 ≤10 行事件代码' : 'Native Interop · see the ≤10 lines'}
                 </summary>
-                <p>
+                <p class='mt-2 text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '两轨之间只有标准 CustomEvent（冒泡 + composed）。不需要共享 store 或适配层。'
                     : 'Between the lanes there is only a standard CustomEvent (bubbling + composed). No shared store or adapter layer.'}
                 </p>
                 <pre
-                  class='oe-code mt-2'
+                  class='oe-code mt-2 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                   tabindex='0'
                   role='region'
                   aria-label={zh ? '原生事件互操作示例' : 'Native event interop snippet'}
@@ -516,9 +671,11 @@ export default function HomePage(props: HomePageProps) {
                   <code>{props.interopCode}</code>
                 </pre>
               </details>
-              <article class='oe-proof'>
-                <h3>{zh ? '真实成本对比' : 'Real Cost Comparison'}</h3>
-                <p>
+              <article class='oe-proof card gap-1 rounded-none border-0 border-t-0 bg-transparent px-0 py-0 ring-0'>
+                <h3 class='text-[15px] font-semibold'>
+                  {zh ? '真实成本对比' : 'Real Cost Comparison'}
+                </h3>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '同一次构建实测的按需 chunk 闭包（原始与 gzip -9 字节），不是示意数字。'
                     : 'Measured on-demand chunk closures from this same build (raw and gzip -9 bytes), not illustrative numbers.'}
@@ -529,105 +686,118 @@ export default function HomePage(props: HomePageProps) {
           </div>
         </section>
 
-        <section class='oe-section oe-proof-section' id='proof' aria-labelledby='proof-title'>
-          <div class='oe-wrap'>
-            <h2 id='proof-title'>{zh ? '是实证，不是承诺。' : 'Proof, not promises.'}</h2>
-            <p class='oe-section-desc'>
+        <section
+          class='oe-proof-section border-b border-border py-12 md:py-16'
+          id='proof'
+          aria-labelledby='proof-title'
+        >
+          <div class='mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]'>
+            <h2
+              class='text-[clamp(2rem,3.4vw,3.25rem)] leading-[1.1] font-[560] tracking-[-0.02em]'
+              id='proof-title'
+            >
+              {zh ? '是实证，不是承诺。' : 'Proof, not promises.'}
+            </h2>
+            <p class='mt-3.5 max-w-[42rem] text-base leading-relaxed text-muted-foreground'>
               {zh
                 ? '四张 0-JS 卡片，每一条都指向仓库里的真实门禁、契约或构建文件。'
                 : 'Four 0-JS cards, each pointing at a real gate, contract or build file in the repository.'}
             </p>
-            <div class='oe-bento'>
-              <article class='oe-bento-item'>
-                <h3>
+            <div class='oe-bento mt-10 grid grid-cols-1 border-y border-border sm:grid-cols-2 lg:grid-cols-4'>
+              <article class='oe-bento-item card gap-1 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:odd:border-b sm:odd:border-r sm:odd:pr-6 lg:border-b-0 lg:border-l lg:px-6 lg:first:border-l-0 lg:first:pl-0'>
+                <h3 class='text-base leading-snug font-semibold'>
                   {zh ? '三浏览器真机门禁 + packed consumer' : 'Three browsers, packed consumers'}
                 </h3>
-                <p>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? 'Chromium、Firefox、WebKit 跑同一套站点与组件门禁；发布前用打包产物做独立消费者构建。'
                     : 'Chromium, Firefox and WebKit run the same site and component gates; releases also build packed-tarball consumers.'}
                 </p>
-                <p class='oe-bento-links'>
+                <p class='oe-bento-links text-xs leading-relaxed break-words'>
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/.github/workflows/autoflow-ci.yml'
                   >
                     .github/workflows/autoflow-ci.yml
                   </a>{' '}
                   ·{' '}
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/tree/main/tests/e2e'
                   >
                     tests/e2e
                   </a>
                 </p>
               </article>
-              <article class='oe-bento-item'>
-                <h3>{zh ? '契约与边界纪律' : 'Contracts and boundary discipline'}</h3>
-                <p>
+              <article class='oe-bento-item card gap-1 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:odd:border-r sm:odd:pr-6 lg:border-b-0 lg:border-l lg:px-6'>
+                <h3 class='text-base leading-snug font-semibold'>
+                  {zh ? '契约与边界纪律' : 'Contracts and boundary discipline'}
+                </h3>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '公开接口快照随 diff 审查；模块边界按职责审查——ADR-0200 已取代 ADR-0189 的物理行数上限。'
                     : 'The public interface snapshot is reviewed in the diff; module boundaries are reviewed by responsibility — ADR-0200 retired ADR-0189’s line ceilings.'}
                 </p>
-                <p class='oe-bento-links'>
+                <p class='oe-bento-links text-xs leading-relaxed break-words'>
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/docs/release/public-interface-snapshot.json'
                   >
                     public-interface-snapshot.json
                   </a>{' '}
                   ·{' '}
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/docs/adr/ADR-0200-module-boundaries.md'
                   >
                     ADR-0200
                   </a>
                 </p>
               </article>
-              <article class='oe-bento-item'>
-                <h3>{zh ? 'AI-Agent 原生' : 'Agent-native by contract'}</h3>
-                <p>
+              <article class='oe-bento-item card gap-1 rounded-none border-0 border-b border-border bg-transparent px-0 py-6 ring-0 sm:odd:border-r sm:odd:pr-6 lg:border-b-0 lg:border-l lg:px-6'>
+                <h3 class='text-base leading-snug font-semibold'>
+                  {zh ? 'AI-Agent 原生' : 'Agent-native by contract'}
+                </h3>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '仓库有可执行的 Agent 契约；安装后的手册随包发布，读者与 Agent 拿到同一版本的说明。'
                     : 'The repository carries an executable agent contract; the installed manual ships with the package, so readers and agents get the same version’s instructions.'}
                 </p>
-                <p class='oe-bento-links'>
+                <p class='oe-bento-links text-xs leading-relaxed break-words'>
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/docs/agent-contract.md'
                   >
                     docs/agent-contract.md
                   </a>{' '}
                   ·{' '}
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/docs/adr/ADR-0196-installed-manual.md'
                   >
                     ADR-0196 installed manual
                   </a>
                 </p>
               </article>
-              <article class='oe-bento-item'>
-                <h3>
+              <article class='oe-bento-item card gap-1 rounded-none border-0 bg-transparent px-0 py-6 ring-0 lg:border-l lg:px-6'>
+                <h3 class='text-base leading-snug font-semibold'>
                   {zh ? 'dist-public 与 dist/server 隔离' : 'dist-public vs dist/server isolation'}
                 </h3>
-                <p>
+                <p class='text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
                     ? '部署只拿 dist-public 的静态文件；构建期服务端 bundle 在静态产物中会被删除，不会泄漏到公开部署。'
                     : 'Deployment receives only the static dist-public output; the build-time server bundle is removed from static output and never leaks into a public deploy.'}
                 </p>
-                <p class='oe-bento-links'>
+                <p class='oe-bento-links text-xs leading-relaxed break-words'>
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/www/beta3/build.mjs'
                   >
                     www/beta3/build.mjs
                   </a>{' '}
                   ·{' '}
                   <a
-                    class='oe-bento-link'
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
                     href='https://github.com/open-element/openelement/blob/main/docs/architecture/beta3-spec.md'
                   >
                     beta3-spec.md
@@ -638,32 +808,50 @@ export default function HomePage(props: HomePageProps) {
           </div>
         </section>
 
-        <section class='oe-section oe-next' id='begin' aria-labelledby='next-title'>
-          <div class='oe-wrap oe-next-grid'>
+        <section
+          class='oe-section oe-next border-b-0 py-16 pb-20'
+          id='begin'
+          aria-labelledby='next-title'
+        >
+          <div class='oe-next-grid mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start gap-8 lg:grid-cols-2 lg:gap-[clamp(2rem,6vw,5rem)]'>
             <div class='oe-next-intro'>
-              <h2 id='next-title'>{zh ? '开始上手' : 'Build your first app'}</h2>
-              <p class='oe-next-lede'>
+              <h2
+                class='text-[clamp(2rem,3.4vw,3.25rem)] leading-[1.1] font-[560] tracking-[-0.02em]'
+                id='next-title'
+              >
+                {zh ? '开始上手' : 'Build your first app'}
+              </h2>
+              <p class='oe-next-lede mt-4 max-w-[26rem] text-base leading-relaxed text-muted-foreground'>
                 {zh
                   ? '生成应用，启动开发服务器，再添加一个不携带客户端 JavaScript 的页面。'
                   : 'Scaffold the app, start the dev server, and add a page that ships no client JavaScript of its own.'}
               </p>
             </div>
-            <ul class='oe-next-links' role='list'>
-              <li>
-                <a href={startHref}>
+            <ul class='oe-next-links m-0 list-none border-t border-border p-0' role='list'>
+              <li class='border-b border-border'>
+                <a
+                  class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+                  href={startHref}
+                >
                   {zh ? '快速开始' : 'Getting started'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>
-              <li>
-                <a href={zh ? '/zh/reference/element/' : '/reference/element/'}>
+              <li class='border-b border-border'>
+                <a
+                  class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+                  href={zh ? '/zh/reference/' : '/reference/'}
+                >
                   {zh ? 'API 参考' : 'API reference'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>
-              <li>
-                <a href={zh ? '/zh/guides/migration/' : '/guides/migration/'}>
-                  {zh ? '迁移指南' : 'Migration guide'}
+              <li class='border-b border-border'>
+                <a
+                  class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+                  href={zh ? '/zh/changelog/' : '/changelog/'}
+                >
+                  {zh ? '更新日志' : 'Changelog'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>

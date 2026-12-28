@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { openElement } from '@openelement/router/vite';
 import { siteDocs } from './beta3/site-docs.ts';
 import { siteReference } from './beta3/reference.ts';
+import { sitePages } from './beta3/site-pages.ts';
 import { measureSite, ledgerModuleSource } from './beta3/site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './beta3/site-metrics-format.ts';
 
@@ -66,6 +67,7 @@ export default defineConfig({
       adapters: [
         siteDocs(),
         siteReference(),
+        sitePages(),
         {
           name: 'site-head',
           transformHead(head) {

@@ -65,32 +65,42 @@ export default function QuoteLane(props: { price: number; lang: string }) {
   });
 
   return (
-    <section class='oe-lane oe-lane-element' data-lane='element'>
+    <section
+      class='oe-lane card gap-3 rounded-2xl border border-border bg-card p-5 ring-0'
+      data-lane='element'
+    >
       <div class='flex flex-wrap items-center justify-between gap-2'>
-        <span class='oe-lane-tag'>oe element · light DOM · signals</span>
-        <span class='badge' data-variant='secondary'>
+        <span
+          class='oe-lane-tag badge h-auto rounded-full border-border px-2 py-0.5 font-mono text-[11px] font-normal text-muted-foreground'
+          data-variant='outline'
+        >
+          oe element · light DOM · signals
+        </span>
+        <span class='badge h-auto rounded-full px-2 py-0.5 text-[11px]' data-variant='secondary'>
           {props.lang === 'zh' ? '左轨：编译的原生元素' : 'Left lane: compiled native element'}
         </span>
       </div>
-      <h3>{props.lang === 'zh' ? '实时配置报价' : 'Live configuration quote'}</h3>
-      <p>
+      <h3 class='text-lg leading-tight font-semibold tracking-[-0.015em]'>
+        {props.lang === 'zh' ? '实时配置报价' : 'Live configuration quote'}
+      </h3>
+      <p class='text-sm leading-relaxed text-muted-foreground'>
         {props.lang === 'zh'
           ? '服务端给出单价，浏览器只接管数量与合计。变更通过一个冒泡事件同步给右轨。'
           : 'The server owns the unit price; the browser takes over quantity and total. Changes travel to the right lane as one bubbling event.'}
       </p>
-      <div class='oe-lane-controls'>
+      <div class='oe-lane-controls mt-1 flex items-center gap-2'>
         <button
           type='button'
-          class='btn'
+          class='btn size-10 rounded-lg p-0'
           data-variant='outline'
-          data-size='icon-sm'
+          data-size='icon'
           data-quote-step='-1'
           aria-label={props.lang === 'zh' ? '减少数量' : 'Decrease quantity'}
         >
           −
         </button>
         <input
-          class='oe-range'
+          class='oe-range input h-11 flex-1'
           type='range'
           min='1'
           max='12'
@@ -101,27 +111,31 @@ export default function QuoteLane(props: { price: number; lang: string }) {
         />
         <button
           type='button'
-          class='btn'
+          class='btn size-10 rounded-lg p-0'
           data-variant='outline'
-          data-size='icon-sm'
+          data-size='icon'
           data-quote-step='1'
           aria-label={props.lang === 'zh' ? '增加数量' : 'Increase quantity'}
         >
           +
         </button>
-        <span class='oe-quote-qty'>
-          × <strong>{quantity.value}</strong>
+        <span class='oe-quote-qty min-w-10 text-end font-mono text-[13px] text-muted-foreground tabular-nums'>
+          × <strong class='text-base text-foreground'>{quantity.value}</strong>
         </span>
       </div>
-      <div class='oe-lane-total'>
+      <div class='oe-lane-total mt-1 flex items-baseline justify-between gap-4 border-t border-dashed border-border pt-3 text-[13px] text-muted-foreground'>
         <span>
           {props.lang === 'zh' ? `单价 $${props.price} · 合计` : `$${props.price} each · total`}
         </span>
-        <output class='oe-quote-total' data-quote-total aria-live='polite'>
+        <output
+          class='oe-quote-total text-2xl font-bold tracking-[-0.03em] text-foreground tabular-nums'
+          data-quote-total
+          aria-live='polite'
+        >
           ${total.value}
         </output>
       </div>
-      <p class='oe-lane-note'>
+      <p class='oe-lane-note text-xs leading-relaxed text-muted-foreground'>
         {props.lang === 'zh'
           ? '没有框架运行时：这是编译器生成的原生 Custom Element。'
           : 'No framework runtime: this is a compiler-generated native Custom Element.'}

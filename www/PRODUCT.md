@@ -40,8 +40,8 @@ backend.
 
 The pre-Beta-3 site world is restored faithfully: flat `#f7f7f7` light /
 `#0e0e0e` dark canvas, near-black ink, hairline rules, no decorative colour,
-the openElement aperture mark, Inter for reading, JetBrains Mono for labels and
-code, and Instrument Serif only for the 404 headline. The brand assets live in
+the openElement aperture mark, Inter for reading and display (including the 404
+headline), and JetBrains Mono for labels and code. The brand assets live in
 `www/beta3/public/brand/`.
 
 ## Evidence on Hand
