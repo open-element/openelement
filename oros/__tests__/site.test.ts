@@ -7,6 +7,7 @@ import { checkOutput } from '../src/output.js';
 import { cleanPath } from '../src/paths.ts';
 import { siteLocale } from '../src/renderer/locale.js';
 import { buildOros } from '../scripts/build.js';
+import { inlineScriptTags } from './html-script-tags.ts';
 
 const orosRoot = join(import.meta.dirname, '..');
 
@@ -73,10 +74,7 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
       /<head>[\s\S]*<script src="\/oros-early\.js"><\/script>[\s\S]*<\/head>/,
     );
     expect(defaultHtml).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
-    const inlineScripts = [...defaultHtml.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
-      ([, attrs, body]) => !/\bsrc="/i.test(attrs) || body.trim(),
-    );
-    expect(inlineScripts).toEqual([]);
+    expect(inlineScriptTags(defaultHtml)).toEqual([]);
     const early = await readFile(join(output, 'oros-early.js'), 'utf8');
     expect(early).toContain("classList.add('oros-js')");
     expect(early).toContain("classList.remove('oros-js')");

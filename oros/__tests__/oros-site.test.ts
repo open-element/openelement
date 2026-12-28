@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { beforeAll, expect, test } from 'vitest';
 import { buildOros } from '../scripts/build.js';
+import { inlineScriptTags } from './html-script-tags.ts';
 
 const orosRoot = join(import.meta.dirname, '..');
 const siteRoot = join(orosRoot, '..', 'oros-site');
@@ -210,10 +211,7 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     );
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/preference\.js">/);
-    const inlineScripts = [...index.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
-      ([, attrs, body]) => !/\bsrc="/i.test(attrs) || body.trim(),
-    );
-    expect(inlineScripts).toEqual([]);
+    expect(inlineScriptTags(index)).toEqual([]);
     expect(early).toContain("classList.add('oros-js')");
     expect(early).toContain("classList.remove('oros-js')");
     expect(early).toContain('.oros-pages.enhanced');
