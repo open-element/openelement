@@ -59,11 +59,11 @@
     if (lazy) {
       lazy.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
       const label = lazy.querySelector('.oe-search-lazy-text')?.textContent?.trim();
-      if (label)
-        lazy.setAttribute(
-          'aria-label',
-          label + (matchMedia('(min-width: 801px)').matches ? ' ' + (mac ? '⌘ K' : 'Ctrl K') : ''),
-        );
+      // Keep the shortcut in the accessible name at every viewport. The
+      // visible keys are hidden below 801px, but the button still announces
+      // its full action, and resizing from narrow to wide cannot desynchronise
+      // the label from the now-visible shortcut text.
+      if (label) lazy.setAttribute('aria-label', label + ' ' + (mac ? '⌘ K' : 'Ctrl K'));
     }
 
     const retryKey = () =>
@@ -249,4 +249,30 @@
       }
     });
   });
+
+  // Browsers that do not yet honor `overscroll-behavior` on a non-scrollable
+  // dialog/backdrop (Firefox < 150, Safari) would chain a wheel/touch gesture
+  // over Pagefind's backdrop into the document. Block only gestures that start
+  // outside the dialog box; interactions inside still scroll its results.
+  const blockBackdropScroll = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const dialog = target.matches('dialog.pf-modal[open]')
+      ? target
+      : (target.closest('dialog.pf-modal[open]') ??
+        target.closest('pagefind-modal')?.querySelector('dialog.pf-modal[open]'));
+    if (!dialog) return;
+    const point = event.touches?.[0] ?? event;
+    if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
+    const rect = dialog.getBoundingClientRect();
+    if (
+      point.clientX < rect.left ||
+      point.clientX > rect.right ||
+      point.clientY < rect.top ||
+      point.clientY > rect.bottom
+    )
+      event.preventDefault();
+  };
+  document.addEventListener('wheel', blockBackdropScroll, { passive: false });
+  document.addEventListener('touchmove', blockBackdropScroll, { passive: false });
 }

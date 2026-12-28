@@ -185,6 +185,12 @@ test('redirect() validates the 3xx whitelist at construction (ADR-0121 §3)', ()
   expect(
     isOpenElementRedirect({ name: 'OpenElementRedirect', location: '/ok', status: 303 }),
   ).toEqual(true);
+  for (const location of ['//evil.example/x', '/\\evil.example', 'javascript:alert(1)']) {
+    expect(
+      isOpenElementRedirect({ name: 'OpenElementRedirect', location, status: 302 }),
+      `unsafe duck-typed Location ${location}`,
+    ).toEqual(false);
+  }
 });
 
 test('@openelement/router root exports no retired page-definition or descriptor surface', () => {

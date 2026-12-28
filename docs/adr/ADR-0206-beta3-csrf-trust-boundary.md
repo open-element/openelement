@@ -71,9 +71,11 @@ The policy never reads `X-Forwarded-*` or `Forwarded` itself.
   `csrf: false` disables the floor for the application's write entries.
 - Request env: `OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS` (an array on the request env
   binding) appends deploy-time trusted origins for generated actions and API
-  routes. `OPEN_ELEMENT_DISABLE_CSRF=1` disables the floor and is intended only
-  for test/dev environments; a value that reaches production silently removes
-  the protection.
+  routes. `OPEN_ELEMENT_DISABLE_CSRF=1` disables the floor for generated page
+  actions and generated API routes and is intended only for test/dev
+  environments; a value that reaches production silently removes the
+  protection. Explicit `createRouteMiddleware` records do not read this request
+  env and use their own `csrf: false` exemption.
 - Explicit HTTP routes: `record.csrf` wins over `options.csrfForRoute(...)`,
   then `options.csrf`, then the default policy. A winning `false` exempts that
   route; the application must then verify its own credentials/signature. The
@@ -123,9 +125,10 @@ app/middleware tests. The user-facing contract is
 ## Residual risks and exclusions
 
 - `csrf: false`, a route `csrf: false` exemption and
-  `OPEN_ELEMENT_DISABLE_CSRF=1` deliberately remove the check. Each exempted
-  write must verify its own signature/token, and the env switch must not remain
-  in production.
+  `OPEN_ELEMENT_DISABLE_CSRF=1` (generated page actions and generated API
+  routes only; explicit `createRouteMiddleware` records need their own
+  `csrf: false`) deliberately remove the check. Each exempted write must verify
+  its own signature/token, and the env switch must not remain in production.
 - Raw application-owned HTTP handlers outside Router's route middleware do not
   inherit this policy; they are application-owned trust boundaries.
 - Safe methods are not protected. A state-changing `GET` is a design defect,

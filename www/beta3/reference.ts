@@ -244,7 +244,7 @@ function errorsHtml(codes: readonly string[], lang: string): ReferenceView {
         list
           .map(
             (code) =>
-              '<li class="border-b border-dashed border-border py-1.5"><code class="font-mono text-[13px] text-foreground">' +
+              '<li class="min-w-0 border-b border-dashed border-border py-1.5"><code class="font-mono text-[13px] text-foreground [overflow-wrap:anywhere]">' +
               escapeHtml(code) +
               '</code></li>',
           )

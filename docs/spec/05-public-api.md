@@ -37,6 +37,8 @@ export function defineElement<P extends Record<string, unknown>>(
 
 `styles` 在 Router 的 `openElement` sidecar 路径按样式表资源解析；独立 `defineElement` 路径尚未实现样式表资源管线，非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed。独立项目请在组件模块中显式 `import './component.css'`，或改用 Router sidecar 的 `styles`。
 
+`island` 在独立 `defineElement` 模块中作为显式存活标记被接受；独立 `defineElement` 产物本来就是活的 custom element，因此该字段不改变产物策略。Router 场景请使用 `openElement` sidecar 的 `hydrate` 等字段。
+
 `signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`。
 
 ```ts
@@ -96,7 +98,7 @@ export interface OpenElementAdapter {
 
 `buildComponentPackage()` 输出版本化 manifest、生成代码和声明。校验 ABI、helper、HTML 标记及运行时范围。Beta 范围必须包含目标预发布版本。Create 只公开创建项目的 CLI。
 
-Element 的 HTML 入口提供 `renderToString`、`wrapInDocument`、`escapeHtml` 和 `escapeAttr`。Vite 入口提供独立组件插件 `element(options?)`。组件包入口提供 `buildComponentPackage({ root, outDir, tsconfig? })`。
+Element 的 HTML 入口提供 `renderToString`、`wrapInDocument`、`escapeHtml` 和 `escapeAttr`，并为生成模板/打包流水线保留内部 ABI `__h`/`__t`（非作者 API；`__t` 转义文本，`__h` 的 children 为已序列化 HTML、`innerHTML` 仅接受 `trustedHtml` 品牌）。Vite 入口提供独立组件插件 `element(options?)`。组件包入口提供 `buildComponentPackage({ root, outDir, tsconfig? })`。
 
 Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord` 和 `normalizeRoutePatternForURLPattern`。中间件入口提供 `Middleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
 

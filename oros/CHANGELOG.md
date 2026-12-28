@@ -54,9 +54,10 @@ Markdown pages strictly zero-JS.
 - **Per-page zero-JS conservation**: Oros scans each rendered page for admitted
   island tags and injects an island's external `stylesheet` or `script` only on
   pages where that custom element appears.
-- **React-free native MDX**: `.mdx` now compiles by default through Oros's
-  zero-React HTML / Web Components JSX runtime, so `--omit=optional` installs
-  support MDX without `react`, `react-dom`, or `@mdx-js/react`. Pass
+- **React-free native MDX (opt-in)**: with `mdx: true`, `.mdx` compiles through
+  Oros's zero-React HTML / Web Components JSX runtime, so `--omit=optional`
+  installs support MDX without `react`, `react-dom`, or `@mdx-js/react`. MDX
+  stays explicit opt-in; plain Markdown and Markdoc need no flag. Pass
   `mdx: { renderer: 'react' }` to opt into legacy React MDX components.
 - **Clean offline & AI Agent manuals**: `oros manual` strips
   `<template shadowrootmode=...>` DSD markup before projecting into

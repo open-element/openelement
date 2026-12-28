@@ -20,6 +20,7 @@ export interface DefineElementOptions<P extends Record<string, unknown> = Record
   tag?: string;
   shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
   formAssociated?: boolean;
+  /** Explicit liveness marker; a standalone `defineElement` module is already a live custom element. */
   island?: boolean;
   /**
    * Stylesheet paths for Router `openElement` sidecars. The standalone

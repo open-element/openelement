@@ -1,6 +1,7 @@
 // Each control enhances already readable markup independently.
 import { cleanPath } from '../paths.ts';
 import { createRouter } from '@openelement/router/client';
+import { syncSearchTriggerLabels } from './search-trigger.ts';
 
 class OrosCodeCopy extends HTMLElement {
   private timer: number | undefined;
@@ -248,3 +249,49 @@ document.addEventListener('keydown', (event) => {
 
 const chapters = document.querySelector<HTMLDetailsElement>('.oros-pages');
 if (chapters) enhanceSite(chapters);
+
+// Pagefind's trigger component owns the button and its visible shortcut text.
+// Sync its accessible name once the element upgrades, and again whenever the
+// component re-renders or a client navigation replaces header controls.
+syncSearchTriggerLabels(document);
+const syncSearchTriggers = () => syncSearchTriggerLabels(document);
+if (!customElements.get('pagefind-modal-trigger')) {
+  void customElements.whenDefined('pagefind-modal-trigger').then(() => {
+    syncSearchTriggers();
+    queueMicrotask(syncSearchTriggers);
+  });
+}
+new MutationObserver(syncSearchTriggers).observe(document.body, {
+  childList: true,
+  subtree: true,
+});
+
+// Browsers that do not yet honor `overscroll-behavior` on a non-scrollable
+// dialog/backdrop (Firefox < 150, Safari) would chain a wheel/touch gesture
+// over Pagefind's backdrop into the document. Block only gestures that start
+// outside the dialog box; interactions inside still scroll its results.
+function isBackdropPoint(dialog: Element, point: { clientX: number; clientY: number }) {
+  const rect = dialog.getBoundingClientRect();
+  return (
+    point.clientX < rect.left ||
+    point.clientX > rect.right ||
+    point.clientY < rect.top ||
+    point.clientY > rect.bottom
+  );
+}
+
+function blockBackdropScroll(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const dialog = target.matches('dialog.pf-modal[open]')
+    ? target
+    : (target.closest('dialog.pf-modal[open]') ??
+      target.closest('pagefind-modal')?.querySelector('dialog.pf-modal[open]'));
+  if (!dialog) return;
+  const point = (event as TouchEvent).touches?.[0] ?? (event as MouseEvent);
+  if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
+  if (isBackdropPoint(dialog, point)) event.preventDefault();
+}
+
+document.addEventListener('wheel', blockBackdropScroll, { passive: false });
+document.addEventListener('touchmove', blockBackdropScroll, { passive: false });

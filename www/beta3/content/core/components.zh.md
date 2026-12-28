@@ -141,6 +141,8 @@ export const CounterElement = defineElement(Counter, {
 
 独立 `defineElement` 编译器尚未解析 `styles` 条目：非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，不会静默丢弃 CSS。请在组件模块中显式导入样式表（`import './counter.css'`），或改用 Router `openElement` sidecar 的 `styles`。
 
+在同时默认导出页面的混合模块中，请按自定义元素标签渲染（`<proof-counter>`）。若在 JSX 中用 `<Counter />` 引用被 `defineElement` 提升为元素的函数，构建会给出带位置并指明标签的诊断；请改用标签字符串。`island` 可作为显式存活标记传入，但独立 `defineElement` 模块本来就产出活的 custom element，因此它不会改变交付策略。
+
 ## 编译组件与服务器组件
 
 | 方面 | 服务器组件 | 编译组件 |

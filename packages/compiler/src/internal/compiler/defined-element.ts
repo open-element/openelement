@@ -526,6 +526,11 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       if (isElementDefaultStatement(statementNode, componentName, bindingName))
         elementDefault = true;
       else otherDefault = true;
+      // A single export clause can combine `default` with other named exports
+      // (`export { Widget as default, Widget as Named, helper }`). The default
+      // specifier is removed in the synthetic compile view, so the base module
+      // must be preserved to keep those sibling names exported.
+      otherExportNames.push(...exportedNamesOf(statementNode));
       continue;
     }
     otherExportNames.push(...exportedNamesOf(statementNode));
@@ -657,6 +662,20 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       if (inside(node, fnStart, fnEnd) || inside(node, callStart, callEnd)) return;
       if (ts.isIdentifier(node) && node.text === componentName) {
         const parent = node.parent;
+        if (
+          (ts.isJsxOpeningElement(parent) ||
+            ts.isJsxSelfClosingElement(parent) ||
+            ts.isJsxClosingElement(parent)) &&
+          parent.tagName === node
+        ) {
+          failAt(
+            file,
+            node,
+            DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+            `defineElement component ${componentName} is compiled as custom element <${tag}>; ` +
+              `render it by tag (<${tag} />) instead of a JSX component reference <${componentName} />`,
+          );
+        }
         if (ts.isExportSpecifier(parent)) {
           const exportDeclaration = parent.parent?.parent;
           if (

@@ -103,6 +103,30 @@ test('dispatchRequest answers malformed percent-encoding with 400 on every path 
   }
 });
 
+test('static responses carry the documented headers and pure-static 405 carries only Allow', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-'));
+  try {
+    await writeFile(join(root, 'index.html'), '<h1>static home</h1>');
+    const home = await dispatchRequest(new Request('http://example.test/'), { distDir: root });
+    expect(home.status).toBe(200);
+    expect(home.headers.get('content-type')).toContain('text/html');
+    expect(home.headers.get('cache-control')).toBeTruthy();
+    expect(home.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(home.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+
+    const mutation = await dispatchRequest(
+      new Request('http://example.test/', { method: 'POST', body: 'x=1' }),
+      { distDir: root },
+    );
+    expect(mutation.status).toBe(405);
+    expect(mutation.headers.get('allow')).toBe('GET, HEAD');
+    expect(mutation.headers.get('x-content-type-options')).toBeNull();
+    expect(mutation.headers.get('referrer-policy')).toBeNull();
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
 test('contentTypeFor uses the maintained mime database (#732)', () => {
   expect(contentTypeFor('/d/index.html')).toEqual('text/html; charset=UTF-8');
   expect(contentTypeFor('/d/app.js')).toEqual('text/javascript; charset=UTF-8');

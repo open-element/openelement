@@ -543,6 +543,27 @@ test('320px pages do not overflow and the X-Ray window contains its own scrollin
   expect(contained!.preScrolls).toBe(true);
 });
 
+test('docs and error pages do not overflow at intermediate widths', async ({ page }) => {
+  const routes = [
+    '/core/components/',
+    '/errors/',
+    '/guides/forms/',
+    '/guides/security/',
+    '/reference/errors/',
+    '/guides/migration/beta2/guide/core-concepts/',
+  ];
+  for (const width of [390, 600, 768, 800, 1024, 1200, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const route of routes) {
+      await page.goto(route);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `${route} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test('the homepage Theme Sync proof has a local toggle that flips the same preference', async ({
   page,
 }) => {

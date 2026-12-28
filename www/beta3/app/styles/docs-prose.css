@@ -145,7 +145,11 @@
     font-family: var(--font-mono);
     font-size: 0.85em;
     color: var(--site-ink);
-    white-space: nowrap;
+    /* Long identifiers and inline examples must wrap at every viewport.
+     * `nowrap` below 48rem caused page-level horizontal overflow between
+     * 600px and 1280px on docs/error pages. */
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   /* Code samples follow the Oros 0.2.2 manual: a captioned figure with the
@@ -241,13 +245,6 @@
 
   .docs-prose .shiki .line {
     min-height: 1.65em;
-  }
-
-  @media (max-width: 28rem) {
-    .docs-prose :not(pre) > code {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
   }
 
   .docs-prose :is(table) {

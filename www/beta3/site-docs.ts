@@ -165,7 +165,9 @@ export function siteDocs(): OpenElementAdapter {
       }
       const knownRoutes = knownSiteRoutes();
       articles = await buildArticles(inputs, {
-        mdx: true,
+        // All configured inputs are `.md`; keep MDX opt-in off (trusted
+        // build-time content must be explicitly enabled, not inherited).
+        mdx: false,
         reservedIds: ['page-outline'],
         language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
         transformText: historicalText,

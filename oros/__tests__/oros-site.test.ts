@@ -169,6 +169,7 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(notFound).toContain('noindex');
     expect(notFound).toContain('Page not found');
     expect(notFound).toContain('href="/oros-theme.css"');
+    expect(notFound).toContain('aria-label="Search docs ⌘ K"');
     expect(notFound).toMatch(/class="card oros-notfound-card"/);
     expect(notFound).not.toContain('canonical');
     expect(sitemap).not.toContain('404');
@@ -193,6 +194,7 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(index).not.toContain('pagefind/pagefind-component-ui.css');
     expect(index).toContain('<pagefind-modal-trigger');
     expect(index).toContain('<pagefind-modal');
+    expect(index).toContain('data-search-lazy aria-haspopup="dialog" aria-label="Search docs ⌘ K"');
     expect(files).toContain('pagefind/pagefind-entry.json');
     expect(files).toContain('pagefind/pagefind-component-ui.js');
     expect(files).toContain('pagefind/pagefind-component-ui.css');
@@ -200,6 +202,8 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(preference).toContain("link.dataset.pagefindUi = ''");
     expect(preference).toContain("classList.add('enhanced')");
     expect(preference).toContain('data-search-mod');
+    expect(preference).not.toContain('min-width: 801px');
+    expect(preference).toContain("label + ' ' + (mac ? '⌘ K' : 'Ctrl K')");
 
     // Oros docs are static: no Lit, no DSD, no Basecoat JavaScript.
     expect(index).not.toContain('shadowrootmode');

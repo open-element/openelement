@@ -135,13 +135,47 @@ function urlCandidates(name, value) {
 // modern CSS, so it is refused alongside the resource-loading functions.
 // Benign declarations such as `color:red` stay available to explicitly
 // MDX-trusted content.
+//
+// Comment stripping must follow CSS string rules: a quoted `"/*"` is data,
+// not the start of a comment. Blindly deleting `/* ... */` lets a quoted
+// comment opener swallow a real `url(...)` declaration and evade the check.
+function stripCssComments(css) {
+  let out = '';
+  let quote = '';
+  let escaped = false;
+  for (let index = 0; index < css.length; index += 1) {
+    const char = css[index];
+    const next = css[index + 1];
+    if (quote) {
+      out += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === quote) quote = '';
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      index += 2;
+      while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) index += 1;
+      if (index + 1 >= css.length) return out;
+      index += 1;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
 const unsafeStyleFunctions = /(?:url|image-set|image|src|attr|cross-fade|element|paint)\s*\(/;
 const unsafeStyleDirectives =
   /(?:expression\s*\(|@import|javascript:|vbscript:|data:|behavior\s*:|-moz-binding|progid\s*:)/;
 
 function assertSafeStyle(value) {
-  const folded = String(value)
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+  const folded = stripCssComments(String(value))
     .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_match, hex) => {
       const code = Number.parseInt(hex, 16);
       return code === 0 || code > 0x10ffff ? '\uFFFD' : String.fromCodePoint(code);

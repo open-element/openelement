@@ -122,3 +122,12 @@ test('client navigation refreshes Open Graph and Twitter metadata', async () => 
   expect(source).toContain('meta[property^="og:"]');
   expect(source).toContain('meta[name^="twitter:"]');
 });
+
+test('client syncs Pagefind trigger labels and guards backdrop scrolling', async () => {
+  const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
+  expect(source).toContain('syncSearchTriggerLabels');
+  expect(source).toContain('customElements.whenDefined');
+  expect(source).toContain('dialog.pf-modal[open]');
+  expect(source).toContain("addEventListener('wheel'");
+  expect(source).toContain("addEventListener('touchmove'");
+});

@@ -141,6 +141,8 @@ Import `CounterElement` from the browser entry; the module registers the element
 
 The standalone `defineElement` compiler does not resolve `styles` entries yet: a non-empty `styles` array fails the build with `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` instead of silently dropping CSS. Import the stylesheet explicitly in that module (`import './counter.css'`), or declare `styles` on the Router `openElement` sidecar.
 
+In a mixed module that also default-exports a page, render the defined element by its custom-element tag (`<proof-counter>`). A JSX `<Counter />` reference to the function promoted by `defineElement` fails with a located diagnostic that names the tag; use the tag string in JSX. `island` is accepted as an explicit liveness marker, but a standalone `defineElement` module already emits a live custom element, so it does not change its delivery policy.
+
 ## Compiled components versus server components
 
 | Aspect | Server component | Compiled component |

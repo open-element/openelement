@@ -103,8 +103,11 @@ Configuration and precedence:
   the application's write entries.
 - `OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS` (an array on the request env binding)
   appends deploy-time trusted origins for generated actions and API routes.
-  `OPEN_ELEMENT_DISABLE_CSRF=1` disables the floor; keep it to test/dev
-  environments because a value that reaches production removes the protection.
+  `OPEN_ELEMENT_DISABLE_CSRF=1` disables the floor for generated page actions
+  and generated API routes; keep it to test/dev environments because a value
+  that reaches production removes the protection. Explicit
+  `createRouteMiddleware` records do not read this request env; exempt them
+  with their own `csrf: false` policy.
 - Explicit HTTP routes resolve `record.csrf` > `options.csrfForRoute(...)` >
   `options.csrf` > the default policy. A winning `false` exempts the route; that
   handler must verify its own credentials or signature. The generated router
@@ -125,7 +128,8 @@ user-facing contract is `www/beta3/content/guides/security.md`.
 What stays open or application-owned:
 
 - `csrf: false`, a route-level exemption, and `OPEN_ELEMENT_DISABLE_CSRF=1`
-  deliberately remove the check; exempted writes need their own verification.
+  (generated page actions and generated API routes only) deliberately remove
+  the check; exempted writes need their own verification.
 - Raw handlers outside `createRouteMiddleware` (an application-owned Hono/fetch
   handler or Nitro route, or a non-Router host) do not inherit the policy.
 - Safe methods are not protected; putting state changes on `GET` is an
@@ -178,9 +182,12 @@ by request-time middleware
 `securityHeaders()` in `@openelement/router/middleware` is a separate
 composable middleware with its own three defaults and does not replace the
 baseline. Static SSG responses take the static dispatch path and bypass that
-middleware: `static-serve.ts` writes only `content-type` (and configured
-`cache-control`), plus a policy-only `<meta http-equiv="Content-Security-Policy">`
-when `middleware.csp.policy` is configured. A purely static deployment must send
-full response headers at its host layer (for example the official site's
-`_headers` file or a reverse proxy); the framework does not claim those static
-headers.
+middleware: `static-serve.ts` sends `content-type`, `cache-control`,
+`X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin` — two of the 11 baseline
+names — plus a policy-only `<meta http-equiv="Content-Security-Policy">` when
+`middleware.csp.policy` is configured. The remaining nine baseline headers and
+the CSP header are not sent by static dispatch; a pure-static 405 response
+carries only `Allow`. A purely static deployment must send full response
+headers at its host layer (for example the official site's `_headers` file or a
+reverse proxy); the framework does not claim those static headers.

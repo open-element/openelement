@@ -282,6 +282,10 @@ export function defineElement<P extends Record<string, unknown>>(
   options: DefineElementOptions<P>
 ): DefinedElementComponent<P>;
 
+独立 `defineElement` / `element()` 路径尚未实现样式表资源解析：非空 `styles` 在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed；Router `openElement` sidecar 仍支持 `styles`，独立项目请在组件模块显式 `import './component.css'`。
+
+独立 `defineElement` 产物本身就是活的 custom element；`island` 作为显式存活标记被接受，但不改变独立路径的产物策略。Router 应用用 `openElement` sidecar 的 `hydrate` 等字段声明交付策略。
+
 // --- 错误遥测 ---
 export interface RuntimeErrorEvent {
   readonly code: string;
@@ -294,7 +298,7 @@ export function setErrorTelemetryHook(hook: (error: RuntimeErrorEvent) => void):
 ```
 
 #### 其余子路径
-- **`@openelement/element/html`**：`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr`
+- **`@openelement/element/html`**：`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr`，以及生成模板内部 ABI `__h`/`__t`（非作者 API；`__h` 的 children 为已序列化 HTML、`innerHTML` 仅接受 `trustedHtml` 品牌，`__t` 转义文本）
 - **`@openelement/element/vite`**：`element(options?)`
 - **`@openelement/element/package`**：`buildComponentPackage({ root, outDir, tsconfig? })`
 - **`@openelement/element/jsx-runtime`** & **`./jsx-dev-runtime`**：JSX 类型（调用处支持可选 `hydrate?: HydrationStrategy`）

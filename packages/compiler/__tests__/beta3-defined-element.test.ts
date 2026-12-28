@@ -466,6 +466,28 @@ window.__review = { OTHER, WidgetElement };`,
       constructors: ['WidgetElement'],
       values: { OTHER: 1 },
     },
+    {
+      name: 'export clause with default binding and helper',
+      tag: 'zz-clause-default-helper',
+      widget: widgetSource(`${component}
+const WidgetElement = defineElement(Widget, { tag: 'zz-clause-default-helper' });
+const HELPER = 'h';
+export { WidgetElement as default, HELPER };`),
+      entry: `import WidgetDefault, { HELPER } from './widget.tsx';
+window.__review = { Default: WidgetDefault, HELPER };`,
+      constructors: ['Default'],
+      values: { HELPER: 'h' },
+    },
+    {
+      name: 'export clause with default component and named component',
+      tag: 'zz-clause-default-named',
+      widget: widgetSource(`${component}
+export { Widget as default, Widget as Named };
+export const WidgetElement = defineElement(Widget, { tag: 'zz-clause-default-named' });`),
+      entry: `import WidgetDefault, { Named } from './widget.tsx';
+window.__review = { Default: WidgetDefault, Named };`,
+      constructors: ['Default', 'Named'],
+    },
   ];
   try {
     for (const form of forms) {
@@ -659,4 +681,31 @@ export default makeComponent(defineElement(Widget, { tag: 'wrapped-widget' }));
   });
   expect(error.diagnostics[0]!.line).toBeGreaterThan(0);
   expect(error.message).toContain('module top level');
+});
+
+test('JSX reference to a defineElement component fails closed with tag guidance', () => {
+  let thrown: unknown;
+  try {
+    normalizeDefinedElement(
+      `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export const WidgetElement = defineElement(Widget, { tag: 'jsx-ref-widget' });
+export default function Page() { return <main><Widget /></main>; }
+`,
+      'app/routes/index.tsx',
+    );
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(CompiledElementError);
+  const error = thrown as CompiledElementError;
+  expect(error.code).toBe('OE_COMPILER_DIAGNOSTICS');
+  expect(error.diagnostics[0]).toMatchObject({
+    code: DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+    file: 'app/routes/index.tsx',
+  });
+  expect(error.message).toContain('<jsx-ref-widget>');
+  expect(error.message).toContain('instead of a JSX component reference');
+  expect(error.diagnostics[0]!.line).toBeGreaterThan(0);
 });

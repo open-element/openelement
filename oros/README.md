@@ -10,8 +10,9 @@ One Markdown / Markdoc / MDX source produces two outputs:
 - **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.
 - **Offline & AI Agent package manual (`oros manual`)**: ships `agent-docs.json` and offline docs directly inside your npm package so humans and coding agents read exact version-matched guidance without network access.
 
-For Markdown and native Web Components MDX (default), you can skip the optional
-React packages with `npm install -D --omit=optional @openelement/oros`. Pass
+For Markdown and native Web Components MDX (enabled explicitly with
+`mdx: true`), you can skip the optional React packages with
+`npm install -D --omit=optional @openelement/oros`. Pass
 `mdx: { renderer: 'react' }` only if you need legacy React MDX components.
 
 ## Heterogeneous Web Components & DSD SSR

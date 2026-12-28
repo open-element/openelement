@@ -146,6 +146,10 @@ export function isOpenElementRedirect(error: unknown): error is OpenElementRedir
       error !== null &&
       (error as { name?: unknown }).name === 'OpenElementRedirect' &&
       typeof (error as { location?: unknown }).location === 'string' &&
+      // A duck-typed cross-realm signal must satisfy the same Location
+      // contract as the constructor. Generated catch sites trust this guard,
+      // so an unsafe shape must fall through to the error path instead.
+      isSafeRedirectTarget((error as { location: string }).location) &&
       typeof (error as { status?: unknown }).status === 'number' &&
       // decision 0121 (#583): the duck-typed branch honors the same whitelist —
       // a shaped object must not smuggle an arbitrary status into the

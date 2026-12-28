@@ -46,7 +46,7 @@ export const render = 'dynamic';
 export const head = { title: '文章' };
 ```
 
-此时删掉 `staticPaths`，`loader` 会对每次 GET 执行。`loader` 可以 `return redirect(...)` / `throw redirect(...)`，或 `throw notFound(...)` 来短路渲染；其他返回的 `Response` 不会短路，而是作为 loader 数据传给页面。静态路由仍可以导出 `action`：GET 在构建时生成，POST 在请求时由服务端处理，因此需要表单提交时部署必须保留 `dist/server/` 或自己的请求时入口。
+此时删掉 `staticPaths`，`loader` 会对每次 GET 执行。`loader` 可以 `return redirect(...)` / `throw redirect(...)`，或 `throw notFound(...)` 来短路渲染。GET loader 返回原始 `301`/`302`/`303`/`307`/`308` `Response` 时也会短路，并经过与 `redirect()` 相同的 `Location` 安全校验；其他返回的 `Response` 不会短路，而是作为 loader 数据传给页面。静态路由仍可以导出 `action`：GET 在构建时生成，POST 在请求时由服务端处理，因此需要表单提交时部署必须保留 `dist/server/` 或自己的请求时入口。
 
 ## loader、action 与 PageProps
 

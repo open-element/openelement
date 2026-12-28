@@ -102,6 +102,22 @@ test.each([
     'style comment inside image-set name',
     `<div style="background: i/**/mage-set('https://evil.test/beacon.png' 1x)">x</div>`,
   ],
+  [
+    'style quoted comment opener hides url',
+    `<div style='font-family:"/*";background-image:url(https://evil.test/beacon.png);font-family:"*/"'>x</div>`,
+  ],
+  [
+    'style single-quoted comment opener hides image-set',
+    `<div style="font-family:'/*';background-image:image-set('https://evil.test/beacon.png' 1x);font-family:'*/'">x</div>`,
+  ],
+  [
+    'style quoted comment opener hides var url',
+    `<div style='font-family:"/*";background-image:var(--beacon,url(https://evil.test/beacon.png));font-family:"*/"'>x</div>`,
+  ],
+  [
+    'style escaped quote followed by quoted comment opener hides url',
+    `<div style='font-family:"a\\"/*";background-image:url(https://evil.test/beacon.png);font-family:"*/"'>x</div>`,
+  ],
 ])('Oros articleJsx rejects unsafe URL/style: %s', (_, html) => {
   expect(() => articleJsx(html)).toThrow(/unsafe (URL|style)/);
 });
@@ -149,6 +165,14 @@ test('Oros articleJsx keeps benign CSS functions and values', () => {
   expect(output).toContain('calc(100% - 1rem)');
   expect(output).toContain('var(--font)');
   expect(output).toContain('image-rendering: pixelated');
+  // Quoted comment-looking text is data, not a comment: the safe declaration
+  // remains intact while real comments outside strings are still ignored.
+  const quoted = articleJsx(
+    `<div style='font-family:"/*"; color: red; font-family:"*/"'>x</div>` +
+      `<div style="color: /* comment */ blue">y</div>`,
+  );
+  expect(quoted).toContain('color: red');
+  expect(quoted).toContain('color: /* comment */ blue');
 });
 
 test('Oros adapter keeps MDX opt-in and fails closed on unsafe MDX elements', async () => {
