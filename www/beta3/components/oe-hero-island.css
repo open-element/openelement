@@ -158,3 +158,13 @@ footer {
   padding: 0.12rem 0.45rem;
   font-family: var(--font-mono, ui-monospace, monospace);
 }
+
+/* The DSD island is still readable without JavaScript; hide controls that
+ * only hydration can operate so no-JS readers do not get dead inputs. */
+@media (scripting: none) {
+  .field,
+  .row,
+  .error {
+    display: none;
+  }
+}

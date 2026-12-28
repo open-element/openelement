@@ -139,9 +139,11 @@ export const CounterElement = defineElement(Counter, {
 
 在浏览器入口导入 `CounterElement`；模块加载时会按 `tag` 注册元素，并把 `label` 反射为属性。上面的代码只依赖 `@openelement/element/vite` 与 Vite 即可构建。在 Router 应用里优先使用 sidecar，由构建统一发现标签和客户端分块。
 
+独立 `defineElement` 编译器尚未解析 `styles` 条目：非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，不会静默丢弃 CSS。请在组件模块中显式导入样式表（`import './counter.css'`），或改用 Router `openElement` sidecar 的 `styles`。
+
 ## 编译组件与服务器组件
 
-| | 服务器组件 | 编译组件 |
+| 方面 | 服务器组件 | 编译组件 |
 | --- | --- | --- |
 | 写法 | 默认导出函数，无 sidecar、无信号与事件 | 默认导出函数，加 `openElement` sidecar 或 `defineElement` |
 | 输出 | 服务端 HTML，无宿主标签，0 B 组件 JavaScript | 自定义元素标签；可选服务端 HTML 与 DSD，按策略加载客户端分块 |

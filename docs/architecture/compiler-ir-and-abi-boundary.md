@@ -396,7 +396,7 @@ also derives runtime dependencies from imports in the shipped source.
 
 | Tech | Actual state | Policy |
 | --- | --- | --- |
-| Vite | Compiler peer, Router dependency and peer | ADOPT |
+| Vite | Compiler build dependency; Router dependency and peer | ADOPT |
 | Rolldown | Vite build backend, no direct framework dependency | ADOPT via Vite |
 | Oxc tooling | Root devDependencies `oxlint` and `oxfmt`. Vite also uses Oxc for transforms and client minification. | ADOPT |
 | Oxc parser | The compiler's strict `ParserPort` returns a TypeScript AST and TypeScript diagnostics. | DEFER until AST consumers, locations and diagnostics are evaluated |

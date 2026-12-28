@@ -90,6 +90,7 @@
 
   .heading-anchor::after {
     content: "#";
+    content: "#" / "";
     @apply font-mono text-lg leading-none font-medium;
   }
 
@@ -178,11 +179,13 @@
 
   .sample figcaption::before {
     content: "</>";
+    content: "</>" / "";
     @apply me-2 font-mono text-base leading-none font-semibold text-accent-foreground;
   }
 
   .sample.terminal figcaption::before {
     content: "›_";
+    content: "›_" / "";
   }
 
   .sample pre {

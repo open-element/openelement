@@ -24,7 +24,7 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --radius: 0.5rem;
   --oe-header-h: 4rem;
   --site-gutter: clamp(1.125rem, 5vw, 6rem);
@@ -74,10 +74,19 @@
   --scrim-ink: #080808;
 }
 
+/* preference.js updates <meta name="color-scheme">; map that presentational
+ * hint back to the CSS property so native UI follows an explicit override.
+ * The base declaration stays "light dark" so no-JS/System follows the OS. */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
 :root.dark,
 :root[data-theme="dark"] {
-  color-scheme: dark;
-
   --background: #0e0e0e;
   --foreground: #f2f2f2;
   --card: #191919;
@@ -122,8 +131,6 @@
 /* No-JS fallback: follow the system when no explicit preference was written. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-
     --background: #0e0e0e;
     --foreground: #f2f2f2;
     --card: #191919;

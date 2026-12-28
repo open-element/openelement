@@ -19,7 +19,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "d0985eb53568af8566cb4ed20021a8e5b059993ce86e384daf649bc217c4b9d1",
+          "publicShapeSha256": "3ba4aa86abcde34193f5ac2b7f9ba16fd88d368ef8499d2d1f7ccbb2b7b31552",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "Action=type:Action<T, Env, Platform, Route>",
@@ -50,7 +50,7 @@
             "CspConfig=type:CspConfig",
             "DANGEROUS_KEYS=value:ReadonlySet<string>",
             "DefineElementOptions=type:{formAssociated?:union(false|true|undefined);island?:union(false|true|undefined);props?:union(Partial<Record<keyof P, ElementPropertyOption>>|undefined);shadow?:union(false|true|undefined|{delegatesFocus?:union(false|true|undefined);mode?:union(\"closed\"|\"open\"|undefined)});styles?:union(array(string)|undefined);tag?:union(string|undefined)}",
-            "DefinedElement=type:intersection({call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}}&{readonly [elementBrand]:true})",
+            "DefinedElementComponent=type:intersection({call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}}&{readonly __oeDefinedElement:typeof __oeDefinedElement})",
             "DiagnosticEnvelope=type:DiagnosticEnvelope",
             "DiagnosticReport=type:DiagnosticReport",
             "DocumentConfig=type:DocumentConfig",
@@ -151,7 +151,7 @@
             "createWarnScope=value:{call:()=>{warned:Set<string>}}",
             "decodeUrlSchemeCharacterReferences=value:(value: string) => string",
             "deepGetElementById=value:{call:(id:string,root:union(Document|ShadowRoot))=>union(HTMLElement|null)}",
-            "defineElement=value:{call:<P extends Record<string, unknown>>(component:{call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}},options:{formAssociated?:union(false|true|undefined);island?:union(false|true|undefined);props?:union(Partial<Record<keyof P, ElementPropertyOption>>|undefined);shadow?:union(false|true|undefined|{delegatesFocus?:union(false|true|undefined);mode?:union(\"closed\"|\"open\"|undefined)});styles?:union(array(string)|undefined);tag?:union(string|undefined)})=>intersection({call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}}&{readonly [elementBrand]:true})}",
+            "defineElement=value:{call:<P extends Record<string, unknown>>(component:{call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}},options:{formAssociated?:union(false|true|undefined);island?:union(false|true|undefined);props?:union(Partial<Record<keyof P, ElementPropertyOption>>|undefined);shadow?:union(false|true|undefined|{delegatesFocus?:union(false|true|undefined);mode?:union(\"closed\"|\"open\"|undefined)});styles?:union(array(string)|undefined);tag?:union(string|undefined)})=>intersection({call:(props:P)=>{readonly __compiledJsxElement:typeof __compiledJsxElement}}&{readonly __oeDefinedElement:typeof __oeDefinedElement})}",
             "diagnosticReport=value:(diagnostics: DiagnosticEnvelope[]) => DiagnosticReport",
             "documentStreamParts=value:{call:(options:{allowHeadExtrasScripts?:union(false|true|undefined);clientScript?:union(string|undefined);cspNonce?:union(string|undefined);dangerouslyHeadFragments?:union(array(string)|undefined);devScripts?:union(string|undefined);entryPreloads?:union(array(string)|undefined);headExtras?:union(string|undefined);lang?:union(string|undefined);links?:union(array({href:string;hreflang?:union(string|undefined);rel:string})|undefined);meta?:union(undefined|{description?:union(string|undefined);tags?:union(array(Record<string, string | number | boolean>)|undefined)});scripts?:union(array({code?:union(string|undefined);islandTags?:union(array(string)|undefined);src?:union(string|undefined);type?:union(string|undefined)})|undefined);streamBootstrap?:union(string|undefined);structuredData?:union(array(Record<string, unknown>)|undefined);styleLinks?:union(array(string)|undefined);title?:union(string|undefined)})=>{prefix:string;suffix:string}}",
             "effect=value:{call:(fn:{call:()=>union(Unsubscribe|void)})=>Unsubscribe}",

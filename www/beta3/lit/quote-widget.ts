@@ -81,6 +81,11 @@ export class LitQuoteWidget extends LitElement {
       gap: 0.5rem;
       margin-top: 0.95rem;
     }
+    @media (scripting: none) {
+      .lit-actions {
+        display: none;
+      }
+    }
     button {
       width: 2.3rem;
       height: 2.3rem;

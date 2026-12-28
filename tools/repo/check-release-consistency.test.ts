@@ -6,6 +6,7 @@ import {
   checkReleaseConsistency,
   CREATE_VERSION_PATH,
   PACKAGE_MANIFEST_PATHS,
+  PRIVATE_PACKAGE_MANIFEST_PATHS,
   PRIVATE_MANIFEST_PATHS,
   readReleaseConsistencyInput,
   RELEASES_CATALOG_PATH,
@@ -52,6 +53,9 @@ function releaseFiles(registryLatest: string): Record<string, string> {
     [RELEASE_STATE_PATH]: JSON.stringify(state, null, 2),
     ...Object.fromEntries(
       PACKAGE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
+    ),
+    ...Object.fromEntries(
+      PRIVATE_PACKAGE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
     ),
     [CREATE_VERSION_PATH]: `export const CREATE_VERSION = '${CURRENT}';\n`,
     ...Object.fromEntries(
@@ -119,6 +123,9 @@ describe('passing release stamps', () => {
 describe('version stamp drift', () => {
   test.each([
     ['retained package', 'packages/router/package.json'],
+    ['private compiler package', 'packages/compiler/package.json'],
+    ['private protocol package', 'packages/protocol/package.json'],
+    ['private ui package', 'packages/ui/package.json'],
     ['www member', 'www/package.json'],
     ['tools repo member', 'tools/repo/package.json'],
     ['tools release member', 'tools/release/package.json'],

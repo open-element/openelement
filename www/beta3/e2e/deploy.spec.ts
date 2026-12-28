@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 test('deployment error document and robots answer with the right status and content', async ({
@@ -40,4 +42,46 @@ test('published pages expose complete social metadata and canonical URLs', async
     'content',
     'https://openelement.org/brand/og-default.png',
   );
+});
+
+test('legacy public documentation URLs redirect permanently to live targets', async ({
+  request,
+}) => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../../dist-public/_redirects', import.meta.url)),
+    'utf8',
+  );
+  const rules = source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/));
+  expect(rules.length).toBeGreaterThanOrEqual(100);
+  for (const [from, to, status] of rules) {
+    expect(status, from).toBe('301');
+    const redirect = await request.get(from!, { maxRedirects: 0 });
+    expect(redirect.status(), from).toBe(301);
+    expect(redirect.headers().location, from).toBe(to);
+    const target = await request.get(to!, { maxRedirects: 0 });
+    expect(target.status(), `${from} -> ${to}`).toBe(200);
+  }
+  for (const from of [
+    '/reference/compiler/',
+    '/reference/protocol',
+    '/reference/ui/',
+    '/reference/create/',
+    '/zh/reference/compiler/',
+    '/guide/core-concepts/',
+    '/guide/routing-and-data/',
+    '/guide/lit-and-interop/',
+    '/guide/getting-started',
+    '/zh/guide/styling/',
+    '/architecture/',
+    '/zh/architecture/dsd/',
+  ]) {
+    expect(
+      rules.some(([source]) => source === from),
+      from,
+    ).toBe(true);
+  }
 });

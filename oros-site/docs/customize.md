@@ -41,9 +41,11 @@ To customize colors, typography or spacing, create `theme.css` next to `oros.con
 
 :root {
   --radius: 0.5rem;
-  --primary: #404fe2;
+  --primary: light-dark(#404fe2, #a8b2ff);
 }
 ```
+
+Use `light-dark()` (or a theme token such as `var(--key)`) for colour overrides so both colour schemes keep their intended contrast; a bare hex value would pin the light-mode colour in dark mode.
 
 A theme entry is ordinary CSS. Import `@openelement/oros/theme.css` to extend the built-in shell and prose, or import Tailwind and Basecoat (`basecoat-css/nova` on this site) directly to replace them and style the shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`). The default theme already includes `@openelement/oros/highlight.css`; a standalone theme that does not import it needs to include it for Shiki token colors. Install any other imported package in your project first.
 

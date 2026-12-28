@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { writeManual } from '../src/manual.js';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { readWorkspacePackageVersions, rewriteWorkspaceProtocol } from './stage-manifest.js';
 
 // import.meta.main is undefined on the Node 22.12 floor. Mirror the
 // tools/lib/is-main-module.ts fallback, including a false result when argv[1]
@@ -51,9 +52,13 @@ if (isMain) {
     }
     delete manifest.devDependencies;
     delete manifest.scripts;
-    await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    const publishedManifest = rewriteWorkspaceProtocol(
+      manifest,
+      await readWorkspacePackageVersions(resolve(source, '..')),
+    );
+    await writeFile(join(root, 'package.json'), JSON.stringify(publishedManifest, null, 2) + '\n');
     await buildOros(root);
-    await stageManual(root, manifest);
+    await stageManual(root, publishedManifest);
     const destination = resolve(process.argv[2] ?? source);
     process.stdout.write(
       execFileSync(

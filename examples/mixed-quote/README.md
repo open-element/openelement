@@ -11,8 +11,10 @@ document. Reloading reads the quantity from the URL.
 ## Run the local candidate
 
 Start at the repository root with the project dependencies installed.
-Use the four archives from one pack run. Keep the author and the app
-in sibling directories, so only the author can import the compiler.
+Use the three candidate packages from one pack run. Keep the author and the app
+in sibling directories; the author imports the public
+`@openelement/element/vite` bridge, so it only needs the `@openelement/element`
+archive.
 
 ```sh
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
@@ -76,9 +78,9 @@ links also request documents. All URLs work on direct visits and reloads.
 
 ## Where each renderer writes
 
-1. [The author build](./author/build.js) compiles two TSX files and aliases
-   the compiler's `ssrHostExport` as `renderHost`. Run it again after editing
-   the components.
+1. [The author build](./author/build.js) compiles two TSX files through
+   `@openelement/element/vite` and aliases the generated `ssrHostExport` as
+   `renderHost`. Run it again after editing the components.
 2. [The server](./app/quotes.js) passes Lit's rendered HTML into the Native
    [editor](./author/editor.tsx) as trusted slot content. Keep user data
    inside escaped template expressions. The editor owns its shadow heading

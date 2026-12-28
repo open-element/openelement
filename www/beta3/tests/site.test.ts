@@ -484,9 +484,12 @@ test('bento proof links point at real repository files and cite ADR-0200 (not re
 test('theme preference runs before first paint and all internal links resolve', () => {
   const home = read('index.html');
   const preference = home.indexOf('<script src="/preference.js"></script>');
+  const colorScheme = home.indexOf('<meta name="color-scheme" content="light dark">');
   const body = home.indexOf('<body>');
   expect(preference).toBeGreaterThan(-1);
   expect(preference).toBeLessThan(body);
+  expect(colorScheme).toBeGreaterThan(-1);
+  expect(colorScheme).toBeLessThan(preference);
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
     for (const match of html.matchAll(/(?:href|src)="(\/[^"#?]*)/g)) {
@@ -810,6 +813,7 @@ test('the 404 document shares the site chrome, stays out of the ledger, and has 
   expect(notFound).toContain('href="/zh/"');
   expect(notFound).not.toContain('/zh/404');
   expect(notFound).toContain('data-search-fallback');
+  expect(notFound).toContain('class="skip-link" href="#main-content"');
   expect(notFound).toContain('og:title');
   expect(notFound).toContain('twitter:card');
   expect(notFound).toContain('favicon.svg');
@@ -863,7 +867,35 @@ test('_headers covers immutable fonts/client assets, brand caching and security,
   for (const path of [
     '/guides/updates/a-clearer-open-element-site/ /blog/a-clearer-open-element-site/ 301',
     '/zh/guides/updates/a-clearer-open-element-site/ /zh/blog/a-clearer-open-element-site/ 301',
+    '/reference/compiler/ /reference/ 301',
+    '/reference/create /reference/ 301',
+    '/zh/reference/ui/ /zh/reference/ 301',
+    '/guide/core-concepts/ /core/components/ 301',
+    '/guide/routing-and-data/ /core/routing/ 301',
+    '/guide/lit-and-interop/ /guides/migration/beta2/guide/lit-and-interop/ 301',
+    '/architecture/ /guides/migration/beta2/architecture/architecture/ 301',
+    '/zh/guide/getting-started/ /zh/start/getting-started/ 301',
   ]) {
     expect(redirects).toContain(path);
   }
+});
+
+test('heading anchors, dialog scroll containment and no-JS control hiding ship in site.css', () => {
+  const css = read('site.css');
+  expect(css).toMatch(/\.docs-prose \.heading-anchor\{[^}]*min-width:1\.5rem/);
+  expect(css).toMatch(/\.docs-prose \.heading-anchor:after\{content:"#";content:"#" \/ ""/);
+  expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overflow:hidden/);
+  expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overscroll-behavior:contain/);
+  expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
+  expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
+  expect(read('index.html')).toMatch(
+    /@media \(scripting:none\)\{\.field,\.row,\.error\{display:none\}\}/,
+  );
+  const litChunks = readdirSync(join(output, 'client', 'islands'))
+    .filter((file) => /^lit-.*\.js$/.test(file))
+    .map((file) => read('client/islands/' + file))
+    .join('\n');
+  expect(litChunks).toMatch(
+    /@media \(scripting: none\)\s*\{\s*\.lit-actions\s*\{\s*display: none;/,
+  );
 });

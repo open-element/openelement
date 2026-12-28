@@ -9,6 +9,8 @@ import {
   DEFINED_ELEMENT_DIAGNOSTIC,
   normalizeDefinedElement,
 } from '../src/internal/compiler/defined-element.ts';
+import { compileGeneratedElementIfAdmitted } from '../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import { isValidTagName } from '@openelement/protocol/island';
 
 test('declarations retain explicit root and property options', () => {
   const result = normalizeDefinedElement(
@@ -361,3 +363,300 @@ window.__mixed = { Page, WidgetElement, PAGE_TITLE, formatCount };`,
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+const widgetSource = (
+  body: string,
+) => `import { defineElement, signal } from '@openelement/element';
+${body}
+`;
+
+test('defineElement preserves a component function that is default, named, default-identifier or referenced', async () => {
+  const parent = join(process.cwd(), 'www', '.openElement');
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, 'beta3-defined-exports-'));
+  const browser = await chromium.launch();
+  type Form = {
+    readonly name: string;
+    readonly tag: string;
+    readonly widget: string;
+    readonly entry: string;
+    readonly constructors: readonly string[];
+    readonly values?: Readonly<Record<string, unknown>>;
+  };
+  const component = `function Widget() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
+}`;
+  const forms: readonly Form[] = [
+    {
+      name: 'export default function + named defineElement',
+      tag: 'zz-default-fn',
+      widget: widgetSource(`export default function Widget() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
+}
+export const WidgetElement = defineElement(Widget, { tag: 'zz-default-fn' });`),
+      entry: `import WidgetDefault, { WidgetElement } from './widget.tsx';
+window.__review = { Default: WidgetDefault, WidgetElement };`,
+      constructors: ['Default', 'WidgetElement'],
+    },
+    {
+      name: 'export default function + helper + named defineElement',
+      tag: 'zz-default-fn-helper',
+      widget: widgetSource(`export const HELPER = 'h';
+export default function Widget() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
+}
+export const WidgetElement = defineElement(Widget, { tag: 'zz-default-fn-helper' });`),
+      entry: `import WidgetDefault, { WidgetElement, HELPER } from './widget.tsx';
+window.__review = { Default: WidgetDefault, WidgetElement, HELPER };`,
+      constructors: ['Default', 'WidgetElement'],
+      values: { HELPER: 'h' },
+    },
+    {
+      name: 'export function + named defineElement',
+      tag: 'zz-exported-fn',
+      widget: widgetSource(`export function Widget() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
+}
+export const WidgetElement = defineElement(Widget, { tag: 'zz-exported-fn' });`),
+      entry: `import { Widget, WidgetElement } from './widget.tsx';
+window.__review = { Widget, WidgetElement };`,
+      constructors: ['Widget', 'WidgetElement'],
+    },
+    {
+      name: 'function + export default identifier + named defineElement',
+      tag: 'zz-default-ident',
+      widget: widgetSource(`${component}
+export default Widget;
+export const WidgetElement = defineElement(Widget, { tag: 'zz-default-ident' });`),
+      entry: `import WidgetDefault, { WidgetElement } from './widget.tsx';
+window.__review = { Default: WidgetDefault, WidgetElement };`,
+      constructors: ['Default', 'WidgetElement'],
+    },
+    {
+      name: 'function + export const alias = Widget + named defineElement',
+      tag: 'zz-alias-ref',
+      widget: widgetSource(`${component}
+export const alias = Widget;
+export const WidgetElement = defineElement(Widget, { tag: 'zz-alias-ref' });`),
+      entry: `import { alias, WidgetElement } from './widget.tsx';
+window.__review = { alias, WidgetElement };`,
+      constructors: ['alias', 'WidgetElement'],
+    },
+    {
+      name: 'const binding + export default binding',
+      tag: 'zz-const-default',
+      widget: widgetSource(`${component}
+const WidgetElement = defineElement(Widget, { tag: 'zz-const-default' });
+export default WidgetElement;`),
+      entry: `import WidgetDefault from './widget.tsx';
+window.__review = { Default: WidgetDefault };`,
+      constructors: ['Default'],
+    },
+    {
+      name: 'multi-declarator export with defineElement',
+      tag: 'zz-multi-declarator',
+      widget: widgetSource(`${component}
+export const OTHER = 1, WidgetElement = defineElement(Widget, { tag: 'zz-multi-declarator' });`),
+      entry: `import { OTHER, WidgetElement } from './widget.tsx';
+window.__review = { OTHER, WidgetElement };`,
+      constructors: ['WidgetElement'],
+      values: { OTHER: 1 },
+    },
+  ];
+  try {
+    for (const form of forms) {
+      const dir = join(root, form.name.replaceAll(/[^a-z0-9]+/g, '-'));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'widget.tsx'), form.widget);
+      await writeFile(join(dir, 'entry.ts'), form.entry);
+      const output = await build({
+        configFile: false,
+        root: dir,
+        logLevel: 'silent',
+        plugins: [element()],
+        build: {
+          write: false,
+          minify: false,
+          rollupOptions: { input: join(dir, 'entry.ts'), output: { format: 'iife' } },
+        },
+      });
+      const code = (Array.isArray(output) ? output : [output])
+        .flatMap((item) => item.output)
+        .filter((item) => item.type === 'chunk')
+        .map((item) => item.code)
+        .join('\n');
+      expect(code, form.name).not.toContain('requires the OpenElement Vite plugin');
+      const page = await browser.newPage();
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      try {
+        await page.setContent(
+          `<!doctype html><html><body><${form.tag}></${form.tag}></body></html>`,
+        );
+        await page.addScriptTag({ content: code });
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                (tag) => document.querySelector(`${tag} button`)?.textContent ?? null,
+                form.tag,
+              ),
+            { message: form.name },
+          )
+          .toBe('0');
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as { __review?: Record<string, unknown> }).__review ?? {};
+          const defined = customElements.get(tag);
+          const bindings: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(mod)) {
+            bindings[key] = typeof value === 'function' ? { ctor: value === defined } : { value };
+          }
+          const button = document.querySelector(`${tag} button`) as HTMLButtonElement;
+          button.click();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return { bindings, before: '0', after: button.textContent };
+        }, form.tag);
+        expect(result.bindings, form.name).toEqual({
+          ...Object.fromEntries(form.constructors.map((key) => [key, { ctor: true }])),
+          ...Object.fromEntries(
+            Object.entries(form.values ?? {}).map(([key, value]) => [key, { value }]),
+          ),
+        });
+        expect(result.after, form.name).toBe('1');
+        expect(pageErrors, form.name).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('defineElement styles fail closed at build time with a located diagnostic', () => {
+  for (const shadow of [true, false]) {
+    let thrown: unknown;
+    try {
+      normalizeDefinedElement(
+        `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'style-widget', shadow: ${shadow}, styles: ['./widget.css'] });
+`,
+        'app/components/style-widget.tsx',
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CompiledElementError);
+    const error = thrown as CompiledElementError;
+    expect(error.code).toBe('OE_COMPILER_DIAGNOSTICS');
+    expect(error.diagnostics[0]).toMatchObject({
+      code: DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
+      file: 'app/components/style-widget.tsx',
+    });
+    expect(error.diagnostics[0]!.line).toBeGreaterThan(0);
+    expect(error.diagnostics[0]!.character).toBeGreaterThan(0);
+    expect(error.message).toContain('defineElement styles are not supported');
+    expect(error.message).toContain('openElement');
+  }
+  // An empty styles list declares nothing and stays accepted without emitting
+  // a dangling styleLinks channel.
+  const empty = normalizeDefinedElement(
+    `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'style-widget-empty', styles: [] });
+`,
+    'app/components/style-widget-empty.tsx',
+  );
+  expect(empty?.source).not.toContain('"styles"');
+});
+
+test('defineElement tag validation uses the canonical platform predicate and sanitizes default tags', () => {
+  let thrown: unknown;
+  try {
+    normalizeDefinedElement(
+      `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'font-face' });
+`,
+      'app/components/reserved.tsx',
+    );
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(CompiledElementError);
+  const reserved = thrown as CompiledElementError;
+  expect(reserved.diagnostics[0]).toMatchObject({
+    code: DEFINED_ELEMENT_DIAGNOSTIC.TAG_INVALID,
+    file: 'app/components/reserved.tsx',
+  });
+  expect(reserved.message).toContain('font-face');
+
+  // Valid platform names (dots/underscores allowed) compile through the same
+  // canonical predicate, including the compiler's generated-element admission.
+  const dotted = normalizeDefinedElement(
+    `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'my-panel.v2' });
+`,
+    'app/components/panel.tsx',
+  );
+  expect(dotted?.tag).toBe('my-panel.v2');
+  expect(() =>
+    compileGeneratedElementIfAdmitted(dotted!.source, 'app/components/panel.tsx', {
+      site: { tag: dotted!.tag, root: dotted!.root },
+    }),
+  ).not.toThrow();
+
+  // A filename starting with a separator used to synthesize `oe--foo-...`,
+  // which the compiler's own tag predicate rejected.
+  const defaultTag = normalizeDefinedElement(
+    `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, {});
+`,
+    'app/components/_foo.tsx',
+  );
+  expect(defaultTag?.tag).toMatch(/^oe-foo-[0-9a-f]{8}$/);
+  expect(isValidTagName(defaultTag!.tag)).toBe(true);
+  expect(() =>
+    compileGeneratedElementIfAdmitted(defaultTag!.source, 'app/components/_foo.tsx', {
+      site: { tag: defaultTag!.tag, root: defaultTag!.root },
+    }),
+  ).not.toThrow();
+});
+
+test('unsupported defineElement call shapes fail closed with a located diagnostic', () => {
+  let thrown: unknown;
+  try {
+    normalizeDefinedElement(
+      `
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default makeComponent(defineElement(Widget, { tag: 'wrapped-widget' }));
+`,
+      'app/components/wrapped.tsx',
+    );
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(CompiledElementError);
+  const error = thrown as CompiledElementError;
+  expect(error.code).toBe('OE_COMPILER_DIAGNOSTICS');
+  expect(error.diagnostics[0]).toMatchObject({
+    code: DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+    file: 'app/components/wrapped.tsx',
+  });
+  expect(error.diagnostics[0]!.line).toBeGreaterThan(0);
+  expect(error.message).toContain('module top level');
+});

@@ -96,8 +96,12 @@ function nativePeerFailure(error: WalkerError): DiagnosticEnvelope | undefined {
       message: error.message,
       hint:
         name === '@openelement/compiler'
-          ? 'Run npm install --save-dev @openelement/compiler.'
-          : 'Run npm install @openelement/element.',
+          ? // @openelement/compiler is a workspace-private package inlined into
+            // @openelement/element (Beta 3 three-package topology). A missing
+            // compiler module therefore means the installed public package is
+            // incomplete, never that the author should install the private one.
+            'The compiler is bundled inside @openelement/element; repair or reinstall the public package: npm install @openelement/element.'
+          : 'Run npm install @openelement/element (if it is already installed, the installation is incomplete — reinstall it).',
     };
   }
 }

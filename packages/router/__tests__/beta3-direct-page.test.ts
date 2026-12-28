@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { build, createLogger, createServer } from 'vite';
 import { expect, test } from 'vitest';
 import { openElement } from '../src/vite/index.ts';
-import { normalizePageSource, validateDirectPage } from '../src/vite/internal/page-source.ts';
+import {
+  normalizeLayoutSource,
+  normalizePageSource,
+  validateDirectPage,
+} from '../src/vite/internal/page-source.ts';
 
 test('direct page contracts reject ambiguous actions and missing static paths', () => {
   const page = 'export default function Page() { return <main /> }';
@@ -66,6 +70,101 @@ test('direct page normalization lowers functions and leaves ordinary helpers alo
   expect(() => validateDirectPage('export default definePage(Page)', 'page.tsx', false)).toThrow(
     'definePage() was retired in Beta 3',
   );
+});
+
+test('staticPaths must be callable: non-function literals and type-only exports fail OE-ROUTE-007', () => {
+  const page = 'export default function Page() { return <main />; }';
+  for (const [source, kind] of [
+    ["export const staticPaths = [{ id: 'a' }]; ", 'array'],
+    ["export const staticPaths = { id: 'a' }; ", 'object'],
+    ['export const staticPaths = null; ', 'null'],
+    ["export const staticPaths = 'all'; ", 'string'],
+    ['export class staticPaths {} ', 'class'],
+  ] as const) {
+    for (const prefix of ['', "export const render = 'static'; "]) {
+      expect(() => validateDirectPage(prefix + source + page, 'posts/[id].tsx', true)).toThrow(
+        'OE-ROUTE-007',
+      );
+      expect(() => validateDirectPage(prefix + source + page, 'posts/[id].tsx', true)).toThrow(
+        `got ${kind}`,
+      );
+    }
+    // A request-time dynamic route never calls staticPaths: the unused
+    // export must not block it.
+    expect(() =>
+      validateDirectPage(
+        "export const render = 'dynamic'; " + source + page,
+        'posts/[id].tsx',
+        true,
+      ),
+    ).not.toThrow();
+  }
+  // Valid callable forms: function declaration, arrow/function expression, and
+  // re-exports whose function type only the runtime can inspect.
+  for (const source of [
+    "export async function staticPaths() { return [{ id: 'a' }]; } ",
+    "export const staticPaths = async () => [{ id: 'a' }]; ",
+    "export const staticPaths = function () { return [{ id: 'a' }]; }; ",
+    "export { staticPaths } from './paths'; ",
+  ]) {
+    expect(() => validateDirectPage(source + page, 'posts/[id].tsx', true)).not.toThrow();
+  }
+  // A type-only export is not a runtime staticPaths function; the diagnostic
+  // names the type-only cause instead of silently skipping pages.
+  expect(() =>
+    validateDirectPage(
+      "export type { staticPaths } from './types'; " + page,
+      'posts/[id].tsx',
+      true,
+    ),
+  ).toThrow(/export type/);
+});
+
+test('export-list head/render (local and re-exported) lower into the page descriptor', () => {
+  const local = normalizePageSource(
+    "const head = { title: 'Local list' };\nconst render = 'dynamic';\nexport { head, render };\nexport default function Page() { return <main />; }",
+    'index.tsx',
+  )!;
+  expect(local).toContain('head: head');
+  expect(local).toContain('renderIntent: { mode: render }');
+
+  const aliased = normalizePageSource(
+    "const title = 'Aliased';\nexport { title as head };\nexport default function Page() { return <main />; }",
+    'index.tsx',
+  )!;
+  expect(aliased).toContain('head: title');
+
+  const reexportedHead = normalizePageSource(
+    "export { head } from './_head';\nexport default function Page() { return <main />; }",
+    'index.tsx',
+  )!;
+  expect(reexportedHead).toContain('import { head as __oe_direct_reexport_head } from "./_head"');
+  expect(reexportedHead).toContain('head: __oe_direct_reexport_head');
+
+  const reexportedRender = normalizePageSource(
+    "export { render } from './_mode';\nexport default function Page() { return <main />; }",
+    'index.tsx',
+  )!;
+  expect(reexportedRender).toContain(
+    'import { render as __oe_direct_reexport_render } from "./_mode"',
+  );
+  expect(reexportedRender).toContain('renderIntent: { mode: __oe_direct_reexport_render }');
+
+  // Type-only exports never become runtime descriptor fields.
+  const typeOnly = normalizePageSource(
+    "export type { head } from './types';\nexport default function Page() { return <main />; }",
+    'index.tsx',
+  )!;
+  expect(typeOnly).not.toContain('__oe_direct_reexport_head');
+  expect(typeOnly).not.toContain('head:');
+});
+
+test('layout children replacement disables $-pattern expansion', () => {
+  const { source } = normalizeLayoutSource(
+    'export default function Layout({ children }: { children: string }) { return <div>{children}</div>; }',
+    '/proj/app/routes/_layout.tsx',
+  );
+  expect(source).toContain("replaceAll('__OE_LAYOUT_CHILDREN__', () => content)");
 });
 
 test('direct page exports render in dev and static builds', async () => {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -103,6 +103,63 @@ test('ledger reports missing and external modulepreloads and ignores non-modulep
     // ledger records both. A preload link without rel=modulepreload is not
     // part of the module graph, and an empty href is ignored.
     expect(page.unresolvedScripts).toEqual(['/missing.js', 'https://cdn.example.com/x.js']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ledger resolves base-prefixed URLs against the output root (path and absolute base)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-ledger-base-'));
+  try {
+    const entry = "import './chunk.js';\n";
+    const chunk = 'export const chunk = 1;\n';
+    await mkdir(join(root, 'client'), { recursive: true });
+    await writeFile(join(root, 'client/entry.js'), entry);
+    await writeFile(join(root, 'client/chunk.js'), chunk);
+    const pathHtml =
+      '<!doctype html><html><head>' +
+      '<link rel="modulepreload" href="/sub/client/chunk.js">' +
+      '<script type="module" src="/sub/client/entry.js"></script>' +
+      '</head><body></body></html>';
+    const pathLedger = await createBuildLedger([{ path: '/', html: pathHtml }], [], root, '/sub/');
+    const pathPage = pathLedger.pages[0]!;
+    expect(pathPage.javascriptBytes).toBe(Buffer.byteLength(entry) + Buffer.byteLength(chunk));
+    expect(pathPage.unresolvedScripts).toEqual([]);
+
+    // A full-URL base emits absolute asset URLs on that origin; the pathname
+    // still maps to the same outDir-relative files.
+    const absoluteBase = 'https://cdn.example/sub/';
+    const absoluteHtml =
+      '<!doctype html><html><head>' +
+      '<link rel="modulepreload" href="https://cdn.example/sub/client/chunk.js">' +
+      '<script type="module" src="https://cdn.example/sub/client/entry.js"></script>' +
+      '</head><body></body></html>';
+    const absoluteLedger = await createBuildLedger(
+      [{ path: '/', html: absoluteHtml }],
+      [],
+      root,
+      absoluteBase,
+    );
+    const absolutePage = absoluteLedger.pages[0]!;
+    expect(absolutePage.javascriptBytes).toBe(Buffer.byteLength(entry) + Buffer.byteLength(chunk));
+    expect(absolutePage.unresolvedScripts).toEqual([]);
+
+    // A foreign origin remains unresolved even with a base configured.
+    const foreignLedger = await createBuildLedger(
+      [
+        {
+          path: '/',
+          html: '<!doctype html><html><head><script type="module" src="https://other.example/client/entry.js"></script></head></html>',
+        },
+      ],
+      [],
+      root,
+      absoluteBase,
+    );
+    expect(foreignLedger.pages[0]!.javascriptBytes).toBe(0);
+    expect(foreignLedger.pages[0]!.unresolvedScripts).toEqual([
+      'https://other.example/client/entry.js',
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

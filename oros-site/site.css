@@ -51,6 +51,15 @@
   --font-sans: "Inter Variable", "Inter Fallback", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
+/* Anchor targets should clear the sticky header and, on narrower layouts, the
+   enhanced sticky outline. Keep this unlayered so it overrides the theme's
+   unlayered :root token; tokens.css remains the base default. */
+@media (max-width: 70rem) {
+  :root:has(.oros-outline.enhanced) {
+    --anchor-offset: 8rem;
+  }
+}
+
 @layer components {
 /* Oros-site brand mark and header controls layered over Oros's default theme. */
 .oe-brand-mark {
@@ -94,10 +103,6 @@ header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
 }
 
 @media (max-width: 70rem) {
-  :root:has(.oros-outline.enhanced) {
-    --anchor-offset: 8rem;
-  }
-
   .oros-outline.enhanced {
     @apply sticky top-16 z-10 max-h-[calc(100dvh-5rem)] bg-background;
   }

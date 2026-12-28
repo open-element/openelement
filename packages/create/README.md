@@ -110,9 +110,9 @@ npx @openelement/create my-app --no-install --no-git -t showcase
 ```
 
 The canonical install command is built by the CLI's `install-command` module
-(one builder shared with the repository's documentation tooling, which imports
-the source directly). The published package is a bin-only CLI: it exposes
-`openelement-create` and `create-openelement`, and no library entry points.
+(the same builder is used by the release consumer-alias check). The published
+package is a bin-only CLI: it exposes `openelement-create` and
+`create-openelement`, and no library entry points.
 
 ## The bootstrap is a plain npm invocation; the generated project is Node
 
@@ -142,8 +142,8 @@ builds the starter against the checkout’s packages.
 - **Generated project:** Node.js 22.12+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
   the lifecycle scripts.
-  The scaffold ships a `.node-version` pinning 22.12.0, the development line
-  this repository pins at its root.
+  The scaffold ships a `.node-version` pinning 22.12.0, the supported floor;
+  the repository root may pin a newer 22.x development release.
 - **git (optional):** `git init` runs by default and skips silently when git
   is not on PATH.
 

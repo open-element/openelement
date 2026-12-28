@@ -280,7 +280,25 @@ The official-site raw client-JS limits are `totalJsKB: 408` and `islandKB: 84`
 in KiB. Tightening the SLO requires
 lowering the enforced value. Whole-page HTML, first-view CSS and other
 report-only dimensions are separate.
-[Enforced budget and measurements](../../www/openelement.config.ts)
+The historical `www/openelement.config.ts` budget file was removed with the
+Beta 2 site; see the Beta 3 amendment below.
+
+> **Amendment (Beta 3 site rebuild, 2026-12-28):** The Beta 3 `www/beta3` site
+> replaced the legacy site and removed `www/openelement.config.ts` and
+> `www/__tests__/build-output.test.ts`, so the 408/84 KiB enforced SLO and the
+> link above are historical. The new site sets no `build.manifestBudget`; its
+> build measures the actual homepage JS, island and lane closures and requires
+> the two measurement passes to agree ([`www/beta3/build.mjs`](../../www/beta3/build.mjs),
+> [`www/beta3/site-metrics.ts`](../../www/beta3/site-metrics.ts),
+> [`www/beta3/tests/site.test.ts`](../../www/beta3/tests/site.test.ts)), without
+> a hard byte ceiling. The shared Router manifest report still emits default
+> **warning** thresholds — single island 50 KB, total JS 200 KB, uncompressed
+> HTML page 200 KB (advisory) — in
+> [`packages/router/src/vite/build-manifest.ts`](../../packages/router/src/vite/build-manifest.ts)
+> (`printBuildManifest`, `budget` defaults); these warn and do not fail the
+> build. If an enforced official-site SLO is reinstated, configure
+> `build.manifestBudget` or add a site test and update this record; until then
+> no hard site JS budget is claimed.
 
 [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification)
 applies to each candidate revision. The [owner acceptance](https://github.com/open-element/openelement/pull/1814#issuecomment-7161266060)

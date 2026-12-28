@@ -55,7 +55,7 @@ maintained by hand from those front matter records.
 
 ## Frozen / superseded
 
-- [Seams registry](./seams.md) — frozen at Beta 3 Checkpoint 0 (2026-12-27), historical evidence only.
+- [Seams registry](./seams.md) — frozen ownership registry, still the gated guard index read by `tools/repo/check-seams.ts`; new ownership decisions live in the capability migration table.
 - [Beta 3 architecture proposal](./beta3-step-by-step-plan.md) — superseded by the locked specification.
 - [Packages and distribution](./packages-and-distribution.md) — Beta 2 six-package baseline, superseded by ADR-0205; historical context only.
 

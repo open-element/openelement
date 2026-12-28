@@ -84,6 +84,7 @@ export function pageHead(input: PageHeadInput): SitePageHead {
   const alt = zh ? 'openElement 图形标记与字标' : 'openElement mark and wordmark';
   const canonical = SITE_ORIGIN + publicPath(input.path);
   const meta: SitePageHead['meta'] = [
+    { name: 'color-scheme', content: 'light dark' },
     { property: 'og:title', content: title },
     { property: 'og:description', content: input.description },
     { property: 'og:url', content: input.error ? SITE_ORIGIN + '/404' : canonical },

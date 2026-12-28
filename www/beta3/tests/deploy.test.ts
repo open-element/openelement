@@ -64,6 +64,7 @@ test('404, robots and _headers ship in the public tree', () => {
   expect(notFound).toContain('Page not found');
   expect(notFound).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i);
   expect(notFound).toMatch(/<script src="\/preference\.js"><\/script>/);
+  expect(notFound).toContain('<a class="skip-link" href="#main-content">Skip to content</a>');
 
   const robots = read('robots.txt');
   expect(robots).toContain('User-agent: *');
@@ -89,6 +90,38 @@ test('404, robots and _headers ship in the public tree', () => {
   expect(headers).toContain("script-src 'self'");
   expect(headers).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(headers).toContain("style-src 'self' 'unsafe-inline'");
+});
+
+test('legacy redirects target live pages and keep old reference and documentation URLs alive', () => {
+  const source = read('_redirects');
+  const rules = source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/));
+  expect(rules.length).toBeGreaterThanOrEqual(100);
+  for (const [from, to, status] of rules) {
+    expect(from, 'redirect source').toMatch(/^\//);
+    expect(status, `${from} status`).toBe('301');
+    expect(to, `${from} target`).toMatch(/^\/.*\/$/);
+    expect(existsSync(join(publicRoot, to!.slice(1), 'index.html')), `${from} -> ${to}`).toBe(true);
+  }
+  for (const [from, to] of [
+    ['/reference/compiler/', '/reference/'],
+    ['/reference/protocol', '/reference/'],
+    ['/reference/ui/', '/reference/'],
+    ['/reference/create/', '/reference/'],
+    ['/zh/reference/compiler/', '/zh/reference/'],
+    ['/guide/core-concepts/', '/core/components/'],
+    ['/guide/routing-and-data/', '/core/routing/'],
+    ['/guide/lit-and-interop/', '/guides/migration/beta2/guide/lit-and-interop/'],
+    ['/guide/getting-started', '/start/getting-started/'],
+    ['/zh/guide/styling/', '/zh/guides/styling/'],
+    ['/architecture/', '/guides/migration/beta2/architecture/architecture/'],
+    ['/zh/architecture/dsd/', '/zh/guides/migration/beta2/architecture/dsd/'],
+  ] as const) {
+    expect(rules).toContainEqual([from, to, '301']);
+  }
 });
 
 test('social metadata, trailing-slash canonicals and hreflang are complete', () => {

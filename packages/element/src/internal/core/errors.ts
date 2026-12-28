@@ -16,7 +16,7 @@ import {
   ErrorCode,
   OpenElementError,
 } from '@openelement/protocol/errors';
-import type { ErrorTelemetryHook } from '@openelement/protocol/errors';
+import type { ErrorPhase, ErrorTelemetryHook } from '@openelement/protocol/errors';
 
 // ─── Well-known error codes / prefix (authoritative source in protocol) ───────
 
@@ -166,12 +166,42 @@ export function reportError(error: OpenElementError): void {
   }
 }
 
-/** Report a spec `RuntimeErrorEvent` to the hook without turning a handled recovery into console noise. */
+/**
+ * Report a spec `RuntimeErrorEvent` to the hook without turning a handled
+ * recovery into console noise.
+ *
+ * The event is delivered as a real `OpenElementError` carrying the event's
+ * `code`/`phase`/`message`/`cause`/`recoverable` values. A spec
+ * `RuntimeErrorEvent` hook reads only those fields, while a legacy
+ * `ErrorTelemetryHook` (which is typed against `OpenElementError`) keeps its
+ * `instanceof`, `severity` and `toJSON()` contract instead of receiving a bare
+ * object and throwing/silently losing the recovery telemetry.
+ */
 export function reportRuntimeErrorEvent(event: RuntimeErrorEvent): void {
   const hook = telemetryRegistration?.hook;
   if (hook === undefined) return;
+  const error = new OpenElementError(event.message, {
+    code: event.code,
+    // RuntimeErrorEvent phases include claim/mount/update; OpenElementError
+    // carries the phase through for telemetry consumers without widening the
+    // public ErrorPhase vocabulary.
+    phase: event.phase as ErrorPhase,
+    recoverable: event.recoverable,
+    ...(event.cause instanceof Error ? { cause: event.cause } : {}),
+  });
+  if (event.cause !== undefined && error.cause !== event.cause) {
+    try {
+      Object.defineProperty(error, 'cause', {
+        value: event.cause,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      /* best effort for non-Error causes */
+    }
+  }
   try {
-    hook(event);
+    hook(error as unknown as RuntimeErrorEvent);
   } catch {
     /* must not throw */
   }

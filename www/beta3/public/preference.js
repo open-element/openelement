@@ -1,11 +1,13 @@
 // openElement theme preference bootstrap.
-// Runs synchronously in <head> so a saved dark preference paints dark before
-// first paint (no white flash). It is the only eager script; search and the
-// small reading enhancements are deferred.
+// Runs synchronously in <head> after <meta name="color-scheme"> so a saved
+// preference paints before first paint (no white flash). It is the only eager
+// script; search and the small reading enhancements are deferred.
 //
-// Three modes, matching the old site's header controls: light, dark and
-// system. `open-theme` stores "light" or "dark"; "system" (or no value)
-// follows `prefers-color-scheme` and keeps the system button pressed.
+// Three states, matching the site's header controls: light, dark and system.
+// "system" (or no value) follows prefers-color-scheme; the two-state toggle
+// stores the opposite of what is rendered, and returns to system when that
+// target already matches the OS preference. The <meta name="color-scheme">
+// content mirrors the state; CSS maps it back to the color-scheme property.
 {
   const root = document.documentElement;
   const storageKey = 'open-theme';
@@ -17,20 +19,25 @@
     // Storage can be disabled; the preference stays in memory for this page.
   }
   const mode = () => (preference === 'light' || preference === 'dark' ? preference : 'system');
+  const systemScheme = () => (system.matches ? 'dark' : 'light');
   const isDark = () => {
     const current = mode();
     return current === 'dark' || (current === 'system' && system.matches);
   };
   const apply = () => {
-    const dark = isDark();
     const current = mode();
+    const dark = isDark();
     root.classList.toggle('dark', dark);
-    root.dataset.theme = dark ? 'dark' : 'light';
+    // Only an explicit override is reflected in data-theme; "system" keeps the
+    // media-query fallback and the meta element in charge.
+    if (current === 'system') delete root.dataset.theme;
+    else root.dataset.theme = current;
     root.dataset.themeMode = current;
     root.dataset.js = '1';
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.content = current === 'system' ? 'light dark' : current;
   };
   apply();
-  system.addEventListener('change', apply);
 
   const labels = () => {
     const zh = root.lang.startsWith('zh');
@@ -78,24 +85,39 @@
     apply();
     sync();
   };
-  const wire = () => {
+  const toggle = () => {
+    // Target = opposite of what is currently rendered. If that target matches
+    // the OS preference, the user is returning to System: store nothing.
+    const target = root.classList.contains('dark') ? 'light' : 'dark';
+    persist(target === systemScheme() ? 'system' : target);
+  };
+
+  system.addEventListener('change', () => {
+    apply();
     sync();
-    const toggle = document.querySelector('[data-theme-toggle]');
-    if (toggle) {
-      toggle.addEventListener('click', () => {
-        persist(root.classList.contains('dark') ? 'light' : 'dark');
-      });
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key !== storageKey && event.key !== null) return;
+    try {
+      preference = localStorage.getItem(storageKey);
+    } catch {
+      return;
     }
+    apply();
+    sync();
+  });
+
+  const wire = () => {
+    apply();
+    sync();
+    const toggleButton = document.querySelector('[data-theme-toggle]');
+    if (toggleButton) toggleButton.addEventListener('click', toggle);
     const systemButton = document.querySelector('[data-theme-system]');
-    if (systemButton) {
-      systemButton.addEventListener('click', () => persist('system'));
-    }
+    if (systemButton) systemButton.addEventListener('click', () => persist('system'));
     // Page-local theme buttons (the Theme Sync proof on the homepage) drive
     // the same preference as the header control.
     for (const demo of document.querySelectorAll('[data-theme-demo]')) {
-      demo.addEventListener('click', () => {
-        persist(root.classList.contains('dark') ? 'light' : 'dark');
-      });
+      demo.addEventListener('click', toggle);
     }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);

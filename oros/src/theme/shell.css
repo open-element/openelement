@@ -6,10 +6,6 @@
     display: none !important;
   }
 
-  :root {
-    scroll-padding-top: var(--anchor-offset);
-  }
-
   html {
     background-color: var(--paper);
     -webkit-text-size-adjust: 100%;
@@ -37,9 +33,6 @@
     outline-offset: 2px;
   }
 
-  :root:has(dialog[open]) {
-    overflow: hidden;
-  }
 }
 
 @layer components {
@@ -305,6 +298,16 @@
     display: grid;
     gap: 0.125rem;
     margin-block-start: 0.25rem;
+  }
+
+  /* With scripting available, keep the mobile chapter list collapsed from
+     the first paint. The client marks it `enhanced` when it takes over
+     opening/closing; without scripting the native `<details>` stays open
+     and the list remains fully usable. */
+  @media (max-width: 50rem) and (scripting: enabled) {
+    .oros-pages:not(.enhanced) > nav {
+      display: none;
+    }
   }
 
   .oros-pages a,

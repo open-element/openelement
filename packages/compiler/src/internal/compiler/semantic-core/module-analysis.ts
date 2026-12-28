@@ -1,6 +1,7 @@
 /** Bundler-neutral module semantics consumed by compiler and Vite graph adapters. */
 
 import ts from 'typescript';
+import { isValidTagName } from '@openelement/protocol/island';
 import { hasIslandPolicyStatement, islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
 import {
@@ -88,13 +89,14 @@ const CORE_VOCABULARY: readonly ModuleVocabularyDescriptor[] = [];
 
 /**
  * The compiler's custom-element tag predicate. Exported for the generated-element
- * lane's sidecar `tag` read (`semantic-ir/generated-element/site.ts`): the lane
- * must not carry a second hyphenated-name regex, so the one this module already
- * applies to JSX references is the one the sidecar fact is screened by. The
- * server lowering consumes this same predicate for its host admission.
+ * lane's sidecar `tag` read (`semantic-ir/generated-element/site.ts`) and reused
+ * by the server lowering for host admission. It delegates to the protocol's
+ * canonical `isValidTagName` (the same predicate the Router sidecar reader and
+ * the runtime authoring face use), so reserved names, `xml*` prefixes and the
+ * platform's `.`/`_` allowance can never drift between compiler and runtime.
  */
 export function isCustomElementTag(value: string): boolean {
-  return /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(value);
+  return isValidTagName(value);
 }
 
 /**

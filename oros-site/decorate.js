@@ -31,13 +31,13 @@ const OUTLINE =
   'oros-outline sticky top-16 col-start-3 row-start-1 max-h-[calc(100dvh-4rem)] overflow-auto py-6 pe-6 ps-7 text-sm leading-5 max-[70rem]:static max-[70rem]:col-start-2 max-[70rem]:row-start-1 max-[70rem]:max-h-none max-[70rem]:border-b max-[70rem]:border-border max-[70rem]:px-[var(--gutter)] max-[70rem]:py-2 max-[50rem]:px-4 max-[50rem]:py-0';
 const SUMMARY =
   'text-base leading-10 font-semibold text-foreground max-[70rem]:truncate max-[50rem]:text-sm';
-const NAV = 'mt-1 grid gap-1 max-[50rem]:pb-3';
+const NAV = 'mt-1 gap-1 max-[50rem]:pb-3';
 const PAGE_LINK =
   'flex items-center rounded-md px-3 py-2 leading-[1.3125rem] text-muted-foreground no-underline hover:bg-accent hover:text-accent-foreground aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground aria-[current=page]:hover:bg-primary aria-[current=page]:hover:text-primary-foreground';
 const OUTLINE_LINK =
   'flex items-center rounded-md px-2 py-1 leading-[1.3125rem] text-muted-foreground no-underline hover:bg-accent hover:text-accent-foreground aria-[current=location]:font-semibold aria-[current=location]:text-accent-foreground';
 const DOC_MAIN =
-  'col-start-2 row-start-1 min-w-0 border-e border-border px-[var(--gutter)] pt-10 max-[70rem]:col-start-2 max-[70rem]:row-start-2 max-[70rem]:border-e-0 max-[70rem]:pt-7 max-[50rem]:px-4 max-[50rem]:pt-7';
+  'col-start-2 row-start-1 min-w-0 border-e border-border px-[var(--gutter)] pt-10 max-[70rem]:col-start-2 max-[70rem]:row-start-2 max-[70rem]:border-e-0 max-[70rem]:pt-7 max-[50rem]:pt-7';
 const NEIGHBORS =
   'col-start-2 row-start-2 mx-[var(--gutter)] mt-11 mb-20 flex gap-4 text-base leading-relaxed max-[70rem]:row-start-3 max-[50rem]:mx-4';
 const NEIGHBOR_LINK =

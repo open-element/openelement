@@ -217,18 +217,29 @@ test('search opens from the header and Cmd/Ctrl+K, closes on Escape and announce
   page,
 }) => {
   await page.goto('/core/components/');
-  await page.keyboard.press('ControlOrMeta+k');
+  const trigger = page.getByRole('button', { name: /^Search docs/ });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
   const dialog = page.locator('dialog.oe-search-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.getByRole('searchbox')).toBeFocused();
-  await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+
+  // The shortcut opens from wherever the reader is; native modal focus return
+  // restores the previously focused element rather than the header trigger.
+  const railLink = page.locator('.oe-doc-rail a').nth(2);
+  await railLink.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeFocused();
   await page.getByRole('searchbox').fill('routing');
   await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.oe-search-status')).toContainText(/result/i);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
-  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
-  await expect(page.getByRole('button', { name: 'Search docs' })).toBeFocused();
+  await expect(railLink).toBeFocused();
 });
 
 test('without JavaScript the search fallback is a real link and copy controls stay hidden', async ({

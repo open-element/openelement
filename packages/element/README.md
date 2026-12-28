@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Felement)](https://www.npmjs.com/package/@openelement/element) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/guide/core-concepts/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
+[Documentation](https://openelement.org/core/components/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
 
 Use `@openelement/element` to compile TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals. The compiler and protocol capability ships inside the element package through its `./vite` and `./package` entries; there is no separate compiler package to install and no public protocol subpath.
 

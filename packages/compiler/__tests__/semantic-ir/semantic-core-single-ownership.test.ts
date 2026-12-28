@@ -146,9 +146,15 @@ describe('AUDIT-03: prototype method-table installer has ONE owner', () => {
 
 describe('AUDIT-03: tag grammar has ONE owner', () => {
   test('the hyphenated/intrinsic tag predicates are declared once', () => {
-    expect(declaringFiles('[a-z0-9]*(-[a-z0-9]+)+')).toEqual([
-      'internal/compiler/semantic-core/module-analysis.ts',
-    ]);
+    // The custom-element name grammar lives in the protocol's canonical
+    // `isValidTagName` (shared with Router's sidecar reader and the runtime
+    // authoring face); no compiler module may re-spell it.
+    expect(declaringFiles('[a-z0-9]*(-[a-z0-9]+)+')).toEqual([]);
+    const moduleAnalysis = readCompilerSource('semantic-core/module-analysis.ts');
+    expect(moduleAnalysis).toContain(
+      "import { isValidTagName } from '@openelement/protocol/island'",
+    );
+    expect(moduleAnalysis).toContain('return isValidTagName(value);');
     expect(declaringFiles('^[a-z][a-z0-9]*$')).toEqual([
       'internal/compiler/semantic-core/module-analysis.ts',
     ]);
@@ -200,6 +206,13 @@ describe('AUDIT-03: tag grammar has ONE owner', () => {
     expect(isCustomElementTag('x')).toBe(false);
     expect(isCustomElementTag('x-')).toBe(false);
     expect(isCustomElementTag('X-card')).toBe(false);
+    // Canonical platform rules: `.`/`_` are valid name characters; reserved and
+    // xml-prefixed names are not custom-element names.
+    expect(isCustomElementTag('my-panel.v2')).toBe(true);
+    expect(isCustomElementTag('my_panel-x')).toBe(true);
+    expect(isCustomElementTag('font-face')).toBe(false);
+    expect(isCustomElementTag('annotation-xml')).toBe(false);
+    expect(isCustomElementTag('xml-card')).toBe(false);
     expect(isIntrinsicElementTag('div')).toBe(true);
     expect(isIntrinsicElementTag('h1')).toBe(true);
     expect(isIntrinsicElementTag('x-card')).toBe(false);

@@ -119,7 +119,7 @@ my-app/
 |---|---|---|
 | `app/routes/**/[^_]*.tsx` | 页面路由：必须 `export default`；可选 `loader`、`action`、`actions`、`head`、`middleware`、`render`、`staticPaths` | `OE-ROUTE-001`（缺默认导出或近似拼写）；同时导出 `action` 与 `actions` 报 `OE-ROUTE-002` |
 | `app/routes/**/[^_]*.ts` | API 路由：必须导出至少一个大写 HTTP 方法（`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`） | `OE-ROUTE-003`（提示改 `_xxx.ts` 或移出 `routes/`；小写 `get`/`post` 直接提示大写） |
-| `app/routes/**/_layout.tsx` | 嵌套布局：必须 `export default` 接收 `{ children }` | `OE-ROUTE-004`（缺默认导出）；未发现 `children` 引用发可解释警告 + Dev 运行时检查（不强行做编译期控制流证明） |
+| `app/routes/**/_layout.tsx` | 嵌套布局：必须 `export default` 接收 `{ children }` | `OE-ROUTE-001`（缺默认导出，与页面共用缺省导出码）；未发现 `children` 引用发可解释警告 + Dev 运行时检查（不强行做编译期控制流证明） |
 | `app/routes/**/_error.tsx` | 错误边界：必须 `export default` 接收 `ErrorBoundaryProps`（`{ status, error }`）；可带 `head` | `OE-ROUTE-005`（缺失或无效默认导出/参数形态） |
 | 同路径 `.tsx` 与 `.ts` 共存 | 禁止（如 `posts.tsx` 与 `posts.ts`） | `OE-ROUTE-006`（页面表单提交请用 `.tsx` 的 `loader` + `action`） |
 | `routes/**/_app.tsx`、`_middleware.ts`、`_404.tsx`、`_500.tsx` | 历史/Fresh 命名拦截 | `OE-MIGRATE-001`（`_app` → `index.html`；`_middleware` → `app/middleware.ts` 或 `export const middleware`；`_404`/`_500` → `_error.tsx`） |
@@ -137,7 +137,7 @@ my-app/
 7. **中间件与 CSRF**：
    - 执行链：`app/middleware.ts` → 路由 `export const middleware = [...]` → handler。
    - 静态路由显式挂 `middleware` 编译报错（D4）；静态页安全头/CSP 通过 `_headers` 或静态服务层统一输出。
-   - CSRF 默认统一覆盖所有非 `GET`/`HEAD` 的页面 `action` 与 `/api/*` 写请求：拒绝 `Origin: null`；缺 `Origin` 时回退校验 `Sec-Fetch-Site` / `Referer`，均缺失则拒绝；支持可信代理头规范化、Webhook/API 白名单豁免与显式 `csrf: false`。
+   - CSRF 默认统一覆盖所有非 `GET`/`HEAD`/`OPTIONS` 的页面 `action` 与 `/api/*` 写请求：拒绝 `Origin: null`；缺 `Origin` 时回退校验 `Sec-Fetch-Site` / `Referer`，均缺失则拒绝；支持可信代理头规范化、Webhook/API 白名单豁免与显式 `csrf: false`。
 
 ---
 
@@ -459,7 +459,7 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 > `@openelement/element/vite` 公开 bridge 编译，发布产物只导入 `@openelement/element/html`。
 > `e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch` 专用，PR 事件按设计跳过；
 > CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3 同候选全矩阵验收、发布授权与 Phase 3
-> 最终验收仍未完成。当前 74 页站点与 Oros 0.2.2 已在新栈上构建，但用户已确认需要把
+> 最终验收仍未完成。该检查点 head 的 74 页站点与 Oros 0.2.2 已在新栈上构建，但用户已确认需要把
 > `www`/`oros-site` 的视觉与信息架构回退到旧版并切换 Cloudflare Pages 到 `www/dist-public`，
 > 因此 Phase 3 不勾选。
 

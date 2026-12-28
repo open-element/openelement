@@ -254,10 +254,15 @@ jobs:
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element test
       - name: Router tests (includes 3-engine browser tests)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/router test
+      - name: Oros tests (default theme, starter, adapter and site build)
+        # Oros is released independently (ADR-0194), but its built-in theme,
+        # starter templates and create template wiring live in this workspace;
+        # keep its suite on the PR gate alongside the framework packages.
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/oros test
       - name: UI, create and tools tests
         # The review gap: the PR layer ran only element+router, so ui/create/
         # tools reds (style shells, stale schedule assertions) were invisible
-        # until the release train. All six product surfaces now gate the PR.
+        # until the release train. UI, Create and tools now gate the PR too.
         # The tools suites ride the root vitest "tools" project (the repo
         # package has no aggregate test task by design).
         run: |
@@ -371,10 +376,10 @@ jobs:
         run: |
           candidate="$(mktemp -d)"
           trap 'rm -rf "$candidate"' EXIT
-          cp packages/element/openelement-element-1.0.0-beta.3.tgz \
-            packages/router/openelement-router-1.0.0-beta.3.tgz \
-            packages/create/openelement-create-1.0.0-beta.3.tgz \
-            "$candidate/"
+          version="$(node --input-type=module -e "import { readProductVersion } from './tools/release/verify-beta3-candidate-lib.mjs'; console.log(await readProductVersion(process.cwd()))")"
+          for name in element router create; do
+            cp "packages/${name}/openelement-${name}-${version}.tgz" "$candidate/"
+          done
           node tools/release/verify-beta3-candidate.mjs "$candidate" --node22
       - name: Upload starter-smoke browser failure artifacts
         # A3b: the packed-starter Playwright suite (`test`, inside `gate` above)

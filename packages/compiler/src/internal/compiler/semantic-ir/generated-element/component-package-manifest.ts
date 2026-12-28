@@ -191,8 +191,9 @@ function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
  * - Stable `X.Y.Z` with `major > 0` → `>=X.Y.Z <(X+1).0.0` (same-major range).
  * - Stable `0.Y.Z` → `>=0.Y.Z <0.(Y+1).0` (0.x minor is the breaking line).
  *
- * Both bounds are plain semver versions compared by `compareSemver` with NO
- * implicit prerelease exclusion (see {@linkcode satisfiesVersionRange}).
+ * Both bounds are plain semver versions compared by `compareSemver`; whether a
+ * prerelease candidate is admitted follows node-semver's comparator rule in
+ * {@linkcode satisfiesVersionRange}.
  *
  * @throws TypeError when `compiledAgainstVersion` is not valid semver.
  */
@@ -214,15 +215,17 @@ export function runtimeVersionRange(compiledAgainstVersion: string): string {
 
 /**
  * Interval membership for a version against a whitespace-separated list of
- * comparators (`>=`, `<=`, `>`, `<` or bare/`=` equality) with EXPLICIT
- * comparator semantics: a version satisfies the range iff it satisfies EVERY
- * comparator (`cmp(v, bound)` against the bound), with NO implicit prerelease
- * exclusion. In particular `1.0.0-beta.4` satisfies `>=1.0.0-beta.3 <1.0.0`
- * because `1.0.0-beta.3 <= 1.0.0-beta.4 < 1.0.0` by semver precedence. (Node's
- * semver default comparator rule also accepts `1.0.0-beta.4` here because its
- * `[1,0,0]` tuple matches `<1.0.0`'s tuple.) Consequence of the explicit rule:
- * for a stable range such as `>=1.2.3 <2.0.0`, a prerelease of the upper bound
- * (`2.0.0-beta.1`) also sorts below `2.0.0`; this is documented and tested.
+ * comparators (`>=`, `<=`, `>`, `<` or bare/`=` equality), following
+ * node-semver's comparator rules: a version satisfies the range iff it
+ * satisfies EVERY comparator (`cmp(v, bound)` against the bound), and a
+ * prerelease candidate is admitted only when at least one comparator bound
+ * shares its `[major, minor, patch]` tuple and itself carries a prerelease tag.
+ *
+ * This matches the `peerDependencies` range npm sees: `1.0.0-beta.4` satisfies
+ * `>=1.0.0-beta.3 <1.0.0` (both the candidate and a comparator carry a
+ * prerelease on `[1,0,0]`), while a stable range such as `>=1.2.3 <2.0.0`
+ * rejects `2.0.0-beta.1` and `1.3.0-beta.1` (no comparator on their tuple
+ * carries a prerelease), exactly like node-semver.
  *
  * Fail-closed: an unparseable `version`, an unsupported comparator token or an
  * unparseable bound returns `false` rather than throwing.
@@ -232,11 +235,20 @@ export function satisfiesVersionRange(version: string, range: string): boolean {
   if (candidate === null || typeof range !== 'string') return false;
   const trimmed = range.trim();
   if (trimmed === '') return false;
+  let prereleaseComparator = false;
   for (const token of trimmed.split(/\s+/)) {
     const match = /^(>=|<=|>|<|=)?(.+)$/.exec(token);
     if (match === null) return false;
     const bound = parseSemver(match[2]!);
     if (bound === null) return false;
+    if (
+      bound.prerelease !== undefined &&
+      candidate.major === bound.major &&
+      candidate.minor === bound.minor &&
+      candidate.patch === bound.patch
+    ) {
+      prereleaseComparator = true;
+    }
     const cmp = compareSemver(candidate, bound);
     const operator = match[1] ?? '=';
     if (operator === '>=' && cmp < 0) return false;
@@ -245,6 +257,7 @@ export function satisfiesVersionRange(version: string, range: string): boolean {
     if (operator === '<' && cmp >= 0) return false;
     if (operator === '=' && cmp !== 0) return false;
   }
+  if (candidate.prerelease !== undefined && !prereleaseComparator) return false;
   return true;
 }
 
@@ -273,7 +286,7 @@ export function readComponentManifest(
       COMPONENT_ABI_DIAGNOSTIC.SCHEMA_UNSUPPORTED,
       `componentManifest schemaVersion ${String(schemaVersion)} is not supported ` +
         `(expected exactly ${COMPONENT_MANIFEST_SCHEMA_VERSION}; ${context(input)}). ` +
-        'Rebuild the package with a matching @openelement/compiler, or install a consumer that supports it.',
+        'Rebuild the package with a matching @openelement/element release, or install a consumer that supports it.',
       MANIFEST_LABEL,
     );
   }

@@ -356,6 +356,9 @@ const ERROR_BOUNDARY_PROPS_CARRIER_TYPE = '{ status: number; error: unknown }';
 /** Reserved marker binding for the lowered `_error.tsx` props parameter. */
 const ERROR_BOUNDARY_PROPS_BINDING = '__oe_direct_error_props';
 
+/** Reserved prefix for generated imports that re-export page metadata. */
+const DIRECT_REEXPORT_PREFIX = '__oe_direct_reexport_';
+
 /** True when a module path names the reserved `_error.tsx` error boundary. */
 export function isErrorBoundaryFile(path: string): boolean {
   const clean = path.split(/[?#]/)[0]!;
@@ -472,6 +475,12 @@ function collectErrorBoundaryEdits(
       `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: reserved error-boundary compiler binding ${ERROR_BOUNDARY_PROPS_BINDING}`,
     );
   }
+  if (file.getFullText().includes(DIRECT_REEXPORT_PREFIX)) {
+    throw buildError(
+      RouteAuthoringErrorCode.ERROR_BOUNDARY,
+      `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: reserved error-boundary compiler binding ${DIRECT_REEXPORT_PREFIX}`,
+    );
+  }
   if (direct) {
     const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
     if (keyword) replace(keyword, '');
@@ -536,10 +545,10 @@ function collectErrorBoundaryEdits(
       });
     }
   }
-  const fields = [
-    ...(file.statements.some((node) => exportsNameFromStatement(node, 'head')) ? ['head'] : []),
-    'props: ({ status, error }) => ({ status, error })',
-  ];
+  const fields: string[] = [];
+  const headExpression = namedExportReferenceExpression(file, 'head', edits);
+  if (headExpression !== undefined) fields.push(`head: ${headExpression}`);
+  fields.push('props: ({ status, error }) => ({ status, error })');
   edits.push({
     start: file.end,
     end: file.end,
@@ -565,6 +574,12 @@ function collectPageEdits(
     throw buildError(
       RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
       `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: reserved page compiler binding __oe_direct_attachPage`,
+    );
+  }
+  if (file.getFullText().includes(DIRECT_REEXPORT_PREFIX)) {
+    throw buildError(
+      RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: reserved page compiler binding ${DIRECT_REEXPORT_PREFIX}`,
     );
   }
   if (direct) {
@@ -628,13 +643,14 @@ function collectPageEdits(
       value: `\n${bindings.join('\n')}\n`,
     });
   }
-  const fields = [
-    ...(file.statements.some((node) => exportsNameFromStatement(node, 'head')) ? ['head'] : []),
-    ...(file.statements.some((node) => exportsNameFromStatement(node, 'render'))
-      ? ['renderIntent: { mode: render }']
-      : []),
+  const fields: string[] = [];
+  const headExpression = namedExportReferenceExpression(file, 'head', edits);
+  if (headExpression !== undefined) fields.push(`head: ${headExpression}`);
+  const renderExpression = namedExportReferenceExpression(file, 'render', edits);
+  if (renderExpression !== undefined) fields.push(`renderIntent: { mode: ${renderExpression} }`);
+  fields.push(
     'props: ({ data, actionData, params, locale }) => ({ data, actionData, params, locale: locale || "en" })',
-  ];
+  );
   edits.push({
     start: file.end,
     end: file.end,
@@ -643,28 +659,66 @@ function collectPageEdits(
   return { edits, target };
 }
 
-function exportsNameFromStatement(statement: ts.Statement, name: string): boolean {
-  if (!isExported(statement)) return false;
-  if (
-    (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
-    statement.name !== undefined &&
-    ts.isIdentifier(statement.name)
-  ) {
-    return statement.name.text === name;
+type NamedExportReference =
+  | { readonly kind: 'local'; readonly identifier: string }
+  | { readonly kind: 'reexport'; readonly moduleSpecifier: string; readonly importedName: string };
+
+/**
+ * Resolve the local expression carrying a named page export. Local exports
+ * (`export const head`, `export { head }`, `export { value as head }`) use the
+ * local binding; re-exports (`export { head } from './x'`) need a generated
+ * import because an ExportDeclaration creates no local binding, so a
+ * shorthand `{ head }` would throw at module evaluation.
+ */
+function namedExportReference(file: ts.SourceFile, name: string): NamedExportReference | undefined {
+  for (const statement of file.statements) {
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+      const element = statement.exportClause.elements.find(
+        (entry) => !entry.isTypeOnly && entry.name.text === name,
+      );
+      if (!element) continue;
+      const importedName = (element.propertyName ?? element.name).text;
+      if (statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
+        return { kind: 'reexport', moduleSpecifier: statement.moduleSpecifier.text, importedName };
+      }
+      return { kind: 'local', identifier: importedName };
+    }
+    if (!isExported(statement)) continue;
+    if (
+      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+      statement.name?.text === name
+    ) {
+      return { kind: 'local', identifier: name };
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === name) {
+          return { kind: 'local', identifier: name };
+        }
+      }
+    }
   }
-  if (ts.isVariableStatement(statement)) {
-    return statement.declarationList.declarations.some(
-      (decl) => ts.isIdentifier(decl.name) && decl.name.text === name,
-    );
-  }
-  if (
-    ts.isExportDeclaration(statement) &&
-    statement.exportClause &&
-    ts.isNamedExports(statement.exportClause)
-  ) {
-    return statement.exportClause.elements.some((el) => el.name.text === name);
-  }
-  return false;
+  return undefined;
+}
+
+/** Expression for one lowered page-descriptor field, importing re-exports when needed. */
+function namedExportReferenceExpression(
+  file: ts.SourceFile,
+  name: string,
+  edits: PageSourceEdit[],
+): string | undefined {
+  const reference = namedExportReference(file, name);
+  if (reference === undefined) return undefined;
+  if (reference.kind === 'local') return reference.identifier;
+  const alias = `${DIRECT_REEXPORT_PREFIX}${name}`;
+  edits.push({
+    start: file.end,
+    end: file.end,
+    value: `\nimport { ${reference.importedName} as ${alias} } from ${JSON.stringify(reference.moduleSpecifier)};\n`,
+  });
+  return alias;
 }
 
 function collectExports(file: ts.SourceFile): {
@@ -690,8 +744,13 @@ function collectExports(file: ts.SourceFile): {
       continue;
     }
     if (ts.isExportDeclaration(statement)) {
+      // Type-only exports do not create runtime bindings: a page declaring
+      // `export type { staticPaths }` or `export type { middleware }` must
+      // still fail the runtime export contracts below.
+      if (statement.isTypeOnly) continue;
       if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
         for (const element of statement.exportClause.elements) {
+          if (element.isTypeOnly) continue;
           names.add(element.name.text);
           const propertyName = element.propertyName;
           bindings.set(
@@ -721,6 +780,93 @@ function collectExports(file: ts.SourceFile): {
     }
   }
   return { bindings, names };
+}
+
+/** Named exports that exist only in type space (`export type { name }`). */
+function typeOnlyExportNames(file: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of file.statements) {
+    if (!ts.isExportDeclaration(statement)) continue;
+    if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+    for (const element of statement.exportClause.elements) {
+      if (statement.isTypeOnly || element.isTypeOnly) names.add(element.name.text);
+    }
+  }
+  return names;
+}
+
+/**
+ * Describe a literal `staticPaths` value that is clearly not a function. An
+ * unknown expression (identifier, call, property access, re-export, …) is
+ * left to the generated runtime guard so valid indirection is not rejected;
+ * known non-callable literals fail at compile time with the same OE-ROUTE-007
+ * contract a missing export gets.
+ */
+function nonFunctionStaticPathsKind(
+  binding: ts.Expression | ts.Node | undefined,
+): string | undefined {
+  if (binding === undefined) return undefined;
+  if (ts.isClassDeclaration(binding)) return 'class';
+  if (!ts.isExpression(binding)) return undefined;
+  let expression = binding;
+  while (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) {
+    expression = expression.expression;
+  }
+  if (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)) return undefined;
+  if (ts.isClassExpression(expression)) return 'class';
+  if (
+    ts.isIdentifier(expression) ||
+    ts.isPropertyAccessExpression(expression) ||
+    ts.isElementAccessExpression(expression) ||
+    ts.isCallExpression(expression) ||
+    ts.isAwaitExpression(expression) ||
+    ts.isConditionalExpression(expression) ||
+    ts.isTaggedTemplateExpression(expression)
+  ) {
+    return undefined;
+  }
+  if (ts.isArrayLiteralExpression(expression)) return 'array';
+  if (ts.isObjectLiteralExpression(expression)) return 'object';
+  if (
+    ts.isStringLiteral(expression) ||
+    ts.isNoSubstitutionTemplateLiteral(expression) ||
+    ts.isTemplateExpression(expression)
+  ) {
+    return 'string';
+  }
+  if (ts.isNumericLiteral(expression) || ts.isBigIntLiteral(expression)) return 'number';
+  if (
+    expression.kind === ts.SyntaxKind.TrueKeyword ||
+    expression.kind === ts.SyntaxKind.FalseKeyword ||
+    expression.kind === ts.SyntaxKind.NullKeyword
+  ) {
+    return expression.kind === ts.SyntaxKind.NullKeyword ? 'null' : 'boolean';
+  }
+  if (ts.isRegularExpressionLiteral(expression)) return 'regular expression';
+  if (ts.isNewExpression(expression)) return 'constructed object';
+  if (
+    ts.isJsxElement(expression) ||
+    ts.isJsxSelfClosingElement(expression) ||
+    ts.isJsxFragment(expression)
+  ) {
+    return 'JSX element';
+  }
+  if (
+    ts.isPrefixUnaryExpression(expression) ||
+    ts.isPostfixUnaryExpression(expression) ||
+    ts.isBinaryExpression(expression) ||
+    ts.isTypeOfExpression(expression) ||
+    ts.isVoidExpression(expression) ||
+    ts.isDeleteExpression(expression)
+  ) {
+    return 'non-function expression';
+  }
+  return undefined;
 }
 
 /** Static export facts used by the route scanner's Beta 3 error codes. */
@@ -800,11 +946,25 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
         "Add export const render = 'dynamic' to run middleware on every request, or remove export const middleware.",
     );
   }
-  if (dynamic && !isDynamic && !names.has('staticPaths')) {
-    throw buildError(
-      RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED,
-      `${RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED} ${id}: static parameter routes require staticPaths() or export const render = 'dynamic'`,
-    );
+  if (dynamic && !isDynamic) {
+    const typeOnly = typeOnlyExportNames(file);
+    if (!names.has('staticPaths')) {
+      const typeOnlyHint = typeOnly.has('staticPaths')
+        ? ' (`export type` does not create the runtime staticPaths() function)'
+        : '';
+      throw buildError(
+        RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED,
+        `${RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED} ${id}: static parameter routes require staticPaths() or export const render = 'dynamic'${typeOnlyHint}`,
+      );
+    }
+    const staticPathsBinding = bindings.get('staticPaths');
+    const nonFunctionKind = nonFunctionStaticPathsKind(staticPathsBinding);
+    if (nonFunctionKind !== undefined) {
+      throw buildError(
+        RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED,
+        `${RouteAuthoringErrorCode.STATIC_PATHS_REQUIRED} ${id}: staticPaths must be a function returning an array of parameter objects (export function staticPaths() { ... }); got ${nonFunctionKind}. Add export const render = 'dynamic' if the parameter space cannot be enumerated at build time.`,
+      );
+    }
   }
 
   // OE-ROUTE-004: literal `?/name` Form selectors must name a declared action in
@@ -1185,7 +1345,7 @@ function transformLayoutSource(source: string, id: string): LayoutTransformResul
   edits.push({
     start: file.end,
     end: file.end,
-    value: `\nexport default { async wrap(content) { return String(await ${name}({ children: '__OE_LAYOUT_CHILDREN__' })).replaceAll('__OE_LAYOUT_CHILDREN__', content); } };\n`,
+    value: `\nexport default { async wrap(content) { return String(await ${name}({ children: '__OE_LAYOUT_CHILDREN__' })).replaceAll('__OE_LAYOUT_CHILDREN__', () => content); } };\n`,
   });
   const result = applyEditsWithSourceMap(source, id, edits);
   return { source: result.code, usesChildren, map: result.map };

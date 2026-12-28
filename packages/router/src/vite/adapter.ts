@@ -47,7 +47,10 @@ export interface BuildLedger {
    * - `javascriptBytes` / `javascriptGzipBytes`: the initial HTML-declared
    *   module graph — external module scripts, inline module script code and
    *   `<link rel="modulepreload" href>` roots, each followed through its static
-   *   import closure (every URL counted once).
+   *   import closure (every URL counted once). Same-origin URLs are resolved
+   *   against the build's `base` prefix (`/sub/` or an absolute base) before
+   *   the output-directory lookup, so deployments under a sub-path measure
+   *   the same graph as root deployments.
    * - `reachableJavascriptBytes`: the initial graph plus every dynamic-import
    *   target reachable from it (the lazy closure; no gzip counterpart).
    * - `unresolvedScripts`: graph edges the ledger could not measure — missing

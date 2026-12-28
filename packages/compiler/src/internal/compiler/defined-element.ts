@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import ts from 'typescript';
+import { isValidTagName } from '@openelement/protocol/island';
 import { SSR_REGISTRY_STUB_MARKER } from '@openelement/protocol/registry-markers';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import { diagnosticAt } from './semantic-core/diagnostics/index.ts';
@@ -17,6 +18,8 @@ export const DEFINED_ELEMENT_DIAGNOSTIC = {
   MULTIPLE: 'OEIR_DEFINED_ELEMENT_MULTIPLE',
   /** The synthesized custom-element tag is not a valid custom-element name. */
   TAG_INVALID: 'OEIR_DEFINED_ELEMENT_TAG_INVALID',
+  /** `styles` cannot be resolved by the standalone Element compiler. */
+  STYLES_UNSUPPORTED: 'OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED',
 } as const;
 
 export interface DefinedElementMerge {
@@ -26,9 +29,12 @@ export interface DefinedElementMerge {
   readonly baseSource: string;
   /** Unique identifier the merge replaces with the compiled element class. */
   readonly placeholder: string;
-  /** True when the module already exported a default other than the `defineElement` declaration. */
+  /** True when the module keeps a non-element default export (e.g. a page function) preserved through the base. */
   readonly hadExistingDefault: boolean;
-  /** True when the `defineElement` declaration itself was the module's default export. */
+  /**
+   * True when the default export resolves to the compiled element: the
+   * `defineElement` declaration itself, its binding, or the component function.
+   */
   readonly defaultWasDefineElement: boolean;
   /** The authored named export, for `export const X = defineElement(...)`. */
   readonly declaredName?: string;
@@ -167,15 +173,6 @@ function propertyDefaults(
   return result;
 }
 
-const DEFAULT_EXPORT_NONE = 0;
-const DEFAULT_EXPORT_DEFINE_ELEMENT = 1;
-const DEFAULT_EXPORT_OTHER = 2;
-
-type DefaultExportKind =
-  | typeof DEFAULT_EXPORT_NONE
-  | typeof DEFAULT_EXPORT_DEFINE_ELEMENT
-  | typeof DEFAULT_EXPORT_OTHER;
-
 function isDefaultExportStatement(statement: ts.Statement): boolean {
   if (ts.isExportAssignment(statement)) return !statement.isExportEquals;
   if (
@@ -244,6 +241,76 @@ function uniquePlaceholder(source: string): string {
   return placeholder;
 }
 
+function unwrapExpression(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isTypeAssertionExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function isDefineElementCall(
+  node: ts.Expression,
+  aliases: ReadonlySet<string>,
+): node is ts.CallExpression {
+  const expression = unwrapExpression(node);
+  return (
+    ts.isCallExpression(expression) &&
+    ts.isIdentifier(expression.expression) &&
+    aliases.has(expression.expression.text)
+  );
+}
+
+function collectDefineElementCalls(
+  node: ts.Node,
+  aliases: ReadonlySet<string>,
+  found: ts.CallExpression[],
+): void {
+  if (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    aliases.has(node.expression.text)
+  ) {
+    found.push(node);
+  }
+  ts.forEachChild(node, (child) => collectDefineElementCalls(child, aliases, found));
+}
+
+/** True when a default export statement points at the compiled element. */
+function isElementDefaultStatement(
+  statement: ts.Statement,
+  componentName: string,
+  bindingName: string | null,
+): boolean {
+  if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+    const expression = unwrapExpression(statement.expression);
+    return (
+      ts.isIdentifier(expression) &&
+      (expression.text === componentName || expression.text === bindingName)
+    );
+  }
+  if (
+    ts.isExportDeclaration(statement) &&
+    !statement.isTypeOnly &&
+    statement.moduleSpecifier === undefined &&
+    statement.exportClause !== undefined &&
+    ts.isNamedExports(statement.exportClause)
+  ) {
+    for (const element of statement.exportClause.elements) {
+      if (element.name.text !== 'default') continue;
+      const local = (element.propertyName ?? element.name).text;
+      return local === componentName || local === bindingName;
+    }
+  }
+  return false;
+}
+
 /** Translate the public declaration into the existing generated-element compiler contract. */
 export function normalizeDefinedElement(source: string, id: string): DefinedElementSource | null {
   if (!source.includes('defineElement') || !/\.[cm]?[jt]sx?(?:\?|$)/.test(id)) return null;
@@ -264,183 +331,405 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     }
   }
   if (!aliases.size) return null;
-  let found: DefinedElementSource | null = null;
+
+  interface DefineElementDeclaration {
+    readonly statement: ts.Statement;
+    readonly call: ts.CallExpression;
+    readonly declarator: ts.VariableDeclaration | null;
+    readonly bindingName: string | null;
+    readonly directDefault: boolean;
+  }
+
+  const declarations: DefineElementDeclaration[] = [];
   for (const statement of file.statements) {
-    let call: ts.CallExpression | undefined;
-    let named: string | undefined;
-    let defaultDeclaration = false;
-    if (ts.isExportAssignment(statement) && ts.isCallExpression(statement.expression)) {
-      call = statement.expression;
-      defaultDeclaration = true;
-    }
-    if (
-      ts.isVariableStatement(statement) &&
-      statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
-      statement.declarationList.declarations.length === 1
-    ) {
-      const declaration = statement.declarationList.declarations[0]!;
-      if (
-        ts.isIdentifier(declaration.name) &&
-        declaration.initializer &&
-        ts.isCallExpression(declaration.initializer)
-      ) {
-        call = declaration.initializer;
-        named = declaration.name.text;
+    if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+      const expression = unwrapExpression(statement.expression);
+      if (isDefineElementCall(expression, aliases)) {
+        declarations.push({
+          statement,
+          call: expression,
+          declarator: null,
+          bindingName: null,
+          directDefault: true,
+        });
       }
+      continue;
     }
-    if (!call || !ts.isIdentifier(call.expression) || !aliases.has(call.expression.text)) continue;
-    if (found)
-      failAt(
-        file,
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!declaration.initializer || !ts.isIdentifier(declaration.name)) continue;
+      const initializer = unwrapExpression(declaration.initializer);
+      if (!isDefineElementCall(initializer, aliases)) continue;
+      declarations.push({
         statement,
-        DEFINED_ELEMENT_DIAGNOSTIC.MULTIPLE,
-        'One defineElement declaration is supported per module',
-      );
-    const [component, optionsNode] = call.arguments;
-    if (!component || !ts.isIdentifier(component) || !optionsNode) {
-      failAt(
-        file,
-        call,
-        DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
-        'defineElement requires a local named component and literal options',
-      );
+        call: initializer,
+        declarator: declaration,
+        bindingName: declaration.name.text,
+        directDefault: false,
+      });
     }
-    const fn = file.statements.find(
-      (node): node is ts.FunctionDeclaration =>
-        ts.isFunctionDeclaration(node) && node.name?.text === component.text,
+  }
+
+  const allAliasCalls: ts.CallExpression[] = [];
+  collectDefineElementCalls(file, aliases, allAliasCalls);
+  if (declarations.length === 0) {
+    if (allAliasCalls.length === 0) return null;
+    failAt(
+      file,
+      allAliasCalls[0]!,
+      DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+      'defineElement must be called at module top level and assigned to a module binding or the default export',
     );
-    if (!fn)
-      failAt(
-        file,
-        component,
-        DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
-        'defineElement component must be a local function declaration',
-      );
-    const options = literal(optionsNode, file) as {
-      tag?: unknown;
-      shadow?: boolean | { mode?: string; delegatesFocus?: boolean } | null;
-      formAssociated?: boolean;
-      styles?: readonly string[];
-      props?: Record<string, Record<string, unknown>>;
-    };
-    if (!options || typeof options !== 'object' || Array.isArray(options))
+  }
+  if (declarations.length > 1) {
+    failAt(
+      file,
+      declarations[1]!.statement,
+      DEFINED_ELEMENT_DIAGNOSTIC.MULTIPLE,
+      'One defineElement declaration is supported per module',
+    );
+  }
+  const found = declarations[0]!;
+  for (const callNode of allAliasCalls) {
+    if (callNode === found.call) continue;
+    failAt(
+      file,
+      callNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.MULTIPLE,
+      'One defineElement declaration is supported per module',
+    );
+  }
+  const { statement, call, declarator, bindingName, directDefault } = found;
+  const [componentNode, rawOptionsNode] = call.arguments;
+  const component = componentNode === undefined ? undefined : unwrapExpression(componentNode);
+  const optionsNode = rawOptionsNode === undefined ? undefined : unwrapExpression(rawOptionsNode);
+  if (!component || !ts.isIdentifier(component) || !optionsNode) {
+    failAt(
+      file,
+      call,
+      DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+      'defineElement requires a local named component and literal options',
+    );
+  }
+  const componentName = component.text;
+  const fn = file.statements.find(
+    (node): node is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(node) && node.name?.text === componentName,
+  );
+  if (!fn)
+    failAt(
+      file,
+      component,
+      DEFINED_ELEMENT_DIAGNOSTIC.COMPONENT_INVALID,
+      'defineElement component must be a local function declaration',
+    );
+  const fnDefault = hasModifier(fn, ts.SyntaxKind.DefaultKeyword);
+  const fnExported = hasModifier(fn, ts.SyntaxKind.ExportKeyword);
+  const fnName = fn.name?.text ?? componentName;
+  const options = literal(optionsNode, file) as {
+    tag?: unknown;
+    shadow?: boolean | { mode?: string; delegatesFocus?: boolean } | null;
+    formAssociated?: boolean;
+    styles?: readonly string[];
+    props?: Record<string, Record<string, unknown>>;
+  };
+  if (!options || typeof options !== 'object' || Array.isArray(options))
+    failAt(
+      file,
+      optionsNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+      'Invalid defineElement options',
+    );
+  const declaredStyles = options.styles;
+  if (declaredStyles !== undefined) {
+    if (!Array.isArray(declaredStyles) || !declaredStyles.every((item) => typeof item === 'string'))
       failAt(
         file,
         optionsNode,
         DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
-        'Invalid defineElement options',
+        'defineElement styles must be an array of static CSS module specifiers',
       );
-    const stem =
-      basename(id.split('?')[0]!)
-        .replace(/\.[^.]+$/, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-') || 'component';
-    const tag =
-      options.tag ?? 'oe-' + stem + '-' + createHash('sha256').update(id).digest('hex').slice(0, 8);
-    if (typeof tag !== 'string' || !/^[a-z][a-z0-9]*-[a-z0-9-]+$/.test(tag))
+    // The standalone Element build has no stylesheet-asset resolver and cannot
+    // synthesize the DSD styleLinks carrier (nor a document-scope light sheet).
+    // Fail closed at build time instead of silently dropping the CSS or
+    // throwing OEIR_LEAF_MISSING_VALUE at the first SSR render.
+    if (declaredStyles.length > 0)
       failAt(
         file,
         optionsNode,
-        DEFINED_ELEMENT_DIAGNOSTIC.TAG_INVALID,
-        'Invalid custom element tag',
+        DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
+        'defineElement styles are not supported by the standalone Element compiler: ' +
+          "import the stylesheet explicitly in the component module (for example `import './counter.css'`), " +
+          'or declare `styles` on the Router `openElement` sidecar instead. ' +
+          'The build fails closed here because no stylesheet URL can be resolved for the element.',
       );
-    const shadow = options.shadow;
-    const shadowObj = shadow !== null && typeof shadow === 'object' ? shadow : undefined;
-    const root =
-      shadow === true || shadowObj !== undefined
-        ? shadowObj?.mode === 'closed'
-          ? 'closed'
-          : 'shadow'
-        : 'light';
-    const defaults = propsType(fn, file);
-    const properties =
-      defaults === undefined
-        ? undefined
-        : Object.fromEntries(
-            Object.entries(defaults).map(([name, value]) => [
-              name,
-              { default: value, ...options.props?.[name] },
-            ]),
-          );
-    const policy = {
-      tag,
-      root,
-      ...(shadowObj?.delegatesFocus ? { delegatesFocus: true } : {}),
-      ...(options.formAssociated ? { formAssociated: true } : {}),
-      ...(options.styles ? { styles: options.styles } : {}),
-      ...(properties === undefined ? {} : { properties }),
-    };
+  }
+  const stem =
+    basename(id.split('?')[0]!)
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'component';
+  const tag =
+    options.tag ?? 'oe-' + stem + '-' + createHash('sha256').update(id).digest('hex').slice(0, 8);
+  if (typeof tag !== 'string' || !isValidTagName(tag))
+    failAt(
+      file,
+      optionsNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.TAG_INVALID,
+      `Invalid custom element tag ${JSON.stringify(tag)}: use a lowercase ASCII custom-element name with at least one hyphen that is not a reserved or xml-prefixed name`,
+    );
+  const shadow = options.shadow;
+  const shadowObj = shadow !== null && typeof shadow === 'object' ? shadow : undefined;
+  const root =
+    shadow === true || shadowObj !== undefined
+      ? shadowObj?.mode === 'closed'
+        ? 'closed'
+        : 'shadow'
+      : 'light';
+  const defaults = propsType(fn, file);
+  const properties =
+    defaults === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(defaults).map(([name, value]) => [
+            name,
+            { default: value, ...options.props?.[name] },
+          ]),
+        );
+  const policy = {
+    tag,
+    root,
+    ...(shadowObj?.delegatesFocus ? { delegatesFocus: true } : {}),
+    ...(options.formAssociated ? { formAssociated: true } : {}),
+    ...(properties === undefined ? {} : { properties }),
+  };
 
-    let defaultExportKind: DefaultExportKind = defaultDeclaration
-      ? DEFAULT_EXPORT_DEFINE_ELEMENT
-      : DEFAULT_EXPORT_NONE;
-    const otherExportNames: string[] = [];
+  let elementDefault = false;
+  let otherDefault = false;
+  const otherExportNames: string[] = [];
+  for (const statementNode of file.statements) {
+    if (statementNode === statement) {
+      if (ts.isVariableStatement(statementNode)) {
+        for (const name of exportedNamesOf(statementNode)) {
+          if (name !== bindingName) otherExportNames.push(name);
+        }
+      }
+      continue;
+    }
+    if (statementNode === fn) {
+      if (fnDefault) elementDefault = true;
+      else if (fnExported) otherExportNames.push(componentName);
+      continue;
+    }
+    if (isDefaultExportStatement(statementNode)) {
+      if (isElementDefaultStatement(statementNode, componentName, bindingName))
+        elementDefault = true;
+      else otherDefault = true;
+      continue;
+    }
+    otherExportNames.push(...exportedNamesOf(statementNode));
+  }
+  const bindingExportNames: string[] = [];
+  if (bindingName !== null) {
+    if (ts.isVariableStatement(statement) && hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+      bindingExportNames.push(bindingName);
+    }
     for (const statementNode of file.statements) {
-      if (statementNode === statement) continue;
-      if (isDefaultExportStatement(statementNode)) {
-        defaultExportKind = DEFAULT_EXPORT_OTHER;
+      if (
+        !ts.isExportDeclaration(statementNode) ||
+        statementNode.isTypeOnly ||
+        statementNode.moduleSpecifier !== undefined ||
+        statementNode.exportClause === undefined ||
+        !ts.isNamedExports(statementNode.exportClause)
+      )
         continue;
+      for (const element of statementNode.exportClause.elements) {
+        const local = (element.propertyName ?? element.name).text;
+        if (local === bindingName) bindingExportNames.push(element.name.text);
       }
-      otherExportNames.push(...exportedNamesOf(statementNode));
     }
-    const hadExistingDefault = defaultExportKind === DEFAULT_EXPORT_OTHER;
-    const hasOtherExports = otherExportNames.length > 0;
-    const needsMerge = hadExistingDefault || hasOtherExports;
+  }
+  const named =
+    bindingName !== null && bindingExportNames.includes(bindingName) ? bindingName : undefined;
+  const hadExistingDefault = otherDefault;
+  const defaultWasDefineElement = directDefault || elementDefault;
+  const hasOtherExports = otherExportNames.length > 0;
+  const needsMerge = hadExistingDefault || hasOtherExports;
 
-    // The compiler's generated-element lane needs a default-exported local
-    // function plus the sidecar policy. Build that synthetic view from the
-    // authored module; other default exports are removed only from this view.
-    const compileEdits: TextEdit[] = [];
-    for (const statementNode of file.statements) {
-      if (statementNode !== statement && isDefaultExportStatement(statementNode)) {
-        compileEdits.push({
-          start: statementNode.getStart(file),
-          end: statementNode.end,
-          value: '',
-        });
+  // The compiler's generated-element lane needs a default-exported local
+  // function plus the sidecar policy. Build that synthetic view from the
+  // authored module without deleting the component function or any other
+  // authored statement it still provides.
+  const compileEdits: TextEdit[] = [];
+  for (const statementNode of file.statements) {
+    if (statementNode === statement || statementNode === fn) continue;
+    if (isDefaultExportStatement(statementNode)) {
+      compileEdits.push({
+        start: statementNode.getStart(file),
+        end: statementNode.end,
+        value: '',
+      });
+    }
+  }
+  if (fnExported || fnDefault) {
+    for (const modifier of ts.getModifiers(fn) ?? []) {
+      if (
+        modifier.kind === ts.SyntaxKind.ExportKeyword ||
+        modifier.kind === ts.SyntaxKind.DefaultKeyword
+      ) {
+        let end = modifier.end;
+        while (end < source.length && /\s/.test(source[end]!)) end += 1;
+        compileEdits.push({ start: modifier.getStart(file), end, value: '' });
       }
     }
+  }
+  if (ts.isExportAssignment(statement)) {
     compileEdits.push({
       start: statement.getStart(file),
       end: statement.end,
-      value: `export default ${component.text};`,
+      value: `export default ${componentName};`,
     });
-    const compileSource =
-      applyEdits(source, compileEdits) +
-      `\nexport const openElement = ${JSON.stringify(policy)};\n`;
-
-    let merge: DefinedElementMerge | undefined;
-    if (needsMerge) {
-      const placeholder = uniquePlaceholder(source);
-      const baseEdits: TextEdit[] = [
-        { start: fn.getStart(file), end: fn.end, value: '' },
-        {
-          start: statement.getStart(file),
-          end: statement.end,
-          value: defaultDeclaration
-            ? `export default ${placeholder};`
-            : `export const ${named!} = ${placeholder};`,
-        },
-      ];
-      merge = {
-        mode: hadExistingDefault ? 'server' : 'preserve',
-        baseSource: applyEdits(source, baseEdits),
-        placeholder,
-        hadExistingDefault,
-        defaultWasDefineElement: defaultDeclaration,
-        ...(named === undefined ? {} : { declaredName: named }),
-      };
+  } else if (ts.isVariableStatement(statement)) {
+    const declarations = statement.declarationList.declarations;
+    const declaratorIndex = declarator === null ? -1 : declarations.indexOf(declarator);
+    if (declarations.length === 1) {
+      compileEdits.push({
+        start: statement.getStart(file),
+        end: statement.end,
+        value: `export default ${componentName};`,
+      });
+    } else if (declaratorIndex >= 0) {
+      if (declaratorIndex === 0) {
+        compileEdits.push({
+          start: declarations[0]!.getStart(file),
+          end: declarations[1]!.getStart(file),
+          value: '',
+        });
+      } else {
+        compileEdits.push({
+          start: declarations[declaratorIndex - 1]!.end,
+          end: declarations[declaratorIndex]!.end,
+          value: '',
+        });
+      }
+      compileEdits.push({
+        start: statement.end,
+        end: statement.end,
+        value: `\nexport default ${componentName};`,
+      });
     }
+  }
+  const compileSource =
+    applyEdits(source, compileEdits) + `\nexport const openElement = ${JSON.stringify(policy)};\n`;
 
-    found = {
-      tag,
-      root,
-      ...(named ? { named } : {}),
-      source: compileSource,
-      ...(merge === undefined ? {} : { merge }),
+  let merge: DefinedElementMerge | undefined;
+  if (needsMerge) {
+    const placeholder = uniquePlaceholder(source);
+    const baseEdits: TextEdit[] = [];
+    // Replace the defineElement call itself: a binding keeps its declaration
+    // (`export const X = placeholder;` / `const X = placeholder;` / a multi-
+    // declarator list keeps its other declarators), and `export default
+    // defineElement(...)` becomes `export default placeholder;`.
+    baseEdits.push({ start: call.getStart(file), end: call.end, value: placeholder });
+    const fnStart = fn.getStart(file);
+    const fnEnd = fn.end;
+    if (fnDefault) {
+      // The component function WAS the module's default export; it becomes the
+      // compiled element class, never a dangling identifier.
+      baseEdits.push({ start: fnStart, end: fnEnd, value: `export default ${placeholder};` });
+    } else if (fnExported) {
+      // A named export of the component function becomes an alias of the
+      // compiled element class (the authored function no longer exists).
+      baseEdits.push({
+        start: fnStart,
+        end: fnEnd,
+        value: `export { ${placeholder} as ${fnName} };`,
+      });
+    } else {
+      baseEdits.push({ start: fnStart, end: fnEnd, value: '' });
+    }
+    const callStart = call.getStart(file);
+    const callEnd = call.end;
+    const inside = (node: ts.Node, start: number, end: number): boolean =>
+      node.getStart(file) >= start && node.end <= end;
+    const rewrite = (node: ts.Node): void => {
+      if (inside(node, fnStart, fnEnd) || inside(node, callStart, callEnd)) return;
+      if (ts.isIdentifier(node) && node.text === componentName) {
+        const parent = node.parent;
+        if (ts.isExportSpecifier(parent)) {
+          const exportDeclaration = parent.parent?.parent;
+          if (
+            exportDeclaration !== undefined &&
+            ts.isExportDeclaration(exportDeclaration) &&
+            exportDeclaration.moduleSpecifier !== undefined
+          )
+            return;
+          if (parent.propertyName === node) {
+            // `export { Widget as Foo }` — local binding position.
+            baseEdits.push({ start: node.getStart(file), end: node.end, value: placeholder });
+          } else if (parent.propertyName === undefined && parent.name === node) {
+            // `export { Widget }` — keep the exported name while pointing at
+            // the element class.
+            baseEdits.push({
+              start: parent.getStart(file),
+              end: parent.end,
+              value: `${placeholder} as ${node.text}`,
+            });
+          }
+          return;
+        }
+        if (ts.isShorthandPropertyAssignment(parent) && parent.name === node) {
+          // `{ Widget }` must keep its property key when the value changes.
+          baseEdits.push({
+            start: parent.getStart(file),
+            end: parent.end,
+            value: `${node.text}: ${placeholder}`,
+          });
+          return;
+        }
+        if (isReferenceIdentifier(node)) {
+          baseEdits.push({ start: node.getStart(file), end: node.end, value: placeholder });
+        }
+        return;
+      }
+      ts.forEachChild(node, rewrite);
+    };
+    for (const statementNode of file.statements) {
+      if (statementNode === fn) continue;
+      if (ts.isImportDeclaration(statementNode)) continue;
+      if (ts.isExportDeclaration(statementNode) && statementNode.moduleSpecifier !== undefined)
+        continue;
+      if (statementNode === statement) {
+        // The defineElement call is replaced as a whole; sibling declarators in
+        // the same statement may still reference the component function.
+        if (ts.isVariableStatement(statementNode)) {
+          for (const declaration of statementNode.declarationList.declarations) {
+            if (declaration === declarator || declaration.initializer === undefined) continue;
+            rewrite(declaration.initializer);
+          }
+        }
+        continue;
+      }
+      rewrite(statementNode);
+    }
+    merge = {
+      mode: hadExistingDefault ? 'server' : 'preserve',
+      baseSource: applyEdits(source, baseEdits),
+      placeholder,
+      hadExistingDefault,
+      defaultWasDefineElement,
+      ...(bindingName === null ? {} : { declaredName: bindingName }),
     };
   }
-  return found;
+
+  return {
+    tag,
+    root,
+    ...(named === undefined ? {} : { named }),
+    source: compileSource,
+    ...(merge === undefined ? {} : { merge }),
+  };
 }
 
 /* -------------------------------------------------------------------------- */

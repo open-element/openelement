@@ -36,7 +36,7 @@ export function Identity({ home }) {
 export function Actions({ theme, source }) {
   return `
 <div class="oe-header-actions flex shrink-0 items-center gap-1 max-[480px]:gap-0.5 max-[399px]:gap-px">
-  <button class="oe-theme-control btn size-11 rounded-full border border-foreground/15 bg-transparent p-0 text-[var(--text)] hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2" data-variant="ghost" type="button" data-theme-toggle aria-label="${theme}" title="${theme}">
+  <button class="oe-theme-control btn size-11 rounded-full border border-foreground/15 bg-transparent p-0 text-[var(--text)] hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2" data-variant="ghost" type="button" data-theme-toggle aria-label="${theme}" aria-pressed="false" title="${theme}">
     ${themeIcon}
   </button>
   <a class="oe-header-repo btn size-11 rounded-full p-0 text-[var(--text)] hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2" data-variant="ghost" href="https://github.com/open-element/openelement/tree/main/oros" aria-label="${source}" title="${source}">
@@ -54,7 +54,7 @@ export function Search({ label }) {
 <button type="button" class="oe-search-lazy btn h-11 w-[min(32vw,23rem)] shrink-0 justify-start gap-2 rounded-lg border border-input bg-background px-3.5 text-sm leading-5 font-normal text-muted-foreground hover:border-ring hover:bg-background hover:text-foreground focus-visible:ring-2 max-[800px]:w-11 max-[800px]:justify-center max-[800px]:border-transparent max-[800px]:bg-transparent max-[800px]:px-0" data-variant="ghost" data-search-lazy aria-haspopup="dialog" aria-label="${label}">
   <span class="oe-search-lazy-icon inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">${searchIcon}</span>
   <span class="oe-search-lazy-text flex-1 truncate text-start max-[800px]:hidden">${label}</span>
-  <span class="oe-search-lazy-shortcut ms-2 inline-flex items-center gap-0.5 max-[800px]:hidden" aria-hidden="true">
+  <span class="oe-search-lazy-shortcut ms-2 inline-flex items-center gap-0.5 max-[800px]:hidden">
     <kbd class="kbd h-[18px] min-w-5 rounded-sm border border-input bg-accent px-1 text-[11px] leading-none font-medium text-foreground" data-search-mod>⌘</kbd>
     <kbd class="kbd h-[18px] min-w-5 rounded-sm border border-input bg-accent px-1 text-[11px] leading-none font-medium text-foreground">K</kbd>
   </span>

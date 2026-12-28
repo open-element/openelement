@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { access } from 'node:fs/promises';
 import {
   mkdir,
   mkdtemp,
@@ -12,27 +13,35 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import {
+  candidateTarballs,
+  readConsumerDependencySpecs,
+  readProductVersion,
+} from './verify-beta3-candidate-lib.mjs';
 
-const candidate = resolve(process.argv[2] ?? '');
-if (!process.argv[2]) throw Error('Pass the directory printed by beta3-candidate.mjs');
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+if (!process.argv[2])
+  throw Error('Pass the directory containing the packed element, router and create tarballs');
+const candidate = resolve(process.argv[2]);
+const productVersion = await readProductVersion(repoRoot);
+const tarballs = candidateTarballs(candidate, productVersion);
+for (const tarball of tarballs) {
+  try {
+    await access(tarball);
+  } catch {
+    throw Error(
+      `Missing packed tarball ${tarball} for ${productVersion}; run the packed dry-run first`,
+    );
+  }
+}
+const consumerDependencies = await readConsumerDependencySpecs(repoRoot);
 const app = await mkdtemp(join(tmpdir(), 'oe-beta3-consumer-'));
-const tarballs = ['element', 'router', 'create'].map((name) =>
-  join(candidate, `openelement-${name}-1.0.0-beta.3.tgz`),
-);
 await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 console.log(`Installing in ${app}`);
 execFileSync(
   'npm',
-  [
-    'install',
-    '--ignore-scripts',
-    '--no-audit',
-    '--no-fund',
-    ...tarballs,
-    'vite@8.1.7',
-    'typescript@6.0.3',
-    '@types/node@26.5.0',
-  ],
+  ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs, ...consumerDependencies],
   { cwd: app, stdio: 'inherit' },
 );
 const installed = await readdir(join(app, 'node_modules/@openelement'));

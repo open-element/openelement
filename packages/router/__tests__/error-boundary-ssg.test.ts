@@ -147,10 +147,13 @@ const $Special_renderer_section = { default: { async wrap(content, context) {
   if (context.req.path === "/section/layout-fail") throw new Error("section layout exploded");
   return "[section-layout]" + content + "[/section-layout]";
 } } };
-const $Special_error_root = { default: { openElementPage: { render(props) {
-  if (props.status !== 500) throw new Error("unexpected status");
-  return "[root-error:" + props.status + ":" + String(props.error.message ?? props.error) + "]";
-} } } };
+const $Special_error_root = { default: { openElementPage: {
+  head: (context) => ({ title: "Boundary " + String(context.status) + ":" + String(context.error && context.error.message) }),
+  render(props) {
+    if (props.status !== 500) throw new Error("unexpected status");
+    return "[root-error:" + props.status + ":" + String(props.error.message ?? props.error) + "]";
+  },
+} } };
 const $Special_error_broken = { default: { openElementPage: { render() {
   throw new Error("boundary boom");
 } } } };
@@ -258,4 +261,11 @@ test('SSG renderRoute: redirect and notFound short-circuit before the error boun
   expect(notFound.status).toBe(404);
   expect(notFound.notFound).toBe(true);
   expect(notFound.html).not.toContain('[root-error');
+});
+
+test('SSG renderRoute: _error.tsx head receives { status: 500, error }', async () => {
+  const renderRoute = await loadRenderRoute();
+  const result = await renderRoute('/boom');
+  expect(result.status).toBe(500);
+  expect(result.html).toContain('<title>Boundary 500:boom reason</title>');
 });

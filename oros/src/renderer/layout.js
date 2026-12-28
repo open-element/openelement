@@ -36,6 +36,13 @@ import {
 
 const THEME_ASSET = 'oros-theme.css';
 const DEFAULT_THEME_ENTRY = fileURLToPath(new URL('../theme/theme.css', import.meta.url));
+// A tiny inline favicon keeps `/favicon.ico` from 404ing on sites that do not
+// configure `icon` (notably the starter) without adding a network request.
+const DEFAULT_ICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#404fe2"/><path d="M9 8h14v16H9z" fill="#fff"/><path d="M12 12h8M12 16h8M12 20h5" stroke="#404fe2" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  );
 
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
@@ -61,6 +68,7 @@ function render(page, index, options, locale, datedPosts) {
     base,
     stylesheet,
     search,
+    icon,
     headScripts = [],
     fontPreloads = [],
     colorScheme,
@@ -98,7 +106,7 @@ function render(page, index, options, locale, datedPosts) {
     );
   // The built-in Basecoat theme is the default; `theme: false` opts out.
   const links = options.theme === false ? [] : [{ rel: 'stylesheet', href: base + THEME_ASSET }];
-  if (options.icon) links.push({ rel: 'icon', href: options.icon });
+  links.push({ rel: 'icon', href: icon ?? DEFAULT_ICON });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
   const scripts = [
     ...options.scripts.map((src) => ({ src })),

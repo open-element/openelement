@@ -60,6 +60,21 @@ export function renderNotFoundRoute(
   lines.push(
     `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
   );
+  // A loader redirect short-circuits the styled 404 with the same contract as
+  // a normal GET page: keep the author's 3xx status only when the Location
+  // passes the shared safety check (no protocol-relative/backslash/hostile
+  // scheme), else fail closed instead of emitting an unsafe Location.
+  lines.push(
+    `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status)) {`,
+  );
+  lines.push(`      const __loaderRedirectLocation = __redirectLocationFromResponse(__data);`);
+  lines.push(
+    `      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header");`,
+  );
+  lines.push(
+    `      return new Response(__data.body, { status: __data.status, headers: __data.headers });`,
+  );
+  lines.push(`    }`);
   // #1326: the styled-404 page's head resolves through the same Document seam
   // as any other page (its loader data included).
   requestTimePageContextLines(lines, {
@@ -110,6 +125,10 @@ export function renderNotFoundRoute(
   lines.push(`    }), 404)`);
   lines.push(`  } catch (err) {`);
   lines.push(`    if (__isOpenElementRedirect(err)) return c.redirect(err.location, err.status);`);
+  lines.push(`    if (err instanceof Response) {`);
+  lines.push(`      const __thrownRedirectLocation = __redirectLocationFromResponse(err);`);
+  lines.push(`      if (__thrownRedirectLocation !== undefined) return err;`);
+  lines.push(`    }`);
   lines.push(`    console.error('[openElement] 404 page render failed:', err);`);
   lines.push(
     `    return __documentResponse(c, __statusHtml("404 Not Found", "Not Found"), documentStreamParts({ title: "404 Not Found", lang: ${quoteGeneratedJavaScriptValue(

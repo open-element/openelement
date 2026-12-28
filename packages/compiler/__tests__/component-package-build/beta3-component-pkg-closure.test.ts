@@ -132,10 +132,15 @@ describe('runtimeVersionRange and satisfiesVersionRange (spec 05 runtime range)'
       ['1.2.2', '2.0.0', '2.1.0'],
     );
     expectRangeMatrix('0.2.3', '>=0.2.3 <0.3.0', ['0.2.3', '0.2.99'], ['0.2.2', '0.3.0']);
-    // Explicit no-implicit-prerelease-exclusion rule (`cmp(v, bound)` only):
-    // a prerelease of the exclusive upper bound sorts below that bound.
-    expect(satisfiesVersionRange('2.0.0-beta.1', '>=1.2.3 <2.0.0')).toBe(true);
+    // Node-semver's prerelease tuple rule: a prerelease candidate is admitted
+    // only when a comparator on the same [major, minor, patch] tuple carries a
+    // prerelease tag. A stable range rejects next-major and next-minor
+    // prereleases even though they sort below the exclusive upper bound.
+    expect(satisfiesVersionRange('2.0.0-beta.1', '>=1.2.3 <2.0.0')).toBe(false);
+    expect(satisfiesVersionRange('1.3.0-beta.1', '>=1.2.3 <2.0.0')).toBe(false);
     expect(satisfiesVersionRange('2.0.0', '>=1.2.3 <2.0.0')).toBe(false);
+    // A beta range keeps the same-tuple prerelease channel open.
+    expect(satisfiesVersionRange('1.0.0-rc.1', '>=1.0.0-beta.3 <1.0.0')).toBe(true);
   });
 
   test('semver precedence details: numeric vs string identifiers, ASCII case, leading zeroes, build metadata', () => {

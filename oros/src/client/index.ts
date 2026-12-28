@@ -154,6 +154,7 @@ function enhanceSite(chapters: HTMLDetailsElement) {
   const layout = chapters.parentElement;
   const chapterSummary = chapters.querySelector('summary');
   if (!layout || !chapterSummary) return;
+  chapters.classList.add('enhanced');
   const chapterLabel = chapterSummary.textContent;
   const desktop = matchMedia('(min-width: 50.001rem)');
   const adaptChapters = () => {
@@ -213,7 +214,7 @@ function enhanceSite(chapters: HTMLDetailsElement) {
       replaceChildrenMatching(
         document.head,
         page.head,
-        'link[rel=canonical],link[rel=alternate],meta[name=description]',
+        'link[rel=canonical],link[rel=alternate],meta[name=description],meta[property^="og:"],meta[name^="twitter:"]',
       );
 
       if (header.dataset.header === replacement.dataset.header)

@@ -104,6 +104,31 @@ function assertUniqueStaticPathParams(
   }
 }
 
+/**
+ * The public request path of one prerendered document: the deployment base
+ * (`openElement`/Vite `base`, e.g. `/sub/`) followed by the concrete route
+ * path (`resolvedPath` for dynamic routes, the locale-prefixed `targetPath`
+ * for i18n copies). The build-time Request handed to loaders uses this path
+ * so `request.url`, `url.pathname` and `searchParams` match what a request-time
+ * loader observes at the same public URL.
+ */
+function buildRequestPath(base: string | undefined, targetPath: string): string {
+  const raw = base && base.trim() ? base.trim() : '/';
+  let pathname = '/';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    try {
+      pathname = new URL(raw).pathname;
+    } catch {
+      pathname = '/';
+    }
+  } else {
+    pathname = raw.startsWith('/') ? raw : `/${raw}`;
+  }
+  if (!pathname.endsWith('/')) pathname += '/';
+  const path = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+  return pathname === '/' ? path : `${pathname.slice(0, -1)}${path}`;
+}
+
 async function writeRenderedPage(
   routePath: string,
   targetPath: string,
@@ -115,6 +140,11 @@ async function writeRenderedPage(
   locale?: string,
   written?: string[],
 ): Promise<'written' | 'skipped'> {
+  // Build-time loaders/head resolvers receive the concrete public URL the
+  // page is written for — including the locale prefix and the deployment
+  // `base` — not the route pattern. `request`/`url`/`searchParams` on the
+  // loader context all derive from this one Request, keeping SSG and
+  // request-time loader contexts on the same value.
   const renderOpts: Record<string, unknown> = {
     params,
     // #968: do NOT pass the global html.title here — the generated
@@ -123,6 +153,7 @@ async function writeRenderedPage(
     // head.title on prerendered dynamic routes. Omitting it restores the
     // request-time precedence (route head wins, then the global).
     headExtras: options.headExtras,
+    request: new Request(`http://localhost${buildRequestPath(options.base, targetPath)}`),
   };
   if (locale) {
     renderOpts.locale = locale;

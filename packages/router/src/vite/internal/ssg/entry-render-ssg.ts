@@ -119,15 +119,19 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('  const { params = {}, locale, title, lang, headExtras } = options;');
   lines.push('  const page = __pageDefinition(info.module);');
   lines.push('  const routeMeta = __routeMeta(info.module);');
+  // One concrete Request per render: the loader, page/head context and error
+  // boundary all read the same request/url/searchParams. The build passes a
+  // Request carrying the actual static path (locale + base included); direct
+  // callers without one keep the route-path fallback.
+  lines.push(
+    '  const __request = options.request || new Request(new URL(routePath, "http://localhost"));',
+  );
+  lines.push('  const __requestUrl = new URL(__request.url);');
   lines.push('  const loadContext = {');
   lines.push('    params,');
-  lines.push(
-    '    request: options.request || new Request(new URL(routePath, "http://localhost")),',
-  );
-  lines.push('    url: new URL(options.request?.url || routePath, "http://localhost"),');
-  lines.push(
-    '    searchParams: new URL(options.request?.url || routePath, "http://localhost").searchParams,',
-  );
+  lines.push('    request: __request,');
+  lines.push('    url: __requestUrl,');
+  lines.push('    searchParams: __requestUrl.searchParams,');
   lines.push('    locale: locale || lang || "en",');
   // At build time there is no per-request response to merge into;
   // the channel exists so loader code can write to it without crashing.
@@ -164,7 +168,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   // and the resolved-Document seam — the head resolver never sees a second,
   // divergent view of the render.
   lines.push(
-    '    const __pageContext = { data, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
+    '    const __pageContext = { data, actionData: undefined, params, request: __request, locale, route: loadContext.route, meta: routeMeta };',
   );
   lines.push('    const props = __pageProps(info.module, __pageContext);');
   lines.push(
@@ -340,7 +344,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     lines.push('      try {');
     lines.push('        const __boundaryPage = __pageDefinition(__errorBoundary.module);');
     lines.push(
-      '        const __errorContext = { data: undefined, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
+      '        const __errorContext = { status: 500, error, data: undefined, actionData: undefined, params, request: __request, locale, route: loadContext.route, meta: routeMeta };',
     );
     // The resolved document is set up BEFORE the boundary re-render: the
     // render reports its light-root stylesheets into `__documentStyles`
@@ -449,6 +453,17 @@ export function renderSsgSection(desc: EntryDescriptor): string {
       );
       lines.push(`    if (typeof ${r.varName}.getStaticPaths === 'function') {`);
       lines.push(`      return await ${r.varName}.getStaticPaths();`);
+      lines.push(`    }`);
+      // OE-ROUTE-007 runtime guard: a non-function staticPaths export
+      // (re-export, mistyped expression, or an export only the runtime can
+      // inspect) must fail the build instead of silently emitting zero pages.
+      // Request-time dynamic routes legitimately have no staticPaths.
+      lines.push(`    if (info.rendering !== "dynamic") {`);
+      lines.push(
+        `      const error = new Error("OE-ROUTE-007 staticPaths() for " + routePath + " must be a function returning an array of parameter objects (check its export type/value)");`,
+      );
+      lines.push(`      error.code = "OE-ROUTE-007";`);
+      lines.push(`      throw error;`);
       lines.push(`    }`);
       lines.push(`    return [];`);
       lines.push(`  }`);

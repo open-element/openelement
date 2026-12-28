@@ -23,6 +23,8 @@ test('the Oros starter reads real Markdown/config templates and generates no CSS
   expect(files['docs/index.md']).toContain('# Welcome to My Docs');
   expect(files['docs/zh/index.md']).toContain('lang: zh');
   expect(files['docs/zh/index.md']).toContain('# 欢迎使用 My Docs');
+  expect(files['docs/api.md']).toContain('# API');
+  expect(files['docs/zh/api.md']).toContain('# API 参考');
   expect(Object.keys(files).some((path) => path.endsWith('.css'))).toBe(false);
 });
 

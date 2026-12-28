@@ -87,7 +87,11 @@ describe('fallbackFindPackageJSON parity with native module.findPackageJSON (Nod
     expect(fallbackFindPackageJSON(pathToFileURL(dir + '/').href)).toBe(manifest);
     expect(fallbackFindPackageJSON(dir + '/')).toBe(manifest);
     expect(fallbackFindPackageJSON(dir)).toBe(manifest);
-    expect(nativeFind(fileUrl.href)).toBe(manifest);
+    // Native `module.findPackageJSON` exists only from Node 22.14+; the
+    // fallback itself must answer on every declared runtime (>=22.12).
+    if (typeof nodeModule.findPackageJSON === 'function') {
+      expect(nativeFind(fileUrl.href)).toBe(manifest);
+    }
   });
 
   it('resolves bare package specifiers and package subpaths from a base like native', () => {
@@ -107,16 +111,22 @@ describe('fallbackFindPackageJSON parity with native module.findPackageJSON (Nod
     writeFileSync(indexFile, '');
     const base = pathToFileURL(indexFile).href;
 
-    for (const specifier of [
-      '@scope/widget',
-      '@scope/widget/sub.js',
-      'plain-lib',
-      'plain-lib/dist/esm/index.js',
-    ]) {
-      expect(fallbackFindPackageJSON(specifier, base)).toBe(nativeFind(specifier, base));
+    const expected: readonly (readonly [string, string])[] = [
+      ['@scope/widget', scopedManifest],
+      ['@scope/widget/sub.js', scopedManifest],
+      ['plain-lib', plainManifest],
+      ['plain-lib/dist/esm/index.js', plainManifest],
+    ];
+    for (const [specifier, manifest] of expected) {
+      expect(fallbackFindPackageJSON(specifier, base), specifier).toBe(manifest);
+      // Native `module.findPackageJSON` exists only from Node 22.14+; the
+      // fallback carries the declared >=22.12 floor and is asserted above.
+      if (typeof nodeModule.findPackageJSON === 'function') {
+        expect(fallbackFindPackageJSON(specifier, base), specifier).toBe(
+          nativeFind(specifier, base),
+        );
+      }
     }
-    expect(fallbackFindPackageJSON('@scope/widget', base)).toBe(scopedManifest);
-    expect(fallbackFindPackageJSON('plain-lib/dist/esm/index.js', base)).toBe(plainManifest);
   });
 
   it('defaults omitted base to import.meta.url and returns undefined when no package scope exists', () => {

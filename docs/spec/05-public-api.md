@@ -16,7 +16,7 @@ export interface ElementPropertyOption {
   attribute?: string | false;
   reflect?: boolean;
 }
-export interface DefineElementOptions<P extends Record<string, unknown>> {
+export interface DefineElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
   tag?: string;
   shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
   formAssociated?: boolean;
@@ -34,6 +34,8 @@ export function defineElement<P extends Record<string, unknown>>(
 ```
 
 组件身份使用内部品牌。注册时机、缺省标签生成、冲突处理、属性转换、反射、默认值与 slot 投影须由原型确定。
+
+`styles` 在 Router 的 `openElement` sidecar 路径按样式表资源解析；独立 `defineElement` 路径尚未实现样式表资源管线，非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed。独立项目请在组件模块中显式 `import './component.css'`，或改用 Router sidecar 的 `styles`。
 
 `signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`。
 

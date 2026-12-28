@@ -9,6 +9,29 @@ type Node = DefaultTreeAdapterTypes.Node;
 const origin = 'https://open-element.invalid';
 
 /**
+ * Deployment base (`config.base`): either a path prefix (`/sub/`) or an
+ * absolute URL (`https://cdn.example/sub/`). Emitted HTML declares assets
+ * under this prefix while the files live at the root of `outDir`, so every
+ * same-build URL must lose the prefix before the output-relative lookup.
+ */
+function normalizeBase(base: string | undefined): { origin?: string; pathname: string } {
+  const raw = base && base.trim() ? base.trim() : '/';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw);
+      return {
+        origin: url.origin,
+        pathname: url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`,
+      };
+    } catch {
+      return { pathname: '/' };
+    }
+  }
+  const pathname = raw.startsWith('/') ? raw : `/${raw}`;
+  return { pathname: pathname.endsWith('/') ? pathname : `${pathname}/` };
+}
+
+/**
  * Measure the emitted document and the statically discoverable browser module
  * graph.
  *
@@ -25,8 +48,10 @@ export async function createBuildLedger(
   pages: readonly { path: string; html: string }[],
   assets: readonly { fileName: string; source: string | Uint8Array; sizeBytes: number }[],
   outDir: string,
+  base: string = '/',
 ): Promise<BuildLedger> {
   await init;
+  const baseInfo = normalizeBase(base);
   const measured = pages.map(({ path, html }) => {
     const document = parseHtml(html);
     let domNodes = 0;
@@ -96,15 +121,24 @@ export async function createBuildLedger(
         unresolved.add(specifier);
         return;
       }
-      if (url.origin !== origin) {
+      const sameOrigin =
+        url.origin === origin || (baseInfo.origin !== undefined && url.origin === baseInfo.origin);
+      if (!sameOrigin) {
         unresolved.add(url.href);
         return;
       }
       const key = url.pathname + url.search;
       if ((deferred ? reachable : initial).has(key)) return;
+      let outputPath = url.pathname;
+      if (baseInfo.pathname !== '/') {
+        if (outputPath === baseInfo.pathname.slice(0, -1)) outputPath = '/';
+        else if (outputPath.startsWith(baseInfo.pathname)) {
+          outputPath = '/' + outputPath.slice(baseInfo.pathname.length);
+        }
+      }
       let file: string;
       try {
-        file = resolve(outDir, '.' + decodeURIComponent(url.pathname));
+        file = resolve(outDir, '.' + decodeURIComponent(outputPath));
         const rel = relative(outDir, file);
         if (rel.startsWith('..') || isAbsolute(rel)) throw Error('Outside output');
         walk(readFileSync(file, 'utf8'), key, deferred);

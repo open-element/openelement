@@ -194,6 +194,10 @@ export const RuntimeErrorCode = {
   SERIALIZED_ANCHOR_MISSING: 'OE_RUNTIME_SERIALIZED_ANCHOR_MISSING',
   /** A when/each Block Part needs the Block builders, which this entry does not install (#1548). */
   BLOCK_BUILDERS_MISSING: 'OE_RUNTIME_BLOCK_BUILDERS_MISSING',
+  /** An initial claim mismatch recovered through local subtree repair or a host remount. */
+  CLAIM_RECOVERED: 'OE_RUNTIME_CLAIM_RECOVERED',
+  /** Claim recovery failed; the original claim error is rethrown fail-closed. */
+  CLAIM_RECOVERY_FAILED: 'OE_RUNTIME_CLAIM_RECOVERY_FAILED',
 } as const;
 
 /** Element-lifecycle failures: the kernel was driven outside its contract (phase `csr`). */

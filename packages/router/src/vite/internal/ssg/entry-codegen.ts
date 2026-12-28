@@ -116,6 +116,11 @@ function hasRouteMiddleware(ctx: RouteHandlerEmitContext): boolean {
   return ctx.hasGlobalMiddleware || ctx.layoutMiddlewareVars.length > 0 || ctx.hasPageMiddleware;
 }
 
+/** Runtime predicate: the page renders at request time (`render = 'dynamic'`). */
+function routeIsDynamicExpression(routeVarName: string): string {
+  return `(${routeVarName}.render || __pageDefinition(${routeVarName}).renderIntent?.mode || "static") === "dynamic"`;
+}
+
 /** Route middleware list expression: global -> outer-to-inner layout -> page. */
 export function routeMiddlewareListExpression(ctx: {
   hasGlobalMiddleware: boolean;
@@ -131,7 +136,10 @@ export function routeMiddlewareListExpression(ctx: {
   }
   for (const varName of ctx.layoutMiddlewareVars) {
     parts.push(
-      `...(Array.isArray(${varName}.middleware) ? ${varName}.middleware : ${varName}.middleware ? [${varName}.middleware] : [])`,
+      // D4: layout middleware is request-time only. A static page's handler
+      // (including its build-time prerender) must not run it; the page-level
+      // static+middleware combination is already rejected by OE-ROUTE-009.
+      `...((${routeIsDynamicExpression(ctx.routeVarName)}) ? [...(Array.isArray(${varName}.middleware) ? ${varName}.middleware : ${varName}.middleware ? [${varName}.middleware] : [])] : [])`,
     );
   }
   if (ctx.hasPageMiddleware) {
@@ -289,6 +297,12 @@ function renderRouteContentLines(
   lines.push(
     `${indent}const content = __renderLayout(__content, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
   );
+  if (ctx.errorBoundaries.length > 0) {
+    // The render completed: clear the layout-failure attribution so a
+    // middleware throw AFTER next() resolves to the nearest `_error.tsx`
+    // boundary instead of falling through the root-layout (`"/"`) guard.
+    lines.push(`${indent}__failedLayoutScope = undefined;`);
+  }
 }
 
 /**
@@ -349,6 +363,7 @@ function renderRequestErrorBoundary(lines: string[], ctx: RouteHandlerEmitContex
   lines.push(
     `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
   );
+  lines.push(`        __failedLayoutScope = undefined;`);
   lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
   for (const optionLine of documentWrapOptionsLines({
     contentExpr: 'errorContent',

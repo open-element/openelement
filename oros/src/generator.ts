@@ -43,7 +43,8 @@ export type SiteOptions = ArticleOptions & {
   base?: string;
   /** Emit Pagefind search. `true` loads the Pagefind component UI eagerly; `'lazy'` emits the
    * index and search markup but leaves loading the UI stylesheet/module to the site until the
-   * reader shows search intent (click, keyboard shortcut or focus). Defaults to `true`. */
+   * reader shows search intent (click, keyboard shortcut or focus). Defaults to disabled; set
+   * `true` or `'lazy'` to emit search. */
   search?: boolean | 'lazy';
   /** Match translated sections by position when outlines have the same length and IDs differ. */
   alignedSections?: boolean;

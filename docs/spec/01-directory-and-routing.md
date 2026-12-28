@@ -38,8 +38,9 @@ Tailwind 插件。无 `defineConfig`（D2 删除）。
 
 静态字面量优先于参数，参数优先于通配符；同级歧义编译期报错。相同路径的
 `.ts` 与 `.tsx` 冲突报 `OE-ROUTE-006`；页面同时导出 `action` 和 `actions`
-报 `OE-ROUTE-002`；缺少默认页面导出报 `OE-ROUTE-001`；缺少 API 方法报
-`OE-ROUTE-003`；布局/错误边界缺默认导出或无效类型分别报 `OE-ROUTE-004`/`005`。
+报 `OE-ROUTE-002`；缺少默认页面或布局导出、或布局类型无效报 `OE-ROUTE-001`；
+缺少 API 方法报 `OE-ROUTE-003`；错误边界缺默认导出或无效类型报 `OE-ROUTE-005`；
+未知 named action 报 `OE-ROUTE-004`。
 缺少 `staticPaths` 报 `OE-ROUTE-007`，`staticPaths()` 返回重复参数集报 `OE-ROUTE-008`。
 静态页显式导出 `middleware` 报 `OE-ROUTE-009`。
 布局自身抛错交给上一级边界（同目录 `_error.tsx` 不会被失败的 `_layout.tsx` 选中），
@@ -75,15 +76,16 @@ problem+json，不回退到 HTML 错误页。
 不是公开 API，作者不得手写依赖。内置 PRG 303、422 回显与渐进增强。
 `?/remove` 选择 `actions.remove`（仅解析查询串首个空值键），裸 POST 选择
 `action` 或 `actions.default`；字面量在编译期校验，动态值在请求期校验并
-返回 400/404。`fail()` 返回校验数据，`redirect()` 支持返回或抛出，
-`notFound()` 进入错误边界。
+返回 400/404。`fail()` 返回校验数据，`redirect()` 支持返回或抛出；
+`notFound()` 不进入错误边界，也不使用自定义 `404.tsx`，而是直接结束请求并
+返回带 message 的默认 404 状态页。
 
 HEAD 复用 GET 并剥离响应体，OPTIONS 返回 `Allow`，未实现方法返回
 405 + `Allow`。
 
 ## CSRF
 
-CSRF 默认覆盖所有非 GET/HEAD 的页面 `action` 与 `/api/*` 写请求：
+CSRF 默认覆盖所有非 `GET`/`HEAD`/`OPTIONS` 的页面 `action` 与 `/api/*` 写请求：
 拒绝 `Origin: null`；缺 `Origin` 时回退校验 `Sec-Fetch-Site` / `Referer`，
 均缺失则拒绝。支持可信代理头规范化、Webhook/API 白名单豁免与显式
 `csrf: false`；豁免后由应用自行验证凭据。

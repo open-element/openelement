@@ -64,9 +64,19 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
     const defaultCss = await readFile(join(output, 'oros-theme.css'), 'utf8');
     expect(defaultHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
     expect(defaultHtml).toContain('<meta name="color-scheme" content="light dark">');
+    expect(defaultHtml).toContain('<link rel="icon" href="data:image/svg+xml,');
     expect(defaultCss).toContain('.oros-layout');
     expect(defaultCss).toContain('.sample');
     expect(defaultCss).not.toContain('.oros-fixture-theme');
+    // One scroll offset only (target scroll-margin), no root scroll-padding
+    // that would make focus on the sticky header jump; no theme-level root
+    // scroll lock for dialogs (Pagefind owns modal scroll containment), and
+    // the mobile chapter list hides from the first paint while scripting is
+    // available.
+    expect(defaultCss).toContain('scroll-margin-top:var(--anchor-offset)');
+    expect(defaultCss).not.toContain('scroll-padding-top');
+    expect(defaultCss).not.toContain('dialog[open]');
+    expect(defaultCss).toContain('scripting:enabled');
     expect(existsSync(join(output, 'oros.css'))).toBe(false);
 
     // A site theme replaces the compiled entry.
@@ -105,4 +115,10 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('client navigation refreshes Open Graph and Twitter metadata', async () => {
+  const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
+  expect(source).toContain('meta[property^="og:"]');
+  expect(source).toContain('meta[name^="twitter:"]');
 });

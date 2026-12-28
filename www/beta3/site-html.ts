@@ -64,13 +64,10 @@ function searchFallbackHtml(lang: string): string {
     escapeAttr(sectionHref('/reference/', lang)) +
     '" data-search-fallback aria-label="' +
     (zh
-      ? '搜索文档（无 JavaScript 时浏览参考）'
-      : 'Search docs (browse the reference without JavaScript)') +
+      ? '搜索文档 ⌘K — 无 JavaScript 时浏览参考'
+      : 'Search docs ⌘K — browse the reference without JavaScript') +
     '">' +
     SEARCH_ICON +
-    '<span class="sr-only">' +
-    (zh ? '搜索' : 'Search') +
-    '</span>' +
     '<kbd class="oe-search-kbd kbd hidden h-6 min-w-7 rounded-md border border-border bg-transparent px-1.5 font-mono text-[11px] font-normal text-muted-foreground sm:inline-flex" aria-hidden="true">⌘K</kbd></a>'
   );
 }
@@ -123,7 +120,7 @@ export function chromeHeaderHtml(lang: string, path?: string, alternate?: string
     '">' +
     THEME_ICONS +
     '</button>' +
-    '<button type="button" class="oe-system-button btn size-9 rounded-full p-0 max-[359px]:hidden" data-variant="ghost" data-size="icon" data-theme-system aria-label="' +
+    '<button type="button" class="oe-system-button btn size-9 rounded-full p-0" data-variant="ghost" data-size="icon" data-theme-system aria-label="' +
     systemLabel +
     '" aria-pressed="false" title="' +
     systemLabel +
@@ -337,7 +334,9 @@ export function renderDocShell(input: DocShellInput): string {
   const nav = sidebarNavHtml(input.navGroups, input.path, input.lang);
   const outline = input.outline ?? [];
   const notice = input.notice
-    ? '<aside class="archive-notice alert mb-5 border-dashed bg-transparent text-[13px] text-muted-foreground">' +
+    ? '<aside class="archive-notice alert mb-5 border-dashed bg-transparent text-[13px] text-muted-foreground" aria-label="' +
+      (zh ? '归档文档说明' : 'Archive notice') +
+      '">' +
       escapeHtml(input.notice) +
       '</aside>'
     : '';
@@ -389,7 +388,9 @@ export function renderDocShell(input: DocShellInput): string {
     '</a>' +
     chromeHeaderHtml(input.lang, input.path, input.alternate) +
     '<div class="oe-doc-shell mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start lg:grid-cols-[clamp(12.5rem,18vw,16.5rem)_minmax(0,1fr)_clamp(12rem,15vw,13.5rem)]">' +
-    '<aside class="oe-doc-sidebar sticky top-[var(--oe-header-h)] hidden h-[calc(100dvh-var(--oe-header-h))] overflow-y-auto border-r border-border py-8 pr-4 pl-8 lg:block" data-pagefind-ignore>' +
+    '<aside class="oe-doc-sidebar sticky top-[var(--oe-header-h)] hidden h-[calc(100dvh-var(--oe-header-h))] overflow-y-auto border-r border-border py-8 pr-4 pl-8 lg:block" aria-label="' +
+    (zh ? '文档侧栏' : 'Documentation sidebar') +
+    '" data-pagefind-ignore>' +
     nav +
     '</aside>' +
     '<main id="main-content" class="oe-doc-main min-w-0 px-0 py-6 pb-16 lg:py-13 lg:pr-[clamp(2rem,2.8vw,2.5rem)] lg:pl-[clamp(2rem,4.4vw,4rem)]" tabindex="-1">' +

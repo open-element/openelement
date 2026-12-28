@@ -52,20 +52,135 @@ live npm using read-only `npm view` queries; the former
 `tools/release/registry-drift-check.ts` script was retired in the Beta1 tools
 reduction.
 
-## CSRF same-origin floor and its residual window
+## CSRF same-origin write policy
 
-The generated action POST handler carries a fail-closed same-origin floor — the typed `runActionProtocol` in `packages/router/src/vite/internal/server-runtime/action-runtime.ts` (ADR-0160 rule (a): the generated entry imports the protocol and `entry-action-runtime.ts` emits only each route's wiring). It is wiring-pinned in `entry-renderer.test.ts`, behavior-pinned by `packages/router/__tests__/server-runtime-action-runtime.test.ts`, and covered by the dev, Nitro and built `oe start` HTTP cases in `packages/router/__tests__/production-route-ownership.test.ts`. The `oe start` cases run on the Router PR gate and exercise the default floor and the opt-out on the same sealed build. A request is rejected when `Sec-Fetch-Site` is `cross-site`; when `Origin` is present, not `null`, and does not match the request URL origin (loopback hostname aliases `localhost` / `127.0.0.1` / `[::1]` count as the same origin); or when `Sec-Fetch-Site` is `same-site` but `Origin` is missing or `null` — a forged header, since browsers send `Origin` on POST (#921). `Origin: null` with `Sec-Fetch-Site: same-origin` is a browser that suppressed the referrer (#938) and passes. `OPEN_ELEMENT_DISABLE_CSRF=1` on the request env binding (`c.env` / Nitro runtime env) opts the whole floor out per environment.
+[ADR-0206](../adr/ADR-0206-beta3-csrf-trust-boundary.md) owns the Beta 3 write
+policy. One shared decision in
+`packages/router/src/internal/router/csrf.ts` (`isCsrfAllowed`, with RFC 9457
+rejection `csrfResponse`) is called from two integration points:
 
-Clients that omit **both** `Origin` and Fetch Metadata are allowed — that is the compatibility trade-off the floor deliberately makes for non-browser callers (curl, health probes, scripted clients). The residual window is that a browser-shaped request can present the same headers. #1382 narrows it without closing it:
+- **Page actions** — `runActionProtocol` in
+  `packages/router/src/vite/internal/server-runtime/action-runtime.ts` runs the
+  policy before dispatching every non-safe action request.
+- **HTTP/API routes** — `createHttpRouteMiddleware` in
+  `packages/router/src/internal/router/http-middleware.ts` runs the policy after
+  route and method resolution and before handlers execute. This covers generated
+  file API routes and explicit `createRouteMiddleware` records.
 
-An `application/x-www-form-urlencoded` or `multipart/form-data` body is _browser-shaped_: those are content types a native form submission produces, and an enhanced (JS) submit sends the same bytes on the fetch channel (ADR-0153's submission tuple). When such a body arrives with no `Origin` and no Fetch Metadata **and** carries browser navigation evidence — `Upgrade-Insecure-Requests: 1`, or the `text/html` Accept every form navigation sends — the request is cross-site by construction and is rejected with the same 403 (and the same RFC 9457 problem document on the fetch channel) the other rules answer with. The evidence test is what keeps tooling working: a scripted client sends neither marker and is still allowed. An absent `Origin` no longer passes merely by looking like a browser.
+Safe methods (`GET`, `HEAD`, `OPTIONS`, case-insensitive) pass. Every other
+method is evaluated in this order:
 
-What stays open, deliberately, after #1382:
+1. `allowedOrigins` is validated first on every evaluation. Entries must be
+   canonical `http`/`https` origins with no path, query, fragment or
+   credentials; `*`, `null`, non-HTTP schemes and malformed values throw
+   `OE_CSRF_INVALID_ALLOWED_ORIGIN` instead of silently degrading.
+2. If `Origin` is present, it must canonicalize to a bare `http`/`https` origin
+   in the trusted set (the request URL origin plus `allowedOrigins`).
+   `Origin: null`, opaque origins, credentials, non-root paths, queries and
+   fragments are rejected. An explicitly allowed origin is accepted even when
+   `Sec-Fetch-Site` is `cross-site`.
+3. Without `Origin`, `Sec-Fetch-Site: cross-site` is rejected.
+4. With a `Referer`, its origin must be trusted and `Sec-Fetch-Site` must not be
+   `same-site` (sibling subdomains are a different origin).
+5. With neither `Origin` nor `Referer`, only `Sec-Fetch-Site: same-origin` is
+   accepted. Requests with no browser evidence (for example a bare `curl` or
+   token-only script) are rejected by default; send an explicitly trusted
+   `Origin` or use a route/application exemption.
 
-- `Origin: null` without Fetch Metadata on a browser-shaped body still passes: `null` is an origin the browser _sent_, and refusing it would break the #938 no-referrer page the rule exists to admit. Closing this needs a session-bound token, not a header heuristic.
-- A form `enctype="text/plain"` body is not browser-shaped by the content-type rule, so it is judged by `Origin` / Fetch Metadata alone. Browsers have sent `Origin` on cross-origin POSTs since CORS, so this is a narrow gap for a client that suppresses all of it at once.
-- The floor guards generated action POSTs only. Custom API routes and ambient-authentication apps must apply their own check — the middleware recipe on the guide's Security page is the supported shape; `middleware.corsOrigin` is not a CSRF control.
-- `OPEN_ELEMENT_DISABLE_CSRF=1` disables every rule above, including the #1382 one. Keep it to test/dev environments; a request-env value that survives to production silently removes the floor.
-- The cost of the rule: a browser posting through an intermediary that strips `Origin` and Fetch Metadata while preserving the form navigation's `Accept` / `Upgrade-Insecure-Requests` markers is now rejected. That is fail-closed by intent — such an intermediary also erases the evidence the floor reads — and the env opt-out is the escape hatch.
+The policy never reads `X-Forwarded-*` or `Forwarded`. On `oe start`,
+`OPEN_ELEMENT_PUBLIC_ORIGIN` states the public origin and only the exact value
+`OPEN_ELEMENT_TRUST_PROXY=1` lets the Node bridge trust forwarding headers;
+never enable proxy trust on a directly exposed port. Workers, containers and
+custom hosts must construct the `Request` with the public origin at their
+trusted boundary. Invalid `OPEN_ELEMENT_PUBLIC_ORIGIN` values are warned about
+and used verbatim; other `OPEN_ELEMENT_TRUST_PROXY` values are warned about and
+do not enable trust (`packages/router/src/cli/deployment-env.ts`).
 
-Framework-owned session APIs are not in the current contract: session transport, cookie attributes (`HttpOnly`, `Secure`, `SameSite`, `__Host-` prefix) and any token channel belong to the provider recipe, which must apply the same-origin floor on top of its own state changes.
+Configuration and precedence:
+
+- `openElement({ csrf: { allowedOrigins: [...] } })` adds trusted origins to the
+  page-action and generated API policy. `csrf: false` disables the floor for
+  the application's write entries.
+- `OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS` (an array on the request env binding)
+  appends deploy-time trusted origins for generated actions and API routes.
+  `OPEN_ELEMENT_DISABLE_CSRF=1` disables the floor; keep it to test/dev
+  environments because a value that reaches production removes the protection.
+- Explicit HTTP routes resolve `record.csrf` > `options.csrfForRoute(...)` >
+  `options.csrf` > the default policy. A winning `false` exempts the route; that
+  handler must verify its own credentials or signature. The generated router
+  uses `csrfForRoute` for its API records.
+- `middleware.corsOrigin` is a CORS allowlist, not a CSRF control.
+
+A rejected page action answers `403` plain text (`Forbidden`) on the native
+form channel and `403 application/problem+json` on the fetch action channel
+(`x-openelement-action: true`). A rejected HTTP/API route answers
+`403 application/problem+json` with `Cache-Control: no-store`. Rejection happens
+before handlers run; the fetch channel never falls back to an HTML error page.
+
+The policy is pinned by `packages/router/__tests__/beta3-csrf.test.ts`,
+`beta3-csrf-policy.test.ts`, `server-runtime-action-runtime.test.ts` and
+`production-route-ownership.test.ts`, plus the HTTP app/middleware tests. The
+user-facing contract is `www/beta3/content/guides/security.md`.
+
+What stays open or application-owned:
+
+- `csrf: false`, a route-level exemption, and `OPEN_ELEMENT_DISABLE_CSRF=1`
+  deliberately remove the check; exempted writes need their own verification.
+- Raw handlers outside `createRouteMiddleware` (an application-owned Hono/fetch
+  handler or Nitro route, or a non-Router host) do not inherit the policy.
+- Safe methods are not protected; putting state changes on `GET` is an
+  application defect.
+- The floor authenticates request origin, not the user or a session. It does
+  not prevent XSS on the trusted origin, stolen bearer tokens, a compromised
+  trusted partner, or a host that accepts an attacker-controlled `Host` header
+  (DNS rebinding). Framework-owned sessions, cookie attributes (`HttpOnly`,
+  `Secure`, `SameSite`, `__Host-`), and per-request token channels are not part
+  of the current contract.
+- `Origin: null` is rejected and cannot be added through `allowedOrigins`; an
+  opaque-origin client needs an application-owned exemption with its own
+  verification.
+
+## HTML, MDX and redirect trust boundaries
+
+Ordinary JSX text, attributes and URL-valued attributes are escaped or checked
+at the boundary: literal `javascript:`/`vbscript:` URLs are rejected at
+compile time and dynamic `href`/`src`/`action` values are checked at render
+time (`OE_UNSAFE_URL_SINK`, owned by the shared URL policy in
+`packages/element/src/internal/compiled/runtime/values.ts`). Redirect targets
+use the same safe-target rules: `redirect()` and 3xx redirect `Response`s reject
+protocol-relative `//host`, control characters and dangerous schemes
+(`packages/router/src/authoring-signals.ts`, `redirectLocationFromResponse`),
+and PRG `Location` construction rejects protocol-relative pathnames
+(`safeRedirectLocation` in `packages/router/src/vite/internal/server-runtime/action-runtime.ts`). The framework does not decide
+whether a business redirect target is authorized; applications validate
+`?next=` and stored targets against an allowlist.
+
+HTML is different from escaped values. The only dynamic HTML channel is the
+explicit `trustedHtml()` brand from `packages/element/src/internal/core/security.ts`
+plus an `innerHTML` sink carrying the literal `trustedHtml` marker (a compiler
+diagnostic and runtime `OE_UNTRUSTED_HTML_SINK` reject plain strings and forged
+`{ html }` objects). The brand is a `WeakSet` identity, not a sanitizer: it
+means the caller reviewed the bytes. It does not survive JSON serialization, so
+content crossing a cache or process boundary must be re-evaluated and sanitized
+at the application's own boundary. Ordinary `innerHTML` remains rejected unless
+it carries the marker and branded value.
+
+Oros MDX is trusted build-time content (`mdx` defaults to off; enable it only
+for trusted authors/imports), and `articleJsx` fails closed on dangerous
+elements, attributes, URL schemes and CSS. It is not a general runtime
+sanitizer for user submissions.
+
+## Static response headers
+
+The 11 baseline security headers (and CSP headers when configured) are applied
+by request-time middleware
+(`packages/router/src/vite/internal/server-runtime/middleware.ts`);
+`securityHeaders()` in `@openelement/router/middleware` is a separate
+composable middleware with its own three defaults and does not replace the
+baseline. Static SSG responses take the static dispatch path and bypass that
+middleware: `static-serve.ts` writes only `content-type` (and configured
+`cache-control`), plus a policy-only `<meta http-equiv="Content-Security-Policy">`
+when `middleware.csp.policy` is configured. A purely static deployment must send
+full response headers at its host layer (for example the official site's
+`_headers` file or a reverse proxy); the framework does not claim those static
+headers.

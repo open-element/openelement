@@ -179,7 +179,7 @@ destination directory to `www/dist-public`; the discovery workflow accepts
 - **Base CI** on pull requests and main pushes runs `vp run check`,
   tracked UI output checks, site and tools typechecks, the interface snapshot
   and governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
-  selects Element, Router, UI, Create, tools, Compiler and www tests, plus the
+  selects Element, Router, Oros, UI, Create, tools, Compiler and www tests, plus the
   web component interop fixture. It also runs the Element Chromium gate, site
   build and e2e, the Router light-probe cases on the shared `/sub/` build and
   packed starter checks.

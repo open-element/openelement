@@ -41,9 +41,11 @@ Oros 内置基于 Tailwind CSS v4 与 Basecoat Nova 的文档主题。构建时�
 
 :root {
   --radius: 0.5rem;
-  --primary: #404fe2;
+  --primary: light-dark(#404fe2, #a8b2ff);
 }
 ```
+
+颜色覆盖请使用 `light-dark()`（或 `var(--key)` 这类主题 token），保证浅色与深色下都有足够对比度；只写裸十六进制值会把浅色颜色固定在深色模式里。
 
 主题入口就是普通的 CSS：引入 `@openelement/oros/theme.css` 可以扩展内置外壳与正文样式；也可以直接引入 Tailwind 与 Basecoat（本站使用 `basecoat-css/nova`）来替换它们，并为页面外壳的类名（`oros-layout`、`oros-pages`、`oros-outline`、`sample` 等）编写样式。默认主题已包含 `@openelement/oros/highlight.css`；不引入默认主题的独立主题需要自行引入它，以获得 Shiki 代码高亮 token。其他 import 的包需要先安装到项目中。
 

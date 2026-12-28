@@ -6,7 +6,7 @@ Two routes use the same server-owned price: `/` renders a read-only quote withou
 
 Use the same local candidate for the server and browser.
 
-From the checkout root, create the six candidate tarballs using the repository's release task:
+From the checkout root, create the three candidate tarballs using the repository's release task:
 
 ```sh
 vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack
@@ -40,5 +40,5 @@ The production build and request-time form action are covered by
 `packages/router/__tests__/quote-example.test.ts` (linking workspace packages
 in a scratch copy). The browser walkthrough (`npm run test:browser`) against
 packed candidate archives remains a manual acceptance step.
-The repository checks all six archive names against the current source
+The repository checks all three archive names against the current source
 version. See [example coverage](../README.md) for the other applications.

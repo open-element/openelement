@@ -76,7 +76,6 @@ export default defineConfig({
               ...head,
               dangerouslyHeadFragments: [
                 ...(head.dangerouslyHeadFragments ?? []),
-                '<meta name="color-scheme" content="light dark">',
                 '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
                 '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/jetbrains-mono.woff2">',
               ],

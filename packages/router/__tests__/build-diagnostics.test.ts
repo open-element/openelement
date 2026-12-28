@@ -456,7 +456,7 @@ test('consecutive build lifecycles report only their own diagnostics', () => {
 });
 
 test.each(['@openelement/compiler', '@openelement/element'])(
-  'missing Native peer %s has an actionable build diagnosis',
+  'missing Native peer %s points at the public @openelement/element installation',
   (name) => {
     const error = Object.assign(new Error(`Cannot find package '${name}' imported from app`), {
       code: 'ERR_MODULE_NOT_FOUND',
@@ -466,9 +466,12 @@ test.each(['@openelement/compiler', '@openelement/element'])(
       code: 'OE_ADAPTER_NATIVE_PEER_MISSING',
       phase: 'build',
       severity: 'error',
-      hint: expect.stringContaining(name),
+      hint: expect.stringContaining('@openelement/element'),
     });
-    expect(formatDiagnosticLine(failure!)).toContain('npm install');
+    // @openelement/compiler is workspace-private and bundled inside the public
+    // element package: never suggest installing the retired standalone package.
+    expect(failure?.hint).not.toContain('install --save-dev @openelement/compiler');
+    expect(formatDiagnosticLine(failure!)).toContain('npm install @openelement/element');
   },
 );
 

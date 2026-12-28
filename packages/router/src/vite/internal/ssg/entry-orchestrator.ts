@@ -471,7 +471,10 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     route: (typeof desc.pageRoutes)[number],
   ): RouteHandlerRouteOptions => {
     // `desc.renderers` is sorted deepest-first; route middleware runs
-    // outer-to-inner (shallowest matching `_layout` first).
+    // outer-to-inner (shallowest matching `_layout` first). The emitted list
+    // gates layout middleware on the page's runtime `render = 'dynamic'` mode
+    // (D4): static page handlers — including the build-time prerender — must
+    // not run request-time layout middleware.
     const layoutMiddlewareVars = desc.renderers
       .filter(
         (renderer) =>

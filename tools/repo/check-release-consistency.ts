@@ -2,9 +2,10 @@
  * check-release-consistency.ts — P6 single-source release stamp check.
  *
  * `docs/release/release-state.json` is the one source of truth for `sourceVersion`.
- * Every tracked version stamp is a projection of it and must not drift: the six
- * retained package manifests (names from `tools/lib/release-roster.ts`),
- * `CREATE_VERSION`, the private `www`/`tools/repo`/`tools/release` manifests, the
+ * Every tracked version stamp is a projection of it and must not drift: the three
+ * retained package manifests (names from `tools/lib/release-roster.ts`), the three
+ * workspace-private `packages/*` manifests (compiler/protocol/ui), `CREATE_VERSION`,
+ * the private `www`/`tools/repo`/`tools/release` manifests, the
  * generated UI manifest, the `README.md` / `README.zh.md` source-preview lines,
  * the top `CHANGELOG.md` release heading, and release-state identity
  * (`activeTarget === 'v' + sourceVersion`; `maturity` matching the alpha/beta/rc/
@@ -21,11 +22,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { PRIVATE_PACKAGE_MANIFEST_PATHS, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 import { checkerRootArg, emitSummary } from './checker-io.ts';
 import { isMainModule } from '../lib/is-main-module.ts';
 
+export { PRIVATE_PACKAGE_MANIFEST_PATHS };
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
@@ -49,6 +51,7 @@ export const PRIVATE_MANIFEST_PATHS = [
 export const RELEASE_CONSISTENCY_FILES = [
   RELEASE_STATE_PATH,
   ...PACKAGE_MANIFEST_PATHS,
+  ...PRIVATE_PACKAGE_MANIFEST_PATHS,
   CREATE_VERSION_PATH,
   ...PRIVATE_MANIFEST_PATHS,
   UI_MANIFEST_PATH,
@@ -272,7 +275,11 @@ export function checkReleaseConsistency(files: ReleaseConsistencyFiles): Release
     violations.push(`${RELEASE_STATE_PATH}: sourceVersion must be a non-empty string`);
     return { sourceVersion, packageCount, checkedFiles, violations };
   }
-  for (const path of [...PACKAGE_MANIFEST_PATHS, ...PRIVATE_MANIFEST_PATHS]) {
+  for (const path of [
+    ...PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_MANIFEST_PATHS,
+  ]) {
     checkVersionStamp(path, manifestVersion(files, path, violations), sourceVersion, violations);
   }
   checkVersionStamp(

@@ -93,7 +93,7 @@ export const head = { title: 'Scoreboard' };
 | --- | --- | --- |
 | [`@openelement/router`](./packages/router) | 文件路由 SSR/SSG/流式渲染、WinterCG HTTP 入口、Vite 8 构建管线与 `@openelement/router/lit` T2 DSD SSR 适配器 | 可搭配纯 HTML、Lit、Web Awesome 或任意渲染器 |
 | [`@openelement/element`](./packages/element) | Signal 响应式运行时、Custom Element 原语，以及内置的编译器能力（TSX → 声明式 Shadow DOM / 自定义元素与编译期诊断） | 无需 Router，可在任意 Vite / 浏览器项目中使用 |
-| [`@openelement/create`](./packages/create) | 交互式项目脚手架（`default`、`http`、`showcase`、`oros`） | CLI 初始化工具 |
+| [`@openelement/create`](./packages/create) | 交互式项目脚手架（默认 `showcase`、`http`、`oros`） | CLI 初始化工具 |
 | [`@openelement/oros`](./oros) | 内容管线与离线包手册生成器（Markdown、Markdoc、MDX、Pagefind） | 独立版本发布（[更新日志](./oros/CHANGELOG.md)） |
 
 Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
@@ -113,7 +113,7 @@ Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
 - **对比 Astro**：两者都坚持默认 0 JS HTML 与局部交互岛；openElement 直接以浏览器原生 Custom Elements、Declarative Shadow DOM 和原生 PRG 表单为底座，而非桥接 React/Vue/Svelte 组件树。
 - **对比 Fresh**：两者都追求极简、贴近 Web 标准的服务端 HTML 与按需水合；openElement 基于 Node.js 22.12+ 与 Vite 8，暴露标准 WinterCG Fetch 边界，并内置 Lit / Web Awesome T2 DSD SSR。
 - **对比单独使用 Lit**：Lit 擅长编写 Web Components；openElement 在其上补齐文件路由 SSR/SSG、按标签懒加载水合、兼容严格 CSP 的外置样式表 DSD 输出（`@openelement/router/lit`）以及可选的编译态 TSX Signal 交互岛。
-- **不适合的场景**：重度客户端富应用（如在线画布、复杂协同编辑器）或强绑定 React 庞大组件生态的团队，直接选用成熟 SPA 框架更合适。详见[架构对比](https://openelement.org/zh/architecture/)。
+- **不适合的场景**：重度客户端富应用（如在线画布、复杂协同编辑器）或强绑定 React 庞大组件生态的团队，直接选用成熟 SPA 框架更合适。详见[架构对比（Beta 2 归档）](https://openelement.org/zh/guides/migration/beta2/architecture/architecture/)。
 
 ## 构建与部署
 

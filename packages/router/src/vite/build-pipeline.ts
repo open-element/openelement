@@ -307,6 +307,7 @@ async function completeAdapters(
     artifacts.pages,
     artifacts.clientAssets,
     phase1.outputDir,
+    ctx.phase3.base,
   );
   for (const adapter of adapters) await adapter.onBuildComplete?.(ledger, phase1.outputDir);
   const after = snapshot();

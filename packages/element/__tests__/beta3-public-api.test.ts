@@ -26,7 +26,7 @@ import {
   useHost,
   type Context,
   type DefineElementOptions,
-  type DefinedElement,
+  type DefinedElementComponent,
   type ElementPropertyOption,
   type HydrationStrategy,
   type LifecycleEnv,
@@ -45,7 +45,10 @@ import {
   RuntimeErrorCode,
 } from '@openelement/protocol/errors';
 import { isTrustedHtmlValue, trustedHtmlValue } from '../src/internal/core/security.ts';
-import { resetErrorTelemetryHookForTests } from '../src/internal/core/errors.ts';
+import {
+  reportRuntimeErrorEvent,
+  resetErrorTelemetryHookForTests,
+} from '../src/internal/core/errors.ts';
 import { CONTEXT_REQUEST_EVENT } from '../src/internal/core/signal-context.ts';
 import { TestDocument, type TestElement } from './compiled-runtime/test-dom.ts';
 
@@ -88,11 +91,27 @@ describe('Beta 3 public API surface (spec 05)', () => {
       styles?: readonly string[];
       props?: Partial<Record<keyof Props, ElementPropertyOption>>;
     }>();
-    expectTypeOf<DefinedElement<Props>>().toMatchTypeOf<(props: Props) => JSX.Element>();
+    // Spec 05: `DefineElementOptions` carries a default generic parameter, so
+    // the bare type is usable without an explicit props type.
+    expectTypeOf<DefineElementOptions>().toEqualTypeOf<{
+      tag?: string;
+      shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+      formAssociated?: boolean;
+      island?: boolean;
+      styles?: readonly string[];
+      props?: Partial<Record<string, ElementPropertyOption>>;
+    }>();
+    // Spec 05: the public return type is `DefinedElementComponent`, branded by
+    // the readable `__oeDefinedElement` phantom property.
+    expectTypeOf<DefinedElementComponent<Props>>().toMatchTypeOf<
+      ((props: Props) => JSX.Element) & { readonly __oeDefinedElement: symbol }
+    >();
+    type Brand = DefinedElementComponent<Props>['__oeDefinedElement'];
+    expectTypeOf<Brand>().toMatchTypeOf<symbol>();
     const signatureCheck: <P extends Record<string, unknown>>(
       component: (props: P) => JSX.Element,
       options: DefineElementOptions<P>,
-    ) => DefinedElement<P> = defineElement;
+    ) => DefinedElementComponent<P> = defineElement;
     expect(signatureCheck).toBe(defineElement);
 
     let thrown: unknown;
@@ -312,6 +331,32 @@ describe('Beta 3 public API surface (spec 05)', () => {
         consoleSpy.mockRestore();
       }
       expect(seen).toHaveLength(1);
+
+      // Recovery telemetry keeps the legacy ErrorTelemetryHook contract: the
+      // hook receives a real OpenElementError (instanceof, severity, toJSON)
+      // while still exposing the spec RuntimeErrorEvent fields.
+      const legacy: OpenElementError[] = [];
+      setErrorTelemetryHook((error: OpenElementError) => {
+        legacy.push(error);
+      });
+      const recovery = {
+        code: RuntimeErrorCode.CLAIM_RECOVERED,
+        phase: 'claim' as const,
+        message: 'Hydration claim recovered.',
+        recoverable: true,
+      };
+      reportRuntimeErrorEvent(recovery);
+      expect(legacy).toHaveLength(1);
+      expect(legacy[0]).toBeInstanceOf(OpenElementError);
+      expect(legacy[0]!.code).toBe(RuntimeErrorCode.CLAIM_RECOVERED);
+      expect(legacy[0]!.phase).toBe('claim');
+      expect(legacy[0]!.severity).toBe('error');
+      expect(legacy[0]!.recoverable).toBe(true);
+      expect(legacy[0]!.toJSON()).toMatchObject({
+        code: RuntimeErrorCode.CLAIM_RECOVERED,
+        phase: 'claim',
+        recoverable: true,
+      });
     } finally {
       resetErrorTelemetryHookForTests();
     }
@@ -339,6 +384,8 @@ describe('Beta 3 public API surface (spec 05)', () => {
       expect(code).not.toContain(' ');
     }
     expect(errorCodes).toContain(RuntimeErrorCode.LIST_VALUE_NOT_ARRAY);
+    expect(errorCodes).toContain(RuntimeErrorCode.CLAIM_RECOVERED);
+    expect(errorCodes).toContain(RuntimeErrorCode.CLAIM_RECOVERY_FAILED);
     expect(errorCodes).toContain(ClaimErrorCode.STRUCTURE_MISMATCH);
     expect(errorCodes).toContain(ErrorCode.UNKNOWN);
   });

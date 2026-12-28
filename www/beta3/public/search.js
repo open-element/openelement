@@ -4,8 +4,9 @@
  *
  *   - `doc-search`: upgrades the server-rendered fallback link into a native
  *     <dialog> search over the Pagefind index (or the dev server's JSON
- *     endpoint). Cmd/Ctrl+K opens it; Escape closes it; focus returns to the
- *     trigger; results are announced through a live region.
+ *     endpoint). Cmd/Ctrl+K opens it; Escape and light dismiss close it
+ *     natively (closedby="any" plus the pointer fallback below); the browser
+ *     restores focus; results are announced through a live region.
  *   - code copy buttons inside `.docs-prose pre` (added only when JS runs).
  *   - the install-command / source copy buttons and the "View source" toggle.
  *   - the "On this page" rail scrollspy (desktop rail + mobile disclosure).
@@ -242,13 +243,16 @@
       const instance = ++searchInstances;
       const resultsId = 'oe-search-results-' + instance;
       const statusId = 'oe-search-status-' + instance;
+      const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+      const shortcut = isMac ? '⌘K' : 'Ctrl K';
       const label = t('Search docs', '搜索文档');
+      const triggerLabel = zh() ? `搜索文档 ${shortcut}` : `Search docs ${shortcut}`;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = (fallback?.className || 'oe-search-trigger') + ' oe-search-trigger';
       button.setAttribute('aria-haspopup', 'dialog');
-      button.setAttribute('aria-label', label);
-      button.title = t('Search docs (⌘K)', '搜索文档（⌘K）');
+      button.setAttribute('aria-label', triggerLabel);
+      button.title = triggerLabel;
       if (fallback) {
         // Keep the component variant/size the server rendered on the fallback
         // link so the upgraded trigger stays a ghost button.
@@ -257,15 +261,20 @@
           if (value) button.setAttribute(attribute, value);
         }
         button.append(...fallback.childNodes);
+        const kbd = button.querySelector('kbd');
+        if (kbd) kbd.textContent = shortcut;
         fallback.replaceWith(button);
       } else {
-        button.textContent = label;
+        button.textContent = triggerLabel;
         this.append(button);
       }
 
       const dialog = document.createElement('dialog');
       dialog.className = 'oe-search-dialog';
       dialog.setAttribute('aria-label', label);
+      // Native light dismiss + Escape on supporting browsers. Older browsers
+      // get the pointer-coordinate fallback below.
+      dialog.setAttribute('closedby', 'any');
       const panel = document.createElement('div');
       panel.className = 'oe-search-panel';
       const head = document.createElement('div');
@@ -327,18 +336,39 @@
       };
       button.addEventListener('click', open);
       close.addEventListener('click', () => dialog.close());
-      dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) dialog.close();
-      });
-      dialog.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !event.isComposing) {
-          event.preventDefault();
-          dialog.close();
-        }
-      });
-      dialog.addEventListener('close', () => {
-        button.focus();
-      });
+      // Do not add an Esc keydown handler or return focus manually: the native
+      // modal handles close requests and restores focus to the invoker.
+      const outside = (point) => {
+        const rect = dialog.getBoundingClientRect();
+        return (
+          point.clientX < rect.left ||
+          point.clientX > rect.right ||
+          point.clientY < rect.top ||
+          point.clientY > rect.bottom
+        );
+      };
+      // Browsers that do not yet honor overscroll-behavior on non-scrollable
+      // containers (Firefox < 150, Safari) would chain a wheel/touch gesture
+      // over ::backdrop to the page. Block that gesture without touching the
+      // root scrollbar; gestures inside the dialog still reach its content.
+      const blockBackdropScroll = (event) => {
+        const point = event.touches?.[0] ?? event;
+        if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
+        if (outside(point)) event.preventDefault();
+      };
+      dialog.addEventListener('wheel', blockBackdropScroll, { passive: false });
+      dialog.addEventListener('touchmove', blockBackdropScroll, { passive: false });
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (event) => {
+          pressedOutside = outside(event);
+        });
+        dialog.addEventListener('pointerup', (event) => {
+          // Both the press and the release must be outside so a text-selection
+          // drag that ends on the backdrop does not dismiss the dialog.
+          if (pressedOutside && outside(event)) dialog.close();
+        });
+      }
       // Only the first (header) instance answers the global chord; a second
       // search on the 404 opens from its own button without double dialogs.
       if (instance === 1) {
@@ -373,10 +403,27 @@
             if (item.excerpt) {
               const excerpt = document.createElement('span');
               excerpt.className = 'oe-search-result-excerpt';
-              excerpt.innerHTML = item.excerpt;
-              for (const element of excerpt.querySelectorAll('*')) {
-                if (element.tagName !== 'MARK') element.replaceWith(...element.childNodes);
-                else element.removeAttribute('class');
+              // Parse inertly and rebuild only text + <mark>; never assign the
+              // Pagefind excerpt to a live innerHTML sink.
+              const parsed = new DOMParser().parseFromString(String(item.excerpt), 'text/html');
+              const appendSafe = (node, parent) => {
+                if (node.nodeType === 3) {
+                  parent.append(document.createTextNode(node.textContent || ''));
+                  return;
+                }
+                if (node.nodeType !== 1) return;
+                const element = node;
+                if (['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'].includes(element.tagName)) return;
+                if (element.tagName === 'MARK') {
+                  const mark = document.createElement('mark');
+                  for (const child of element.childNodes) appendSafe(child, mark);
+                  parent.append(mark);
+                  return;
+                }
+                for (const child of element.childNodes) appendSafe(child, parent);
+              };
+              if (parsed.body) {
+                for (const child of parsed.body.childNodes) appendSafe(child, excerpt);
               }
               link.append(excerpt);
             }
@@ -439,6 +486,13 @@
         // IME-confirming Enter/Arrow presses (CJK input) must reach the
         // composition, never trigger result navigation or a jump.
         if (event.isComposing || event.keyCode === 229) return;
+        // A native type=search input consumes Escape to clear its value;
+        // close the modal intentionally when no IME composition is active.
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          dialog.close();
+          return;
+        }
         if (event.key === 'ArrowDown') {
           const first = results.querySelector('a');
           if (first) {

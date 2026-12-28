@@ -124,6 +124,15 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(css).toContain('.table');
     expect(css).toContain('.alert');
     expect(css).not.toContain('@reference');
+    // A single scroll-offset mechanism (target scroll-margin, no root
+    // scroll-padding), no theme-level dialog scroll lock, a live mobile
+    // first-paint nav hide, and the unlayered mobile anchor offset.
+    expect(css).not.toContain('scroll-padding-top');
+    expect(css).not.toContain('dialog[open]');
+    expect(css).toContain('scroll-margin-top:var(--anchor-offset)');
+    expect(css).toContain('--anchor-offset:8rem');
+    expect(css).toContain('scripting:enabled');
+    expect(css).toContain(':root[data-theme] .oros-pages:not(.enhanced)>nav');
     // Basecoat Nova (compiled by Tailwind via @apply) + the shared Oros theme.
     expect(Buffer.byteLength(css)).toBeLessThan(420_000);
     expect(css).toContain('--primary:light-dark(#404fe2,#a8b2ff)');
@@ -131,6 +140,9 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     // Basecoat components + Tailwind utilities decorate generated markup.
     expect(index).toMatch(/<a class="btn [^"]*" href="\.\/start\.html">Get started/);
     expect(index).toMatch(/<li class="card group [^"]*">/);
+    expect(index).toContain('<link rel="icon" href="/mark.svg">');
+    expect(start).toContain('<nav aria-label="Documentation" class="mt-1 gap-1');
+    expect(start).not.toContain('mt-1 grid gap-1');
     expect(reference).toContain('<div class="table-container"');
     expect(reference).toContain('<table class="table">');
 
@@ -215,10 +227,68 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
   }
 }, 120_000);
 
-function runPreference({ preference = null, systemDark = false, lang = 'en' } = {}) {
+test('theme customization docs keep dark-mode contrast', async () => {
+  for (const file of ['customize.md', 'zh/customize.md']) {
+    const doc = await readFile(join(siteRoot, 'docs', file), 'utf8');
+    expect(doc).toContain('--primary: light-dark(#404fe2, #a8b2ff);');
+    expect(doc).not.toMatch(/--primary: #404fe2\b/);
+  }
+});
+
+test('oros-site layout sources keep the 600-799px gutter and first-paint rules aligned', async () => {
+  const decorate = await readFile(join(siteRoot, 'decorate.js'), 'utf8');
+  const prose = await readFile(join(orosRoot, 'src/theme/prose.css'), 'utf8');
+  const shell = await readFile(join(orosRoot, 'src/theme/shell.css'), 'utf8');
+  const site = await readFile(join(siteRoot, 'site.css'), 'utf8');
+  const nav = /const NAV = '([^']+)';/.exec(decorate)?.[1] ?? '';
+  const docMain = /const DOC_MAIN =\s*'([^']+)';/.exec(decorate)?.[1] ?? '';
+
+  // The full-bleed h1's negative margin uses --gutter, so the article column
+  // must use the same token at 600-799px; a fixed 16px padding overflows by up
+  // to 7px per side before the 50rem breakpoint.
+  expect(docMain).toContain('px-[var(--gutter)]');
+  expect(docMain).not.toContain('max-[50rem]:px-4');
+  expect(prose).toContain('mx-[calc(var(--gutter)*-1)]');
+
+  // The Tailwind `grid` utility used to override the first-paint nav hide
+  // rule in @layer components; the default theme already gives navs grid.
+  expect(nav).toContain('mt-1 gap-1');
+  expect(nav).not.toContain('grid');
+  expect(shell).toContain('@media (max-width: 50rem) and (scripting: enabled)');
+  expect(site).toContain(':root[data-theme] .oros-pages:not(.enhanced) > nav');
+
+  // One scroll-offset mechanism only; the mobile --anchor-offset override must
+  // stay unlayered so it beats the theme's unlayered :root token.
+  expect(shell).not.toContain('scroll-padding-top');
+  expect(shell).not.toContain(':root:has(dialog[open])');
+  expect(prose).toContain('scroll-mt-[var(--anchor-offset)]');
+  expect(site).toContain(':root:has(.oros-outline.enhanced) {');
+  expect(site).toContain('--anchor-offset: 8rem;');
+});
+
+type Handler = (event?: unknown) => void;
+
+function runPreference({
+  preference = null,
+  systemDark = false,
+  lang = 'en',
+}: { preference?: string | null; systemDark?: boolean; lang?: string } = {}) {
   const classes = new Set<string>();
+  const storage = new Map<string, string>();
+  if (preference !== null) storage.set('open-theme', preference);
+  const attrs = new Map<string, string>();
+  const documentListeners: Record<string, Handler[]> = {};
+  const windowListeners: Record<string, Handler[]> = {};
+  const toggleListeners: Record<string, Handler[]> = {};
+  const systemListeners: Handler[] = [];
+  const on = (bucket: Record<string, Handler[]>) => (type: string, fn: Handler) => {
+    (bucket[type] ??= []).push(fn);
+  };
+  const fire = (bucket: Record<string, Handler[]>, type: string, event: unknown = {}) => {
+    for (const fn of bucket[type] ?? []) fn(event);
+  };
   const root = {
-    dataset: {},
+    dataset: {} as Record<string, string>,
     lang,
     classList: {
       toggle(name: string, force: boolean) {
@@ -230,40 +300,196 @@ function runPreference({ preference = null, systemDark = false, lang = 'en' } = 
       },
     },
   };
-  const toggle = { hidden: true, title: '', setAttribute() {} };
+  const toggle = {
+    hidden: true,
+    title: '',
+    attributes: attrs,
+    setAttribute(name: string, value: string) {
+      attrs.set(name, value);
+    },
+    addEventListener: on(toggleListeners),
+  };
+  const system = {
+    matches: systemDark,
+    addEventListener(_type: string, fn: Handler) {
+      systemListeners.push(fn);
+    },
+  };
+  const matchMedia = (query: string) =>
+    query.includes('prefers-color-scheme')
+      ? system
+      : { matches: !query.includes('max-width'), addEventListener() {} };
   const document = {
     documentElement: root,
     querySelector(selector: string) {
       return selector === '[data-theme-toggle]' ? toggle : null;
     },
-    addEventListener() {},
+    querySelectorAll() {
+      return [] as unknown[];
+    },
+    addEventListener: on(documentListeners),
   };
-  const matchMedia = () => ({ matches: systemDark, addEventListener() {} });
-  const localStorage = { getItem: () => preference, setItem() {} };
-  return { root, toggle, document, matchMedia, localStorage };
+  const localStorage = {
+    getItem(key: string) {
+      return storage.has(key) ? (storage.get(key) ?? null) : null;
+    },
+    setItem(key: string, value: string) {
+      storage.set(key, value);
+    },
+    removeItem(key: string) {
+      storage.delete(key);
+    },
+  };
+  const window = { addEventListener: on(windowListeners) };
+  const navigator = { platform: 'MacIntel' };
+  const customElements = { get: () => undefined };
+  return {
+    root,
+    toggle,
+    document,
+    matchMedia,
+    localStorage,
+    window,
+    navigator,
+    customElements,
+    storage,
+    snapshot() {
+      return {
+        theme: root.dataset.theme,
+        dark: classes.has('dark'),
+        stored: localStorage.getItem('open-theme'),
+        label: attrs.get('aria-label'),
+        title: toggle.title,
+        pressed: attrs.get('aria-pressed'),
+      };
+    },
+    ready() {
+      fire(documentListeners, 'DOMContentLoaded');
+    },
+    click() {
+      fire(toggleListeners, 'click');
+    },
+    changeSystem(dark: boolean) {
+      system.matches = dark;
+      for (const fn of systemListeners) fn({ matches: dark });
+    },
+    storageEvent(key: string | null, value?: string | null) {
+      if (value === null || value === undefined) storage.delete('open-theme');
+      else storage.set('open-theme', value);
+      fire(windowListeners, 'storage', { key, newValue: value ?? null });
+    },
+  };
 }
 
-test('preference.js mirrors the theme choice onto Basecoat html.dark', async () => {
+test('preference.js mirrors the theme choice and can return to the system preference', async () => {
   const source = await readFile(join(siteRoot, 'public/preference.js'), 'utf8');
   const run = (options: Parameters<typeof runPreference>[0]) => {
     const scope = runPreference(options);
     new Script(source, { filename: 'preference.js' }).runInNewContext(scope);
+    scope.ready();
     return scope;
   };
 
   const systemDark = run({ systemDark: true });
-  expect(systemDark.root.dataset.theme).toBe('dark');
-  expect(systemDark.root.classList.has('dark')).toBe(true);
-  expect(systemDark.toggle.hidden).toBe(false);
-  expect(systemDark.toggle.title).toBe('Switch to light mode');
+  expect(systemDark.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: null,
+    label: 'Switch to light mode',
+    title: 'Switch to light mode',
+    pressed: 'true',
+  });
 
   const explicitLight = run({ systemDark: true, preference: 'light', lang: 'zh' });
-  expect(explicitLight.root.dataset.theme).toBe('light');
-  expect(explicitLight.root.classList.has('dark')).toBe(false);
-  expect(explicitLight.toggle.title).toBe('切换到深色模式');
+  expect(explicitLight.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: 'light',
+    label: '切换到深色模式',
+    pressed: 'false',
+  });
 
-  const explicitDark = run({ systemDark: false, preference: 'dark' });
-  expect(explicitDark.root.dataset.theme).toBe('dark');
-  expect(explicitDark.root.classList.has('dark')).toBe(true);
-  expect(explicitDark.toggle.title).toBe('Switch to light mode');
+  // System light: first click pins dark; clicking back to the system value
+  // removes the override instead of storing "light".
+  const cycle = run({ systemDark: false });
+  cycle.click();
+  expect(cycle.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: 'dark',
+    pressed: 'true',
+  });
+  expect(cycle.snapshot().label).toBe('Switch to light mode');
+  cycle.click();
+  expect(cycle.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: null,
+    pressed: 'false',
+  });
+  expect(cycle.snapshot().label).toBe('Switch to dark mode');
+
+  // System dark: first click pins light; clicking back removes it.
+  const darkCycle = run({ systemDark: true });
+  darkCycle.click();
+  expect(darkCycle.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: 'light',
+    pressed: 'false',
+  });
+  darkCycle.click();
+  expect(darkCycle.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: null,
+    pressed: 'true',
+  });
+
+  // A stored pin survives system changes (not removed retroactively).
+  const pinned = run({ systemDark: false });
+  pinned.click();
+  pinned.changeSystem(true);
+  expect(pinned.snapshot()).toMatchObject({ theme: 'dark', stored: 'dark', pressed: 'true' });
+  pinned.changeSystem(false);
+  expect(pinned.snapshot()).toMatchObject({
+    theme: 'dark',
+    stored: 'dark',
+    label: 'Switch to light mode',
+  });
+
+  // With no override, system changes update scheme, label and pressed state.
+  const following = run({ systemDark: false });
+  following.changeSystem(true);
+  expect(following.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: null,
+    label: 'Switch to light mode',
+    pressed: 'true',
+  });
+  following.changeSystem(false);
+  expect(following.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: null,
+    label: 'Switch to dark mode',
+    pressed: 'false',
+  });
+
+  // Another tab's storage change is mirrored without reloading.
+  following.storageEvent('open-theme', 'dark');
+  expect(following.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: 'dark',
+    pressed: 'true',
+  });
+  following.storageEvent('open-theme', null);
+  expect(following.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: null,
+    pressed: 'false',
+  });
 });

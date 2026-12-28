@@ -25,6 +25,14 @@ test.each([
   ['math foreign content', '<math><mtext><img src="x" onerror="alert(1)"></mtext></math>'],
   ['template', '<template shadowrootmode="open"><img src="x"></template>'],
   ['noscript', '<noscript><img src="x" onerror="alert(1)"></noscript>'],
+  ['plaintext raw text element', '<plaintext><img src="x" onerror="alert(1)">'],
+  ['xmp raw text element', '<xmp><img src="x" onerror="alert(1)"></xmp>'],
+  ['noembed raw text element', '<noembed><img src="x" onerror="alert(1)"></noembed>'],
+  ['noframes raw text element', '<noframes><img src="x" onerror="alert(1)"></noframes>'],
+  ['fencedframe embedding element', '<fencedframe src="https://evil.test/"></fencedframe>'],
+  ['bgsound legacy audio element', '<bgsound src="https://evil.test/beacon.wav">'],
+  ['isindex legacy form element', '<isindex action="https://evil.test/">'],
+  ['listing legacy raw text element', '<listing><img src="x" onerror="alert(1)"></listing>'],
 ])('Oros articleJsx rejects unsafe document element: %s', (_, html) => {
   expect(() => articleJsx(html)).toThrow(/unsafe document element/);
 });
@@ -54,6 +62,46 @@ test.each([
   ['style url javascript', '<div style="background:url(javascript:alert(1))">x</div>'],
   ['style url remote beacon', '<div style="background:url(https://evil.test/beacon)">x</div>'],
   ['style escaped url', '<div style="background:u\\72l(https://evil.test/beacon)">x</div>'],
+  [
+    'style image-set remote beacon',
+    `<div style="background-image: image-set('https://evil.test/beacon.png' 1x)">x</div>`,
+  ],
+  [
+    'style image-set double-quoted remote beacon',
+    `<div style='background-image: image-set("https://evil.test/beacon.png" 1x)'>x</div>`,
+  ],
+  [
+    'style webkit image-set remote beacon',
+    `<div style="background: -webkit-image-set('https://evil.test/beacon.png' 1x)">x</div>`,
+  ],
+  [
+    'style image function remote',
+    `<div style="background-image: image('https://evil.test/beacon.png')">x</div>`,
+  ],
+  [
+    'style src function remote',
+    `<div style="content: src('https://evil.test/beacon.png')">x</div>`,
+  ],
+  [
+    'style cross-fade remote',
+    `<div style="background: cross-fade('https://evil.test/beacon.png' 50%, red)">x</div>`,
+  ],
+  ['style element reference', '<div style="background: element(#secret)">x</div>'],
+  ['style vendor element reference', '<div style="background: -moz-element(#secret)">x</div>'],
+  ['style paint function', '<div style="background: paint(beacon)">x</div>'],
+  ['style attr typed URL', '<div style="background: attr(data-src type(<url>))">x</div>'],
+  [
+    'style escaped image-set',
+    `<div style="background: im\\61ge-set('https://evil.test/beacon.png' 1x)">x</div>`,
+  ],
+  [
+    'style comment-obfuscated image-set',
+    `<div style="background: image-/**/set('https://evil.test/beacon.png' 1x)">x</div>`,
+  ],
+  [
+    'style comment inside image-set name',
+    `<div style="background: i/**/mage-set('https://evil.test/beacon.png' 1x)">x</div>`,
+  ],
 ])('Oros articleJsx rejects unsafe URL/style: %s', (_, html) => {
   expect(() => articleJsx(html)).toThrow(/unsafe (URL|style)/);
 });
@@ -90,6 +138,17 @@ test('Oros articleJsx keeps legitimate Markdown markup and canonical HTML attrib
     expect(output).toContain(expected);
   }
   expect(output).not.toContain('httpEquiv');
+});
+
+test('Oros articleJsx keeps benign CSS functions and values', () => {
+  const output = articleJsx(
+    '<div style="color:red; background: linear-gradient(red, blue); width: calc(100% - 1rem); font-family: var(--font); image-rendering: pixelated">x</div>' +
+      '<div style="background-image: none; border-image: none">y</div>',
+  );
+  expect(output).toContain('linear-gradient(red, blue)');
+  expect(output).toContain('calc(100% - 1rem)');
+  expect(output).toContain('var(--font)');
+  expect(output).toContain('image-rendering: pixelated');
 });
 
 test('Oros adapter keeps MDX opt-in and fails closed on unsafe MDX elements', async () => {

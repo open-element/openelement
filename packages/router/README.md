@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/guide/routing-and-data/) · [Lit & Web Awesome Interop](https://openelement.org/guide/lit-and-interop/) · [API Reference](https://openelement.org/reference/router/)
+[Documentation](https://openelement.org/core/routing/) · [Lit & Web Awesome Interop (Beta 2 archive)](https://openelement.org/guides/migration/beta2/guide/lit-and-interop/) · [API Reference](https://openelement.org/reference/router/)
 
 ## Choose your mode
 
@@ -48,7 +48,7 @@ The page function receives `PageProps` (`data`, `actionData`, `params`,
 `locale`). For an interactive island, default-export its function and declare
 the tag, root and behavior in a plain `openElement` sidecar object. A direct
 page composes that island by its registered tag. See
-[Routing and data](https://openelement.org/guide/routing-and-data/) for both
+[Routing](https://openelement.org/core/routing/) for both
 forms.
 
 Use the Vite facade from `@openelement/router/vite` in `vite.config.ts`:

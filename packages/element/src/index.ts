@@ -92,7 +92,7 @@ export type {
 export { defineElement } from './define-element.ts';
 export { errorCodes } from './error-catalog.ts';
 export type {
-  DefinedElement,
+  DefinedElementComponent,
   DefineElementOptions,
   ElementPropertyOption,
   RootMode,

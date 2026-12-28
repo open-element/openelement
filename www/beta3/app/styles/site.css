@@ -40,8 +40,15 @@
     text-rendering: optimizeLegibility;
     background: var(--site-ground);
     scroll-behavior: smooth;
-    scroll-padding-top: calc(var(--oe-header-h) + 1rem);
     scrollbar-color: color-mix(in srgb, var(--site-muted) 45%, transparent) transparent;
+  }
+
+  /* Anchor targets clear the sticky header with their own scroll-margin.
+   * A global scroll-padding-top on <html> also offsets focus scrolling for
+   * sticky-header controls, which makes Chromium/WebKit jump the page when a
+   * header control (or the search trigger after closing search) is focused. */
+  :where(main [id]) {
+    scroll-margin-top: calc(var(--oe-header-h) + 1rem);
   }
 
   body {
@@ -58,11 +65,6 @@
 
   [hidden] {
     display: none !important;
-  }
-
-  /* A modal search dialog must not scroll the document behind it. */
-  html:has(dialog.oe-search-dialog[open]) {
-    overflow: hidden;
   }
 
   :focus-visible {
@@ -184,6 +186,11 @@
 .oe-search-dialog::backdrop {
   background: color-mix(in srgb, var(--scrim-ink) 40%, transparent);
   backdrop-filter: blur(18px);
+  /* ::backdrop is not a scroll container by default, so overscroll-behavior
+   * would be ignored without overflow: hidden. Keep scroll gestures over the
+   * backdrop inside the dialog instead of scrolling the page underneath. */
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 :root.dark .oe-search-dialog::backdrop,
@@ -356,6 +363,14 @@
 }
 
 /* ── State rules outside layers so they win over utility display classes ── */
+.oe-moon {
+  display: inline-block;
+}
+
+.oe-sun {
+  display: none;
+}
+
 :root.dark .oe-moon,
 :root[data-theme="dark"] .oe-moon {
   display: none;
@@ -366,12 +381,15 @@
   display: block;
 }
 
+/* No-JS (or before preference.js runs): follow the system scheme. With an
+ * explicit JS preference data-theme is light/dark, so these media rules do
+ * not override the user's choice. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .oe-moon {
+  :root:not(.dark):not([data-theme="dark"]):not([data-theme="light"]) .oe-moon {
     display: none;
   }
 
-  :root:not([data-theme="light"]) .oe-sun {
+  :root:not(.dark):not([data-theme="dark"]):not([data-theme="light"]) .oe-sun {
     display: block;
   }
 }
@@ -419,4 +437,16 @@ oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
 
 oe-xray-tabs:not(:defined) .xray-snapshot {
   display: block;
+}
+
+/* No-JS: hide controls that only JavaScript can operate instead of rendering
+ * focusable dead buttons. preference.js sets data-js before the body parses;
+ * the compiled/Lit islands hide their own controls under
+ * @media (scripting: none). */
+html:not([data-js]) .oe-theme-controls,
+html:not([data-js]) [data-theme-toggle],
+html:not([data-js]) [data-theme-system],
+html:not([data-js]) [data-theme-demo],
+oe-quote-lane:not(:defined) .oe-lane-controls {
+  display: none !important;
 }

@@ -24,29 +24,38 @@ const voidTags = new Set([
   'wbr',
 ]);
 
-// Document content may not carry executable, metadata, hiding, foreign-content
-// or form elements: these either run script, rewrite document-wide URL
-// resolution (`base`), load remote resources (`link`, `meta`), or open a
-// second parsing context (`svg`, `math`, `template`). Ordinary Markdown output
-// never needs them.
+// Document content may not carry executable, metadata, hiding, foreign-content,
+// raw-text or form/embedding elements: these either run script, rewrite
+// document-wide URL resolution (`base`), load remote resources (`link`, `meta`,
+// `fencedframe`, `bgsound`), open a second parsing context (`svg`, `math`,
+// `template`) or swallow the rest of the document (`plaintext`, `xmp`,
+// `noembed`, `noframes`). Ordinary Markdown output never needs them.
 const unsafeElements = new Set([
   'applet',
   'base',
+  'bgsound',
   'embed',
+  'fencedframe',
   'form',
   'frame',
   'frameset',
   'iframe',
+  'isindex',
   'link',
+  'listing',
   'math',
   'meta',
+  'noembed',
+  'noframes',
   'noscript',
   'object',
+  'plaintext',
   'portal',
   'script',
   'style',
   'svg',
   'template',
+  'xmp',
 ]);
 
 // URL-carrying attributes screened before any markup reaches the compiler.
@@ -118,9 +127,18 @@ function urlCandidates(name, value) {
 }
 
 // Inline CSS can beacon or load remote resources without script execution.
-// Fold comments and CSS escapes so `u\72l(...)` / `@im/**\/port` cannot evade
-// the URL/import check, while benign declarations such as `color:red` stay
-// available to explicitly MDX-trusted content.
+// Fold comments and CSS escapes so `u\72l(...)`, `@im/**\/port` and the
+// string-URL forms `image-set(...)` / `image(...)` / `src(...)` /
+// `cross-fade(...)` cannot evade the check. Prefixed spellings such as
+// `-webkit-image-set(...)` and `-moz-element(...)` contain the unprefixed
+// names below. `attr(...)` can synthesize a URL from an element attribute in
+// modern CSS, so it is refused alongside the resource-loading functions.
+// Benign declarations such as `color:red` stay available to explicitly
+// MDX-trusted content.
+const unsafeStyleFunctions = /(?:url|image-set|image|src|attr|cross-fade|element|paint)\s*\(/;
+const unsafeStyleDirectives =
+  /(?:expression\s*\(|@import|javascript:|vbscript:|data:|behavior\s*:|-moz-binding|progid\s*:)/;
+
 function assertSafeStyle(value) {
   const folded = String(value)
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -131,9 +149,7 @@ function assertSafeStyle(value) {
     .replace(/\\(.)/g, '$1')
     .replace(/[\t\n\r\f]/g, '')
     .toLowerCase();
-  if (
-    /(?:url\(|expression\(|@import|javascript:|vbscript:|data:|behavior:|-moz-binding)/.test(folded)
-  ) {
+  if (unsafeStyleFunctions.test(folded) || unsafeStyleDirectives.test(folded)) {
     throw Error('Oros: unsafe style attribute in document content');
   }
 }

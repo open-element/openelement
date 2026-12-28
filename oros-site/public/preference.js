@@ -3,12 +3,19 @@
   // the first frame. No inline script, no storage access after paint.
   const root = document.documentElement;
   const system = matchMedia('(prefers-color-scheme: dark)');
-  let preference;
-  try {
-    preference = localStorage.getItem('open-theme');
-  } catch {
-    // Privacy settings may limit the preference to this page.
-  }
+  // Only the two literal overrides are stored. No value means "follow the
+  // system"; an explicit value equal to the current system preference is
+  // removed on toggle so the reader can return to following the system.
+  const readPreference = () => {
+    try {
+      const stored = localStorage.getItem('open-theme');
+      return stored === 'light' || stored === 'dark' ? stored : null;
+    } catch {
+      // Privacy settings may limit the preference to this page.
+      return null;
+    }
+  };
+  let preference = readPreference();
   const themeLabel = (dark) =>
     root.lang.startsWith('zh')
       ? dark
@@ -25,10 +32,16 @@
     if (!toggle) return;
     toggle.title = themeLabel(dark);
     toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-pressed', String(dark));
     toggle.hidden = false;
   };
   apply();
   system.addEventListener('change', apply);
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'open-theme' && event.key !== null) return;
+    preference = readPreference();
+    apply();
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     apply();
@@ -43,7 +56,15 @@
     const mac = /mac|iphone|ipad|ipod/i.test(platform);
     const modifier = document.querySelector('[data-search-mod]');
     if (modifier) modifier.textContent = mac ? '⌘' : 'Ctrl';
-    if (lazy) lazy.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
+    if (lazy) {
+      lazy.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
+      const label = lazy.querySelector('.oe-search-lazy-text')?.textContent?.trim();
+      if (label)
+        lazy.setAttribute(
+          'aria-label',
+          label + (matchMedia('(min-width: 801px)').matches ? ' ' + (mac ? '⌘ K' : 'Ctrl K') : ''),
+        );
+    }
 
     const retryKey = () =>
       'oros:retry:' + (document.querySelector('link[rel="canonical"]')?.href || '');
@@ -217,10 +238,12 @@
     }
 
     document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
-      preference = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      const target = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      preference = target === (system.matches ? 'dark' : 'light') ? null : target;
       apply();
       try {
-        localStorage.setItem('open-theme', preference);
+        if (preference) localStorage.setItem('open-theme', preference);
+        else localStorage.removeItem('open-theme');
       } catch {
         // Keep the in-memory selection.
       }

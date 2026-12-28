@@ -1,7 +1,8 @@
 /**
  * stamp-release-version.ts — mechanical release-stamp writer (P6 single source).
- * Stamps a target version into the release-state projections: the three retained package manifests,
- * `CREATE_VERSION`, private `www`/`tools/repo`/`tools/release` manifests,
+ * Stamps a target version into the release-state projections: the three retained public package
+ * manifests, the three workspace-private `packages/*` manifests, `CREATE_VERSION`, private
+ * `www`/`tools/repo`/`tools/release` manifests,
  * `sourceVersion`/`activeTarget`/`maturity`, and README en/zh preview lines. Authored
  * and generated records (CHANGELOG, registry blocks, `releases.json`, UI manifest) are
  * never touched. Dry-run default; `--write` applies changed files; invalid input and
@@ -11,10 +12,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { PRIVATE_PACKAGE_MANIFEST_PATHS, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { assertPublicReleaseVersion, parseLineVersion, prereleaseChannel } from '../lib/version.ts';
 import { isMainModule } from '../lib/is-main-module.ts';
 
+export { PRIVATE_PACKAGE_MANIFEST_PATHS };
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
 export const README_PATHS = { en: 'README.md', zh: 'README.zh.md' } as const;
@@ -29,6 +31,7 @@ export const PRIVATE_MANIFEST_PATHS = [
 export const STAMPED_PATHS = [
   RELEASE_STATE_PATH,
   ...PACKAGE_MANIFEST_PATHS,
+  ...PRIVATE_PACKAGE_MANIFEST_PATHS,
   CREATE_VERSION_PATH,
   ...PRIVATE_MANIFEST_PATHS,
   README_PATHS.en,
@@ -145,9 +148,17 @@ function updateReadme(
   const text = files[path]!;
   const lines = text.split(/\r?\n/u);
   const keyword = locale === 'en' ? /\bpreview/iu : /预览/u;
+  const sourceKeyword = locale === 'en' ? /\bsource\b/iu : /源码/u;
+  const versionPattern = /\bv?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/gu;
+  const hasVersion = (line: string) => [...line.matchAll(versionPattern)].length > 0;
+  // A "preview" link elsewhere in the README (for example "Build and preview")
+  // is documentation, not the source-preview line. Require a version stamp and
+  // narrow to source-preview wording when more than one candidate remains.
   const isPreview = (line: string) =>
-    line.trim() !== '' && !line.trim().startsWith('#') && keyword.test(line);
-  const indexes = lines.flatMap((line, index) => (isPreview(line) ? [index] : []));
+    line.trim() !== '' && !line.trim().startsWith('#') && keyword.test(line) && hasVersion(line);
+  const candidates = lines.flatMap((line, index) => (isPreview(line) ? [index] : []));
+  const sourceCandidates = candidates.filter((index) => sourceKeyword.test(lines[index]!));
+  const indexes = sourceCandidates.length > 0 ? sourceCandidates : candidates;
   if (indexes.length !== 1) {
     const kind = indexes.length === 0 ? 'missing' : 'duplicate';
     throw new Error(`${path}: ${kind} source-preview line`);
@@ -195,7 +206,11 @@ export async function stampReleaseVersion(
   const add = (path: string, content: string | undefined) => {
     if (content !== undefined) updates.set(path, content);
   };
-  for (const path of [...PACKAGE_MANIFEST_PATHS, ...PRIVATE_MANIFEST_PATHS]) {
+  for (const path of [
+    ...PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_MANIFEST_PATHS,
+  ]) {
     add(path, updateJson(files, path, { version }, changes));
   }
   const stateFields = { sourceVersion: version, activeTarget: `v${version}`, maturity };

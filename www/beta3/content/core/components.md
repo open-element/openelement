@@ -139,9 +139,11 @@ export const CounterElement = defineElement(Counter, {
 
 Import `CounterElement` from the browser entry; the module registers the element under its `tag` and reflects `label` as an attribute. These snippets build with `@openelement/element/vite` and Vite alone. In a Router application, prefer the sidecar so the build discovers tags and client chunks together.
 
+The standalone `defineElement` compiler does not resolve `styles` entries yet: a non-empty `styles` array fails the build with `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` instead of silently dropping CSS. Import the stylesheet explicitly in that module (`import './counter.css'`), or declare `styles` on the Router `openElement` sidecar.
+
 ## Compiled components versus server components
 
-| | Server component | Compiled component |
+| Aspect | Server component | Compiled component |
 | --- | --- | --- |
 | Source | Default-exported function, no sidecar, signals or events | Default-exported function with an `openElement` sidecar or `defineElement` |
 | Output | Server HTML with no host tag and no component JavaScript | Custom-element tag, optional server HTML and DSD, client chunk loaded by policy |

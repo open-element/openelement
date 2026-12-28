@@ -1,4 +1,4 @@
-import { RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
+import { RUNTIME_MESSAGES_ENABLED, RuntimeErrorCode } from '@openelement/protocol/errors';
 import { reportRuntimeErrorEvent } from '../../core/errors.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isMarkedStyleDeliveryNode } from '../style-link-tags.ts';
@@ -7,10 +7,10 @@ import type { Projection } from '../runtime/recipe.ts';
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-export const CLAIM_RECOVERY_CODES = {
-  RECOVERED: 'OE_RUNTIME_CLAIM_RECOVERED',
-  RECOVERY_FAILED: 'OE_RUNTIME_CLAIM_RECOVERY_FAILED',
-} as const;
+export const CLAIM_RECOVERY_CODES: Readonly<Record<'RECOVERED' | 'RECOVERY_FAILED', string>> = {
+  RECOVERED: RuntimeErrorCode.CLAIM_RECOVERED,
+  RECOVERY_FAILED: RuntimeErrorCode.CLAIM_RECOVERY_FAILED,
+};
 
 export interface ClaimRecoveryLedger {
   readonly abortInstancePass: (owner: LifetimeScope) => void;

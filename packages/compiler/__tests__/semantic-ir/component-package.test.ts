@@ -149,6 +149,18 @@ describe('component-package validator: exact schema/ABI and runtime range policy
     );
   });
 
+  test('schemaVersion diagnostics name the public element package, never the private compiler', () => {
+    let thrown: unknown;
+    try {
+      validate(leafManifest({ schemaVersion: 2 }));
+    } catch (error) {
+      thrown = error;
+    }
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    expect(message).toContain('@openelement/element');
+    expect(message).not.toContain('@openelement/compiler');
+  });
+
   test('a non-integer schemaVersion is MANIFEST_INVALID (unreadable, not unsupported)', () => {
     expect(rejection(leafManifest({ schemaVersion: '1' }))).toBe(
       COMPONENT_ABI_DIAGNOSTIC.MANIFEST_INVALID,

@@ -83,18 +83,38 @@
     text-decoration-thickness: 2px;
   }
 
+  /* Heading permalinks: Oros renders an empty anchor and puts the accessible
+   * name in aria-label. The visible "#" is decorative generated content; the
+   * empty alternate text keeps it out of the accessibility tree. */
   .docs-prose .heading-anchor {
+    display: inline-grid;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    place-items: center;
     margin-inline-start: 0.4rem;
     color: var(--site-muted);
     font-weight: 400;
     text-decoration: none;
-    opacity: 0;
-    transition: opacity 150ms ease;
+    vertical-align: middle;
   }
 
-  .docs-prose :is(h2, h3, h4):hover .heading-anchor,
-  .docs-prose .heading-anchor:focus-visible {
-    opacity: 1;
+  .docs-prose .heading-anchor::after {
+    content: "#";
+    content: "#" / "";
+    font-family: var(--font-mono);
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .docs-prose .heading-anchor:hover {
+    color: var(--site-ink);
+  }
+
+  @media (hover: hover) {
+    .docs-prose :is(h2, h3, h4):not(:hover, :focus-within) .heading-anchor {
+      opacity: 0;
+    }
   }
 
   .docs-prose strong {
@@ -297,9 +317,4 @@
     padding-inline-start: 0;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .docs-prose .heading-anchor {
-      transition: none;
-    }
-  }
 }

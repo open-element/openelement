@@ -52,7 +52,7 @@ annotation.
 - [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md) — AMENDED: the package producer stages validated artifacts for stock Router discovery and consumption (2026-12-01)
 - [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
 - [ADR-0189-file-size-ceiling.md](./ADR-0189-file-size-ceiling.md) — RETIRED by ADR-0200
-- [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
+- [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery; Beta 3 site rebuild replaced the enforced site JS budget with the measured ledger and Router default warning thresholds (2026-12-28)
 - [ADR-0191-package-manifest-conditions.md](./ADR-0191-package-manifest-conditions.md)
 - [ADR-0192-design-review.md](./ADR-0192-design-review.md)
 - [ADR-0193-hono-peer.md](./ADR-0193-hono-peer.md) — SUPERSEDED: Hono is a regular Router dependency and the internal default HTTP engine behind the thin WinterCG boundary; the optional Hono peer is retired (ADR-0152, ADR-0202, ADR-0203, 2026-12-22)
@@ -68,3 +68,4 @@ annotation.
 - [ADR-0203-beta1-optional-framework-peers-and-vite-floor.md](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md) — PARTIALLY SUPERSEDED (Beta 3): optional Compiler/Element peers retired per ADR-0205; Vite floor stands (2026-12-27)
 - [ADR-0204-beta1-lean-release-and-qualification-trust.md](./ADR-0204-beta1-lean-release-and-qualification-trust.md)
 - [ADR-0205-beta3-three-package-topology.md](./ADR-0205-beta3-three-package-topology.md)
+- [ADR-0206-beta3-csrf-trust-boundary.md](./ADR-0206-beta3-csrf-trust-boundary.md)
