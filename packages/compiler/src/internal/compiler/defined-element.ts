@@ -459,12 +459,17 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
         'expose `::part()`, or use CSS custom properties. ' +
         'The build fails closed here because the standalone compiler has no stylesheet-asset resolver.',
     );
-  const stem =
-    basename(id.split('?')[0]!)
-      .replace(/\.[^.]+$/, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'component';
+  const normalizedStem = basename(id.split('?')[0]!)
+    .replace(/\.[^.]+$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-');
+  // Trim edge hyphens without a backtracking regex: the compiler derives the
+  // stem from a module path, so keep this linear even for hostile repetition.
+  let stemStart = 0;
+  let stemEnd = normalizedStem.length;
+  while (stemStart < stemEnd && normalizedStem.charCodeAt(stemStart) === 45) stemStart += 1;
+  while (stemEnd > stemStart && normalizedStem.charCodeAt(stemEnd - 1) === 45) stemEnd -= 1;
+  const stem = normalizedStem.slice(stemStart, stemEnd) || 'component';
   const tag =
     options.tag ?? 'oe-' + stem + '-' + createHash('sha256').update(id).digest('hex').slice(0, 8);
   if (typeof tag !== 'string' || !isValidTagName(tag))

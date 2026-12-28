@@ -210,8 +210,8 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     );
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/preference\.js">/);
-    const inlineScripts = [...index.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
-      ([, attrs, body]) => !/\bsrc="/.test(attrs) || body.trim(),
+    const inlineScripts = [...index.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+      ([, attrs, body]) => !/\bsrc="/i.test(attrs) || body.trim(),
     );
     expect(inlineScripts).toEqual([]);
     expect(early).toContain("classList.add('oros-js')");

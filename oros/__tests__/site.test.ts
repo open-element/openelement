@@ -73,8 +73,8 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
       /<head>[\s\S]*<script src="\/oros-early\.js"><\/script>[\s\S]*<\/head>/,
     );
     expect(defaultHtml).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
-    const inlineScripts = [...defaultHtml.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
-      ([, attrs, body]) => !/\bsrc="/.test(attrs) || body.trim(),
+    const inlineScripts = [...defaultHtml.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+      ([, attrs, body]) => !/\bsrc="/i.test(attrs) || body.trim(),
     );
     expect(inlineScripts).toEqual([]);
     const early = await readFile(join(output, 'oros-early.js'), 'utf8');

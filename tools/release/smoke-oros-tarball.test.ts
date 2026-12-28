@@ -3,29 +3,17 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { afterEach, expect, test } from 'vitest';
+import { missingElementDiagnosis, parseSmokeArgs, verifyBuiltSite } from './smoke-oros-tarball.mjs';
 
 const smokePath = resolve(import.meta.dirname, 'smoke-oros-tarball.mjs');
-const smokeUrl = pathToFileURL(smokePath).href;
 const roots: string[] = [];
 
 afterEach(async () => {
   await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
   roots.length = 0;
 });
-
-function runSmokeHelper(expression: string) {
-  const script = [
-    `import { missingElementDiagnosis, parseSmokeArgs, verifyBuiltSite } from ${JSON.stringify(smokeUrl)};`,
-    `const result = await (async () => (${expression}))();`,
-    `console.log(JSON.stringify(result ?? null));`,
-  ].join('\n');
-  return spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    encoding: 'utf8',
-  });
-}
 
 async function writeBuiltSite(root: string) {
   await mkdir(join(root, 'dist/pagefind'), { recursive: true });
@@ -44,37 +32,22 @@ async function writeBuiltSite(root: string) {
 }
 
 test('the smoke CLI parses the Oros tarball and optional element tarball', () => {
-  const positional = runSmokeHelper(`parseSmokeArgs(['/tmp/oros.tgz'])`);
-  expect(positional.status, positional.stderr).toBe(0);
-  expect(JSON.parse(positional.stdout)).toEqual({
+  expect(parseSmokeArgs(['/tmp/oros.tgz'])).toEqual({
     orosTarball: '/tmp/oros.tgz',
     elementTarball: null,
     help: false,
   });
-
-  const flagged = runSmokeHelper(
-    `parseSmokeArgs(['--element-tarball', '/tmp/element.tgz', '/tmp/oros.tgz'])`,
-  );
-  expect(flagged.status, flagged.stderr).toBe(0);
-  expect(JSON.parse(flagged.stdout)).toEqual({
+  expect(parseSmokeArgs(['--element-tarball', '/tmp/element.tgz', '/tmp/oros.tgz'])).toEqual({
     orosTarball: '/tmp/oros.tgz',
     elementTarball: '/tmp/element.tgz',
     help: false,
   });
-
-  const inline = runSmokeHelper(
-    `parseSmokeArgs(['/tmp/oros.tgz', '--element-tarball=/tmp/element.tgz'])`,
-  );
-  expect(inline.status, inline.stderr).toBe(0);
-  expect(JSON.parse(inline.stdout)).toEqual({
+  expect(parseSmokeArgs(['/tmp/oros.tgz', '--element-tarball=/tmp/element.tgz'])).toEqual({
     orosTarball: '/tmp/oros.tgz',
     elementTarball: '/tmp/element.tgz',
     help: false,
   });
-
-  const help = runSmokeHelper(`parseSmokeArgs(['--help'])`);
-  expect(help.status, help.stderr).toBe(0);
-  expect(JSON.parse(help.stdout)).toEqual({
+  expect(parseSmokeArgs(['--help'])).toEqual({
     orosTarball: null,
     elementTarball: null,
     help: true,
@@ -98,57 +71,31 @@ test('the smoke CLI reports usage errors locally without touching the registry',
 });
 
 test('an unpublished element dependency fails with an actionable publish-first message', () => {
-  const result = runSmokeHelper(
-    `missingElementDiagnosis(${JSON.stringify(
-      [
-        'npm error code ETARGET',
-        'npm error notarget No matching version found for @openelement/element@>=1.0.0-beta.3.',
-        'npm error notarget In most cases you or one of your dependencies are requesting a package version that does not exist.',
-      ].join('\n'),
-    )})`,
+  const message = missingElementDiagnosis(
+    [
+      'npm error code ETARGET',
+      'npm error notarget No matching version found for @openelement/element@>=1.0.0-beta.3.',
+      'npm error notarget In most cases you or one of your dependencies are requesting a package version that does not exist.',
+    ].join('\n'),
   );
-  expect(result.status, result.stderr).toBe(0);
-  const message = JSON.parse(result.stdout) as string;
   expect(message).toContain('publish @openelement/element 1.0.0-beta.3 first');
   expect(message).toContain('--element-tarball');
 
-  const unrelated = runSmokeHelper(
-    `missingElementDiagnosis('npm error code EACCES\\nnpm error permission denied')`,
-  );
-  expect(unrelated.status, unrelated.stderr).toBe(0);
-  expect(JSON.parse(unrelated.stdout)).toBeNull();
+  expect(missingElementDiagnosis('npm error code EACCES\nnpm error permission denied')).toBeNull();
 });
 
 test('the smoke script verifies the built site and rejects missing or empty outputs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-oros-smoke-unit-'));
   roots.push(root);
   await writeBuiltSite(root);
-  const success = runSmokeHelper(
-    `verifyBuiltSite(${JSON.stringify(root)}).then(() => ({ ok: true }), (error) => ({ ok: false, message: error.message }))`,
-  );
-  expect(success.status, success.stderr).toBe(0);
-  expect(JSON.parse(success.stdout)).toEqual({ ok: true });
+  await expect(verifyBuiltSite(root)).resolves.toBeUndefined();
 
   await unlink(join(root, 'dist/oros-theme.css'));
-  const missingTheme = runSmokeHelper(
-    `verifyBuiltSite(${JSON.stringify(root)}).then(() => ({ ok: true }), (error) => ({ ok: false, message: error.message }))`,
-  );
-  expect(missingTheme.status, missingTheme.stderr).toBe(0);
-  expect(JSON.parse(missingTheme.stdout)).toMatchObject({
-    ok: false,
-    message: expect.stringContaining('oros-theme.css'),
-  });
+  await expect(verifyBuiltSite(root)).rejects.toThrow('oros-theme.css');
 
   await writeBuiltSite(root);
   await writeFile(join(root, 'dist/index.html'), '');
-  const emptyIndex = runSmokeHelper(
-    `verifyBuiltSite(${JSON.stringify(root)}).then(() => ({ ok: true }), (error) => ({ ok: false, message: error.message }))`,
-  );
-  expect(emptyIndex.status, emptyIndex.stderr).toBe(0);
-  expect(JSON.parse(emptyIndex.stdout)).toMatchObject({
-    ok: false,
-    message: expect.stringContaining('dist/index.html'),
-  });
+  await expect(verifyBuiltSite(root)).rejects.toThrow('dist/index.html');
 });
 
 test('the smoke script installs the staged tarball and runs the CLI with process.execPath', async () => {

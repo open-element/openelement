@@ -32,7 +32,9 @@ export function deploymentBasePath(base: string | undefined): string {
     return '';
   }
   if (!pathname.startsWith('/')) pathname = `/${pathname}`;
-  const trimmed = pathname.replace(/\/+$/, '');
+  let end = pathname.length;
+  while (end > 0 && pathname.charCodeAt(end - 1) === 47) end -= 1;
+  const trimmed = pathname.slice(0, end);
   return trimmed === '' ? '' : trimmed;
 }
 
