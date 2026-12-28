@@ -219,11 +219,13 @@ test('search opens from the header and Cmd/Ctrl+K, closes on Escape and announce
   const dialog = page.locator('dialog.oe-search-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.getByRole('searchbox')).toBeFocused();
+  await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
   await page.getByRole('searchbox').fill('routing');
   await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.oe-search-status')).toContainText(/result/i);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   await expect(page.getByRole('button', { name: 'Search docs' })).toBeFocused();
 });
 

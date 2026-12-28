@@ -59,6 +59,11 @@
     display: none !important;
   }
 
+  /* A modal search dialog must not scroll the document behind it. */
+  html:has(dialog.oe-search-dialog[open]) {
+    overflow: hidden;
+  }
+
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;

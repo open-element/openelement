@@ -32,7 +32,7 @@ export class LitQuoteWidget extends LitElement {
     }
     .lit-card {
       border: 1px solid var(--border, #e1e4ed);
-      border-radius: calc(var(--radius, 0.75rem) + 4px);
+      border-radius: var(--radius, 0.5rem);
       background: var(--card, #fff);
       color: var(--card-foreground, #191b24);
       padding: 1.15rem;

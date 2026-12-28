@@ -66,7 +66,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
 
   return (
     <section
-      class='oe-lane card gap-3 rounded-2xl border border-border bg-card p-5 ring-0'
+      class='oe-lane card gap-3 rounded-lg border border-border bg-card p-5 ring-0'
       data-lane='element'
     >
       <div class='flex flex-wrap items-center justify-between gap-2'>
@@ -88,7 +88,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           ? '服务端给出单价，浏览器只接管数量与合计。变更通过一个冒泡事件同步给右轨。'
           : 'The server owns the unit price; the browser takes over quantity and total. Changes travel to the right lane as one bubbling event.'}
       </p>
-      <div class='oe-lane-controls mt-1 flex items-center gap-2'>
+      <div class='oe-lane-controls mt-1 flex flex-wrap items-center gap-2'>
         <button
           type='button'
           class='btn size-10 rounded-lg p-0'
@@ -100,7 +100,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           −
         </button>
         <input
-          class='oe-range input h-11 flex-1'
+          class='oe-range input h-11 min-w-0 flex-1'
           type='range'
           min='1'
           max='12'
@@ -119,7 +119,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
         >
           +
         </button>
-        <span class='oe-quote-qty min-w-10 text-end font-mono text-[13px] text-muted-foreground tabular-nums'>
+        <span class='oe-quote-qty ms-auto min-w-10 text-end font-mono text-[13px] text-muted-foreground tabular-nums'>
           × <strong class='text-base text-foreground'>{quantity.value}</strong>
         </span>
       </div>
