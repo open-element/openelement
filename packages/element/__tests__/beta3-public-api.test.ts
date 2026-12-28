@@ -28,7 +28,6 @@ import {
   type DefineElementOptions,
   type DefinedElementComponent,
   type ElementPropertyOption,
-  type HydrationStrategy,
   type LifecycleEnv,
   type ReadonlySignal,
   type RootMode,
@@ -75,9 +74,6 @@ describe('Beta 3 public API surface (spec 05)', () => {
 
   test('defineElement options, brand and generic signature match spec 05 and fail closed with a coded error', () => {
     expectTypeOf<RootMode>().toEqualTypeOf<'light' | 'open' | 'closed'>();
-    expectTypeOf<HydrationStrategy>().toEqualTypeOf<
-      'load' | 'idle' | 'visible' | 'client-only' | { readonly media: string }
-    >();
     expectTypeOf<ElementPropertyOption>().toEqualTypeOf<{
       attribute?: string | false;
       reflect?: boolean;
@@ -88,7 +84,6 @@ describe('Beta 3 public API surface (spec 05)', () => {
       shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
       formAssociated?: boolean;
       island?: boolean;
-      styles?: readonly string[];
       props?: Partial<Record<keyof Props, ElementPropertyOption>>;
     }>();
     // Spec 05: `DefineElementOptions` carries a default generic parameter, so
@@ -98,7 +93,6 @@ describe('Beta 3 public API surface (spec 05)', () => {
       shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
       formAssociated?: boolean;
       island?: boolean;
-      styles?: readonly string[];
       props?: Partial<Record<string, ElementPropertyOption>>;
     }>();
     // Spec 05: the public return type is `DefinedElementComponent`, branded by
@@ -123,6 +117,13 @@ describe('Beta 3 public API surface (spec 05)', () => {
     expect(thrown).toBeInstanceOf(OpenElementError);
     expect((thrown as OpenElementError).code).toBe(FacadeErrorCode.JSX_OUTSIDE_COMPILER);
     expect((thrown as OpenElementError).code).toMatch(/^OE_/);
+  });
+
+  test('Element root does not own hydration scheduling vocabulary', async () => {
+    const root = await import('../src/index.ts');
+    expect('HYDRATION_STRATEGIES' in root).toBe(false);
+    // `HydrationStrategy` is type-only and can never be a runtime export; the
+    // public-interface snapshot pins its absence from the root type surface.
   });
 
   test('signal, computed, effect, batch and untrack match signatures, return values and behavior', () => {

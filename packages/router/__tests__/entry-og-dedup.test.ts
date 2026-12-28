@@ -111,7 +111,7 @@ const $plain_route = { default: { openElementPage: {} } };
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
 function __routeMeta() { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 ${WRAP_IN_DOCUMENT_MINIATURE}
@@ -196,7 +196,7 @@ function __mergeChannelHeaders(promise) { return promise; }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
 function __routeMeta(m) { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 function escapeHtml(text) { return String(text); }

@@ -141,14 +141,14 @@ test('export-list head/render (local and re-exported) lower into the page descri
   expect(reexportedHead).toContain('import { head as __oe_direct_reexport_head } from "./_head"');
   expect(reexportedHead).toContain('head: __oe_direct_reexport_head');
 
-  const reexportedRender = normalizePageSource(
-    "export { render } from './_mode';\nexport default function Page() { return <main />; }",
-    'index.tsx',
-  )!;
-  expect(reexportedRender).toContain(
-    'import { render as __oe_direct_reexport_render } from "./_mode"',
-  );
-  expect(reexportedRender).toContain('renderIntent: { mode: __oe_direct_reexport_render }');
+  // F-2: render must be declared locally; a named re-export is rejected
+  // before the direct-page lowering can synthesize an import for it.
+  expect(() =>
+    normalizePageSource(
+      "export { render } from './_mode';\nexport default function Page() { return <main />; }",
+      'index.tsx',
+    ),
+  ).toThrow(/OE-ROUTE-010/);
 
   // Type-only exports never become runtime descriptor fields.
   const typeOnly = normalizePageSource(

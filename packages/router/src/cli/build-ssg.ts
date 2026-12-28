@@ -185,6 +185,12 @@ async function buildSSG(
     await viteBuild({
       configFile: false,
       root,
+      // The generated entry reads import.meta.env.BASE_URL to give its app the
+      // deployment base: static prerender requests carry the public URL while
+      // route records stay route-relative. Without this the SSR bundle would
+      // inline the Vite default `/` and a non-root deployment would 404 on
+      // every prefixed request.
+      base,
       logLevel: 'error',
       // The SSR bundle is a build-time artifact, not a deployable tree:
       // copying public/ into dist/server would duplicate every static asset

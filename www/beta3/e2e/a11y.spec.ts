@@ -245,6 +245,69 @@ test('IME-confirming Enter does not submit or navigate the search', async ({ pag
   await expect(page).toHaveURL(/\/reference\/router\/$/);
 });
 
+test('IME-composing Escape does not dismiss the search dialog or navigate', async ({ page }) => {
+  await page.goto('/core/components/');
+  const dialog = page.locator('dialog.oe-search-dialog');
+  const openSearch = async () => {
+    await page.getByRole('button', { name: /^Search docs/ }).click();
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeFocused();
+  };
+  const sendImeEscape = (legacyKeyCode: boolean) =>
+    page.getByRole('searchbox').evaluate((element, useLegacyKeyCode) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+        isComposing: !useLegacyKeyCode,
+      });
+      if (useLegacyKeyCode) Object.defineProperty(event, 'keyCode', { value: 229 });
+      element.dispatchEvent(event);
+    }, legacyKeyCode);
+
+  await openSearch();
+  await page.getByRole('searchbox').fill('routing');
+  await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
+  const before = page.url();
+
+  // WebKit turns a synthetic composing Escape into a native dialog close
+  // request after the keydown handler returns; the IME must be allowed to
+  // cancel its composition without dismissing the dialog or navigating.
+  await sendImeEscape(false);
+  await page.waitForTimeout(200);
+  await expect(dialog).toBeVisible();
+  expect(page.url()).toBe(before);
+
+  // Safari can report the composing keydown only through keyCode 229.
+  await sendImeEscape(true);
+  await page.waitForTimeout(200);
+  await expect(dialog).toBeVisible();
+  expect(page.url()).toBe(before);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+
+  // The composing guard must not stick: a normal Escape still closes the
+  // dialog through the input handler, and through the native close request
+  // when focus is on a result link.
+  await openSearch();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+
+  await openSearch();
+  // Clear the previous query and its results first: a stale result list from
+  // the earlier open can otherwise be swapped in after ArrowDown focuses it,
+  // which would leave focus on the replaced node.
+  const searchbox = page.getByRole('searchbox');
+  await searchbox.fill('');
+  await searchbox.fill('routing');
+  await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('dialog li a').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+});
+
 test('native dialog keeps IME composition Escape/Enter inside the search field', async ({
   page,
   context,

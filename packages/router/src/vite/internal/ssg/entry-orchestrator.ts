@@ -134,7 +134,10 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   const errorBoundaries = hasPages ? (desc.errorBoundaries ?? []) : [];
   if (hasPages) {
     lines.push(
-      `import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
+      `import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
+    );
+    lines.push(
+      `import { readOpenElementRedirect as __readOpenElementRedirect } from '@openelement/router/internal/server-runtime';`,
     );
   }
   // Component stylesheet URLs for DSD link emission.
@@ -327,6 +330,9 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   // path-derived locale resolution and layout href localization agree with
   // the pages the build emits (see expandI18nLocales).
   lines.push('const __app = createGeneratedApp({');
+  // Deployment base: the generated app strips it for route matching while
+  // middleware/loaders keep the public request URL (Vite inlines BASE_URL).
+  lines.push('  base: import.meta.env.BASE_URL,');
   lines.push('  islands: __islandMap,');
   lines.push(`  clientIslandTags: ${quoteGeneratedJavaScriptValue(clientIslandTags)},`);
   lines.push(`  layoutPlan: ${quoteGeneratedJavaScriptValue(desc.layout, 2)},`);

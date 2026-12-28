@@ -78,7 +78,6 @@ export type {
   RouteEntry,
   SpecialFileType,
 } from '@openelement/protocol/framework';
-export { HYDRATION_STRATEGIES } from '@openelement/protocol/framework';
 export type { OpenElementRouteKind, OpenElementRouteNode } from '@openelement/protocol/app-model';
 export type {
   OpenElementAttribute,
@@ -96,7 +95,6 @@ export type {
   DefineElementOptions,
   ElementPropertyOption,
   RootMode,
-  HydrationStrategy,
 } from './define-element.ts';
 
 export { provideContext as attachContextProvider } from './internal/core/signal-context.ts';

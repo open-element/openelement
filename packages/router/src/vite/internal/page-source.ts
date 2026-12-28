@@ -566,6 +566,7 @@ function collectPageEdits(
   const { fn, direct, assignment } = target;
   const body = fn.body;
   if (!body) return undefined;
+  assertRenderDeclaredLocally(file, id);
   const name = fn.name?.text ?? '__oe_direct_page';
   const edits: PageSourceEdit[] = [];
   const replace = (node: ts.Node, value: string) =>
@@ -719,6 +720,35 @@ function namedExportReferenceExpression(
     value: `\nimport { ${reference.importedName} as ${alias} } from ${JSON.stringify(reference.moduleSpecifier)};\n`,
   });
   return alias;
+}
+
+/**
+ * F-2: `render` is a build-time page control export and must be declared in
+ * the route module itself. A named re-export from another module
+ * (`export { render } from './mode'`, including `render as render` and alias
+ * spellings) is not resolvable by the static route checks, so reject it with
+ * its own located diagnostic instead of misreporting it as static middleware
+ * (OE-ROUTE-009) or a missing staticPaths (OE-ROUTE-007). `export *` re-exports
+ * are not resolved by this syntax-only check and keep their existing behavior.
+ */
+function assertRenderDeclaredLocally(file: ts.SourceFile, id: string): void {
+  for (const statement of file.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
+    if (!statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
+      continue;
+    }
+    if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+    for (const element of statement.exportClause.elements) {
+      if (element.isTypeOnly || element.name.text !== 'render') continue;
+      const { line, character } = file.getLineAndCharacterOfPosition(element.name.getStart(file));
+      throw buildError(
+        RouteAuthoringErrorCode.RENDER_NOT_LOCAL,
+        `${RouteAuthoringErrorCode.RENDER_NOT_LOCAL} ${id}:${line + 1}:${character + 1}: ` +
+          'render must be declared locally in this route module; a named re-export from another module is not supported. ' +
+          "Declare `export const render = 'dynamic'` (or `'static'`) in this file instead of `export { render } from ...`.",
+      );
+    }
+  }
 }
 
 function collectExports(file: ts.SourceFile): {
@@ -931,6 +961,7 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
       `${RouteAuthoringErrorCode.ACTIONS_CONFLICT} ${id}: export action or actions, one per page`,
     );
   }
+  assertRenderDeclaredLocally(file, id);
   const render = unwrapExpression(bindings.get('render') as ts.Expression | undefined);
   const isDynamic =
     render !== undefined && ts.isStringLiteralLike(render) && render.text === 'dynamic';

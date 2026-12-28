@@ -27,6 +27,7 @@ import {
   type HttpRouteMiddlewareOptions,
   type ServerRouteRecord,
 } from '../../../internal/router/http-middleware.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../../../internal/deployment-base.ts';
 import { mergeChannelHeaders } from './response-channel.ts';
 
 /** The dialect-free fetch middleware the WinterCG author contract speaks. */
@@ -142,15 +143,20 @@ export function createRequestScope(
   request: Request,
   env: Record<string, unknown> = {},
   platform?: unknown,
+  base?: string,
 ): OpenElementRequestScope {
   const channel = new Headers();
   const variables = new Map<string, unknown>();
   const params: Record<string, string> = {};
+  const pathname = stripDeploymentBase(new URL(request.url).pathname, deploymentBasePath(base));
   const scope: OpenElementRequestScope = {
     req: {
       raw: request,
       url: request.url,
-      path: new URL(request.url).pathname,
+      // Route-relative path even when the public request URL carries the
+      // deployment base: locale derivation and route context stay base-free
+      // while the raw Request keeps the public URL for loaders/middleware.
+      path: pathname,
       param: () => scopeParams.get(scope) ?? params,
       header: (name) => scope.req.raw.headers.get(name) ?? undefined,
     },
@@ -332,7 +338,10 @@ function decodeSegment(value: string): string {
  * composition inside the facade: `.use` and `.all` entries run in registration
  * order, and `notFound` owns the 404 terminal.
  */
-export function createWinterCgApp(): WinterCgApp {
+export function createWinterCgApp(base?: string): WinterCgApp {
+  const deploymentBase = deploymentBasePath(base);
+  const routePathOf = (request: Request): string =>
+    stripDeploymentBase(new URL(request.url).pathname, deploymentBase);
   // Hono composes the layers in registration order; each OE layer is adapted
   // into one Hono middleware that either answers or calls the guarded next.
   const hono = new Hono();
@@ -403,7 +412,7 @@ export function createWinterCgApp(): WinterCgApp {
       hono.use(
         '*',
         adapt((request, next) => {
-          if (!middlewarePatternMatches(pattern, new URL(request.url).pathname)) return next();
+          if (!middlewarePatternMatches(pattern, routePathOf(request))) return next();
           return middleware(request, next);
         }),
       );
@@ -427,7 +436,13 @@ export function createWinterCgApp(): WinterCgApp {
         routeLayer = layer;
         return;
       }
-      const dispatchRoutes = createHttpRouteMiddleware(layer, options);
+      // Route records and middleware patterns stay route-relative; the
+      // optional deployment base is stripped for matching only, so handlers
+      // and middleware keep the public Request URL.
+      const dispatchRoutes = createHttpRouteMiddleware(layer, {
+        ...(options ?? {}),
+        deploymentBase,
+      });
       routeLayer = (request, next) => dispatchRoutes(request, next);
       routeMounts = layer
         .filter(({ handlers }) => typeof handlers === 'function')
@@ -439,7 +454,7 @@ export function createWinterCgApp(): WinterCgApp {
       hono.use(
         '*',
         adapt((request, next) => {
-          const params = matchMountPath(path, new URL(request.url).pathname);
+          const params = matchMountPath(path, routePathOf(request));
           if (params === null) return next();
           const scope = scopeOf(request);
           if (!scope) return internalError();
@@ -456,7 +471,7 @@ export function createWinterCgApp(): WinterCgApp {
     },
     requestScope: boundRequestScope,
     async fetch(request, env = {}, platform) {
-      const scope = createRequestScope(request, env, platform);
+      const scope = createRequestScope(request, env, platform, deploymentBase);
       boundScopes.set(request, scope);
       // A Request object may be dispatched twice; a previous dispatch's
       // recorded answer must never stand in for this one.

@@ -163,7 +163,7 @@ const $Special_error_section = { default: { openElementPage: { render(props) {
 ${helperLines.join('\n')}
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
 function __routeMeta() { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return "<main><h1>" + title + "</h1><p>" + message + "</p></main>"; }
 function wrapInDocument(content, opts) {

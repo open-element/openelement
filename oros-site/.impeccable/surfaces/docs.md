@@ -20,10 +20,16 @@ only site-brand overrides in `site.css`.
   `fontPreloads` + metric-matched fallbacks, `colorScheme`/`image`
   metadata, `decorateHtml` for Basecoat-decorated generated markup,
   `search: 'lazy'` Pagefind, native `<details>` navigation, working no-JS
-  reading, the 16-page build with robots/sitemap/Pagefind/theme output, a
-  real 404 page and `_headers` security/cache rules. Anchor layout must keep
-  CLS at 0 on mobile docs/reference (theme toggle visible from first paint,
-  mobile chapters collapsed until the client marks them enhanced).
+  reading with the external `oros-early.js` first-paint helper and its 4s
+  script-failure fallback, the 16-page build with
+  robots/sitemap/Pagefind/theme output, a real 404 page and `_headers`
+  security/cache rules. Anchor layout must keep CLS at 0 on mobile
+  docs/reference (theme toggle visible from first paint, mobile chapters
+  collapsed from first paint while `.oros-js` is set and visible when scripts
+  fail; the enhanced mobile outline sticks under the header with
+  `--anchor-offset: 8rem`). The theme toggle keeps a constant accessible name
+  (`Dark mode` / `深色模式`) with `aria-pressed` carrying the current dark
+  state.
 
 ## Direction contract
 

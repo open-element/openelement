@@ -65,8 +65,8 @@ export function escapeAttr(value: string): string {
 export type ComponentLayer = 'dsd-static' | 'dsd-interactive' | 'pure-island' | 'light-dom';
 
 /** Runtime list of supported hydration strategies; the single source of truth
- * for the `HydrationStrategy` union. Consumed by island/registry validation and
- * re-exported from the element root for app and build adapters. */
+ * for the `HydrationStrategy` union. Consumed by Router island/registry
+ * validation and the actual delivery scheduler. */
 export const HYDRATION_STRATEGIES = ['load', 'idle', 'visible', 'only', 'none'] as const;
 /** How an island is scheduled for hydration, or whether it hydrates at all. */
 export type HydrationStrategy = (typeof HYDRATION_STRATEGIES)[number];

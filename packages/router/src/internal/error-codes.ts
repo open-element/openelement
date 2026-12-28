@@ -69,6 +69,13 @@ export const RouteAuthoringErrorCode = {
    * the guard from the deployed page.
    */
   STATIC_MIDDLEWARE: 'OE-ROUTE-009',
+  /**
+   * `render` is a build-time page control export and must be declared locally
+   * (`export const render = 'dynamic'` or `'static'`). A named re-export
+   * (`export { render } from './mode'`, including aliases) is rejected so the
+   * static analysis and runtime never disagree about the rendering mode.
+   */
+  RENDER_NOT_LOCAL: 'OE-ROUTE-010',
   /** Historical `_app`/`_middleware`/`_404`/`_500` file; migrate to the Beta 3 shape. */
   MIGRATE_FILES: 'OE-MIGRATE-001',
   /** Historical `app/islands/` directory; move components to `app/components/`. */

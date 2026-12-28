@@ -154,6 +154,15 @@ translations, open the current language to choose another. Chapter and
 language links work without JavaScript. A custom header owns the sizing of
 its own content.
 
+With the default theme, builds also emit a tiny same-origin `oros-early.js`
+classic head script. It adds `oros-js` to `<html>` before first paint so the
+mobile chapter list stays collapsed while `oros.js` loads (CLS stays 0 even
+when the module is delayed), and removes the class after 4 seconds if the
+client never marks `.oros-pages` enhanced. Scripts that are blocked or fail
+therefore leave the native `<details>` navigation visible. No inline script
+is emitted, so a `script-src 'self'` CSP keeps working; `theme: false` skips
+the helper along with the default theme and its stylesheet.
+
 ## Use the default theme or bring your own
 
 Oros ships a built-in documentation theme on Tailwind CSS v4 and Basecoat
@@ -255,7 +264,9 @@ of the body before `DOMContentLoaded`. `headScripts` uses the same
 root-relative `.js` URL and asset validation but emits external
 `<script src>` tags synchronously in `<head>` after the stylesheets, for
 first-paint bootstrapping such as restoring a stored color preference before
-the body paints. No inline script is emitted, so a `script-src 'self'` CSP
+the body paints. With the default theme (or a custom theme entry, unless
+`theme: false`), the generated `oros-early.js` helper is emitted before those
+site `headScripts`. No inline script is emitted, so a `script-src 'self'` CSP
 keeps working. `fontPreloads` lists root-relative `.woff2` URLs from `assets`
 and emits `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous">`
 so webfonts are ready before the first layout; the files must exist in the

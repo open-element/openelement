@@ -139,7 +139,7 @@ export const CounterElement = defineElement(Counter, {
 
 在浏览器入口导入 `CounterElement`；模块加载时会按 `tag` 注册元素，并把 `label` 反射为属性。上面的代码只依赖 `@openelement/element/vite` 与 Vite 即可构建。在 Router 应用里优先使用 sidecar，由构建统一发现标签和客户端分块。
 
-独立 `defineElement` 编译器尚未解析 `styles` 条目：非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，不会静默丢弃 CSS。请在组件模块中显式导入样式表（`import './counter.css'`），或改用 Router `openElement` sidecar 的 `styles`。
+独立 `defineElement` 的公开选项不包含 `styles`：任何显式 `styles` 字面量（包括空数组 `[]`）都会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是被忽略或静默丢弃 CSS。`styles` 只属于 Router `openElement` sidecar。独立项目请在组件模块中显式导入样式表（`import './counter.css'`），或使用 `::part()`、CSS custom properties 等平台 CSS。
 
 在同时默认导出页面的混合模块中，请按自定义元素标签渲染（`<proof-counter>`）。若在 JSX 中用 `<Counter />` 引用被 `defineElement` 提升为元素的函数，构建会给出带位置并指明标签的诊断；请改用标签字符串。`island` 可作为显式存活标记传入，但独立 `defineElement` 模块本来就产出活的 custom element，因此它不会改变交付策略。
 

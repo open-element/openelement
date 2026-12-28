@@ -65,18 +65,36 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
     expect(defaultHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
     expect(defaultHtml).toContain('<meta name="color-scheme" content="light dark">');
     expect(defaultHtml).toContain('<link rel="icon" href="data:image/svg+xml,');
+    // A tiny external same-origin classic head script marks the root before
+    // first paint so mobile chapters start collapsed without inline script or
+    // a scripting media query. The client or the helper's timeout restores the
+    // native disclosure when scripts fail.
+    expect(defaultHtml).toMatch(
+      /<head>[\s\S]*<script src="\/oros-early\.js"><\/script>[\s\S]*<\/head>/,
+    );
+    expect(defaultHtml).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
+    const inlineScripts = [...defaultHtml.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
+      ([, attrs, body]) => !/\bsrc="/.test(attrs) || body.trim(),
+    );
+    expect(inlineScripts).toEqual([]);
+    const early = await readFile(join(output, 'oros-early.js'), 'utf8');
+    expect(early).toContain("classList.add('oros-js')");
+    expect(early).toContain("classList.remove('oros-js')");
+    expect(early).toContain('.oros-pages.enhanced');
+    expect(early).toContain('4000');
     expect(defaultCss).toContain('.oros-layout');
     expect(defaultCss).toContain('.sample');
     expect(defaultCss).not.toContain('.oros-fixture-theme');
     // One scroll offset only (target scroll-margin), no root scroll-padding
     // that would make focus on the sticky header jump; no theme-level root
     // scroll lock for dialogs (Pagefind owns modal scroll containment), and
-    // the mobile chapter list hides from the first paint while scripting is
-    // available.
+    // the mobile chapter list hides from the first paint only while the
+    // same-origin head helper has marked the root (`.oros-js`).
     expect(defaultCss).toContain('scroll-margin-top:var(--anchor-offset)');
     expect(defaultCss).not.toContain('scroll-padding-top');
     expect(defaultCss).not.toContain('dialog[open]');
-    expect(defaultCss).toContain('scripting:enabled');
+    expect(defaultCss).not.toContain('scripting:enabled');
+    expect(defaultCss).toContain('.oros-js .oros-pages:not(.enhanced)>nav');
     expect(existsSync(join(output, 'oros.css'))).toBe(false);
 
     // A site theme replaces the compiled entry.
@@ -92,12 +110,15 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
     expect(customCss).toContain('.oros-fixture-theme');
     expect(customCss).not.toContain('.oros-layout');
 
-    // theme:false keeps semantic HTML without a theme stylesheet or color-scheme meta.
+    // theme:false keeps semantic HTML without a theme stylesheet, color-scheme
+    // meta or the default-theme early helper.
     await buildSite({ input: [join(docs, '*.md')], output, theme: false });
     const bareHtml = await readFile(join(output, 'index.html'), 'utf8');
     expect(bareHtml).not.toContain('rel="stylesheet" href="/oros-theme.css"');
     expect(bareHtml).not.toContain('name="color-scheme"');
+    expect(bareHtml).not.toContain('oros-early.js');
     expect(existsSync(join(output, 'oros-theme.css'))).toBe(false);
+    expect(existsSync(join(output, 'oros-early.js'))).toBe(false);
 
     // An explicit stylesheet and colorScheme pair with theme:false.
     await buildSite({
@@ -111,7 +132,9 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
     expect(externalHtml).toContain('<link rel="stylesheet" href="/site.css">');
     expect(externalHtml).not.toContain('rel="stylesheet" href="/oros-theme.css"');
     expect(externalHtml).toContain('<meta name="color-scheme" content="dark">');
+    expect(externalHtml).not.toContain('oros-early.js');
     expect(existsSync(join(output, 'oros-theme.css'))).toBe(false);
+    expect(existsSync(join(output, 'oros-early.js'))).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

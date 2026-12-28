@@ -108,6 +108,109 @@ test('R-11/R-12: SSG dynamic + i18n loader URLs use the public path (base and lo
   }
 }, 120_000);
 
+test('R-11 static: prerendered static loaders and middleware see the deployment base; routes and artifacts stay base-relative', async () => {
+  const root = await project({
+    'app/middleware.ts': `export default [
+  async (request: Request, next: () => Promise<Response>) => {
+    const response = await next();
+    const type = response.headers.get('content-type') ?? '';
+    if (!type.includes('text/html')) return response;
+    const html = await response.text();
+    const marker = '<div data-global-mw-path="' + new URL(request.url).pathname + '"></div>';
+    return new Response(html.replace('</body>', marker + '</body>'), {
+      status: response.status,
+      headers: response.headers,
+    });
+  },
+];
+`,
+    'app/middleware/observe.ts': `export default async function observe(request: Request, next: () => Promise<Response>) {
+  const response = await next();
+  const type = response.headers.get('content-type') ?? '';
+  if (!type.includes('text/html')) return response;
+  const html = await response.text();
+  const marker = '<div data-fetch-mw-path="' + new URL(request.url).pathname + '"></div>';
+  return new Response(html.replace('</body>', marker + '</body>'), {
+    status: response.status,
+    headers: response.headers,
+  });
+}
+`,
+    'app/routes/index.tsx': `export async function loader(context: { request: Request; url: URL; searchParams: URLSearchParams }) {
+  return {
+    pathname: context.url.pathname,
+    requestUrl: context.request.url,
+    query: context.searchParams.toString(),
+  };
+}
+export default function Home({ data }: { data: { pathname: string; requestUrl: string; query: string } }) {
+  return <main data-static-home>{data.pathname + '|' + data.requestUrl + '|' + data.query}</main>;
+}
+`,
+    'app/routes/about.tsx': `export async function loader(context: { request: Request; url: URL; searchParams: URLSearchParams }) {
+  return {
+    pathname: context.url.pathname,
+    requestUrl: context.request.url,
+    query: context.searchParams.toString(),
+  };
+}
+export default function About({ data }: { data: { pathname: string; requestUrl: string; query: string } }) {
+  return <main data-static-about>{data.pathname + '|' + data.requestUrl + '|' + data.query}</main>;
+}
+`,
+    'app/routes/posts/[id].tsx': `export async function staticPaths() { return [{ id: 'hello' }]; }
+export async function loader(context: { request: Request; url: URL; searchParams: URLSearchParams; params: Record<string, string> }) {
+  return {
+    pathname: context.url.pathname,
+    requestUrl: context.request.url,
+    query: context.searchParams.get('q') ?? 'none',
+    id: context.params.id,
+  };
+}
+export default function Post({ data }: { data: { pathname: string; requestUrl: string; query: string; id: string } }) {
+  return <main data-post>{data.pathname + '|' + data.requestUrl + '|' + data.query + '|' + data.id}</main>;
+}
+`,
+  });
+  await withProductionEnv(() =>
+    build(
+      configFor(root, {
+        base: '/sub/',
+        plugins: [
+          openElement({
+            layout: false,
+            tailwind: false,
+            i18n: { locales: ['en', 'zh'], defaultLocale: 'en' },
+            middleware: { use: ['./app/middleware/observe.ts'] },
+          }),
+        ],
+      }) as never,
+    ),
+  );
+
+  // Static pages go through app.fetch: route matching is route-relative, but
+  // loader and both middleware layers observe the deployed public URL.
+  const home = await readFile(join(root, 'dist-public/index.html'), 'utf8');
+  expect(home).toContain('/sub/|http://localhost/sub/|');
+  expect(home).toContain('data-global-mw-path="/sub/"');
+  expect(home).toContain('data-fetch-mw-path="/sub/"');
+  const about = await readFile(join(root, 'dist-public/about/index.html'), 'utf8');
+  expect(about).toContain('/sub/about|http://localhost/sub/about|');
+  expect(about).toContain('data-global-mw-path="/sub/about"');
+  expect(about).toContain('data-fetch-mw-path="/sub/about"');
+  // The deployment base prefixes the public URL, never the output path.
+  await expect(readFile(join(root, 'dist-public/sub/about/index.html'), 'utf8')).rejects.toThrow();
+
+  // The dynamic and i18n owners keep the same public URL contract under base.
+  const post = await readFile(join(root, 'dist-public/posts/hello/index.html'), 'utf8');
+  expect(post).toContain('/sub/posts/hello|http://localhost/sub/posts/hello|none|hello');
+  const zhPost = await readFile(join(root, 'dist-public/zh/posts/hello/index.html'), 'utf8');
+  expect(zhPost).toContain('/sub/zh/posts/hello|http://localhost/sub/zh/posts/hello|none|hello');
+  // The static page's locale copy renders through the SSG renderRoute owner.
+  const zhHome = await readFile(join(root, 'dist-public/zh/index.html'), 'utf8');
+  expect(zhHome).toContain('/sub/zh|http://localhost/sub/zh|');
+}, 120_000);
+
 test('R-14 runtime: a re-exported non-function staticPaths fails the build with OE-ROUTE-007', async () => {
   const root = await project({
     'app/routes/posts/[id].tsx':
@@ -136,6 +239,39 @@ test('R-14 runtime: a re-exported non-function staticPaths fails the build with 
   let wrotePage = true;
   try {
     await readFile(join(root, 'dist-public/posts/hello/index.html'), 'utf8');
+  } catch {
+    wrotePage = false;
+  }
+  expect(wrotePage).toBe(false);
+}, 120_000);
+
+test('F-2: re-exported render fails the build with OE-ROUTE-010 and a located diagnostic', async () => {
+  const root = await project({
+    'app/routes/_mode.ts': "export const render = 'dynamic';\n",
+    'app/routes/render.tsx':
+      "export { render } from './_mode';\nexport default function RenderPage() { return <main data-render>rendered</main>; }\n",
+  });
+  let caught: unknown;
+  try {
+    await withProductionEnv(() => build(configFor(root) as never));
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeDefined();
+  const messages: string[] = [];
+  let current: unknown = caught;
+  for (let depth = 0; current !== undefined && current !== null && depth < 8; depth += 1) {
+    const record = current as { message?: unknown; cause?: unknown; sourceError?: unknown };
+    messages.push(String(record.message ?? current));
+    current = record.cause ?? record.sourceError;
+  }
+  const combined = messages.join('\n');
+  expect(combined).toContain('OE-ROUTE-010');
+  expect(combined).toContain('app/routes/render.tsx:1:10');
+  expect(combined).toContain("export const render = 'dynamic'");
+  let wrotePage = true;
+  try {
+    await readFile(join(root, 'dist-public/render/index.html'), 'utf8');
   } catch {
     wrotePage = false;
   }

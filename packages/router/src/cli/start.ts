@@ -107,10 +107,12 @@ function resolveOriginPolicy(): RequestOriginPolicy {
 
 /**
  * #1411: `cli/start` is the third reader of `openelement.config.ts`. It reads
- * the file through the host runtime (a plain dynamic import) and never through
- * Vite, so serving a built app needs no Vite config bundling. Nothing else in
- * this CLI consumes framework options: `dist/` already carries the built
- * document (head, layouts, middleware) from the build-time resolution.
+ * the file through the host runtime on modern Node and JavaScript configs;
+ * when Node 22.12 cannot import a `.ts` config natively, the shared
+ * `importAppConfigModule` helper lazily falls back to Vite's standard bundle
+ * loader. Nothing else in this CLI consumes framework options: `dist/`
+ * already carries the built document (head, layouts, middleware) from the
+ * build-time resolution.
  */
 async function loadProductionConfig(mode: ServeMode): Promise<void> {
   const { root } = resolveServePaths();

@@ -336,8 +336,44 @@
       };
       button.addEventListener('click', open);
       close.addEventListener('click', () => dialog.close());
-      // Do not add an Esc keydown handler or return focus manually: the native
-      // modal handles close requests and restores focus to the invoker.
+      // Do not add an Esc keydown handler that closes or return focus manually:
+      // the native modal handles close requests and restores focus to the
+      // invoker. The cancel listener below only shields an IME-cancelling
+      // Escape from WebKit's native close request.
+      //
+      // A composing Escape belongs to the IME: it must be allowed to cancel the
+      // composition without closing the dialog, so its keydown must NOT be
+      // preventDefault()ed. WebKit still runs the dialog's native close request
+      // for that keydown right after the event dispatch finishes. Remember the
+      // composing Escape briefly so the cancel it causes can be prevented; the
+      // timer clears the flag in engines that never dispatch that cancel
+      // (Chromium, Firefox).
+      let imeEscape = false;
+      let imeEscapeTimer = 0;
+      const clearImeEscape = () => {
+        imeEscape = false;
+        clearTimeout(imeEscapeTimer);
+      };
+      const noteImeEscape = () => {
+        imeEscape = true;
+        clearTimeout(imeEscapeTimer);
+        imeEscapeTimer = setTimeout(clearImeEscape, 50);
+      };
+      dialog.addEventListener('cancel', (event) => {
+        if (!imeEscape) return;
+        event.preventDefault();
+        clearImeEscape();
+      });
+      // Any non-IME keydown ends the composing-Escape window, so a following
+      // ordinary Escape keeps its native close request and can dismiss the
+      // dialog; the flag cannot swallow two consecutive Escape presses.
+      dialog.addEventListener(
+        'keydown',
+        (event) => {
+          if (!event.isComposing && event.keyCode !== 229) clearImeEscape();
+        },
+        true,
+      );
       const outside = (point) => {
         const rect = dialog.getBoundingClientRect();
         return (
@@ -484,8 +520,13 @@
       });
       input.addEventListener('keydown', (event) => {
         // IME-confirming Enter/Arrow presses (CJK input) must reach the
-        // composition, never trigger result navigation or a jump.
-        if (event.isComposing || event.keyCode === 229) return;
+        // composition, never trigger result navigation or a jump. A composing
+        // Escape also cancels the composition instead of closing the dialog;
+        // note it for the native cancel request WebKit dispatches afterwards.
+        if (event.isComposing || event.keyCode === 229) {
+          if (event.key === 'Escape') noteImeEscape();
+          return;
+        }
         // A native type=search input consumes Escape to clear its value;
         // close the modal intentionally when no IME composition is active.
         if (event.key === 'Escape') {

@@ -16,22 +16,17 @@
     }
   };
   let preference = readPreference();
-  const themeLabel = (dark) =>
-    root.lang.startsWith('zh')
-      ? dark
-        ? '切换到浅色模式'
-        : '切换到深色模式'
-      : dark
-        ? 'Switch to light mode'
-        : 'Switch to dark mode';
+  // A constant accessible name; `aria-pressed` carries the current dark state
+  // so assistive technology announces "Dark mode, toggle button, pressed/not".
+  const themeLabel = root.lang.startsWith('zh') ? '深色模式' : 'Dark mode';
   const apply = () => {
     const dark = preference === 'dark' || (preference !== 'light' && system.matches);
     root.dataset.theme = dark ? 'dark' : 'light';
     root.classList.toggle('dark', dark);
     const toggle = document.querySelector('[data-theme-toggle]');
     if (!toggle) return;
-    toggle.title = themeLabel(dark);
-    toggle.setAttribute('aria-label', toggle.title);
+    toggle.title = themeLabel;
+    toggle.setAttribute('aria-label', themeLabel);
     toggle.setAttribute('aria-pressed', String(dark));
     toggle.hidden = false;
   };
@@ -46,8 +41,8 @@
   document.addEventListener('DOMContentLoaded', () => {
     apply();
     // The Oros client collapses the mobile chapter list and marks disclosures
-    // as enhanced after it runs; mirror that mark so CSS can keep the initial
-    // (pre-script) paint collapsed without blocking user toggles or no-JS.
+    // as enhanced after it runs; mirror that mark so the early helper's
+    // fallback sees the enhanced list even if only this script ran.
     document.querySelector('.oros-pages')?.classList.add('enhanced');
     const modal = document.querySelector('pagefind-modal');
     const lazy = document.querySelector('[data-search-lazy]');

@@ -16,6 +16,9 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import {
   candidateTarballs,
+  node22NodeArgs,
+  node22ScriptsShell,
+  node22ShellArgs,
   readConsumerDependencySpecs,
   readProductVersion,
 } from './verify-beta3-candidate-lib.mjs';
@@ -36,6 +39,22 @@ for (const tarball of tarballs) {
   }
 }
 const consumerDependencies = await readConsumerDependencySpecs(repoRoot);
+
+/** Run one Node invocation through the Node 22.12.0 binary. */
+function runNode22(cwd, args) {
+  execFileSync('npm', node22NodeArgs(args), { cwd, stdio: 'inherit' });
+}
+
+/** Run the release-candidate package scripts under Node 22.12.0, not the host Node. */
+function runPackageScriptsUnderNode22(directory) {
+  // Run the package scripts on bare Node 22.12.0; the verifier injects no Node
+  // options, so Node 22.12 compatibility must come from the product itself.
+  execFileSync('npm', node22ShellArgs(node22ScriptsShell(['typecheck', 'build', 'test'])), {
+    cwd: directory,
+    stdio: 'inherit',
+  });
+}
+
 const app = await mkdtemp(join(tmpdir(), 'oe-beta3-consumer-'));
 await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 console.log(`Installing in ${app}`);
@@ -100,10 +119,7 @@ assert.equal(await response.text(), 'ok');
 );
 execFileSync(process.execPath, ['http.mjs'], { cwd: app, stdio: 'inherit' });
 if (process.argv.includes('--node22')) {
-  execFileSync('npm', ['exec', '--yes', '--package=node@22.12.0', '--', 'node', 'http.mjs'], {
-    cwd: app,
-    stdio: 'inherit',
-  });
+  runNode22(app, ['http.mjs']);
 }
 await writeFile(
   join(app, 'vite.config.js'),
@@ -151,48 +167,15 @@ execFileSync(join(app, 'node_modules/.bin/oe'), ['build'], { cwd: full, stdio: '
 assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
 if (process.argv.includes('--node22')) {
   await rm(join(full, 'dist/index.html'));
-  execFileSync(
-    'npm',
-    [
-      'exec',
-      '--yes',
-      '--package=node@22.12.0',
-      '--',
-      'node',
-      'node_modules/vite/bin/vite.js',
-      'build',
-    ],
-    { cwd: app, stdio: 'inherit' },
-  );
-  execFileSync(
-    'npm',
-    [
-      'exec',
-      '--yes',
-      '--package=node@22.12.0',
-      '--',
-      'node',
-      join(app, 'node_modules/@openelement/router/src/cli/cli.js'),
-      'build',
-    ],
-    { cwd: full, stdio: 'inherit' },
-  );
+  runNode22(app, ['node_modules/vite/bin/vite.js', 'build']);
+  runNode22(full, [join(app, 'node_modules/@openelement/router/src/cli/cli.js'), 'build']);
   assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
-  execFileSync(
-    'npm',
-    [
-      'exec',
-      '--yes',
-      '--package=node@22.12.0',
-      '--',
-      'node',
-      join(app, 'node_modules/@openelement/create/src/cli.js'),
-      'scaffold-probe',
-      '--no-install',
-      '--no-git',
-    ],
-    { cwd: app, stdio: 'inherit' },
-  );
+  runNode22(app, [
+    join(app, 'node_modules/@openelement/create/src/cli.js'),
+    'scaffold-probe',
+    '--no-install',
+    '--no-git',
+  ]);
   const scaffold = JSON.parse(await readFile(join(app, 'scaffold-probe/package.json'), 'utf8'));
   assert.equal(scaffold.name, 'scaffold-probe');
   const scaffoldDir = join(app, 'scaffold-probe');
@@ -204,25 +187,26 @@ if (process.argv.includes('--node22')) {
       stdio: 'inherit',
     },
   );
-  for (const script of ['typecheck', 'build', 'test']) {
-    execFileSync('npm', ['run', script], { cwd: scaffoldDir, stdio: 'inherit' });
-  }
+  // Create's scaffold and every installed HTTP scaffold run all three package
+  // scripts through Node 22.12.0 (npm exec puts 22.12 first on PATH for both
+  // npm and every #!/usr/bin/env node child).
+  runPackageScriptsUnderNode22(scaffoldDir);
   assert.match(
     await readFile(join(scaffoldDir, 'dist/index.html'), 'utf8'),
     /Rendered before JavaScript arrives/,
   );
   for (const mode of ['wintercg', 'hono', 'fetch']) {
     const name = 'http-' + mode;
-    execFileSync(
-      join(app, 'node_modules/.bin/create-openelement'),
-      [name, '--http=' + mode, '--no-install', '--no-git'],
-      { cwd: app, stdio: 'inherit' },
-    );
+    runNode22(app, [
+      join(app, 'node_modules/@openelement/create/src/cli.js'),
+      name,
+      '--http=' + mode,
+      '--no-install',
+      '--no-git',
+    ]);
     const directory = join(app, name);
     await symlink(join(app, 'node_modules'), join(directory, 'node_modules'), 'dir');
-    for (const script of ['typecheck', 'build', 'test']) {
-      execFileSync('npm', ['run', script], { cwd: directory, stdio: 'inherit' });
-    }
+    runPackageScriptsUnderNode22(directory);
     assert.match(
       await readFile(join(directory, 'dist-public/index.html'), 'utf8'),
       /Hello from an HTTP entry/,

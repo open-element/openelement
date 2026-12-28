@@ -160,7 +160,7 @@ export const PENDING_PAGE = [
 
 // Use the shipped await and props runtime with minimal document wrappers.
 const HARNESS_RUNTIME = `
-import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta, redirectLocationFromResponse as __redirectLocationFromResponse } from '@openelement/router/internal/server-runtime';
+import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta, redirectLocationFromResponse as __redirectLocationFromResponse, readOpenElementRedirect as __readOpenElementRedirect } from '@openelement/router/internal/server-runtime';
 const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
 const __pageProps = __propsRuntime.pageProps;
 function wrapInDocument(content, opts) {
@@ -171,7 +171,6 @@ function createDocumentStyleResources() {
   return { get links() { return links; }, add(urls) { for (const url of urls) if (!links.includes(url)) links.push(url); } };
 }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 function escapeHtml(text) { return String(text); }
@@ -260,14 +259,14 @@ export async function run(__documentResponse, path) {
 ${emitted}
   const [handler] = __pageHandlers[path].GET;
   const response = await handler(new Request('http://localhost' + path), { params: {} });
-  return { status: response.status, html: await response.text() };
+  return { status: response.status, html: await response.text(), location: response.headers.get('location') };
 }
 `;
     const mod = (await loadEntry(harness)) as {
       run: (
         respond: typeof documentResponse,
         path: string,
-      ) => Promise<{ status: number; html: string }>;
+      ) => Promise<{ status: number; html: string; location: string | null }>;
     };
     return mod.run.bind(null, documentResponse);
   }
@@ -287,6 +286,7 @@ ${section}
       renderRoute: (path: string) => Promise<{
         html: string;
         status?: number;
+        redirect?: { location: string; status: number };
         errors: Array<{ code: string; phase: string; message: string; recoverable: boolean }>;
       }>;
     };
@@ -314,11 +314,15 @@ ${REQUEST_SCOPE}
 export async function run(__documentResponse) {
 ${lines.join('\n')}
   const response = await __notFound(new Request('http://localhost/missing'));
-  return { status: response.status, html: await response.text() };
+  return { status: response.status, html: await response.text(), location: response.headers.get('location') };
 }
 `;
     const mod = (await loadEntry(harness)) as {
-      run: (respond: typeof documentResponse) => Promise<{ status: number; html: string }>;
+      run: (respond: typeof documentResponse) => Promise<{
+        status: number;
+        html: string;
+        location: string | null;
+      }>;
     };
     return mod.run.bind(null, documentResponse);
   }

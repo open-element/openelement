@@ -58,9 +58,13 @@ test('renderEntry: internal page descriptor feeds load and metadata wiring', () 
   // constants and classifier moved into the server-runtime action module
   // (ADR-0160 rule a, #1470 block c).
   expect(code).toContain(
-    "import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';",
+    "import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';",
+  );
+  expect(code).toContain(
+    "import { readOpenElementRedirect as __readOpenElementRedirect } from '@openelement/router/internal/server-runtime';",
   );
   expect(code.includes('function __isOpenElementRedirect(error) {')).toBeFalsy();
+  expect(code.includes('function __readOpenElementRedirect(error) {')).toBeFalsy();
   expect(code.includes('function __isOpenElementNotFound(error) {')).toBeFalsy();
   expect(code).toContain(
     'data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
@@ -81,9 +85,11 @@ test('renderEntry: lifecycle control produces redirect and not-found responses',
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 
-  expect(code).toContain('return c.redirect(err.location, err.status)');
+  expect(code).toContain('const __redirect = __readOpenElementRedirect(err);');
+  expect(code).toContain('return c.redirect(__redirect.location, __redirect.status)');
   expect(code).toContain('__statusHtml("404 Not Found", err.message || "Not Found")');
-  expect(code).toContain('redirect: { location: error.location, status: error.status }');
+  expect(code).toContain('const __redirect = __readOpenElementRedirect(error);');
+  expect(code).toContain('redirect: { location: __redirect.location, status: __redirect.status }');
   expect(code).toContain('notFound: true');
   // The retired descriptor `error` projector seam is gone; without an
   // `_error.tsx` boundary the catch path stays on the built-in 500 fallback.
@@ -272,7 +278,7 @@ test('renderEntry: the action error/redirect channels are imported runtime calls
     "import { actionErrorResponse as __actionErrorResponse } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain(
-    'return __actionRedirectResponse(c, err.location, __actionState.isFetch);',
+    'return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);',
   );
   expect(code).toContain('return __actionErrorResponse(c, "/", err, import.meta.env.PROD);');
   expect(code.includes("title: 'Internal Server Error'")).toBeFalsy();
@@ -378,9 +384,9 @@ test('renderEntry: GET catch keeps the author redirect status while POST coerces
   // The GET handler keeps the author's status; the POST handler delegates to
   // the imported 303-coercion helper (ADR-0121; behavior covered by
   // server-runtime-action-runtime.test.ts and the request-time-parity oracle).
-  expect(code).toContain('return c.redirect(err.location, err.status)');
+  expect(code).toContain('return c.redirect(__redirect.location, __redirect.status)');
   expect(code).toContain(
-    'return __actionRedirectResponse(c, err.location, __actionState.isFetch);',
+    'return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);',
   );
 });
 

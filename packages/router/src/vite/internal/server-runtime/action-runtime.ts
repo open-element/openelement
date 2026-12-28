@@ -36,8 +36,7 @@ import { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/proto
 import { isCsrfAllowed } from '../../../internal/router/csrf.ts';
 import {
   classifyActionResult,
-  isOpenElementRedirect,
-  isSafeRedirectTarget,
+  readOpenElementRedirect,
   redirectLocationFromResponse,
 } from '../../../authoring-signals.ts';
 import type { ActionOutcome } from '../../../authoring.ts';
@@ -229,11 +228,11 @@ export async function runActionProtocol(
       }),
     );
   } catch (error) {
-    const location = isOpenElementRedirect(error)
-      ? isSafeRedirectTarget(error.location)
-        ? error.location
-        : undefined
-      : redirectLocationFromResponse(error);
+    // One validated snapshot read: the location handed to the response is the
+    // exact value that passed the safe-target check (no second read of a
+    // getter/Proxy-backed error).
+    const redirect = readOpenElementRedirect(error);
+    const location = redirect ? redirect.location : redirectLocationFromResponse(error);
     if (location === undefined) throw error;
     // `throw redirect(...)` inside an action: POST coerces every 3xx to 303 (PRG).
     return { response: actionRedirectResponse(context, location, state.isFetch) };

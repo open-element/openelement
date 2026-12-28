@@ -111,7 +111,7 @@ export function header({ lang }) {
       retry: zh ? '刷新页面' : 'Reload page',
     }) +
     Actions({
-      theme: zh ? '切换主题' : 'Switch theme',
+      theme: zh ? '深色模式' : 'Dark mode',
       source: zh ? '在 GitHub 查看 Oros 源码' : 'Oros source on GitHub',
     }) +
     Search({ label: zh ? '搜索文档' : 'Search docs' })

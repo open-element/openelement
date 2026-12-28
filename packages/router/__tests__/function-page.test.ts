@@ -94,6 +94,94 @@ test('request time: redirect out of the function-page loader short-circuits with
   expect(response.status).toEqual(302);
 });
 
+const GETTER_REDIRECT_LOADER = [
+  'export const loader = async () => {',
+  '  let reads = 0;',
+  '  const error = {',
+  "    name: 'OpenElementRedirect',",
+  '    status: 302,',
+  '    get location() {',
+  '      reads += 1;',
+  '      (globalThis as any).__oeRedirectReads = reads;',
+  "      return reads === 1 ? '/login' : '//evil.example/steal';",
+  '    },',
+  '  };',
+  '  throw error;',
+  '};',
+  'export default function AboutPage() { return <main>getter redirect</main>; }',
+].join('\n');
+
+const PROXY_REDIRECT_LOADER = [
+  'export const loader = async () => {',
+  "  const target = { name: 'OpenElementRedirect', location: '/login', status: 302 };",
+  '  let reads = 0;',
+  '  throw new Proxy(target, {',
+  '    get(object, property, receiver) {',
+  "      if (property === 'location') {",
+  '        reads += 1;',
+  '        (globalThis as any).__oeRedirectReads = reads;',
+  "        return reads === 1 ? '/login' : '//evil.example/steal';",
+  '      }',
+  '      return Reflect.get(object, property, receiver);',
+  '    },',
+  '  });',
+  '};',
+  'export default function AboutPage() { return <main>proxy redirect</main>; }',
+].join('\n');
+
+test('request time: a getter-shaped thrown redirect is consumed from the validated snapshot once', async () => {
+  const { file } = await writeTransformedRoute(GETTER_REDIRECT_LOADER);
+  const run = await loadRequestTimeHandler(functionRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const response = await run('/about');
+    expect(response.status).toEqual(302);
+    expect(response.location).toEqual('/login');
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
+});
+
+test('SSG renderRoute: a Proxy-shaped thrown redirect uses the snapshot without a second location read', async () => {
+  const { file } = await writeTransformedRoute(PROXY_REDIRECT_LOADER);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const result = await renderRoute('/about');
+    expect(result.status).toEqual(302);
+    expect(result.redirect).toEqual({ location: '/login', status: 302 });
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
+});
+
+test('styled 404: a getter-shaped thrown redirect consumes the snapshot once', async () => {
+  const { file } = await writeTransformedRoute(
+    GETTER_REDIRECT_LOADER,
+    '/proj/app/routes/missing.tsx',
+  );
+  const notFoundRoute: RouteEntry = {
+    path: '/404',
+    filePath: 'missing.tsx',
+    type: 'page',
+    varName: 'pageMissing',
+    pageDefinition: true,
+    functionPage: 'AboutPage',
+  };
+  const run = await loadNotFoundHandler(notFoundRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const response = await run();
+    expect(response.status).toEqual(302);
+    expect(response.location).toEqual('/login');
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
+});
+
 test('SSG renderRoute: the function-page branch renders through the same wraps', async () => {
   const routeModule = await writeCompiledRoute(FUNCTION_ROUTE_SOURCE);
   const renderRoute = await loadSsgRenderRoute(functionRoute, routeModule);

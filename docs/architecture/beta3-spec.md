@@ -138,6 +138,7 @@ my-app/
    - 执行链：`app/middleware.ts` → 路由 `export const middleware = [...]` → handler。
    - 静态路由显式挂 `middleware` 编译报错（D4）；静态页安全头/CSP 通过 `_headers` 或静态服务层统一输出。
    - CSRF 默认统一覆盖所有非 `GET`/`HEAD`/`OPTIONS` 的页面 `action` 与 `/api/*` 写请求：拒绝 `Origin: null`；缺 `Origin` 时回退校验 `Sec-Fetch-Site` / `Referer`，均缺失则拒绝；支持可信代理头规范化、Webhook/API 白名单豁免与显式 `csrf: false`。
+8. **控制导出**：`render` 是构建期控制导出，必须在路由模块本地声明（`export const render = 'static' | 'dynamic'`）；从其他模块 named re-export（含别名）报带位置的 `OE-ROUTE-010`，`head` 仍可 re-export，`export *` 不参与 `render` 解析。静态页显式导出 `middleware` 报 `OE-ROUTE-009`。
 
 ---
 
@@ -184,7 +185,7 @@ my-app/
 ### 2. 生产水合自愈（三层策略）
 1. **Prod 最小结构校验（必须保留）**：保留确保绑定目标正确的最小锚点/标签身份校验，杜绝翻译插件/密码管理器插入节点后静默绑错事件或写错文本。
 2. **Dev 完整断言**：完整属性、命名空间与结构诊断包进 `if (import.meta.env.DEV)`，生产构建 tree-shake 清除。
-3. **安全恢复路径**：检出错位后，按序执行 `scope.dispose()` 清理半成品订阅与嵌套子组件 → 优先局部恢复 → 必要时重挂载并尽力保留宿主内活动表单草稿、焦点与选区；`closed` Shadow Root 通过内部引用恢复；上报完整 `RuntimeErrorEvent` 遥测。
+3. **安全恢复路径**：检出错位后，按序执行 `scope.dispose()` 清理半成品订阅与嵌套子组件 → 优先局部恢复 → 必要时重挂载并尽力保留宿主内活动表单草稿、焦点与选区；`closed` Shadow Root 通过内部引用恢复；上报完整 `RuntimeErrorEvent` 遥测。恢复边界（内部容错，非公共 API）见 [03 运行时与水合](../spec/03-runtime-and-hydration.md)：仅首次 connected 的中间位置 `element-tag` mismatch 可恢复；`/0` 根位置、根开头/尾部额外节点、重连与嵌套 region 一律 fail closed。
 
 ### 3. Light DOM 与 DSD / Tailwind v4
 - **普通业务（默认 Light DOM）**：显式 `import './counter.css'`；Tailwind v4 直接使用官方 `@tailwindcss/vite`，编译器零 PostCSS / 候选扫描代码。
@@ -206,12 +207,6 @@ my-app/
 #### `.`（主入口）
 ```ts
 export type RootMode = 'light' | 'open' | 'closed';
-export type HydrationStrategy =
-  | 'load'
-  | 'idle'
-  | 'visible'
-  | 'client-only'
-  | { readonly media: string };
 
 // 编译期品牌 + 运行时 WeakSet 身份校验（信任声明，非消毒器；跨 JSON 不自动恢复）
 export type TrustedHtml = { readonly __trustedHtml: unique symbol; readonly html: string };
@@ -271,7 +266,6 @@ export interface DefineElementOptions<P extends Record<string, unknown> = Record
   shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
   formAssociated?: boolean;
   island?: boolean;
-  styles?: readonly string[];
   props?: Partial<Record<keyof P, ElementPropertyOption>>;
 }
 export type DefinedElementComponent<P extends Record<string, unknown>> = ((props: P) => JSX.Element) & {
@@ -282,9 +276,9 @@ export function defineElement<P extends Record<string, unknown>>(
   options: DefineElementOptions<P>
 ): DefinedElementComponent<P>;
 
-独立 `defineElement` / `element()` 路径尚未实现样式表资源解析：非空 `styles` 在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed；Router `openElement` sidecar 仍支持 `styles`，独立项目请在组件模块显式 `import './component.css'`。
+独立 `defineElement` 的公开类型不包含 `styles`：standalone 不接受 `styles` 字段（即使空数组 `[]`），未类型化的 JS 显式传入任意 `styles` 字面量都会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是静默忽略。`styles` 仅属于 Router `openElement` sidecar；独立项目请在组件模块显式 `import './component.css'`，或使用平台 CSS（`::part()`、CSS custom properties）。
 
-独立 `defineElement` 产物本身就是活的 custom element；`island` 作为显式存活标记被接受，但不改变独立路径的产物策略。Router 应用用 `openElement` sidecar 的 `hydrate` 等字段声明交付策略。
+独立 `defineElement` 产物本身就是活的 custom element；`island` 作为显式存活标记被接受，但不改变独立路径的产物策略。Router 应用用 `openElement` sidecar 的 `hydrate` 字段声明交付策略：`load`、`idle`、`visible`、`only`、`none`；Router 的 `IslandDeliveryStrategy` 另加 `media`，由 sidecar 的 `media` 字段/查询给出。Element 根入口不导出 `HydrationStrategy`/`HYDRATION_STRATEGIES`，JSX 类型不承载 `hydrate`。
 
 // --- 错误遥测 ---
 export interface RuntimeErrorEvent {
@@ -301,7 +295,7 @@ export function setErrorTelemetryHook(hook: (error: RuntimeErrorEvent) => void):
 - **`@openelement/element/html`**：`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr`，以及生成模板内部 ABI `__h`/`__t`（非作者 API；`__h` 的 children 为已序列化 HTML、`innerHTML` 仅接受 `trustedHtml` 品牌，`__t` 转义文本）
 - **`@openelement/element/vite`**：`element(options?)`
 - **`@openelement/element/package`**：`buildComponentPackage({ root, outDir, tsconfig? })`
-- **`@openelement/element/jsx-runtime`** & **`./jsx-dev-runtime`**：JSX 类型（调用处支持可选 `hydrate?: HydrationStrategy`）
+- **`@openelement/element/jsx-runtime`** & **`./jsx-dev-runtime`**：JSX 类型（不承载 `hydrate`；交付策略仅由 Router `openElement` sidecar 声明）
 
 ### 2. `@openelement/router`
 

@@ -4,6 +4,15 @@ import { unsafeUrlSchemeAttribute } from '@openelement/protocol/stream-frame-pol
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
+/** HTTP redirect statuses accepted by `redirect()` and thrown redirect signals. */
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+
+/** Validated redirect target read once from a thrown redirect value. */
+export interface OpenElementRedirectSnapshot {
+  readonly location: string;
+  readonly status: RedirectStatus;
+}
+
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -18,7 +27,7 @@ function isProtocolRelativeTarget(target: string): boolean {
 }
 
 /** True when `status` is one of the supported redirect statuses (301/302/303/307/308). */
-export function isRedirectStatus(status: number): boolean {
+export function isRedirectStatus(status: number): status is RedirectStatus {
   return REDIRECT_STATUSES.has(status);
 }
 
@@ -166,6 +175,31 @@ export function isOpenElementRedirect(error: unknown): error is OpenElementRedir
     typeof status === 'number' &&
     REDIRECT_STATUSES.has(status)
   );
+}
+
+/**
+ * Read one validated redirect snapshot from a thrown value.
+ *
+ * Each field is read at most once, inside a guard that contains accessor or
+ * Proxy throws. Unlike the public strict guard, an accessor-shaped value is
+ * accepted when the snapshot itself validates: callers consume this
+ * `{ location, status }` and never touch the original error again, so a value
+ * whose fields change between reads cannot smuggle an unvalidated `Location`
+ * into a response.
+ */
+export function readOpenElementRedirect(error: unknown): OpenElementRedirectSnapshot | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  try {
+    const candidate = error as { name?: unknown; location?: unknown; status?: unknown };
+    if (candidate.name !== 'OpenElementRedirect') return undefined;
+    const location = candidate.location;
+    const status = candidate.status;
+    if (typeof location !== 'string' || !isSafeRedirectTarget(location)) return undefined;
+    if (typeof status !== 'number' || !isRedirectStatus(status)) return undefined;
+    return { location, status };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Type guard for {@linkcode OpenElementNotFound}, including its duck-typed cross-realm shape. */

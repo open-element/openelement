@@ -166,9 +166,13 @@ Documentation uses a three-column grid: chapter rail `var(--rail)`
 and reading-column utilities are applied to the Oros-generated elements by
 `decorate.js`; prose padding is 40px by `var(--gutter)` (clamp 1–3rem) with a
 right hairline. Main copy is capped at 75ch. Below 70rem the outline moves
-above the article and becomes a sticky native disclosure once enhanced; below
-50rem the layout is a single column with two native `<details>` disclosures
-(chapters and outline) and no JavaScript requirement. The home page is a wide
+above the article and becomes a sticky native disclosure once the client adds
+`.enhanced`; its unlayered `site.css` rule beats the generated
+`max-[70rem]:static` utility, while the outline without `.enhanced` stays
+static for no-JS readers. `--anchor-offset: 8rem` keeps anchored headings
+clear of the 64px header plus the enhanced outline. Below 50rem the layout is
+a single column with two native `<details>` disclosures (chapters and
+outline) and no JavaScript requirement. The home page is a wide
 5fr/4fr hero grid (utilities from `decorate.js`), with the handbook
 illustration pseudo-element, Basecoat `.btn` primary “Get started →” and link
 “Existing project” CTAs, Node requirement line, and a top-ruled three-column
@@ -216,16 +220,24 @@ no numbering: a 20px/28px ink heading, a muted paragraph, and accent links.
 
 Theme preference is captured by `/preference.js`, emitted synchronously in
 `<head>` via Oros `headScripts` so a stored light/dark choice paints on the
-first frame instead of flashing the system theme; the script also mirrors the
-choice onto `html.dark` and the theme-toggle label. Oros `colorScheme: 'light
-dark'` emits `<meta name="color-scheme">` before the stylesheets. With no
-JavaScript, `:root { color-scheme: light dark }` plus `light-dark()` tokens
-still give readers their system theme, and both navigation disclosures work
-natively. On phones the Oros shell initially ships `.oros-pages` open; the
-head script sets `data-theme`, so CSS collapses that list from the first
-paint and `/preference.js` adds `.enhanced` at `DOMContentLoaded` after the
-Oros client has run, keeping the disclosure usable while removing the
-~400px article jump that caused the old CLS 0.429.
+first frame instead of flashing the system theme; the script mirrors the
+choice onto `html.dark` and updates the theme button's `aria-pressed` state,
+while its accessible name and title stay constant (`Dark mode` / `深色模式`)
+so screen readers announce the state of a toggle instead of a contradictory
+action label. Oros `colorScheme: 'light dark'` emits `<meta
+name="color-scheme">` before the stylesheets. With no JavaScript,
+`:root { color-scheme: light dark }` plus `light-dark()` tokens still give
+readers their system theme, and both navigation disclosures work natively.
+On phones the Oros default theme emits the tiny same-origin `oros-early.js`
+classic head script, which marks `<html>` with `.oros-js` before first paint;
+`.oros-js .oros-pages:not(.enhanced) > nav` collapses the chapter list from
+the first frame without an inline script. If the client never marks the list
+enhanced, the helper removes `.oros-js` after 4 seconds, leaving the native
+`<details>` list visible when scripts are blocked or fail; `/preference.js`
+also marks `.oros-pages` enhanced at `DOMContentLoaded` as its own fallback.
+This keeps the ~400px article jump that caused the old CLS 0.429 at zero,
+including when `oros.js` is delayed 1.5s, and preserves the strict
+`script-src 'self'` CSP.
 
 Motion is limited to the skip-link slide and 150ms color/background
 transitions; `prefers-reduced-motion: reduce` removes them. Browser surfaces

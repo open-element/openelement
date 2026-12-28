@@ -422,15 +422,21 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
   }
 
   lines.push(`  } catch (err) {`);
-  lines.push(`    if (__isOpenElementRedirect(err)) {`);
+  // One validated snapshot read: the location/status handed to the response
+  // are the exact values that passed the safe-target/status checks in
+  // __readOpenElementRedirect, never a second read of the thrown value.
+  lines.push(`    const __redirect = __readOpenElementRedirect(err);`);
+  lines.push(`    if (__redirect) {`);
   if (isAction) {
     // In the POST action context every 3xx is
     // coerced to 303 (PRG must be method-safe and non-cacheable); the
     // imported runtime helper answers the fetch channel with the ActionResult
     // redirect shape. GET handlers keep the author's status.
-    lines.push(`      return __actionRedirectResponse(c, err.location, __actionState.isFetch);`);
+    lines.push(
+      `      return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);`,
+    );
   } else {
-    lines.push(`      return c.redirect(err.location, err.status)`);
+    lines.push(`      return c.redirect(__redirect.location, __redirect.status)`);
   }
   lines.push(`    }`);
   lines.push(`    if (err instanceof Response) {`);

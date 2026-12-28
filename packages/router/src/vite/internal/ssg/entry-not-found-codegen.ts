@@ -124,7 +124,8 @@ export function renderNotFoundRoute(
   }
   lines.push(`    }), 404)`);
   lines.push(`  } catch (err) {`);
-  lines.push(`    if (__isOpenElementRedirect(err)) return c.redirect(err.location, err.status);`);
+  lines.push(`    const __redirect = __readOpenElementRedirect(err);`);
+  lines.push(`    if (__redirect) return c.redirect(__redirect.location, __redirect.status);`);
   lines.push(`    if (err instanceof Response) {`);
   lines.push(`      const __thrownRedirectLocation = __redirectLocationFromResponse(err);`);
   lines.push(`      if (__thrownRedirectLocation !== undefined) return err;`);

@@ -10,8 +10,6 @@
 
 ```ts
 export type RootMode = 'light' | 'open' | 'closed';
-export type HydrationStrategy =
-  | 'load' | 'idle' | 'visible' | 'client-only' | { readonly media: string };
 export interface ElementPropertyOption {
   attribute?: string | false;
   reflect?: boolean;
@@ -21,7 +19,6 @@ export interface DefineElementOptions<P extends Record<string, unknown> = Record
   shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
   formAssociated?: boolean;
   island?: boolean;
-  styles?: readonly string[];
   props?: Partial<Record<keyof P, ElementPropertyOption>>;
 }
 export type DefinedElementComponent<P extends Record<string, unknown>> = ((props: P) => JSX.Element) & {
@@ -35,7 +32,7 @@ export function defineElement<P extends Record<string, unknown>>(
 
 组件身份使用内部品牌。注册时机、缺省标签生成、冲突处理、属性转换、反射、默认值与 slot 投影须由原型确定。
 
-`styles` 在 Router 的 `openElement` sidecar 路径按样式表资源解析；独立 `defineElement` 路径尚未实现样式表资源管线，非空 `styles` 会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed。独立项目请在组件模块中显式 `import './component.css'`，或改用 Router sidecar 的 `styles`。
+独立 `defineElement` 的公开类型**不包含 `styles` 字段**：`styles` 仅属于 Router `openElement` sidecar（按样式表资源解析）。未类型化的 JS 若仍显式传入 `styles`——包括空数组 `[]`——构建期一律以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是静默忽略。独立项目请在组件模块中显式 `import './component.css'`，或使用平台 CSS（`::part()`、CSS custom properties）；需要样式表资源管线时改用 Router sidecar 的 `styles`。
 
 `island` 在独立 `defineElement` 模块中作为显式存活标记被接受；独立 `defineElement` 产物本来就是活的 custom element，因此该字段不改变产物策略。Router 场景请使用 `openElement` sidecar 的 `hydrate` 等字段。
 
@@ -71,6 +68,8 @@ export type ActionData<A> = A extends (...args: any[]) => any
 
 `openElement(options)` 是唯一框架配置入口。锁定选项覆盖 head、i18n、speculation、viewTransition、csrf、ssg、budgets、ledger 和 adapters。安全默认值见[路由规范](./01-directory-and-routing.md)。
 
+组件的 `export const openElement` sidecar 是交付策略的唯一声明处：`hydrate` 取 `load`、`idle`、`visible`、`only`、`none`；Router 的 `IslandDeliveryStrategy` 在其上增加 `media`，并要求 sidecar 的 `media` 字段/查询。Element 根入口不导出 `HydrationStrategy` 或 `HYDRATION_STRATEGIES`，JSX 类型与独立 `defineElement` 也不承载 `hydrate`。
+
 ## 渲染器
 
 Router 框架模式提供两个并列渲染器，应用按场景选择：
@@ -102,7 +101,7 @@ Element 的 HTML 入口提供 `renderToString`、`wrapInDocument`、`escapeHtml`
 
 Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord` 和 `normalizeRoutePatternForURLPattern`。中间件入口提供 `Middleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
 
-JSX 类型接受调用处的水合策略。序列化格式与作者类型分别定义，运行时解码须识别版本。生成代码使用的内部入口在发布包中必须可解析，并纳入 ABI 检查。
+JSX 类型不承载 `hydrate` 或策略类型；交付策略仅由 Router `openElement` sidecar 声明（词表见 Router 节）。序列化格式与作者类型分别定义，运行时解码须识别版本。生成代码使用的内部入口在发布包中必须可解析，并纳入 ABI 检查。
 
 ## 签名细节
 

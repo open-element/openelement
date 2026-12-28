@@ -43,6 +43,10 @@ Tailwind 插件。无 `defineConfig`（D2 删除）。
 未知 named action 报 `OE-ROUTE-004`。
 缺少 `staticPaths` 报 `OE-ROUTE-007`，`staticPaths()` 返回重复参数集报 `OE-ROUTE-008`。
 静态页显式导出 `middleware` 报 `OE-ROUTE-009`。
+`render` 必须在页面模块内本地声明（`export const render = 'dynamic'` 或
+`'static'`）；从其他模块 named re-export `render`（含 `export { render as render } from`
+与别名形式）报 `OE-ROUTE-010`，诊断带文件位置。`head` 的 re-export 仍受支持；
+`export *` 不参与 `render` 的静态解析。
 布局自身抛错交给上一级边界（同目录 `_error.tsx` 不会被失败的 `_layout.tsx` 选中），
 根布局失败由内置最小 HTML 页处理；错误边界自身失败也回退内置 500 页。
 redirect/notFound/3xx Response 先于错误边界处理；fetch JSON action 通道保持
@@ -70,6 +74,9 @@ problem+json，不回退到 HTML 错误页。
 `staticPaths(): Promise<Record<string, string>[]>`，缺失则编译报错并提示
 补齐或切 `dynamic`。静态 GET 可以与请求期 `action` 共存；纯静态托管目标
 遇到带 `action` 的路由时编译报错。
+`render` 是构建期控制导出，必须本地声明；`export { render } from './mode'`
+等跨模块 named re-export 在路由扫描阶段报 `OE-ROUTE-010`，不再以
+`OE-ROUTE-009`/`OE-ROUTE-007` 误报。
 
 `<Form>` 是表单渐进增强的唯一公开 API（D5）：文档、类型与多动作编译校验
 全部围绕 `<Form>`；`data-open-enhance` 只是内部渲染的 wire 属性，

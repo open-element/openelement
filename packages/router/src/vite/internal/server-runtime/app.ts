@@ -69,6 +69,13 @@ export interface GeneratedPageRuntime {
 
 /** The route-descriptor data the generated entry hands the factory. */
 export interface GeneratedAppConfig {
+  /**
+   * Deployment base prefix (Vite `base` / `import.meta.env.BASE_URL`, e.g.
+   * `/sub/`). The route table and middleware patterns stay route-relative;
+   * requests carrying the base are matched with it stripped while middleware
+   * and loaders keep the public URL. Absent or root keeps root-base behavior.
+   */
+  base?: string;
   /** Build-time island map: tag -> client module path (#951 upgrade URLs). */
   islands: Record<string, string>;
   /** Dev delivery tags with a client upgrade strategy. */
@@ -312,7 +319,7 @@ function isIslandTagList(value: unknown): value is readonly string[] {
  * call site in the entry binds a property of the returned record.
  */
 export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
-  const app = createWinterCgApp();
+  const app = createWinterCgApp(config.base);
   const fetchMiddleware = config.fetchMiddleware ?? [];
   // middleware.use modules are WinterCG middleware registered outermost on
   // the Hono app, before the entry's built-in middleware and routes.

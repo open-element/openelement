@@ -6,18 +6,22 @@
  *     TS config loader, so dev, `cli/build` and the SSG phases all read the
  *     same options object;
  *   - `cli/build` — reaches the same code through the plugin it configures;
- *   - `cli/start` — reads the file directly (a dynamic import, never a Vite
- *     config bundle) so a deployed app can be served without Vite.
+ *   - `cli/start` — reads the file directly through the host runtime on modern
+ *     Node and JavaScript configs. Node 22.12 cannot import a `.ts` config
+ *     natively, so that case lazily falls back to Vite's standard bundle loader
+ *     (Vite is already a Router dependency); the common paths never pull it.
  *
- * This module deliberately does NOT import Vite: only the plugin path hands in
- * an already-loaded module. File conventions (`app/styles/tokens.css`,
- * `app/layout.tsx`, the package.json `name`) are resolved here so
- * every consumer agrees on what "configured" means.
+ * The module's top level deliberately imports no Vite: only the plugin path
+ * hands in an already-loaded module, and the start fallback dynamically imports
+ * Vite inside `importAppConfigModule` only when Node cannot load the config
+ * natively. File conventions (`app/styles/tokens.css`, `app/layout.tsx`, the
+ * package.json `name`) are resolved here so every consumer agrees on what
+ * "configured" means.
  */
 
 import type { FrameworkOptions } from './framework.ts';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'pathe';
+import { dirname, join } from 'pathe';
 import { pathToFileURL } from 'node:url';
 import { buildError } from '../internal/error-codes.ts';
 import { conventionLayoutPath, CONVENTION_LAYOUT_PATH } from '../config.ts';
@@ -124,24 +128,62 @@ export function detectAppConfigFile(root: string): string | null {
   return existsSync(candidate) ? candidate : null;
 }
 
-/**
- * Import the config file through the host runtime (Node's native TypeScript
- * import — zero new dependencies). The cache-busting query makes a dev-server
- * edit observable; the Vite plugin path uses Vite's loader instead, which does
- * its own invalidation.
- */
-export async function importAppConfigModule(filePath: string): Promise<unknown> {
+const TS_CONFIG_EXTENSION = /\.(?:[cm]?ts|tsx)$/i;
+
+function missingDefaultConfigError(): Error {
+  return buildError(
+    'CONFIG_INVALID',
+    `[openElement] ${OPEN_ELEMENT_CONFIG_FILE} must default-export a config object: ` +
+      `export default { ... } satisfies OpenElementUserConfig.`,
+  );
+}
+
+async function importConfigThroughHost(
+  filePath: string,
+): Promise<{ found: boolean; value?: unknown }> {
   const module = (await import(`${pathToFileURL(filePath).href}?t=${Date.now()}`)) as {
     default?: unknown;
   };
-  if (module.default === undefined) {
-    throw buildError(
-      'CONFIG_INVALID',
-      `[openElement] ${OPEN_ELEMENT_CONFIG_FILE} must default-export a config object: ` +
-        `export default { ... } satisfies OpenElementUserConfig.`,
-    );
+  if (module.default === undefined) return { found: false };
+  return { found: true, value: module.default };
+}
+
+/**
+ * Import the config file through the host runtime when Node can execute
+ * TypeScript directly. Node 22.12 (before default TypeScript stripping) cannot
+ * import a `.ts` config natively, so that case lazily uses Vite's standard
+ * bundle loader; Vite is already a Router dependency. Node 24 and JavaScript
+ * configs keep the direct import, and the cache-busting query makes a dev
+ * edit observable (the plugin path uses Vite's loader instead, which does its
+ * own invalidation).
+ */
+export async function importAppConfigModule(filePath: string): Promise<unknown> {
+  if (!TS_CONFIG_EXTENSION.test(filePath)) {
+    const loaded = await importConfigThroughHost(filePath);
+    if (!loaded.found) throw missingDefaultConfigError();
+    return loaded.value;
   }
-  return module.default;
+  let missingDefault = false;
+  try {
+    const loaded = await importConfigThroughHost(filePath);
+    if (loaded.found) return loaded.value;
+    missingDefault = true;
+  } catch {
+    // Node 22.12 throws ERR_UNKNOWN_FILE_EXTENSION for a `.ts` config; Vite's
+    // bundle loader handles that and non-erasable TS syntax without env flags.
+  }
+  if (missingDefault) throw missingDefaultConfigError();
+  const { loadConfigFromFile } = await import('vite');
+  const loaded = await loadConfigFromFile(
+    { mode: 'production', command: 'serve', isSsrBuild: false, isPreview: false },
+    filePath,
+    dirname(filePath),
+    'silent',
+    undefined,
+    'bundle',
+  );
+  if (loaded?.config === undefined) throw missingDefaultConfigError();
+  return loaded.config;
 }
 
 /**

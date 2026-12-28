@@ -32,6 +32,7 @@ import {
   formatNativeBuildFailure,
 } from '../vite/internal/failure-diagnostics.ts';
 import { enforceNodeFloor } from './node-version.ts';
+import { defaultViteConfigLoader } from '../internal/vite-config-loader.ts';
 
 const USAGE = [
   'Usage: openelement dev [options]',
@@ -186,8 +187,9 @@ async function main(argv: string[]): Promise<void> {
 
   const server = await createServer({
     // The project's own vite.config.ts is the one place the app registers
-    // `openElement()`; loading it natively is what `oe build` does too.
-    configLoader: 'native',
+    // `openElement()`; pick the loader from the runtime's TypeScript support
+    // exactly like `oe build` does.
+    configLoader: defaultViteConfigLoader(),
     server: {
       ...(options.port === undefined ? {} : { port: options.port }),
       ...(options.host === undefined ? {} : { host: options.host }),

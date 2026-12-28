@@ -20,7 +20,11 @@ import { OpenElementError } from '@openelement/element';
 
 import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
 import { serializeHeadExtras } from '../src/vite/head-injection.ts';
-import { assertNoRenamedInlineKeys, resolveAppConfig } from '../src/vite/app-config.ts';
+import {
+  assertNoRenamedInlineKeys,
+  importAppConfigModule,
+  resolveAppConfig,
+} from '../src/vite/app-config.ts';
 import {
   hasInlineFrameworkOptions,
   OPEN_ELEMENT_CONFIG_KEYS,
@@ -711,6 +715,35 @@ test('app config: structural head content lives in app/head.tsx, not in the conf
   // only route to structural head content.
   expect(OPEN_ELEMENT_CONFIG_KEYS.includes('inject')).toEqual(false);
   expect(resolved.headConventionFile).toEqual(null);
+});
+
+test('app config: importAppConfigModule loads TS/JS configs and bundles TS Node cannot strip', async () => {
+  await withApp(async (app) => {
+    app.write('plain.ts', "export default { head: { title: 'Plain TS' } };\n");
+    await expect(importAppConfigModule(join(app.root, 'plain.ts'))).resolves.toEqual({
+      head: { title: 'Plain TS' },
+    });
+
+    app.write('plain.js', "export default { head: { title: 'Plain JS' } };\n");
+    await expect(importAppConfigModule(join(app.root, 'plain.js'))).resolves.toEqual({
+      head: { title: 'Plain JS' },
+    });
+
+    // Node's strip-only TypeScript mode rejects an enum, so this exercises
+    // the Vite bundle-loader fallback used on Node 22.12 as well.
+    app.write(
+      'enum.ts',
+      "enum Title { Name = 'Bundled TS' }\nexport default { head: { title: Title.Name } };\n",
+    );
+    await expect(importAppConfigModule(join(app.root, 'enum.ts'))).resolves.toEqual({
+      head: { title: 'Bundled TS' },
+    });
+
+    app.write('missing.ts', 'export const notDefault = 1;\n');
+    await expect(importAppConfigModule(join(app.root, 'missing.ts'))).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+    });
+  });
 });
 
 // ─── #1411 starter facade: the templates are the acceptance surface ───

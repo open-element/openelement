@@ -22,6 +22,8 @@ Static segments take precedence over parameters and parameters over catch-alls. 
 
 Routes are static by default: the build runs `loader` once, renders HTML and writes it to the output directory. Export `render = 'dynamic'` to recompute a page on every request:
 
+Declare `render` locally in the route module (`export const render = 'dynamic'` or `'static'`). Re-exporting it from another module — including aliases such as `export { render as render } from './mode'` — fails the build with `OE-ROUTE-010` and a file location. Re-exporting `head` is still supported; `export *` is not resolved as a `render` declaration.
+
 ```tsx
 // app/routes/posts/[id].tsx
 import type { LoaderContext, PageProps } from '@openelement/router';

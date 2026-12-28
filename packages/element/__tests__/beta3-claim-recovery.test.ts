@@ -401,6 +401,79 @@ describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
       }
     });
 
+    test('root-leading and trailing extra nodes fail closed without clearing borrowed DOM, remounting or emitting recovery telemetry', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const errors: Array<{ code?: string; recoverable?: boolean }> = [];
+          const events: Array<Record<string, unknown>> = [];
+          const onError = (event: ErrorEvent) => {
+            event.preventDefault();
+            const value = event.error as { code?: string; recoverable?: boolean } | null;
+            errors.push({ code: value?.code, recoverable: value?.recoverable });
+          };
+          const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+            events.push({ phase: event.phase, recoverable: event.recoverable });
+          });
+          window.addEventListener('error', onError);
+
+          const makeHost = (placement: 'leading' | 'trailing') => {
+            const frame = document.createElement('div');
+            frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+            const host = frame.firstElementChild as HTMLElement;
+            const shadow = host.shadowRoot!;
+            const input = shadow.querySelector('input')!;
+            const button = shadow.querySelector('button')!;
+            const foreign = document.createElement('span');
+            foreign.setAttribute('data-foreign', placement);
+            if (placement === 'leading') shadow.prepend(foreign);
+            else shadow.append(foreign);
+            return { frame, host, shadow, input, button, foreign };
+          };
+          const leading = makeHost('leading');
+          const trailing = makeHost('trailing');
+          document.body.append(leading.frame, trailing.frame);
+          customElements.define(tag, mod.PanelElement);
+          await tick();
+          const snapshot = (entry: ReturnType<typeof makeHost>) => ({
+            sameRoot: entry.host.shadowRoot === entry.shadow,
+            sameInput: entry.shadow.querySelector('input') === entry.input,
+            sameButton: entry.shadow.querySelector('button') === entry.button,
+            foreignNodeKept: entry.shadow.contains(entry.foreign),
+            foreignLeft: entry.shadow.querySelectorAll('[data-foreign]').length,
+            outputCount: entry.shadow.querySelectorAll('output').length,
+          });
+          window.removeEventListener('error', onError);
+          unhook();
+          return {
+            leading: snapshot(leading),
+            trailing: snapshot(trailing),
+            errors,
+            events,
+          };
+        }, PANEL_TAG);
+        const expected = {
+          sameRoot: true,
+          sameInput: true,
+          sameButton: true,
+          foreignNodeKept: true,
+          foreignLeft: 1,
+          outputCount: 1,
+        };
+        expect(result.leading).toEqual(expected);
+        expect(result.trailing).toEqual(expected);
+        expect(result.errors).toHaveLength(2);
+        for (const error of result.errors) {
+          expect(error).toEqual({ code: 'OEIR_LEAF_CLAIM_MISMATCH', recoverable: false });
+        }
+        expect(result.events).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
     test('closed ShadowRoot recovers through the shell internal root reference while host.shadowRoot stays null', async () => {
       const page = await openPage(browser, devCode);
       try {

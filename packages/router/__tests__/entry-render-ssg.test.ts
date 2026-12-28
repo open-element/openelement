@@ -83,7 +83,7 @@ function __resolvePageTag(routeModule, fallback) {
   return program && typeof program.tag === "string" && program.tag.includes("-") ? program.tag : fallback;
 }
 function __routeMeta() { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __redirectLocationFromResponse(response) {
   if (!response || typeof response.status !== "number") return undefined;

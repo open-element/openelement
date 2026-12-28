@@ -13,16 +13,41 @@ The scaffolded Oros starter floor lives in
 with the Oros manifest when a starter-visible change (such as the built-in
 default theme) needs a newer floor. The create tests compare the two.
 
-> **Tooling note (revised 2026-12-28).** Oros is not part of the framework
+> **Tooling note (revised 2026-12-29).** Oros is not part of the framework
 > release train. Its explicit [Oros release workflow](../../.github/workflows/oros-release.yml)
 > runs only on `workflow_dispatch`, binds the run to a reviewed `main` commit
 > (`expected_sha`), and separates `operation: dry-run` from
 > `operation: publish`. No push, pull request, merge or framework release
-> triggers it. The older helper scripts (`oros-dry-run.ts`,
+> triggers it. `oros/scripts/stage.js` owns the staged candidate: it
+> materializes `workspace:*` dependencies from the workspace manifests before
+> `npm pack`, so the archive never carries the workspace protocol. The workflow
+> owns OIDC trusted publishing. The older helper scripts (`oros-dry-run.ts`,
 > `consumer-packaged-oros*`, `consumer-packaged-site.ts`, `version-bump`)
-> remain retired; `oros/scripts/stage.js` owns the staged candidate and the
-> workflow owns OIDC trusted publishing. Publishing `@openelement/oros` is
-> still an explicit maintainer action after the local checks below.
+> remain retired. Publishing `@openelement/oros` is still an explicit
+> maintainer action after the local checks below.
+
+## Release order
+
+Oros consumes `@openelement/element` from the registry through its published
+manifest. For 0.2.2, `oros/scripts/stage.js` materializes
+`"@openelement/element": "workspace:*"` as `>=1.0.0-beta.3`, so the staged
+`openelement-oros-0.2.2.tgz` needs that framework version published first.
+
+1. Publish `@openelement/element@1.0.0-beta.3` (with the matching Router and
+   Create packages) through the [framework release train](../../CONTRIBUTING.md#release-work),
+   and confirm `npm view @openelement/element@1.0.0-beta.3 version` succeeds.
+2. Dispatch the [Oros release workflow](../../.github/workflows/oros-release.yml)
+   for 0.2.2 once the framework artifacts are publicly resolvable. Its
+   `qualify` job installs the staged tarball from npm in a clean project, so an
+   unpublished framework version fails `qualify` with a clear
+   `publish @openelement/element 1.0.0-beta.3 first` message instead of an npm
+   resolution trace.
+3. Do not work around that guard by narrowing the dependency range or skipping
+   the smoke; release the framework dependency first.
+
+A framework-only bump needs no Oros change when the peer range still matches.
+If a required peer range changes, qualify both Oros and the framework artifacts
+together and release the framework dependency first.
 
 ## Local checks
 
@@ -41,9 +66,49 @@ against published package exports; neither site imports the package source or
 runs its build scripts. Build output is local; do not deploy an unpublished
 change.
 
-For a framework-only bump, a compatible Oros needs no change. If a required peer
-range changes, qualify both Oros and the framework artifacts together and
-release the framework dependency first.
+### Staged tarball installation smoke
+
+`oros build` inside this workspace can borrow workspace links, so release
+qualification installs the archive that will actually be published. Stage it
+first:
+
+```sh
+node oros/scripts/stage.js /tmp/oros-stage
+```
+
+This writes `openelement-oros-<version>.tgz` with concrete framework
+dependencies. Run the installation smoke on the Node 22.12 compatibility floor
+explicitly:
+
+```sh
+npm exec --yes --package=node@22.12.0 -- \
+  node tools/release/smoke-oros-tarball.mjs \
+  /tmp/oros-stage/openelement-oros-0.2.2.tgz
+```
+
+The smoke writes a minimal `package.json` in a fresh temporary directory and
+runs `npm install --ignore-scripts --no-audit --no-fund <archive>`. Without
+`--element-tarball` it resolves `@openelement/element` from the registry; if
+the framework release is not published it exits nonzero with `publish
+@openelement/element 1.0.0-beta.3 first`. For an offline check against local
+framework artifacts, pass the element archive explicitly:
+
+```sh
+npm exec --yes --package=node@22.12.0 -- \
+  node tools/release/smoke-oros-tarball.mjs \
+  /tmp/oros-stage/openelement-oros-0.2.2.tgz \
+  --element-tarball /tmp/candidate/openelement-element-1.0.0-beta.3.tgz
+```
+
+The script runs `init` and `build` through the installed `dist/cli.js` with
+`process.execPath`, so the CLI and its children stay on the same Node 22.12
+binary instead of a PATH shim. It asserts `dist/index.html`, the default-theme
+`dist/oros-theme.css`, the starter pages, `dist/articles.json`, Pagefind output
+and importable package exports, then removes the temporary project.
+
+The `qualify` job runs this smoke on Node 22.12.0 after `stage.js` and before
+uploading the artifact. It runs for both `dry-run` and `publish`; the `publish`
+job still verifies the qualified bytes and publishes with OIDC unchanged.
 
 ## Publication
 
@@ -62,6 +127,12 @@ identical published bytes verifies only; conflicting bytes require a new
 version. Never rerun the framework release for an Oros failure. Record the run,
 SHA, digest and Oros notes under a separate Git release such as
 `oros-v<version>` when authorized.
+
+Before dispatch, the repository's development Node in
+[`.node-version`](../../.node-version) is newer than the Oros engine floor; the
+release smoke (and the packed Beta 3 verifier's `--node22` mode) explicitly
+exercise the Node 22.12.0 compatibility floor rather than assuming the local
+toolchain covers it.
 
 ## Architecture and consumer checks
 

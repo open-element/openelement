@@ -18,7 +18,10 @@ export const DEFINED_ELEMENT_DIAGNOSTIC = {
   MULTIPLE: 'OEIR_DEFINED_ELEMENT_MULTIPLE',
   /** The synthesized custom-element tag is not a valid custom-element name. */
   TAG_INVALID: 'OEIR_DEFINED_ELEMENT_TAG_INVALID',
-  /** `styles` cannot be resolved by the standalone Element compiler. */
+  /**
+   * Any explicit `styles` option is unsupported on standalone `defineElement`
+   * (kept fail-closed for untyped JS).
+   */
   STYLES_UNSUPPORTED: 'OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED',
 } as const;
 
@@ -430,7 +433,6 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     tag?: unknown;
     shadow?: boolean | { mode?: string; delegatesFocus?: boolean } | null;
     formAssociated?: boolean;
-    styles?: readonly string[];
     props?: Record<string, Record<string, unknown>>;
   };
   if (!options || typeof options !== 'object' || Array.isArray(options))
@@ -440,30 +442,23 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
       'Invalid defineElement options',
     );
-  const declaredStyles = options.styles;
-  if (declaredStyles !== undefined) {
-    if (!Array.isArray(declaredStyles) || !declaredStyles.every((item) => typeof item === 'string'))
-      failAt(
-        file,
-        optionsNode,
-        DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
-        'defineElement styles must be an array of static CSS module specifiers',
-      );
-    // The standalone Element build has no stylesheet-asset resolver and cannot
-    // synthesize the DSD styleLinks carrier (nor a document-scope light sheet).
-    // Fail closed at build time instead of silently dropping the CSS or
-    // throwing OEIR_LEAF_MISSING_VALUE at the first SSR render.
-    if (declaredStyles.length > 0)
-      failAt(
-        file,
-        optionsNode,
-        DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
-        'defineElement styles are not supported by the standalone Element compiler: ' +
-          "import the stylesheet explicitly in the component module (for example `import './counter.css'`), " +
-          'or declare `styles` on the Router `openElement` sidecar instead. ' +
-          'The build fails closed here because no stylesheet URL can be resolved for the element.',
-      );
-  }
+  // `styles` is not part of the standalone public type and the standalone
+  // Element build has no stylesheet-asset resolver/nor a DSD styleLinks carrier
+  // (or document-scope light sheet). Untyped JS can still pass it, so reject
+  // ANY explicit `styles` value — including an empty array — at build time
+  // instead of silently dropping CSS or throwing at the first SSR render.
+  if (Object.hasOwn(options, 'styles'))
+    failAt(
+      file,
+      optionsNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
+      'defineElement styles are not supported: standalone `defineElement` has no `styles` option ' +
+        '(not even an empty array; it is not part of the standalone public type). ' +
+        'Declare `styles` on the Router `openElement` sidecar instead, or style with platform CSS: ' +
+        "import the stylesheet explicitly in the component module (for example `import './counter.css'`), " +
+        'expose `::part()`, or use CSS custom properties. ' +
+        'The build fails closed here because the standalone compiler has no stylesheet-asset resolver.',
+    );
   const stem =
     basename(id.split('?')[0]!)
       .replace(/\.[^.]+$/, '')

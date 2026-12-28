@@ -17,6 +17,13 @@
   and generate a minimal `oros.config.mjs` plus English and Chinese Markdown
   pages. The starter emits no CSS and uses the built-in default theme. The Oros
   template floor is `@openelement/oros >=0.2.2`.
+- **Script-failure resilient shell**: default-theme builds now emit a tiny
+  same-origin `oros-early.js` classic head script (no inline script;
+  `script-src 'self'` CSP stays intact). It marks `<html>` with `.oros-js`
+  before first paint so mobile chapter navigation starts collapsed with CLS 0
+  even when `oros.js` is delayed, and removes the class after 4 seconds if the
+  client never marks `.oros-pages` enhanced so native `<details>` navigation
+  stays visible when scripts are blocked or fail. `theme: false` opts out.
 - **Link resolution context**: `normalizeHref(href, { path, lang })` now
   receives the article path and language, so a custom site shell can map
   localized and information-architecture links before HTML serialization.

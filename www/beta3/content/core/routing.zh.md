@@ -22,6 +22,8 @@ lede: '文件路径决定 URL，具名导出决定数据与渲染方式：路由
 
 路由默认是静态的：构建时执行一次 `loader`，把结果渲染成 HTML 写入输出目录。需要每次请求都重新计算时，导出 `render = 'dynamic'`：
 
+`render` 必须在路由模块内本地声明（`export const render = 'dynamic'` 或 `'static'`）；从其他模块 re-export（含 `export { render as render } from './mode'` 等别名形式）会让构建报带文件位置的 `OE-ROUTE-010`。`head` 仍可从其他模块 re-export；`export *` 不会被解析为 `render` 声明。
+
 ```tsx
 // app/routes/posts/[id].tsx
 import type { LoaderContext, PageProps } from '@openelement/router';

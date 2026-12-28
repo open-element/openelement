@@ -34,7 +34,6 @@ const rootNames: Record<string, Set<string>> = {
     'setErrorTelemetryHook',
     'OpenElementError',
     'RootMode',
-    'HydrationStrategy',
     'DefineElementOptions',
     'errorCodes',
   ]),

@@ -6,6 +6,7 @@ import './url-pattern-init.ts';
 import { csrfResponse, isCsrfAllowed, type CsrfOptions } from './csrf.ts';
 import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
 import { resolveRouteMethod, URLPatternRouter, type RouteOptions } from './url-pattern-router.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../deployment-base.ts';
 
 function runHandlers(
   handlers: readonly HttpHandler[],
@@ -38,6 +39,13 @@ export type HttpRouteMiddlewareOptions = RouteOptions & {
     route: { readonly id?: string; readonly path: string },
   ) => false | CsrfOptions | undefined;
   methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
+  /**
+   * Optional deployment base (for example `/sub/`). When the incoming Request
+   * carries this prefix, it is stripped for route matching only; matched
+   * handlers and middleware still receive the original public Request.
+   * Requests without the prefix keep matching route-relative paths.
+   */
+  deploymentBase?: string;
 };
 
 /**
@@ -106,8 +114,17 @@ export function createHttpRouteMiddleware(
     return { ...record, methods, dispatch };
   });
   const table = new URLPatternRouter(routes, undefined, options);
+  const deploymentBase = deploymentBasePath(options.deploymentBase);
+  const matchUrlFor = (url: URL): URL => {
+    if (deploymentBase === '') return url;
+    const routePathname = stripDeploymentBase(url.pathname, deploymentBase);
+    if (routePathname === url.pathname) return url;
+    const matchUrl = new URL(url.href);
+    matchUrl.pathname = routePathname;
+    return matchUrl;
+  };
   const dispatch = async (request: Request, next: () => Promise<Response>): Promise<Response> => {
-    const url = new URL(request.url);
+    const url = matchUrlFor(new URL(request.url));
     const match = table.match(url);
     // Unmatched URLs belong to the host, never to this route layer's CSRF/method policy.
     if (!match) return next();
@@ -150,5 +167,7 @@ export function createHttpRouteMiddleware(
     };
     return finish(await runHandlers(handlers, request, context, next));
   };
-  return Object.assign(dispatch, { matchRouteId: (url: URL) => table.match(url)?.id });
+  return Object.assign(dispatch, {
+    matchRouteId: (url: URL) => table.match(matchUrlFor(url))?.id,
+  });
 }

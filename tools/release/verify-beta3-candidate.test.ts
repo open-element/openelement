@@ -21,7 +21,7 @@ afterEach(async () => {
 
 function runHelper(root: string, expression: string) {
   const script = [
-    `import { CANDIDATE_PACKAGES, candidateTarballName, candidateTarballs, readConsumerDependencySpecs, readProductVersion } from ${JSON.stringify(helperUrl)};`,
+    `import { CANDIDATE_PACKAGES, candidateTarballName, candidateTarballs, node22NodeArgs, node22ScriptsShell, node22ShellArgs, readConsumerDependencySpecs, readProductVersion } from ${JSON.stringify(helperUrl)};`,
     `const root = ${JSON.stringify(root)};`,
     `const result = await (async () => (${expression}))();`,
     `console.log(JSON.stringify(result));`,
@@ -129,10 +129,62 @@ test('the packed-consumer verifier reads version/pins dynamically and has a clea
   const source = await readFile(new URL('./verify-beta3-candidate.mjs', import.meta.url), 'utf8');
   expect(source).toContain('verify-beta3-candidate-lib.mjs');
   expect(source).not.toMatch(/1\.0\.0-beta\.\d/);
-  expect(source).not.toContain('printed by beta3-candidate.mjs');
   expect(source).not.toContain("'vite@8.1.7'");
   expect(source).not.toContain("'typescript@6.0.3'");
   expect(source).not.toContain("'@types/node@26.5.0'");
+});
+
+test('the --node22 packed verifier runs scaffold and HTTP package scripts on Node 22.12.0', async () => {
+  const source = await readFile(new URL('./verify-beta3-candidate.mjs', import.meta.url), 'utf8');
+  // Both the Create scaffold and every installed HTTP scaffold must run their
+  // typecheck/build/test scripts through Node 22.12.0, not the host Node.
+  expect(source).toContain('runPackageScriptsUnderNode22(scaffoldDir)');
+  expect(source).toContain('runPackageScriptsUnderNode22(directory)');
+  expect(source).toContain('node22ScriptsShell');
+  expect(source).toContain('node22ShellArgs');
+  expect(source).toContain("'--http=' + mode");
+  expect(source).not.toMatch(/execFileSync\('npm', \['run', script\]/);
+  const result = runHelper(
+    repoRoot,
+    `({
+      node: node22NodeArgs(['http.mjs']),
+      args: node22ShellArgs(node22ScriptsShell(['typecheck', 'build', 'test'])),
+      shell: node22ScriptsShell(['typecheck', 'build', 'test']),
+    })`,
+  );
+  expect(result.status, result.stderr).toBe(0);
+  const probed = JSON.parse(result.stdout) as {
+    node: string[];
+    args: string[];
+    shell: string;
+  };
+  expect(probed.node).toEqual([
+    'exec',
+    '--yes',
+    '--package=node@22.12.0',
+    '--',
+    'node',
+    'http.mjs',
+  ]);
+  expect(probed.args.slice(0, 6)).toEqual([
+    'exec',
+    '--yes',
+    '--package=node@22.12.0',
+    '--',
+    'sh',
+    '-c',
+  ]);
+  expect(probed.shell).toContain('node -v');
+  expect(probed.shell).toContain('test "$(node -v)" = "v22.12.0"');
+  // Bare Node 22.12.0 is the contract; the verifier must not mask a missing
+  // router config-loader compatibility path with Node options.
+  expect(probed.shell).not.toContain('NODE_OPTIONS');
+  expect(probed.shell).not.toContain('--experimental-strip-types');
+  for (const script of ['typecheck', 'build', 'test']) {
+    expect(probed.shell).toContain(`npm run ${script}`);
+  }
+  expect(source).not.toContain('NODE_OPTIONS');
+  expect(source).not.toContain('--experimental-strip-types');
 });
 
 test('Base CI runs the Oros tests', () => {

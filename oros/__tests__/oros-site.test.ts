@@ -100,16 +100,19 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(config.theme).toBe('theme.css');
     const files = await readdir(output, { recursive: true });
     const index = await readFile(join(output, 'index.html'), 'utf8');
+    const zhIndex = await readFile(join(output, 'zh/index.html'), 'utf8');
     const start = await readFile(join(output, 'start.html'), 'utf8');
     const reference = await readFile(join(output, 'reference.html'), 'utf8');
     const notFound = await readFile(join(output, '404.html'), 'utf8');
     const headers = await readFile(join(output, '_headers'), 'utf8');
     const sitemap = await readFile(join(output, 'sitemap.xml'), 'utf8');
     const css = await readFile(join(output, 'oros-theme.css'), 'utf8');
+    const early = await readFile(join(output, 'oros-early.js'), 'utf8');
     const preference = await readFile(join(output, 'preference.js'), 'utf8');
 
     // The default Oros theme plus site overrides compile into oros-theme.css.
     expect(files).toContain('oros-theme.css');
+    expect(files).toContain('oros-early.js');
     expect(files).not.toContain('oros.css');
     expect(index).toContain('href="/oros-theme.css"');
     expect(start).toContain('href="/oros-theme.css"');
@@ -125,14 +128,26 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(css).toContain('.alert');
     expect(css).not.toContain('@reference');
     // A single scroll-offset mechanism (target scroll-margin, no root
-    // scroll-padding), no theme-level dialog scroll lock, a live mobile
-    // first-paint nav hide, and the unlayered mobile anchor offset.
+    // scroll-padding), no theme-level dialog scroll lock, a mobile first-paint
+    // nav hide gated by the same-origin head helper's `.oros-js` root class,
+    // and the unlayered mobile anchor offset.
     expect(css).not.toContain('scroll-padding-top');
     expect(css).not.toContain('dialog[open]');
     expect(css).toContain('scroll-margin-top:var(--anchor-offset)');
     expect(css).toContain('--anchor-offset:8rem');
-    expect(css).toContain('scripting:enabled');
-    expect(css).toContain(':root[data-theme] .oros-pages:not(.enhanced)>nav');
+    expect(css).not.toContain('scripting:enabled');
+    expect(css).not.toContain(':root[data-theme] .oros-pages:not(.enhanced)>nav');
+    expect(css).toContain('.oros-js .oros-pages:not(.enhanced)>nav');
+    // The enhanced outline's mobile sticky rule is unlayered so it wins over
+    // the generated `max-[70rem]:static` utility (`@layer utilities`). Without
+    // JS the element never gets `.enhanced` and stays static.
+    const outlineRule = /\.oros-outline\.enhanced\{[^}]*\}/.exec(css)?.[0] ?? '';
+    expect(outlineRule).toContain('position:sticky');
+    expect(outlineRule).toContain('inset-block-start:var(--header-height)');
+    expect(outlineRule).toContain('z-index:10');
+    expect(outlineRule).toContain('max-height:calc(100dvh - 5rem)');
+    expect(outlineRule).toContain('background-color:var(--background)');
+    expect(css).toContain('.max-\\[70rem\\]\\:static{position:static}');
     // Basecoat Nova (compiled by Tailwind via @apply) + the shared Oros theme.
     expect(Buffer.byteLength(css)).toBeLessThan(420_000);
     expect(css).toContain('--primary:light-dark(#404fe2,#a8b2ff)');
@@ -185,11 +200,44 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(headers).toContain('Cache-Control: public, max-age=0, must-revalidate');
     expect(headers).toContain('/pagefind/*');
 
-    // Theme bootstrap is a synchronous same-origin script in <head> so a
-    // stored preference paints on the first frame; Pagefind's component UI is
-    // deferred (the index and search markup still ship) and loaded on intent.
-    expect(index).toMatch(/<head>[\s\S]*<script src="\/preference\.js"><\/script>[\s\S]*<\/head>/);
+    // Theme bootstrap and the early root class are synchronous same-origin
+    // classic scripts in <head> so the stored preference and collapsed mobile
+    // chapters paint on the first frame; Pagefind's component UI is deferred
+    // (the index and search markup still ship) and loaded on intent. No inline
+    // script is emitted anywhere, so the strict script-src 'self' CSP holds.
+    expect(index).toMatch(
+      /<head>[\s\S]*<script src="\/oros-early\.js"><\/script>[\s\S]*<script src="\/preference\.js"><\/script>[\s\S]*<\/head>/,
+    );
+    expect(index).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/preference\.js">/);
+    const inlineScripts = [...index.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
+      ([, attrs, body]) => !/\bsrc="/.test(attrs) || body.trim(),
+    );
+    expect(inlineScripts).toEqual([]);
+    expect(early).toContain("classList.add('oros-js')");
+    expect(early).toContain("classList.remove('oros-js')");
+    expect(early).toContain('.oros-pages.enhanced');
+    expect(early).toContain('4000');
+    expect(Buffer.byteLength(early)).toBeLessThan(400);
+    // The theme toggle has a constant accessible name; aria-pressed carries
+    // the current dark state instead of an action label that contradicts it.
+    expect(index).toContain(
+      'data-theme-toggle aria-label="Dark mode" aria-pressed="false" title="Dark mode"',
+    );
+    expect(zhIndex).toContain(
+      'data-theme-toggle aria-label="深色模式" aria-pressed="false" title="深色模式"',
+    );
+    expect(notFound).toContain(
+      'data-theme-toggle aria-label="Dark mode" aria-pressed="false" title="Dark mode"',
+    );
+    for (const page of [index, zhIndex, start, notFound]) {
+      expect(page).not.toContain('Switch to light mode');
+      expect(page).not.toContain('Switch to dark mode');
+      expect(page).not.toContain('Switch theme');
+      expect(page).not.toContain('切换到浅色模式');
+      expect(page).not.toContain('切换到深色模式');
+      expect(page).not.toContain('切换主题');
+    }
     expect(index).not.toContain('pagefind/pagefind-component-ui.js');
     expect(index).not.toContain('pagefind/pagefind-component-ui.css');
     expect(index).toContain('<pagefind-modal-trigger');
@@ -258,8 +306,14 @@ test('oros-site layout sources keep the 600-799px gutter and first-paint rules a
   // rule in @layer components; the default theme already gives navs grid.
   expect(nav).toContain('mt-1 gap-1');
   expect(nav).not.toContain('grid');
-  expect(shell).toContain('@media (max-width: 50rem) and (scripting: enabled)');
-  expect(site).toContain(':root[data-theme] .oros-pages:not(.enhanced) > nav');
+  // First-paint nav collapse is gated by the external oros-early.js root class
+  // instead of `scripting`, so blocked/failed scripts leave the native list
+  // visible. The theme owns the rule; site.css no longer duplicates it.
+  expect(shell).toContain('@media (max-width: 50rem)');
+  expect(shell).toContain('.oros-js .oros-pages:not(.enhanced) > nav');
+  expect(shell).not.toContain('scripting: enabled');
+  expect(site).not.toContain(':root[data-theme] .oros-pages:not(.enhanced) > nav');
+  expect(site).toContain('.oe-theme-control');
 
   // One scroll-offset mechanism only; the mobile --anchor-offset override must
   // stay unlayered so it beats the theme's unlayered :root token.
@@ -268,6 +322,26 @@ test('oros-site layout sources keep the 600-799px gutter and first-paint rules a
   expect(prose).toContain('scroll-mt-[var(--anchor-offset)]');
   expect(site).toContain(':root:has(.oros-outline.enhanced) {');
   expect(site).toContain('--anchor-offset: 8rem;');
+
+  // The enhanced mobile outline stays sticky via an unlayered site rule that
+  // beats decorate.js's `max-[70rem]:static` utility; the utility stays for
+  // no-JS/non-enhanced static behavior, and the sticky rule must precede the
+  // layered block so it is not emitted inside @layer components.
+  const outlineSticky =
+    /@media \(max-width: 70rem\) \{\n {2}\.oros-outline\.enhanced \{\n {4}position: sticky;/.exec(
+      site,
+    );
+  expect(outlineSticky).not.toBeNull();
+  expect(site.indexOf(outlineSticky[0])).toBeLessThan(site.indexOf('@layer components {'));
+  expect(decorate).toContain('max-[70rem]:static');
+  expect(site).toContain('max-height: calc(100dvh - 5rem);');
+  expect(site).toContain('background-color: var(--background);');
+
+  // Theme toggle labels are static accessible names; preference.js and the
+  // markup agree in both languages.
+  const header = await readFile(join(siteRoot, 'header.js'), 'utf8');
+  expect(header).toContain("theme: zh ? '深色模式' : 'Dark mode'");
+  expect(header).not.toContain('切换主题');
 });
 
 type Handler = (event?: unknown) => void;
@@ -395,12 +469,17 @@ test('preference.js mirrors the theme choice and can return to the system prefer
   };
 
   const systemDark = run({ systemDark: true });
+  expect(source).not.toContain('Switch to light mode');
+  expect(source).not.toContain('Switch to dark mode');
+  expect(source).not.toContain('切换到浅色模式');
+  expect(source).not.toContain('切换到深色模式');
+
   expect(systemDark.snapshot()).toMatchObject({
     theme: 'dark',
     dark: true,
     stored: null,
-    label: 'Switch to light mode',
-    title: 'Switch to light mode',
+    label: 'Dark mode',
+    title: 'Dark mode',
     pressed: 'true',
   });
 
@@ -409,7 +488,8 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     theme: 'light',
     dark: false,
     stored: 'light',
-    label: '切换到深色模式',
+    label: '深色模式',
+    title: '深色模式',
     pressed: 'false',
   });
 
@@ -423,15 +503,17 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     stored: 'dark',
     pressed: 'true',
   });
-  expect(cycle.snapshot().label).toBe('Switch to light mode');
+  expect(cycle.snapshot().label).toBe('Dark mode');
+  expect(cycle.snapshot().title).toBe('Dark mode');
   cycle.click();
   expect(cycle.snapshot()).toMatchObject({
     theme: 'light',
     dark: false,
     stored: null,
+    label: 'Dark mode',
+    title: 'Dark mode',
     pressed: 'false',
   });
-  expect(cycle.snapshot().label).toBe('Switch to dark mode');
 
   // System dark: first click pins light; clicking back removes it.
   const darkCycle = run({ systemDark: true });
@@ -459,7 +541,9 @@ test('preference.js mirrors the theme choice and can return to the system prefer
   expect(pinned.snapshot()).toMatchObject({
     theme: 'dark',
     stored: 'dark',
-    label: 'Switch to light mode',
+    label: 'Dark mode',
+    title: 'Dark mode',
+    pressed: 'true',
   });
 
   // With no override, system changes update scheme, label and pressed state.
@@ -469,7 +553,8 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     theme: 'dark',
     dark: true,
     stored: null,
-    label: 'Switch to light mode',
+    label: 'Dark mode',
+    title: 'Dark mode',
     pressed: 'true',
   });
   following.changeSystem(false);
@@ -477,7 +562,8 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     theme: 'light',
     dark: false,
     stored: null,
-    label: 'Switch to dark mode',
+    label: 'Dark mode',
+    title: 'Dark mode',
     pressed: 'false',
   });
 

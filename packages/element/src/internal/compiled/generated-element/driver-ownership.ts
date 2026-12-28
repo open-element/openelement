@@ -124,6 +124,12 @@ export interface RecoveringRegionAttempt {
   ) => Projection<Record<string, unknown>>;
 }
 
+/**
+ * The ONE recovery admission rule (spec 03 "Claim 与生产自愈"): only an initial
+ * connected, mid-position (`where !== '/0'`) `element-tag` mismatch may enter
+ * local repair or host remount. Root `/0`, leading/trailing extra nodes,
+ * reconnect and nested claim regions fail closed.
+ */
 function isRecoverableInitialClaimMismatch(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   if (!('code' in error) || error.code !== LEAF_CLAIM_MISMATCH) return false;

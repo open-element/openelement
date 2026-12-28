@@ -560,15 +560,27 @@ window.__review = { Default: WidgetDefault, Named };`,
   }
 }, 60_000);
 
-test('defineElement styles fail closed at build time with a located diagnostic', () => {
-  for (const shadow of [true, false]) {
+test('standalone defineElement rejects any explicit styles option at build time with a located diagnostic', () => {
+  // `styles` is not part of the standalone public type and has no asset
+  // resolver; even an empty array is rejected rather than treated as "nothing
+  // declared", because the option itself is unsupported. Router sidecar
+  // `styles` remains the supported stylesheet-asset path.
+  const cases = [
+    { shadow: true, styles: "['./widget.css']" },
+    { shadow: false, styles: "['./widget.css']" },
+    { shadow: false, styles: '[]' },
+    { shadow: true, styles: '[]' },
+    { shadow: true, styles: 'null' },
+    { shadow: false, styles: "'./widget.css'" },
+  ] as const;
+  for (const { shadow, styles } of cases) {
     let thrown: unknown;
     try {
       normalizeDefinedElement(
         `
 import { defineElement } from '@openelement/element';
 function Widget() { return <p>hi</p>; }
-export default defineElement(Widget, { tag: 'style-widget', shadow: ${shadow}, styles: ['./widget.css'] });
+export default defineElement(Widget, { tag: 'style-widget', shadow: ${shadow}, styles: ${styles} });
 `,
         'app/components/style-widget.tsx',
       );
@@ -585,19 +597,9 @@ export default defineElement(Widget, { tag: 'style-widget', shadow: ${shadow}, s
     expect(error.diagnostics[0]!.line).toBeGreaterThan(0);
     expect(error.diagnostics[0]!.character).toBeGreaterThan(0);
     expect(error.message).toContain('defineElement styles are not supported');
+    expect(error.message).toContain('not part of the standalone public type');
     expect(error.message).toContain('openElement');
   }
-  // An empty styles list declares nothing and stays accepted without emitting
-  // a dangling styleLinks channel.
-  const empty = normalizeDefinedElement(
-    `
-import { defineElement } from '@openelement/element';
-function Widget() { return <p>hi</p>; }
-export default defineElement(Widget, { tag: 'style-widget-empty', styles: [] });
-`,
-    'app/components/style-widget-empty.tsx',
-  );
-  expect(empty?.source).not.toContain('"styles"');
 });
 
 test('defineElement tag validation uses the canonical platform predicate and sanitizes default tags', () => {

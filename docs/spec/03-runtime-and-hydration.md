@@ -17,10 +17,17 @@ gzip 上限；账本另报整页可达 JS、HTML raw/gzip 与 DOM 节点数。
 
 ## 调度
 
-调用处选择 `load`、`idle`、`visible`、`client-only` 或
-`{ media: string }`。缺 `requestIdleCallback` 自动回退 `setTimeout`。
-保留早期点击捕获回放，确保原生表单与链接在 JS 到达前始终可用；
-`<Form>` 是渐进增强唯一公开 API，`data-open-enhance` 仅内部 wire 属性（D5）。
+唯一水合策略词表由 protocol 的 `HydrationStrategy` 与 Router 实际调度器
+拥有：`load`、`idle`、`visible`、`only`、`none`；Router 的
+`IslandDeliveryStrategy` 在其上增加 `media`，由 sidecar 的 `media`
+字段/查询提供媒体条件。策略只在 Router `openElement` sidecar 的 `hydrate`
+字段声明；Element 根入口不导出 `HydrationStrategy`/`HYDRATION_STRATEGIES`，
+JSX 类型也不承载 `hydrate`。独立 `defineElement` 与编译器推导的活组件就是
+custom element，连接即运行，不需要 JSX hydrate 承诺。
+
+缺 `requestIdleCallback` 自动回退 `setTimeout`。保留早期点击捕获回放，
+确保原生表单与链接在 JS 到达前始终可用；`<Form>` 是渐进增强唯一公开 API，
+`data-open-enhance` 仅内部 wire 属性（D5）。
 
 ## Claim 与生产自愈
 
@@ -30,6 +37,20 @@ gzip 上限；账本另报整页可达 JS、HTML raw/gzip 与 DOM 节点数。
 恢复 → 必要时重挂载并尽力保留表单草稿、焦点与选区；`closed` Shadow
 Root 通过内部引用恢复；上报完整 `RuntimeErrorEvent` 遥测
 （code/phase/message/cause/recoverable）。恢复必须避免重复监听与遗留订阅。
+
+恢复边界是内部容错契约，不是公共 API：不暴露恢复入口，也不在 API 层承诺
+根/尾可恢复。
+
+- 仅**首次 connected** 的借用 DOM/SSR 投影、且错位是**中间位置（路径不是
+  `/0`）的 `element-tag` mismatch** 才进入自愈：先在演练通过的候选上局部
+  删除错位元素并重新 claim；局部无法证明可恢复时，才清理并 remount 宿主。
+- 以下情形一律 fail closed（清理半成品订阅后抛出原始编码错误，不改写已借用
+  DOM、不 remount）：`/0` 根位置错位（根标签 identity 不符，或根开头额外
+  节点把首个期望节点挤离 `/0`）；尾部额外节点（`extra node`）、缺失节点、
+  静态属性/文本/列表锚点/命名空间等非 `element-tag` mismatch；已成功投影后
+  的重连（再次 claim）；嵌套 claim region 的内部失败；宿主已断开连接。
+- 恢复成功与失败分别以 `RuntimeErrorEvent` 的 `CLAIM_RECOVERED` /
+  `CLAIM_RECOVERY_FAILED`（phase `claim`，`recoverable` 为 true/false）上报。
 
 ## 发布组件与环境底线
 

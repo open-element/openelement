@@ -287,9 +287,10 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   );
   lines.push('      }');
   lines.push('    }');
-  lines.push('    if (__isOpenElementRedirect(error)) {');
+  lines.push('    const __redirect = __readOpenElementRedirect(error);');
+  lines.push('    if (__redirect) {');
   lines.push(
-    '      const html = wrapInDocument(__statusHtml("Redirect", "Redirecting to " + error.location), {',
+    '      const html = wrapInDocument(__statusHtml("Redirect", "Redirecting to " + __redirect.location), {',
   );
   lines.push('        title: "Redirect",');
   lines.push(
@@ -301,7 +302,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   );
   lines.push('      });');
   lines.push(
-    '      return { html, status: error.status, redirect: { location: error.location, status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '      return { html, status: __redirect.status, redirect: { location: __redirect.location, status: __redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
   lines.push('    }');
   lines.push('    if (__isOpenElementNotFound(error)) {');

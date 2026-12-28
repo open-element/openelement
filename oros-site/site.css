@@ -60,6 +60,21 @@
   }
 }
 
+/* The enhanced outline sticks under the sticky header on narrower layouts.
+   Keep this rule unlayered: `decorate.js` carries `max-[70rem]:static` (and
+   `max-[70rem]:max-h-none`) in Tailwind's utilities layer, which would win
+   over an `@layer components` override. Without JavaScript the outline never
+   receives `.enhanced`, so it stays static and the native `<details>` works. */
+@media (max-width: 70rem) {
+  .oros-outline.enhanced {
+    position: sticky;
+    inset-block-start: var(--header-height);
+    z-index: 10;
+    max-height: calc(100dvh - 5rem);
+    background-color: var(--background);
+  }
+}
+
 @layer components {
 /* Oros-site brand mark and header controls layered over Oros's default theme. */
 .oe-brand-mark {
@@ -102,12 +117,6 @@ header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
   display: none !important;
 }
 
-@media (max-width: 70rem) {
-  .oros-outline.enhanced {
-    @apply sticky top-16 z-10 max-h-[calc(100dvh-5rem)] bg-background;
-  }
-}
-
 @media (max-width: 50rem) {
   header pagefind-modal-trigger {
     @apply w-11;
@@ -120,14 +129,6 @@ header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
   header .pf-trigger-btn {
     border-color: transparent !important;
     background: transparent !important;
-  }
-
-  /* Oros emits the mobile chapter list open for no-JS/desktop; its client
-     collapses it on phones. Collapse it from the first paint when JS runs,
-     then `.enhanced` (added after the client ran) re-enables user toggles so
-     the article never jumps when the module closes the list. */
-  :root[data-theme] .oros-pages:not(.enhanced) > nav {
-    display: none;
   }
 }
 

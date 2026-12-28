@@ -96,7 +96,10 @@ export type SiteOptions = ArticleOptions & {
    * e.g. ['/preference.js']. Use root-relative .js URLs including the site base. Intended for
    * first-paint bootstrapping such as restoring a stored color preference before the body paints.
    * The files must be present in `assets`; no inline script is emitted, so CSP script-src 'self'
-   * keeps working. */
+   * keeps working. With the default theme (unless `theme: false`), the generated
+   * `oros-early.js` helper runs before these site head scripts to mark the root for the
+   * first-paint mobile chapter collapse and to restore native navigation after 4s if the
+   * client never enhances it. */
   headScripts?: readonly string[];
   /** Root-relative `.woff2` URLs (including the site base) from `assets` to preload in `<head>`
    * as `rel="preload" as="font" type="font/woff2" crossorigin="anonymous"`. Keeps webfonts from

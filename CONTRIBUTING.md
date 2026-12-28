@@ -120,3 +120,17 @@ Framework release prep is explicit (the alpha-era `version-bump` helper was reti
 3. Run `pnpm check` (including `tools/repo/check-release-consistency.ts`), targeted release/site tests, `pack:dry-run`/`publish:npm:dry-run --record-packed` in a clean snapshot, and the release gate on the candidate SHA.
 4. Merge to `main`, then dispatch full qualification on the exact main SHA (`autoflow-ci.yml`, `full_qualification=true`, `expected_sha=<main SHA>`). Publishing requires that same-SHA full qualification: `qualification-guard` in `autoflow-release.yml` refuses `publish` without a successful `workflow_dispatch` run whose nine full-qualification jobs all succeeded; `repoint` stays tag-only repair. Dispatch `operation=publish` and approve the `openelement-release` environment.
 5. After an approved on-`main` release dispatch succeeds, there is no CI registry sync: the owner refreshes only `docs/release/release-state.json` registry blocks + `latestPrerelease` from npm read-back by running `node tools/release/sync-registry-state.ts --write` (read-only `npm view <pkg> dist-tags --json` queries for the published packages; `--check` reports per-package drift without writing; alternatively record the same read-back manually), which also regenerates `www/content/releases.json` through the exported catalog generator; then run `pnpm run generate:all` to regenerate the releases catalog (never hand-edit it); run the `@openelement/www` test task, `site:build` and `pnpm check` (stamps + catalog freshness); then create the GitHub Release/tag. The `alpha` dist-tag stays on the last alpha; a `1.0.0-beta.x` release advances `latest` + `beta` (and `1.0.0-rc.x` advances `latest` + `rc`).
+
+Oros releases are separate from the framework train. Publish its
+`@openelement/element` dependency first (1.0.0-beta.3 for Oros 0.2.2), then
+stage the archive with `node oros/scripts/stage.js <dir>` and run the
+installation smoke on Node 22.12.0:
+
+```sh
+npm exec --yes --package=node@22.12.0 -- \
+  node tools/release/smoke-oros-tarball.mjs <dir>/openelement-oros-<version>.tgz
+```
+
+The Oros release workflow's `qualify` job re-runs that smoke before `publish`
+verifies the qualified bytes and publishes; `--element-tarball` supports local
+offline verification. See [Oros release](./docs/release/oros.md).

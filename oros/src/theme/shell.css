@@ -300,12 +300,14 @@
     margin-block-start: 0.25rem;
   }
 
-  /* With scripting available, keep the mobile chapter list collapsed from
-     the first paint. The client marks it `enhanced` when it takes over
-     opening/closing; without scripting the native `<details>` stays open
-     and the list remains fully usable. */
-  @media (max-width: 50rem) and (scripting: enabled) {
-    .oros-pages:not(.enhanced) > nav {
+  /* Keep the mobile chapter list collapsed from the first paint while the
+     default theme's same-origin classic head helper has marked the root with
+     `.oros-js`. The client marks the list `enhanced` when it takes over
+     opening/closing; if scripts fail or stay too slow, the helper removes
+     `.oros-js` again (4s fallback) so the native `<details>` stays open and
+     fully usable without JavaScript. */
+  @media (max-width: 50rem) {
+    .oros-js .oros-pages:not(.enhanced) > nav {
       display: none;
     }
   }

@@ -35,6 +35,20 @@ import {
 } from './shell.js';
 
 const THEME_ASSET = 'oros-theme.css';
+const EARLY_SCRIPT = 'oros-early.js';
+// Tiny same-origin classic head script. It marks the root before the body
+// paints so the mobile chapter list starts collapsed from the first frame
+// without inline script or a `scripting` media query. If the client has not
+// enhanced `.oros-pages` within 4 seconds (blocked/failed scripts), the class
+// is removed again and the native `<details>` disclosure stays usable.
+const EARLY_SCRIPT_SOURCE = `(function () {
+  var root = document.documentElement;
+  root.classList.add('oros-js');
+  setTimeout(function () {
+    if (!document.querySelector('.oros-pages.enhanced')) root.classList.remove('oros-js');
+  }, 4000);
+})();
+`;
 const DEFAULT_THEME_ENTRY = fileURLToPath(new URL('../theme/theme.css', import.meta.url));
 // A tiny inline favicon keeps `/favicon.ico` from 404ing on sites that do not
 // configure `icon` (notably the starter) without adding a network request.
@@ -132,10 +146,13 @@ function render(page, index, options, locale, datedPosts) {
   const feedHead = feedHref
     ? `<link rel="alternate" type="application/rss+xml" title="${escapeAttr(feedTitle ?? brand ?? 'RSS')}" href="${escapeAttr(feedHref)}">`
     : '';
-  // Site-declared classic scripts that must run before the body paints, e.g.
-  // restoring a stored color preference. External same-origin files only; no
-  // inline script is emitted, so a strict script-src CSP stays satisfied.
-  const headScriptTags = headScripts
+  // The default theme emits a tiny early helper before any site-declared
+  // classic scripts. Both are external same-origin files; no inline script is
+  // emitted, so a strict script-src CSP stays satisfied. `theme: false` opts
+  // out of the default theme and its helper.
+  const earlyHeadScripts = options.theme === false ? [] : [base + EARLY_SCRIPT];
+  const allHeadScripts = [...earlyHeadScripts, ...headScripts];
+  const headScriptTags = allHeadScripts
     .map((src) => `<script src="${escapeAttr(src)}"></script>`)
     .join('\n  ');
   // Font preloads give the browser the woff2 files before layout so a stored
@@ -305,7 +322,7 @@ function render(page, index, options, locale, datedPosts) {
     meta: { description: page.description, tags: metaTags },
     links,
     headExtras,
-    allowHeadExtrasScripts: headScripts.length > 0,
+    allowHeadExtrasScripts: allHeadScripts.length > 0,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
   // Trusted site hook for decorating generated markup (for example adding a
@@ -525,8 +542,10 @@ export async function writeSite(articles, options) {
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('../oros.js'));
-  if (theme !== false)
+  if (theme !== false) {
+    files.set(EARLY_SCRIPT, EARLY_SCRIPT_SOURCE);
     files.set(THEME_ASSET, await buildTheme({ base, theme: theme ?? DEFAULT_THEME_ENTRY }));
+  }
   const pendingScripts = new Set([...scripts, ...headScripts]);
   const pendingPreloads = new Set(fontPreloads);
   async function addAsset(name, source) {

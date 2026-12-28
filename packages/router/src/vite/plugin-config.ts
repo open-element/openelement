@@ -40,6 +40,7 @@ import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
 import { resolveHeadConvention } from './head-convention.ts';
 import { serializeHeadExtras, type HeadAssets } from './head-injection.ts';
+import { defaultViteConfigLoader } from '../internal/vite-config-loader.ts';
 import {
   buildCriticalHeadExtras,
   minifyCriticalCss,
@@ -208,10 +209,11 @@ export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly 
 
 /**
  * #1411: `openelement.config.ts` is the framework options' single home. The
- * file is loaded through Vite's own config loader in its native mode (Node's
- * native TypeScript import — zero new dependencies), so dev, `cli/build` and
- * the SSG phases read one options object, and an edit to it re-resolves the
- * build.
+ * file is loaded through Vite's own config loader with the runtime-appropriate
+ * loader: native TypeScript import when Node supports it, Vite's standard
+ * bundle loader on Node 22.12 (which has no default TypeScript stripping). Dev,
+ * `cli/build` and the SSG phases therefore read one options object, and an
+ * edit to it re-resolves the build.
  */
 function appConfigPath(root: string): string | null {
   return detectAppConfigFile(root);
@@ -241,7 +243,7 @@ async function resolveAndApplyAppConfig(
       root,
       'silent',
       undefined,
-      'native',
+      defaultViteConfigLoader(),
     );
     importedConfig = loaded?.config;
   }

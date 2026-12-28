@@ -308,14 +308,13 @@ test('R-13: styled 404 loader return/throw redirect matches the normal GET contr
 test('O-01/O-02 request path: export-list head/render and _error head context', async () => {
   const root = await project({
     'app/routes/_head-data.ts': "export const head = { title: 'Re-exported head' };\n",
-    'app/routes/_mode.ts': "export const render = 'dynamic';\n",
     'app/routes/_error.tsx': `const head = ({ status, error }: { status: number; error: unknown }) => ({ title: 'Boundary list ' + status + ' ' + String((error as Error)?.message ?? error) });\nexport { head };\nexport default function RootError({ status, error }: { status: number; error: unknown }) {\n  const message = error instanceof Error ? error.message : String(error);\n  return <main data-root-error>root-error:{status}:{message}</main>;\n}\n`,
     'app/routes/index.tsx':
       "export { head } from './_head-data';\nexport default function Home() { return <main data-home>home</main>; }\n",
     'app/routes/local.tsx':
       "const head = { title: 'Local list head' };\nexport { head };\nexport default function Local() { return <main data-local>local</main>; }\n",
     'app/routes/render.tsx':
-      "export { render } from './_mode';\nexport default function RenderPage() { return <main data-render>rendered</main>; }\n",
+      "export const render = 'dynamic';\nexport default function RenderPage() { return <main data-render>rendered</main>; }\n",
     'app/routes/local-render.tsx': `const render = 'dynamic';\nconst middleware = [async (_request: Request, next: () => Promise<Response>) => {\n  const response = await next();\n  response.headers.set('x-local-render', '1');\n  return response;\n}];\nexport { render, middleware };\nexport default function LocalRender() { return <main data-local-render>local render</main>; }\n`,
     'app/routes/boom.tsx':
       'export const render = "dynamic";\nexport const loader = async () => { throw new Error("boom list"); };\nexport default function Boom() { return <main>boom</main>; }\n',
