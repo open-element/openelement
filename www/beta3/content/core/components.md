@@ -29,7 +29,7 @@ An interactive component default-exports a function and exports a plain `openEle
 // app/components/quote-editor.tsx
 import { computed, signal } from '@openelement/element';
 
-export const openElement = { root: 'shadow', hydrate: 'load', ssr: true, dsd: true, styles: ['./quote-editor.css'], properties: { price: { default: 25 } } };
+export const openElement = { root: 'shadow', hydrate: 'load', ssr: true, dsd: true, properties: { price: { default: 25 } } };
 
 export default function QuoteEditor(props: { price: number }) {
   const quantity = signal(1);
@@ -48,10 +48,11 @@ The filename derives the `<quote-editor>` tag, so a page can use `<quote-editor 
 
 | Field | Meaning |
 | --- | --- |
+| `tag` | Explicit custom-element tag. Usually omitted because the filename derives it; set it when a component lives outside the configured directory or needs another tag. |
 | `root` | `light` (default) renders into the document tree; `shadow` creates an open Shadow Root; `closed` creates a closed one. |
 | `hydrate` | When the browser loads the module: `load`, `idle`, `visible`, `media`, `only` or `none`. Omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`. `media` requires a `media` query in the sidecar. |
 | `ssr` / `dsd` | Local components render on the server by default: `ssr: true` emits HTML, and `root: 'shadow'` with `dsd: true` emits a Declarative Shadow DOM template. `ssr: false` renders only in the browser; `hydrate: 'only'` also forces both `ssr` and `dsd` off. |
-| `styles` | An array of `.css` paths relative to the component module. Server-rendered shadow components deliver the sheet with their template; client-only shadow components import it when the module loads. |
+| `styles` | An array of `.css` paths relative to the component module. Server-rendered shadow components deliver the sheet with their template; client-only shadow components import it when the module loads. A light-root component may also declare `styles`; its sheet reaches the document wrapped in `@scope (<tag>)`. |
 | `properties` | One entry per reactive prop: `default` initial value, `attribute` name or `false`, and `reflect` for writing back to an attribute. Primitives map to attributes by default; arrays, objects and `trustedHtml` must use `attribute: false` and an explicit default. |
 
 ## Signals, lifecycle and DOM references
@@ -91,7 +92,7 @@ Use a handle only as a template `ref` value; it is not reactive and reading `cur
 
 ## Light DOM, Shadow DOM and slots
 
-The default Light DOM component renders directly into the document tree, inherits document styles and fits native form controls. Choose a Shadow Root when you need style isolation or want to keep selectors from leaking in: shadow styles come from the sidecar's `styles`, external stylesheets do not enter the root, CSS custom properties and inherited properties still cross the boundary, and an open root exposes stable hooks with `::part()`.
+The default Light DOM component renders directly into the document tree, inherits document styles and fits native form controls. Choose a Shadow Root when you need style isolation or want to keep selectors from leaking in: shadow styles come from the sidecar's `styles`, external stylesheets do not enter the root, CSS custom properties and inherited properties still cross the boundary, and elements carrying a `part` attribute can be targeted with `::part()`.
 
 A native `<slot>` projects light-DOM children supplied by the caller; a named `<slot name="footer">` matches `slot="footer"` on the child:
 
@@ -104,7 +105,7 @@ export default function InfoCard() {
 }
 ```
 
-Use it with children between the tags: `<info-card><p>Body</p><span slot="footer">Tax included</span></info-card>`. From outside, `info-card::part(card) { border: 1px solid var(--color-line); }` styles the card, and the component can accept `padding: var(--card-padding, 1rem)` on the inside; a `closed` root cannot be styled through `::part()`.
+Use it with children between the tags: `<info-card><p>Body</p><span slot="footer">Tax included</span></info-card>`. From outside, `info-card::part(card) { border: 1px solid var(--color-line); }` styles the card, and the component can accept `padding: var(--card-padding, 1rem)` on the inside. A `closed` root hides `shadowRoot` and internal nodes from script, but `::part()` still styles elements that explicitly expose a `part` attribute.
 
 ## Using Element outside Router
 
@@ -136,7 +137,7 @@ export const CounterElement = defineElement(Counter, {
 });
 ```
 
-Import `CounterElement` from the browser entry; the module registers the element under its `tag` and reflects `label` as an attribute. The repository's [standalone-vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) shows a Router-free Vite page; in a Router application, prefer the sidecar so the build discovers tags and client chunks together.
+Import `CounterElement` from the browser entry; the module registers the element under its `tag` and reflects `label` as an attribute. These snippets build with `@openelement/element/vite` and Vite alone. In a Router application, prefer the sidecar so the build discovers tags and client chunks together.
 
 ## Compiled components versus server components
 

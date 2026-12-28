@@ -69,7 +69,7 @@ jobs:
         id: stage
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          pkg_version="$(node -p "JSON.parse(require('node:fs').readFileSync('oros/package.json','utf8')).version")"
+          pkg_version="$(node --input-type=module -e "import pkg from './oros/package.json' with { type: 'json' }; console.log(pkg.version)")"
           test "$pkg_version" = "$INPUT_VERSION"
           out="$RUNNER_TEMP/oros-stage"
           mkdir -p "$out"
@@ -173,7 +173,7 @@ jobs:
         env:
           EXPECTED_INTEGRITY: ${{ needs.qualify.outputs.integrity }}
         run: |
-          node -e "console.log(JSON.stringify({private:true, dependencies:{'@openelement/oros':process.env.INPUT_VERSION}}))" > package.json
+          node --input-type=module -e "console.log(JSON.stringify({private:true, dependencies:{'@openelement/oros':process.env.INPUT_VERSION}}))" > package.json
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';

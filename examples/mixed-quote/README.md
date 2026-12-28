@@ -16,7 +16,7 @@ in sibling directories, so only the author can import the compiler.
 
 ```sh
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-version=$(node -p "require('./docs/release/release-state.json').sourceVersion")
+version=$(node --input-type=module -e "import state from './docs/release/release-state.json' with { type: 'json' }; console.log(state.sourceVersion)")
 root="$PWD"
 demo="$(mktemp -d)"
 cp -R examples/mixed-quote "$demo/quote"

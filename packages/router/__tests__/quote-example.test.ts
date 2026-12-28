@@ -11,16 +11,14 @@
  * claim checks against packed candidate tarballs remain a manual walkthrough.
  */
 import { readFile, mkdir, mkdtemp, cp, realpath, rm, symlink } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import { buildApp } from '../src/vite/index.ts';
 
 const REPO_ROOT = join(import.meta.dirname, '../../..');
 const EXAMPLE = join(REPO_ROOT, 'examples/quote');
-const require = createRequire(import.meta.url);
 
 async function prepareQuoteExample(): Promise<{ root: string; cleanup: () => Promise<void> }> {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'oe-quote-example-'));
@@ -36,7 +34,7 @@ async function prepareQuoteExample(): Promise<{ root: string; cleanup: () => Pro
       );
     }
     await symlink(
-      await realpath(dirname(require.resolve('vite/package.json'))),
+      await realpath(dirname(fileURLToPath(import.meta.resolve('vite/package.json')))),
       join(root, 'node_modules/vite'),
       'dir',
     );

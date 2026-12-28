@@ -10,48 +10,20 @@
  * inherited from Oros's fixed standalone shell.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
 import { buildArticles, indexSite, type Article } from '@openelement/oros/generator';
-import {
-  isZhLang,
-  publicUrlPath,
-  SECTIONS,
-  sectionHref,
-  type NavItem,
-  type PagerLink,
-} from './navigation.ts';
+import { isZhLang, publicUrlPath, SECTIONS, sectionHref, type PagerLink } from './navigation.ts';
 import { pageHead } from './head.ts';
 import { renderDocShell } from './site-html.ts';
-import { classifySitePath, historicalText, mapSitePath, siteNavigation } from './site.ts';
+import { navGroups, writeHtmlPageModule } from './site-module.ts';
+import { classifySitePath, historicalText, mapSitePath } from './site.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
-const HTML_PAGE = join(root, 'components/html-page.tsx');
 
-interface NavGroup {
-  readonly group: string;
-  readonly items: readonly NavItem[];
-}
-
-function moduleSpecifier(fromFile: string, toFile: string): string {
-  const path = relative(dirname(fromFile), toFile).split(sep).join('/');
-  return path.startsWith('.') ? path : './' + path;
-}
-
-function navGroups(lang: string): NavGroup[] {
-  const groups = new Map<string, NavItem[]>();
-  for (const item of siteNavigation()[lang] ?? []) {
-    // Blog lives in the header and footer; the old docs sidebar has no BLOG
-    // group (the article still uses `group: Blog` for its breadcrumb section).
-    if (item.group === 'Blog' || item.group === '博客') continue;
-    const list = groups.get(item.group) ?? [];
-    list.push({ group: item.group, label: item.label, href: item.href });
-    groups.set(item.group, list);
-  }
-  return [...groups].map(([group, items]) => ({ group, items }));
-}
+type NavGroup = ReturnType<typeof navGroups>[number];
 
 function pagerFor(
   groups: readonly NavGroup[],
@@ -229,6 +201,7 @@ export function siteDocs(): OpenElementAdapter {
 
       const folder = join(root, '.openElement', 'site-docs', 'routes');
       await mkdir(folder, { recursive: true });
+      const groupsByLang = new Map(['en', 'zh'].map((lang) => [lang, navGroups(lang)]));
       const routes = [];
       for (const article of articles) {
         const routePath = mapSitePath(article.path, article.lang);
@@ -237,7 +210,7 @@ export function siteDocs(): OpenElementAdapter {
         const alternate = paths.get(article.path.replace(/\.zh$/, '') + '|' + other);
         const name = createHash('sha256').update(article.path).digest('hex').slice(0, 20);
         const moduleId = join(folder, name + '.tsx');
-        const groups = navGroups(article.lang);
+        const groups = groupsByLang.get(article.lang) ?? navGroups(article.lang);
         const { group, archived } = classifySitePath(article.path);
         const sectionKey = archived ? 'guides' : group.toLowerCase();
         const section = SECTIONS.find((item) => item.key === sectionKey);
@@ -314,18 +287,7 @@ export function siteDocs(): OpenElementAdapter {
           ...(data.prev ? { prev: data.prev } : {}),
           ...(data.next ? { next: data.next } : {}),
         });
-        const source = [
-          "import { trustedHtml } from '@openelement/element';",
-          'import HtmlPage from ' + JSON.stringify(moduleSpecifier(moduleId, HTML_PAGE)) + ';',
-          'export const head = ' + JSON.stringify(head) + ';',
-          'export default function DocumentPage() {',
-          '  const props = { body: trustedHtml(' + JSON.stringify(body) + ') };',
-          '  return <HtmlPage {...props} />;',
-          '}',
-          '',
-        ].join('\n');
-        const previous = await readFile(moduleId, 'utf8').catch(() => undefined);
-        if (previous !== source) await writeFile(moduleId, source);
+        await writeHtmlPageModule(moduleId, body, head, 'DocumentPage');
         routes.push({ path: routePath, moduleId });
       }
       return routes;

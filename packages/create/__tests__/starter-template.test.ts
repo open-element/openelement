@@ -86,7 +86,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   expect('packageManager' in manifest).toBeFalsy();
   expect(manifest.scripts.typecheck).toEqual('tsc --noEmit');
   // The built-in runner discovers the shipped tests/ping.test.ts.
-  expect(manifest.scripts.test).toEqual('node --test');
+  expect(manifest.scripts.test).toEqual('node --experimental-strip-types --test');
   // Lifecycle scripts run the router's bin by NAME: npm materializes the
   // shim from the packed router manifest at install time, so the scripts
   // never name an installed-tree path (#1633). One entry, two bins.

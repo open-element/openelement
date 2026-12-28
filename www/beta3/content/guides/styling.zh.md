@@ -99,6 +99,6 @@ info-card::part(card) { border-radius: var(--radius-l); }
 
 无 JavaScript 时能显示什么，取决于服务端已经输出了什么。静态页面和带 `ssr` 的 shadow 组件都有完整 HTML 与样式；文档样式表在 `<head>` 中链接，DSD 模板自带 shadow 样式，因此首屏不依赖脚本。不要用脚本给整页加 `hidden` 再等它显示，也不要把关键内容只放进客户端组件。
 
-渐进增强可以借助选择器表达：`:host(:not(:defined))` 在元素尚未升级时生效，用来隐藏还没绑定事件的按钮或保留只读文本；`:defined` 在升级后生效；`@media (scripting: none)` 可以隐藏“正在加载脚本”之类的提示。起步模板的 `my-counter.css` 和 `live-timer` 的 `timer-note` 就是这样处理的，禁用脚本后读者仍能看到计数初始值和可理解的说明。
+渐进增强可以借助选择器表达：`:host(:not(:defined))` 在元素尚未升级时生效，用来隐藏还没绑定事件的按钮或保留只读文本；`:defined` 在升级后生效；`@media (scripting: none)` 可以隐藏“正在加载脚本”之类的提示。起步模板的 `my-counter.css` 使用了 `:host(:not(:defined))`，`timer-note` 规则位于 `app/styles/theme.css`，对应的 `<noscript>` 回退在 `app/routes/index.tsx`；禁用脚本后读者仍能看到计数初始值和可理解的说明。
 
 颜色方案同样属于无脚本路径：`app/head.tsx` 中的 `<meta name="color-scheme" content="light dark">`，以及主题 CSS 里的 `color-scheme`，让原生控件、滚动条和 `light-dark()` 在首绘时就匹配系统偏好。需要用户手动切换时，用 `data-theme` 之类的属性覆盖 `color-scheme`，再把选择保存在本地存储中；首绘前读取偏好的小脚本应通过 `openelement.config.ts` 的 `head.scripts` 或站点自己的 `<head>` 模板加载，避免页面先闪一下错误主题。

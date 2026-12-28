@@ -279,7 +279,3 @@ export function ledgerModuleSource(metrics: SiteMetrics): string {
     ';\n'
   );
 }
-
-export function emptyMetricsJson(): string {
-  return JSON.stringify(EMPTY_SITE_METRICS);
-}

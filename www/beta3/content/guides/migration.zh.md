@@ -92,7 +92,7 @@ export default { head: { title: '我的站点', favicon: '/favicon.svg' } } sati
 
 `openPipeline()`（包括 `@openelement/router/vite` 的默认导出）也已删除，Vite 配置改用具名 `openElement()`。旧选项 `routes.dir`、`island.dir`、`output.outDir` 对应改成 `routesDir`、`islandsDir`、`build.outDir`。框架选项只有一处归属：`openelement.config.ts` 非空时，`openElement()` 不再接受内联框架选项；要迁移，把二者合并到一处。
 
-如果站点用 Oros 生成文档，注意 Oros 0.3.0 的样式模型变化：不再自带默认 CSS，也不再写出或链接 `oros.css`。主题由站点自己的 CSS 入口负责，在配置里声明 `theme: './theme.css'`，由 Vite 与 Tailwind 编译成 `oros-theme.css`；省略 `theme` 时输出无样式的语义化 HTML。主题入口直接 `@import` Tailwind 或现成 CSS，旧写法 `@reference "oros-theme"` 已删除；`@openelement/oros/highlight.css` 继续用于代码高亮 token。页面模板、导航和阅读界面也随之归站点所有，本站的文档壳就是站点自有模板。
+如果站点用 Oros 生成文档，注意 Oros 0.3.0 的样式模型变化：不再自带默认 CSS，也不再写出或链接 `oros.css`。主题由站点自己的 CSS 入口负责，在配置里声明 `theme: './theme.css'`，由 Vite 与 Tailwind 编译成 `oros-theme.css`；省略 `theme` 时输出无样式的语义化 HTML。主题入口直接 `@import` Tailwind 或现成 CSS，旧写法 `@reference "oros-theme"` 已删除；`@openelement/oros/highlight.css` 继续用于代码高亮 token。Oros 默认的 `buildSite` 外壳、导航与模板仍然保留，供直接使用它们的站点；本站通过 `buildArticles` 和自己的 TSX 文档壳渲染文档。
 
 ## Beta 2 归档
 

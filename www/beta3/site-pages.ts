@@ -10,25 +10,17 @@
  * truth: three published packages, direct page modules, Oros 0.3.0, and the
  * Beta 3 candidate status (no invented dates or npm claims).
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { OpenElementAdapter } from '@openelement/router/vite';
 import { errorCodes as elementErrors } from '@openelement/element';
 import { errorCodes as routerErrors } from '@openelement/router';
-import {
-  alternateSitePath,
-  isZhLang,
-  publicUrlPath,
-  sectionHref,
-  type NavItem,
-} from './navigation.ts';
+import { alternateSitePath, isZhLang, publicUrlPath, sectionHref } from './navigation.ts';
 import { pageHead } from './head.ts';
 import { renderDocShell, type OutlineItem } from './site-html.ts';
-import { siteNavigation } from './site.ts';
+import { groupedErrorCodes } from './error-codes.ts';
+import { navGroups, writeHtmlPageModule } from './site-module.ts';
 
-const root = fileURLToPath(new URL('./', import.meta.url));
-const HTML_PAGE = join(root, 'components/html-page.tsx');
 const REPO = 'https://github.com/open-element/openelement';
 
 interface PageSpec {
@@ -115,8 +107,8 @@ function changelogHtml(lang: string): string {
       : '<strong>Removed APIs</strong>: <code>definePage</code>, <code>defineIslandConfig</code>, <code>defineConfig</code> and <code>openPipeline</code> are removed with no compatibility shims; islands live in <code>app/components</code>.') +
     '</li><li>' +
     (zh
-      ? '<strong>Oros 0.3.0</strong>：内容管线与离线手册生成器，支持站点自有的主题与模板；本站的文档、参考与首页指标由同一次生产构建生成。'
-      : '<strong>Oros 0.3.0</strong>: content pipeline and offline manual generator with site-owned themes and templates; this site’s docs, reference and homepage metrics come from the same production build.') +
+      ? '<strong>Oros 0.3.0</strong>：内容管线与离线手册生成器，主题由站点自有；本站的文档、参考与首页指标由同一次生产构建生成。'
+      : '<strong>Oros 0.3.0</strong>: content pipeline and offline manual generator with site-owned themes; this site’s docs, reference and homepage metrics come from the same production build.') +
     '</li><li>' +
     (zh
       ? '<strong>站点</strong>：Tailwind v4 + Basecoat（仅 CSS，0 B JS）承载布局与组件；Element 编译首屏交互岛，Lit 为可选的按需 DSD 通道。'
@@ -318,23 +310,9 @@ function referenceIndexHtml(lang: string): string {
   );
 }
 
-function errorGroup(code: string): string {
-  const match = /^OE[-_]([A-Z]+)/.exec(code);
-  return match ? 'OE-' + match[1] : code.split('_')[0] || 'Other';
-}
-
 function errorsHubHtml(lang: string): string {
   const zh = isZhLang(lang);
-  const codes = [...new Set([...elementErrors, ...routerErrors])].sort();
-  const groups = new Map<string, string[]>();
-  for (const code of codes) {
-    const key = errorGroup(code);
-    const list = groups.get(key) ?? [];
-    list.push(code);
-    groups.set(key, list);
-  }
-  const sections = [...groups]
-    .sort(([a], [b]) => a.localeCompare(b))
+  const sections = groupedErrorCodes([...elementErrors, ...routerErrors])
     .map(
       ([key, list]) =>
         '<section class="mb-7"><h2 class="mb-3 border-b border-border pb-2 font-mono text-base font-semibold">' +
@@ -469,45 +447,6 @@ const PAGES: readonly PageSpec[] = [
   },
 ];
 
-function moduleSpecifier(fromFile: string, toFile: string): string {
-  const path = relative(dirname(fromFile), toFile).split(sep).join('/');
-  return path.startsWith('.') ? path : './' + path;
-}
-
-function navGroups(lang: string): { group: string; items: NavItem[] }[] {
-  const groups = new Map<string, NavItem[]>();
-  for (const item of siteNavigation()[lang] ?? []) {
-    // Blog lives in the header and footer; the old docs sidebar has no BLOG
-    // group (the article still uses `group: Blog` for its breadcrumb section).
-    if (item.group === 'Blog' || item.group === '博客') continue;
-    const list = groups.get(item.group) ?? [];
-    list.push({ group: item.group, label: item.label, href: item.href });
-    groups.set(item.group, list);
-  }
-  return [...groups].map(([group, items]) => ({ group, items }));
-}
-
-function writeModule(
-  moduleId: string,
-  data: Record<string, unknown>,
-  head: unknown,
-): Promise<void> {
-  const { body } = data as { body: string };
-  const source = [
-    "import { trustedHtml } from '@openelement/element';",
-    'import HtmlPage from ' + JSON.stringify(moduleSpecifier(moduleId, HTML_PAGE)) + ';',
-    'export const head = ' + JSON.stringify(head) + ';',
-    'export default function StaticPage() {',
-    '  const props = { body: trustedHtml(' + JSON.stringify(body) + ') };',
-    '  return <HtmlPage {...props} />;',
-    '}',
-    '',
-  ].join('\n');
-  return readFile(moduleId, 'utf8')
-    .then((previous) => (previous === source ? undefined : writeFile(moduleId, source)))
-    .catch(() => writeFile(moduleId, source));
-}
-
 export function sitePages(): OpenElementAdapter {
   return {
     name: 'site-pages',
@@ -562,7 +501,7 @@ export function sitePages(): OpenElementAdapter {
           const head = pageHead({ title, lang, description, path });
           const name = page.route.replace(/^\//, '').replaceAll('/', '-');
           const file = join(dir, lang + '-' + name + '.tsx');
-          await writeModule(file, { body }, head);
+          await writeHtmlPageModule(file, body, head, 'StaticPage');
           routes.push({ path: routePath, moduleId: file });
         }
       }

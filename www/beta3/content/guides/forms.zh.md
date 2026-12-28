@@ -31,10 +31,10 @@ export default function Guestbook({ data, actionData }: PageProps<typeof loader,
   return (
     <main>
       <h1>留言</h1>
-      {data.posted && <p>已保存：{data.posted}</p>}
+      <p>{data.posted ? `已保存：${data.posted}` : ''}</p>
       <Form method="post">
         <label>内容 <textarea name="note">{actionData?.note ?? ''}</textarea></label>
-        {actionData?.error && <p role="alert">{actionData.error}</p>}
+        <p role="alert">{actionData ? actionData.error : ''}</p>
         <button type="submit">提交</button>
       </Form>
     </main>
@@ -82,10 +82,10 @@ export const actions = {
 export default function Guestbook({ data, actionData }: PageProps<typeof loader, typeof actions>) {
   return (
     <main>
-      {data.posted && <p>已保存：{data.posted}</p>}
+      <p>{data.posted ? `已保存：${data.posted}` : ''}</p>
       <Form method="post" action="?/save">
         <input name="note" value={actionData?.note ?? ''} />
-        {actionData?.error && <p role="alert">{actionData.error}</p>}
+        <p role="alert">{actionData ? actionData.error : ''}</p>
         <button type="submit">提交</button>
         <button type="submit" formaction="?/clear">清空</button>
       </Form>
@@ -102,7 +102,7 @@ export default function Guestbook({ data, actionData }: PageProps<typeof loader,
 
 GET 可以静态生成，POST 始终需要服务端。带 action 的页面在构建时仍会输出静态 HTML，但部署时必须带上 `dist/server/`（或你自己的请求时入口）；纯静态托管只上传 `dist-public/`，无法处理提交。若表单需要跨页保留状态，用请求时页面（`render = 'dynamic'`）或读取 cookie 的 loader。
 
-CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。跨域合作方需要加入可信来源时，在构建配置里设置 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })`；代理与本地开发的细节见[安全](/zh/guides/security/)。
+CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。跨域合作方需要加入可信来源时，在 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })` 中配置；框架选项只有一处归属：如果 `openelement.config.ts` 已设置 `head`、`tailwind` 等选项，请把它们并入同一次 `openElement()` 调用，或删除配置文件。代理与本地开发的细节见[安全](/zh/guides/security/)。
 
 ## 测试表单
 

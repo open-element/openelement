@@ -36,7 +36,7 @@ export default function Post({ data }: PageProps<typeof loader>) {
 }
 ```
 
-A parameter route is static by default and must export `staticPaths()` returning an array of parameter objects, generating one page per entry. A missing `staticPaths` fails with `OE-ROUTE-007`; duplicate parameter sets fail with `OE-ROUTE-008`. If the parameter space cannot be enumerated at build time, export `render = 'dynamic'`, remove `staticPaths`, and `loader` runs for every GET; it may return a complete `Response` to short-circuit rendering. A static route may still export an `action`: GET is generated at build time and POST is handled at request time, so a form requires deploying `dist/server/` or another request-time entry.
+A parameter route is static by default and must export `staticPaths()` returning an array of parameter objects, generating one page per entry. A missing `staticPaths` fails with `OE-ROUTE-007`; duplicate parameter sets fail with `OE-ROUTE-008`. If the parameter space cannot be enumerated at build time, export `render = 'dynamic'`, remove `staticPaths`, and `loader` runs for every GET. A loader can `return redirect(...)` or `throw redirect(...)` and `throw notFound(...)` to short-circuit rendering; any other returned `Response` is passed through as loader data rather than short-circuited. A static route may still export an `action`: GET is generated at build time and POST is handled at request time, so a form requires deploying `dist/server/` or another request-time entry.
 
 ## Loaders, actions and PageProps
 
@@ -62,9 +62,9 @@ export default function PostsLayout({ children }: { children: string }) {
 }
 ```
 
-A layout may export `middleware`, which applies to its subtree; when a layout throws, the parent `_error.tsx` handles it, not the boundary in the same directory. Deleting `app/layout.tsx` is supported and the framework falls back to the built-in document shell.
+A layout may export `middleware`; it is included only for request-time page handlers in its subtree (pages that export `render = 'dynamic'`), never for static pages served as files. When a layout throws, the parent `_error.tsx` handles it, not the boundary in the same directory. Deleting `app/layout.tsx` is supported and the framework falls back to the built-in document shell.
 
-Pages declare document metadata through `head`, either as a static object or as a function receiving `params` and `locale` and returning the same `PageHead`:
+Pages declare document metadata through `head`, either as a static object or as a function receiving the page context (`params`, `locale`, `data`, `actionData`, `request`, `route`, `meta`) and returning the same `PageHead`:
 
 ```tsx
 export const head = {
@@ -73,7 +73,7 @@ export const head = {
 };
 ```
 
-`PageHead` accepts `title`, `description`, `lang`, `canonical`, `alternates`, `meta` and `structuredData`. Site-wide structural entries belong in `app/head.tsx`, which default-exports `{ meta }`, `{ link }` and `{ style }` records; `title`, `description` and `favicon` can also live under `head` in `openelement.config.ts`. `structuredData` accepts plain JSON only, not HTML strings.
+`PageHead` accepts `title`, `description`, `lang`, `canonical`, `alternates`, `meta` and `structuredData`. Site-wide structural entries belong in `app/head.tsx`, which default-exports an array of `{ meta }`, `{ link }` and `{ style }` records (or a function returning one); `title`, `description` and `favicon` can also live under `head` in `openelement.config.ts`. `structuredData` accepts plain JSON only, not HTML strings.
 
 ## API routes
 
@@ -100,7 +100,7 @@ Unsupported methods return 405 with `Allow`, `HEAD` reuses `GET` and drops the b
 
 ## Middleware and composed routes
 
-Inside file routing there are two places for author middleware: global `app/middleware.ts`, and a `middleware` array exported by a route or `_layout.tsx`. Both use the WinterCG shape `(request, next) => Promise<Response>` and wrap in the order global, outer layout, inner layout, page, handler; returning a response without calling `next()` short-circuits. Route-level middleware is allowed only on request-time routes: a static route that exports `middleware` fails with `OE-ROUTE-009`, because a hosted static file never enters the request chain.
+Inside file routing there are two places for author middleware: global `app/middleware.ts`, and a `middleware` array exported by a route or `_layout.tsx`. Both use the WinterCG shape `(request, next) => Promise<Response>` and wrap in the order global, outer layout, inner layout, page, handler; returning a response without calling `next()` short-circuits. Route-level middleware is allowed only on request-time routes: a static page that exports `middleware` fails with `OE-ROUTE-009`, because a hosted static file never enters the request chain. Layout middleware follows the same effective rule: it only wraps request-time page handlers, so a subtree containing only static pages never runs it (and no error is raised for that layout).
 
 ```ts
 // app/middleware.ts
@@ -133,7 +133,7 @@ export default function RouteError({ status }: ErrorBoundaryProps) {
 }
 ```
 
-Boundaries match by directory; nested boundaries win over the root. `redirect()` and `notFound()` do not enter the boundary, and the JSON action channel (`x-openelement-action: true`) keeps `application/problem+json` rather than switching to an HTML error page. A throwing boundary or a failing root layout falls back to the built-in 500 page. When `app/routes/404.tsx` exists, unmatched paths render it with status 404; without the file, a built-in 404 page is used:
+Boundaries match by directory; nested boundaries win over the root. `redirect()` and `notFound()` do not enter the boundary. On the JSON action channel (`x-openelement-action: true`), `fail()` answers with an `application/json` `{ type: 'failure', status, data }` body, while protocol errors (CSRF, unknown action, malformed body) and unhandled action errors answer `application/problem+json`; neither switches to an HTML error page. A throwing boundary or a failing root layout falls back to the built-in 500 page. When `app/routes/404.tsx` exists, unmatched paths render it with status 404; without the file, a built-in 404 page is used:
 
 ```tsx
 // app/routes/404.tsx

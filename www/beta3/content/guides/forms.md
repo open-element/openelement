@@ -28,13 +28,13 @@ export default function Guestbook({ data, actionData }: PageProps<typeof loader,
   return (
     <main>
       <h1>Guestbook</h1>
-      {data.posted && <p>Saved: {data.posted}</p>}
+      <p>{data.posted ? `Saved: ${data.posted}` : ''}</p>
       <Form method="post">
         <label>
           Note
           <textarea name="note">{actionData?.note ?? ''}</textarea>
         </label>
-        {actionData?.error && <p role="alert">{actionData.error}</p>}
+        <p role="alert">{actionData ? actionData.error : ''}</p>
         <button type="submit">Submit</button>
       </Form>
     </main>
@@ -80,10 +80,10 @@ export const actions = {
 export default function Guestbook({ data, actionData }: PageProps<typeof loader, typeof actions>) {
   return (
     <main>
-      {data.posted && <p>Saved: {data.posted}</p>}
+      <p>{data.posted ? `Saved: ${data.posted}` : ''}</p>
       <Form method="post" action="?/save">
         <input name="note" value={actionData?.note ?? ''} />
-        {actionData?.error && <p role="alert">{actionData.error}</p>}
+        <p role="alert">{actionData ? actionData.error : ''}</p>
         <button type="submit">Submit</button>
         <button type="submit" formaction="?/clear">Clear</button>
       </Form>

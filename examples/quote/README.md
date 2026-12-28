@@ -16,7 +16,7 @@ Copy this example outside the checkout and run the following from that copy. Set
 
 ```sh
 QUOTE_REPO=/absolute/path/to/openelement
-candidate=$(node -p "require(process.argv[1]).sourceVersion" "$QUOTE_REPO/docs/release/release-state.json")
+candidate=$(node --input-type=module -e "import { readFileSync } from 'node:fs'; console.log(JSON.parse(readFileSync(process.argv[1], 'utf8')).sourceVersion)" "$QUOTE_REPO/docs/release/release-state.json")
 npm install --no-save --package-lock=false \
   "$QUOTE_REPO/packages/element/openelement-element-${candidate}.tgz" \
   "$QUOTE_REPO/packages/router/openelement-router-${candidate}.tgz" \

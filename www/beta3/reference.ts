@@ -1,42 +1,17 @@
 import ts from 'typescript';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
-import {
-  alternateSitePath,
-  isZhLang,
-  publicUrlPath,
-  sectionHref,
-  type NavItem,
-} from './navigation.ts';
+import { alternateSitePath, isZhLang, publicUrlPath, sectionHref } from './navigation.ts';
 import { pageHead } from './head.ts';
-import { renderDocShell, type OutlineItem } from './site-html.ts';
-import { siteNavigation } from './site.ts';
+import { escapeHtml, renderDocShell, type OutlineItem } from './site-html.ts';
+import { groupedErrorCodes } from './error-codes.ts';
+import { navGroups, writeHtmlPageModule } from './site-module.ts';
 import { errorCodes as elementErrors } from '@openelement/element';
 import { errorCodes as routerErrors } from '@openelement/router';
 
-const root = fileURLToPath(new URL('./', import.meta.url));
-const HTML_PAGE = join(root, 'components/html-page.tsx');
-
-const entries = new Set([
-  '@openelement/element',
-  '@openelement/element/css-modules',
-  '@openelement/element/jsx-runtime',
-  '@openelement/element/jsx-dev-runtime',
-  '@openelement/element/html',
-  '@openelement/element/vite',
-  '@openelement/element/package',
-  '@openelement/router',
-  '@openelement/router/vite',
-  '@openelement/router/vite/http',
-  '@openelement/router/lit',
-  '@openelement/router/lit/hydrate',
-  '@openelement/router/hono',
-  '@openelement/router/client',
-  '@openelement/router/http',
-  '@openelement/router/middleware',
-]);
+const rootUrl = new URL('./', import.meta.url);
 const rootNames: Record<string, Set<string>> = {
   '@openelement/element': new Set([
     'signal',
@@ -90,7 +65,7 @@ interface EntryRecord {
 }
 
 function readReference(): EntryRecord[] {
-  const file = fileURLToPath(new URL('./reference-entry.ts', import.meta.url));
+  const file = fileURLToPath(new URL('./reference-entry.ts', rootUrl));
   const program = ts.createProgram([file], {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
@@ -107,7 +82,6 @@ function readReference(): EntryRecord[] {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue;
     const entry = statement.moduleSpecifier.text;
-    if (!entries.has(entry)) continue;
     const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
     if (!module) throw Error('Cannot resolve public entry ' + entry);
     const symbols = checker
@@ -146,38 +120,12 @@ function readReference(): EntryRecord[] {
   return records;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
 function slug(value: string): string {
   return value
     .toLowerCase()
     .replace(/^@openelement\//, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-function moduleSpecifier(fromFile: string, toFile: string): string {
-  const path = relative(dirname(fromFile), toFile).split(sep).join('/');
-  return path.startsWith('.') ? path : './' + path;
-}
-
-function navGroups(lang: string): { group: string; items: NavItem[] }[] {
-  const groups = new Map<string, NavItem[]>();
-  for (const item of siteNavigation()[lang] ?? []) {
-    // Blog lives in the header and footer; the old docs sidebar has no BLOG
-    // group (the article still uses `group: Blog` for its breadcrumb section).
-    if (item.group === 'Blog' || item.group === '博客') continue;
-    const list = groups.get(item.group) ?? [];
-    list.push({ group: item.group, label: item.label, href: item.href });
-    groups.set(item.group, list);
-  }
-  return [...groups].map(([group, items]) => ({ group, items }));
 }
 
 interface ReferenceView {
@@ -277,21 +225,9 @@ function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
   };
 }
 
-function errorGroup(code: string): string {
-  const match = /^OE[-_]([A-Z]+)/.exec(code);
-  return match ? 'OE-' + match[1] : code.split('_')[0] || 'Other';
-}
-
 function errorsHtml(codes: readonly string[], lang: string): ReferenceView {
   const zh = isZhLang(lang);
-  const groups = new Map<string, string[]>();
-  for (const code of codes) {
-    const key = errorGroup(code);
-    const list = groups.get(key) ?? [];
-    list.push(code);
-    groups.set(key, list);
-  }
-  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b));
+  const sorted = groupedErrorCodes(codes);
   const outline: OutlineItem[] = sorted.map(([key]) => ({
     id: 'errors-' + slug(key),
     label: key,
@@ -328,27 +264,6 @@ function errorsHtml(codes: readonly string[], lang: string): ReferenceView {
       '</div>',
     outline,
   };
-}
-
-function writeModule(
-  moduleId: string,
-  data: Record<string, unknown>,
-  head: unknown,
-): Promise<void> {
-  const { body } = data as { body: string };
-  const source = [
-    "import { trustedHtml } from '@openelement/element';",
-    'import HtmlPage from ' + JSON.stringify(moduleSpecifier(moduleId, HTML_PAGE)) + ';',
-    'export const head = ' + JSON.stringify(head) + ';',
-    'export default function ReferencePage() {',
-    '  const props = { body: trustedHtml(' + JSON.stringify(body) + ') };',
-    '  return <HtmlPage {...props} />;',
-    '}',
-    '',
-  ].join('\n');
-  return readFile(moduleId, 'utf8')
-    .then((previous) => (previous === source ? undefined : writeFile(moduleId, source)))
-    .catch(() => writeFile(moduleId, source));
 }
 
 export function siteReference(): OpenElementAdapter {
@@ -392,7 +307,6 @@ export function siteReference(): OpenElementAdapter {
             html: view.html,
             outline: view.outline,
           });
-          const data = { body };
           const head = pageHead({
             title: headTitle,
             lang,
@@ -400,7 +314,7 @@ export function siteReference(): OpenElementAdapter {
             path,
           });
           const file = join(dir, lang + '-' + name + '.tsx');
-          await writeModule(file, data, head);
+          await writeHtmlPageModule(file, body, head, 'ReferencePage');
           routes.push({ path: routePath, moduleId: file });
         }
         const title = zh ? '错误代码' : 'Error codes';
@@ -427,7 +341,6 @@ export function siteReference(): OpenElementAdapter {
           html: view.html,
           outline: view.outline,
         });
-        const data = { body };
         const head = pageHead({
           title,
           lang,
@@ -435,7 +348,7 @@ export function siteReference(): OpenElementAdapter {
           path,
         });
         const errorFile = join(dir, lang + '-errors.tsx');
-        await writeModule(errorFile, data, head);
+        await writeHtmlPageModule(errorFile, body, head, 'ReferencePage');
         routes.push({ path: routePath, moduleId: errorFile });
       }
       return routes;

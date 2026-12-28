@@ -19,7 +19,7 @@
 <p align="center">
   <a href="./README.md">English</a> ·
   简体中文 ·
-  <a href="https://openelement.org/zh/guide/getting-started/">中文文档</a> ·
+  <a href="https://openelement.org/zh/start/getting-started/">中文文档</a> ·
   <a href="https://openelement.org/zh/#home-live-demo">在线体验</a> ·
   <a href="https://openelement.org/zh/reference/">API 参考</a> ·
   <a href="./CHANGELOG.md">更新日志</a>
@@ -123,7 +123,7 @@ npm start
 ```
 
 - **静态托管**：只需上传 `dist-public/`，请勿公开 `dist/server/`。
-- **服务端与边缘运行时**：若包含请求时路由、表单 Action 或 `/api/*` 接口，直接部署标准 WinterCG 服务端入口（Node.js、Cloudflare Workers、容器）。详见[部署指南](https://openelement.org/zh/guide/deployment/)。
+- **服务端与边缘运行时**：若包含请求时路由、表单 Action 或 `/api/*` 接口，直接部署标准 WinterCG 服务端入口（Node.js、Cloudflare Workers、容器）。详见[构建与预览](https://openelement.org/zh/start/getting-started/#构建与预览)。
 
 ## 示例与生态
 
@@ -132,7 +132,7 @@ npm start
 - **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit 与编译态 Element 双向嵌套 + 流式 SSR。
 - **[Lit Quote](./examples/lit-quote/README.md)** — 服务端渲染的 Lit 表单，禁用 JS 仍可提交。
 - **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — 基于 Cloudflare Workers / Node 容器的原生表单应用。
-- 更多示例见 [`examples/README.md`](./examples/README.md)，跟着教程[从零写一个表单](https://openelement.org/zh/guide/tutorial/)，或查阅仓库内[离线手册](./www/content/docs/guide/getting-started.zh.md)。
+- 更多示例见 [`examples/README.md`](./examples/README.md)，跟着[教程](https://openelement.org/zh/start/tutorial/)从零写一个表单，或阅读仓库内的[快速开始源码](./www/beta3/content/start/getting-started.zh.md)。
 - 服务端与浏览器共用的[路由实现](./packages/router/src/internal/router/url-pattern-router.ts)由 [URLPatternList](https://github.com/open-element/url-pattern-list) 提供 URL 规则索引。
 
 ## 参与开发

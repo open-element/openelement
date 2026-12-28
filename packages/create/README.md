@@ -17,8 +17,6 @@ Its lifecycle scripts are plain Node commands and the manifest has no
 npm create @openelement my-app
 ```
 
-To reproduce the published Beta 2 starter, run `npm create @openelement@1.0.0-beta.2 my-app`. The previous Beta 1 starter remains available with `npm create @openelement@1.0.0-beta.1 my-app`.
-
 The CLI installs dependencies with the invoking package manager, so the command
 above uses npm even when pnpm is on `PATH`. On a direct CLI invocation with no
 package manager identified, it checks `PATH` in pnpm, npm, yarn, bun order. You
@@ -30,7 +28,7 @@ Start the dev server from the generated project. Edit the heading in
 `app/routes/index.tsx` and save to see the home page update. Stop the dev
 server, run `npm run build` and `npm start`, then open the production URL.
 The build writes an uploadable public directory at `dist-public/` and a
-request-time server at `dist/server/`. [Deployment](https://openelement.org/guide/deployment/)
+request-time server at `dist/server/`. [Build and preview](https://openelement.org/start/getting-started/#build-and-preview)
 
 ### Create a documentation site
 

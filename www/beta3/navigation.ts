@@ -27,41 +27,21 @@ export const SECTIONS = [
     key: 'start',
     href: '/start/getting-started/',
     label: { en: 'Start', zh: '开始' },
-    navLabel: { en: 'Docs', zh: '文档' },
-    blurb: {
-      en: 'Three things on day one: routes, components and forms.',
-      zh: '第一天只学三件事：路由、组件、表单。',
-    },
   },
   {
     key: 'core',
     href: '/core/components/',
     label: { en: 'Core', zh: '核心' },
-    navLabel: { en: 'Core', zh: '核心' },
-    blurb: {
-      en: 'Components, routing and the rendering model that stays in the browser.',
-      zh: '组件、路由，以及最终留在浏览器里的渲染模型。',
-    },
   },
   {
     key: 'guides',
     href: '/guides/styling/',
     label: { en: 'Guides', zh: '指南' },
-    navLabel: { en: 'Guides', zh: '指南' },
-    blurb: {
-      en: 'Styling, forms, security and the path from Beta 2.',
-      zh: '样式、表单、安全，以及从 Beta 2 迁移的路径。',
-    },
   },
   {
     key: 'reference',
     href: '/reference/element/',
     label: { en: 'Reference', zh: '参考' },
-    navLabel: { en: 'Reference', zh: '参考' },
-    blurb: {
-      en: 'Generated API reference, error codes and the agent index.',
-      zh: '自动生成的 API 参考、错误代码与 Agent 索引。',
-    },
   },
 ] as const;
 
@@ -71,7 +51,6 @@ export const HEADER_NAV = [
   { key: 'blog', href: '/blog/', label: { en: 'Blog', zh: '博客' } },
 ] as const;
 
-export const LOCALE_LABEL: Record<SiteLang, string> = { en: 'English', zh: '中文' };
 export const LOCALE_HREFLANG: Record<SiteLang, string> = { en: 'en', zh: 'zh-CN' };
 
 export function isZhLang(lang: string): boolean {
@@ -102,16 +81,6 @@ export function otherLang(lang: string): SiteLang {
 
 export function sectionHref(href: string, lang: string): string {
   return isZhLang(lang) ? '/zh' + publicUrlPath(href) : publicUrlPath(href);
-}
-
-/** The section key whose prefix owns a route path, or undefined for `/`. */
-export function sectionOfPath(path: string): (typeof SECTIONS)[number]['key'] | undefined {
-  const bare = path.startsWith('/zh/') ? path.slice(3) : path;
-  return SECTIONS.find(
-    (section) =>
-      bare === section.href ||
-      bare.startsWith(section.href.slice(0, section.href.lastIndexOf('/') + 1)),
-  )?.key;
 }
 
 function escapeHtml(value: string): string {

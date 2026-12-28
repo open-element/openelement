@@ -23,28 +23,40 @@ The CLI scaffolds the project, installs dependencies and prints the start comman
 
 ## Explore the starter
 
-The generated project has a small, explicit layout:
+The starter scaffolds 21 files. Every generated file belongs to the project; delete or edit them directly:
 
 ```sh
+.gitignore
+.node-version            # Node.js 22.12
+AGENTS.md                # working notes for coding agents
+README.md                # starter guide and checks
 app/
-  routes/
-    index.tsx        # /
-    about.tsx        # /about
-    404.tsx          # styled page for unmatched paths
-    api/ping.ts      # /api/ping, a request-time JSON route
   components/
-    my-counter.tsx   # server-rendered island that hydrates on idle
-    live-timer.tsx   # client-only timer
-  styles/theme.css   # Tailwind theme and design tokens
-  layout.tsx         # shared shell for every page
-  head.tsx           # site-wide <head> entries
-openelement.config.ts
-vite.config.ts
+    live-timer.css       # shadow styles for the client-only timer
+    live-timer.tsx       # client-only timer island (hydrate: 'only', ssr: false)
+    my-counter.css       # shadow styles for the counter island
+    my-counter.tsx       # DSD shadow island; hydrates on idle
+  routes/
+    api/
+      ping.ts            # /api/ping — request-time JSON handler
+    404.tsx              # dynamic styled 404 for unmatched paths
+    about.tsx             # /about — static page with no islands
+    index.tsx             # / — static landing with the counter and timer demos
+  styles/
+    theme.css             # Tailwind v4 @theme tokens and base styles
+  head.tsx                # array of site-wide <head> entries (color-scheme meta)
+  layout.tsx              # app-layout shell with currentPath and <slot>
+openelement.config.ts     # tailwind.theme + shared head title/description/favicon
+package.json              # dev/build/start/test/typecheck/lint/fmt scripts
 public/
+  openelement-mark.svg    # favicon and header mark
 tests/
+  ping.test.ts            # node:test coverage for /api/ping
+tsconfig.json
+vite.config.ts            # Vite config whose plugin list is [...openElement()]
 ```
 
-Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components with an `openElement` sidecar. `app/layout.tsx` is registered automatically and wraps each page; the starter layout receives `currentPath` so navigation can mark the active link. `app/head.tsx` default-exports structured head entries such as `color-scheme`. `openelement.config.ts` holds framework options, while `vite.config.ts` only configures Vite.
+Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components with an `openElement` sidecar; `my-counter.tsx` declares `my-counter.css` in `styles`, while `live-timer.tsx` is the client-only timer. `app/layout.tsx` is registered automatically as the `app-layout` element and wraps each page; it receives `currentPath` so navigation can mark the active link. `app/head.tsx` default-exports an array of structural head entries (or a function returning one), such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`. `openelement.config.ts` holds framework options (`tailwind.theme` and default `head` metadata), while `vite.config.ts` only adds `openElement()`. `tests/ping.test.ts` imports the ping handler and runs under `npm test` on Node.js 22.12+.
 
 ## Edit the first page
 
@@ -76,7 +88,7 @@ The development server reloads `/`. Changing `head.title` changes the browser ta
 
 ## Use the starter island
 
-The home page already renders `<my-counter></my-counter>`. `app/components/my-counter.tsx` declares its delivery and state with an `openElement` sidecar and `signal`:
+The home page already renders `<my-counter></my-counter>`. The trimmed core of `app/components/my-counter.tsx` below declares its delivery and state with an `openElement` sidecar and `signal`; the shipped template adds a Reset button and a disabled state:
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -120,7 +132,7 @@ npm run build
 npm start
 ```
 
-`npm run build` writes two directories: `dist-public/` contains the uploadable public files, and `dist/server/` is the request-time server entry that handles `/api/ping` and form POSTs. Do not upload `dist/server/` as static assets. `npm start` serves the public files and request-time routes; verify it before deploying. A static-only build can be previewed locally with `npx oe start --mode=preview`, which refuses a build that has a request-time server. Before uploading public files, run `npx oe publish --check` to compare `dist-public/` with the publish manifest.
+`npm test` runs `tests/ping.test.ts` through `node --experimental-strip-types --test`, so TypeScript tests work on Node.js 22.12 as well as newer releases. `npm run build` writes two directories: `dist-public/` contains the uploadable public files, and `dist/server/` is the request-time server entry that handles `/api/ping` and form POSTs. Do not upload `dist/server/` as static assets. `npm start` serves the public files and request-time routes; verify it before deploying. A static-only build can be previewed locally with `npx oe start --mode=preview`, which refuses a build that has a request-time server. Before uploading public files, run `npx oe publish --check` to compare `dist-public/` with the publish manifest.
 
 ## Next steps
 

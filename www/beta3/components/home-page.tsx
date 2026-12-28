@@ -51,9 +51,7 @@ export default function HomePage(props: HomePageProps) {
     : `${heroChunkGzipLabel} gzip -9 · fetched on initial load`;
   const startHref = zh ? '/zh/start/getting-started/' : '/start/getting-started/';
   const docsHref = zh ? '/zh/core/components/' : '/core/components/';
-  const releaseHref = zh
-    ? '/zh/blog/a-clearer-open-element-site/'
-    : '/blog/a-clearer-open-element-site/';
+  const releaseHref = zh ? '/zh/changelog/' : '/changelog/';
   const comparisonHref = zh
     ? '/zh/guides/migration/beta2/architecture/architecture/'
     : '/guides/migration/beta2/architecture/architecture/';
@@ -171,18 +169,6 @@ export default function HomePage(props: HomePageProps) {
                 >
                   {zh ? '环境配置指南' : 'Setup guide'}
                 </a>
-              </p>
-              <p class='oe-release-note mt-2.5 text-sm leading-relaxed text-muted-foreground'>
-                {zh
-                  ? 'Beta 3 候选版 · 在获得发布授权前通过本地压缩包分发。详见'
-                  : 'Beta 3 candidate · distributed as local tarballs until a release is authorized. See the '}
-                <a
-                  class='text-foreground underline underline-offset-4 hover:decoration-2'
-                  href={releaseHref}
-                >
-                  {zh ? '迁移指南' : 'migration guide'}
-                </a>
-                .
               </p>
             </div>
 

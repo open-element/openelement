@@ -33,7 +33,6 @@ export const openElement = {
   hydrate: 'load',
   ssr: true,
   dsd: true,
-  styles: ['./quote-editor.css'],
   properties: { price: { default: 25 } },
 };
 
@@ -57,8 +56,8 @@ export default function QuoteEditor(props: { price: number }) {
 | `tag` | 显式指定自定义元素标签。文件名已能按路径推导时通常省略；需要在约定目录之外使用，或想换一个标签名时填写。 |
 | `root` | `light`（默认）渲染进文档树；`shadow` 创建开放 Shadow Root；`closed` 创建封闭 Shadow Root。 |
 | `hydrate` | 浏览器加载时机：`load`、`idle`、`visible`、`media`、`only`、`none`。省略时回退到构建配置的 `island.upgradeStrategy`，默认 `idle`；`media` 需同时写 `media` 查询。 |
-| `ssr` / `dsd` | 本地组件默认走服务端渲染；`ssr: true` 输出 HTML，`root: 'shadow'` 时配 `dsd: true` 生成声明式 Shadow DOM。`ssr: false` 或 `hydrate: 'only'` 改为只在浏览器渲染，并强制关闭 `ssr`/`dsd`。 |
-| `styles` | 相对组件模块的 `.css` 文件数组。服务端渲染的 shadow 组件把样式随模板提供；仅客户端的 shadow 组件在模块加载时导入。Light DOM 组件使用文档样式，不靠这个字段。 |
+| `ssr` / `dsd` | 本地组件默认走服务端渲染；`ssr: true` 输出 HTML，`root: 'shadow'` 时配 `dsd: true` 生成声明式 Shadow DOM。`ssr: false` 让服务端不输出组件 HTML；`hydrate: 'only'` 还会强制把 `ssr` 与 `dsd` 都设为 `false`。 |
+| `styles` | 相对组件模块的 `.css` 文件数组。服务端渲染的 shadow 组件把样式随模板提供；仅客户端的 shadow 组件在模块加载时导入。Light DOM 组件也可以声明 `styles`，样式会以 `@scope (<tag>)` 包裹后进入文档。 |
 | `properties` | 每个响应式 prop 的声明：`default` 初始值、`attribute` 属性名或 `false`、`reflect` 是否写回属性。基础类型默认映射到属性；数组、对象和 `trustedHtml` 必须设 `attribute: false` 并给默认值。 |
 
 ## 信号、生命周期与 DOM 引用
@@ -83,10 +82,12 @@ export default function DraftRecorder() {
 `effect`、`onConnect` 只在浏览器运行，服务端渲染会跳过。`onDispose` 在元素实例真正销毁时运行一次，晚于那次连接的清理函数，适合释放跨连接保留的资源。`ref` 取得模板内某个原生元素的稳定句柄，同一实例重连后身份不变，`current` 在元素脱离时清空：
 
 ```tsx
-import { onConnect, ref } from '@openelement/element';
+import { ref } from '@openelement/element';
+
+export const openElement = { root: 'shadow', hydrate: 'load', ssr: true, dsd: true };
+
 export default function SearchBox() {
-  const input = ref<HTMLInputElement>();
-  onConnect(() => input.current?.focus());
+  const input = ref<HTMLInputElement>((element) => { element?.focus(); });
   return <input ref={input} type="search" aria-label="搜索" />;
 }
 ```
@@ -95,7 +96,7 @@ export default function SearchBox() {
 
 ## Light DOM、Shadow DOM 与插槽
 
-默认的 Light DOM 组件直接渲染进文档树，继承文档样式，也最适合依赖原生表单语义的控件。需要封装样式或隔离外部选择器时再选择 Shadow Root：shadow 内样式由 sidecar 的 `styles` 提供，外部样式表不会自动进入，但 CSS 自定义属性和可继承属性可以穿过边界；开放的根可以用 `::part()` 暴露稳定钩子。
+默认的 Light DOM 组件直接渲染进文档树，继承文档样式，也最适合依赖原生表单语义的控件。需要封装样式或隔离外部选择器时再选择 Shadow Root：shadow 内样式由 sidecar 的 `styles` 提供，外部样式表不会自动进入，但 CSS 自定义属性和可继承属性可以穿过边界；带 `part` 属性的元素可以用 `::part()` 定位。
 
 原生 `<slot>` 把调用方传入的 Light DOM 子节点投影进来，具名插槽用 `slot="footer"` 对应 `<slot name="footer">`：
 
@@ -107,7 +108,7 @@ export default function InfoCard() {
 }
 ```
 
-调用时把内容留在标签内：`<info-card><p>正文</p><span slot="footer">含税价</span></info-card>`。外部用 `info-card::part(card) { border: 1px solid var(--color-line); }` 调整卡片，组件内部用 `padding: var(--card-padding, 1rem)` 接受变量；`closed` 根无法从外部用 `::part()` 设置样式。
+调用时把内容留在标签内：`<info-card><p>正文</p><span slot="footer">含税价</span></info-card>`。外部用 `info-card::part(card) { border: 1px solid var(--color-line); }` 调整卡片，组件内部用 `padding: var(--card-padding, 1rem)` 接受变量。`closed` 根会向脚本隐藏 `shadowRoot` 与内部节点，但显式带 `part` 属性的元素仍可通过 `::part()` 设置样式。
 
 ## 在 Router 之外使用 Element
 
@@ -136,7 +137,7 @@ export const CounterElement = defineElement(Counter, {
 });
 ```
 
-在浏览器入口导入 `CounterElement`；模块加载时会按 `tag` 注册元素，并把 `label` 反射为属性。仓库里的 [standalone-vite 示例](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) 演示了不安装 Router、只在一个 Vite 页面里嵌入编译组件的做法，也可以在 [StackBlitz 上直接运行](https://stackblitz.com/github/open-element/openelement/tree/main/examples/standalone-vite)。在 Router 应用里优先使用 sidecar，由构建统一发现标签和客户端分块。
+在浏览器入口导入 `CounterElement`；模块加载时会按 `tag` 注册元素，并把 `label` 反射为属性。上面的代码只依赖 `@openelement/element/vite` 与 Vite 即可构建。在 Router 应用里优先使用 sidecar，由构建统一发现标签和客户端分块。
 
 ## 编译组件与服务器组件
 

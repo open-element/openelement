@@ -6,11 +6,11 @@ Use Node.js 22.12 or newer. If you skipped installation, run the install command
 npm run dev
 ```
 
-Open the URL printed by the dev server. Edit the heading in `app/routes/index.tsx` and save to see the home page update. Then try the counter or [add your first route](https://openelement.org/guide/getting-started/).
+Open the URL printed by the dev server. Edit the heading in `app/routes/index.tsx` and save to see the home page update. Then try the counter or [add your first route](https://openelement.org/start/getting-started/).
 
 ## Read help offline
 
-After installation, run `node -p "require('@openelement/router/agent-docs.json').tasks"`.
+After installation, run `node --input-type=module -e "import('@openelement/router/agent-docs.json', { with: { type: 'json' } }).then(({ default: index }) => console.log(index.tasks))"`.
 The local [agent instructions](./AGENTS.md) explain how to open a task for
 the version this app uses. The starter consumes package manuals directly.
 The separate Oros documentation template uses `oros manual` to **write** one.
@@ -44,6 +44,6 @@ npm start
 
 After removing the demos, select JS in your browser's Network panel and reload `/` and `/about` in the production preview. Neither page should request scripts. An island in the shared layout can load the app-wide claim bootstrap on every page. Client navigation and enhanced forms can also load JavaScript.
 
-The build writes public files to `dist-public/` and the request-time server to `dist/server/`. Run `npx oe publish --check` before uploading public files. See the [deployment guide](https://openelement.org/guide/deployment/).
+The build writes public files to `dist-public/` and the request-time server to `dist/server/`. Run `npx oe publish --check` before uploading public files. See [Build and preview](https://openelement.org/start/getting-started/#build-and-preview).
 
 To create another project, use `npm create @openelement <project-name>`.

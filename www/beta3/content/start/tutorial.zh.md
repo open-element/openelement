@@ -50,7 +50,7 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
     <main>
       <h1>只读报价</h1>
       <p>{data.product}：单价 {data.price} 元，数量 {data.quantity}；合计 {total} 元</p>
-      <Terms product={data.product} />
+      <Terms {...data} />
       <p><a href="/edit">编辑报价</a></p>
     </main>
   );
@@ -94,10 +94,10 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
     <main>
       <h1>编辑报价</h1>
       <p>{data.product}：单价 {data.price} 元；服务器结果：{data.result || '尚未计算'}</p>
-      <Terms product={data.product} />
+      <Terms {...data} />
       <Form method="post">
         <label>数量（1–3）<input name="quantity" inputMode="numeric" value={actionData?.quantity ?? '1'} /></label>
-        {actionData?.error && <p role="alert">{actionData.error}</p>}
+        <p role="alert">{actionData ? actionData.error : ''}</p>
         <button type="submit">计算报价</button>
       </Form>
     </main>
@@ -118,7 +118,7 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 | 提交情况 | 服务端响应 | 浏览器看到什么 |
 | --- | --- | --- |
 | 数量为空、非数字或超出 1–3 | `fail(422, …)`，以 422 重渲染页面 | 页面显示错误，输入框保留原值 |
-| 数量合法 | `redirect(...)`，POST 被统一为 303 | 跳到 `/edit?total=25` 等 GET 地址，刷新不会重复提交 |
+| 数量合法 | `redirect(...)`，POST 被统一为 303 | 跳到 `/edit?total=50` 等 GET 地址，刷新不会重复提交 |
 | 直接打开 `/edit` 或刷新结果页 | `loader` 返回 200 | 显示当前报价结果，不触发 action |
 
 `redirect()` 可以 `return` 也可以 `throw`；在 POST action 中，任何允许的 3xx 状态都会按 PRG 语义转成 303。目标必须是安全的站内或 http(s) 地址，不能以 `//` 开头或使用危险协议。
@@ -139,4 +139,4 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 4. 开启 JavaScript 重复第 2、3 步，确认提交后页面没有整页刷新，错误提示只在表单附近更新。
 5. 运行 `npm run build && npm start`，在生产预览里再走一遍；POST 需要 `dist/server/` 参与，只上传静态文件无法处理表单。
 
-接下来可以读[表单](/zh/guides/forms/)了解具名 action、多个提交按钮和 CSRF 策略，读[安全](/zh/guides/security/)了解重定向目标与信任边界，或读[组件](/zh/core/components/)把计算和错误提示放进客户端交互岛。仓库里的 [order-editor 示例](https://github.com/open-element/openelement/tree/main/examples/order-editor) 展示了带信号状态、上下文和插槽的交互组件如何与服务器渲染共存。
+接下来可以读[表单](/zh/guides/forms/)了解具名 action、多个提交按钮和 CSRF 策略，读[安全](/zh/guides/security/)了解重定向目标与信任边界，或读[组件](/zh/core/components/)把计算和错误提示放进客户端交互岛。仓库里的 [quote 示例](https://github.com/open-element/openelement/tree/main/examples/quote) 与本教程共享报价、条款和 loader 结构，但把可编辑表单放进 `quote-editor` shadow 岛，并用重定向报告非法输入；本教程则使用 `<Form>`、`fail(422)` 和 `actionData`。[order-editor 示例](https://github.com/open-element/openelement/tree/main/examples/order-editor) 展示了带信号状态、上下文和插槽的交互组件如何与服务器渲染共存。

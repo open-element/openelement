@@ -1,19 +1,25 @@
 import { build } from 'vite';
 import { chromium, firefox, webkit } from 'playwright';
-import { createRequire } from 'node:module';
 import { cp, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { resolveModulePath } from 'exsolve';
 
 const repo = process.cwd();
-const routerRequire = createRequire(join(repo, 'packages/router/package.json'));
-const compilerRequire = createRequire(join(repo, 'packages/compiler/package.json'));
-const tailwind = (await import(pathToFileURL(routerRequire.resolve('@tailwindcss/vite')).href))
-  .default;
-const postcss = compilerRequire('postcss');
+const tailwind = (
+  await import(
+    pathToFileURL(resolveModulePath('@tailwindcss/vite', { from: join(repo, 'packages/router') }))
+      .href
+  )
+).default;
+const postcss = (
+  await import(
+    pathToFileURL(resolveModulePath('postcss', { from: join(repo, 'packages/compiler') })).href
+  )
+).default;
 const dir = await realpath(await mkdtemp(join(tmpdir(), 'oe-beta3-browser-')));
 await cp(new URL('./browser-fixture/', import.meta.url), dir, { recursive: true });
 await mkdir(join(dir, 'node_modules'));

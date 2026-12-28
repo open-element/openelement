@@ -57,7 +57,7 @@ const REPO = 'https://github.com/open-element/openelement';
 const WRAP = 'mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]';
 
 /** The no-JS search fallback: a plain link to the reference index. */
-export function searchFallbackHtml(lang: string): string {
+function searchFallbackHtml(lang: string): string {
   const zh = isZhLang(lang);
   return (
     '<a class="oe-search-trigger btn h-9 gap-1.5 rounded-lg px-2 font-mono text-xs" data-variant="ghost" data-size="sm" href="' +

@@ -69,12 +69,6 @@ export function cacheHeaderRules(
   return rules;
 }
 
-export const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-};
-
 export function renderCacheHeaders(
   files: CachePolicyFiles,
   policy: Policy,

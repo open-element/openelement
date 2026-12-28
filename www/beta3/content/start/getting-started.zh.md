@@ -7,7 +7,7 @@ lede: '用三条命令创建 openElement 项目，改出第一个页面，并理
 
 Node.js 22.12 或更高版本，以及 npm。生成后的项目也可以用 pnpm、yarn 或 bun 运行，但安装依赖和执行脚本要使用同一个包管理器。
 
-`1.0.0-beta.3` 目前是仓库中的候选版本，尚未发布到 npm；此时运行 `npm create @openelement` 安装到的是已发布的版本。下面的创建命令是 Beta 3 正式发布后的用法；发布前想验证这份源码，请按仓库根目录 README 的“预览当前源码”生成候选包，再在临时项目中安装。
+这些命令面向 `1.0.0-beta.3` 版本线。Beta 3 候选版尚未发布到 npm，所以 `npm create @openelement` 目前安装的是已发布的版本；请以该版本的说明为准。想从源码试用 Beta 3 候选版，请按仓库 README 构建本地包与起步模板。
 
 ## 创建项目
 
@@ -23,28 +23,40 @@ CLI 会生成项目、安装依赖，并在结束时提示启动命令。打开�
 
 ## 认识项目结构
 
-起步模板的文件不多，各有明确归属：
+起步模板一次生成 21 个文件，全部属于项目本身，可以直接修改或删除：
 
 ```sh
+.gitignore
+.node-version            # Node.js 22.12
+AGENTS.md                # 编码 Agent 的项目说明
+README.md                # 起步指南与自检命令
 app/
-  routes/
-    index.tsx        # /
-    about.tsx        # /about
-    404.tsx          # 未匹配路径的带样式 404 页面
-    api/ping.ts      # /api/ping
   components/
-    my-counter.tsx   # 服务端渲染后空闲水合的交互岛
-    live-timer.tsx   # 仅在浏览器挂载的计时器
-  styles/theme.css   # Tailwind 主题与设计 token
-  layout.tsx         # 所有页面共用的外壳
-  head.tsx           # 站点级 <head> 条目
-openelement.config.ts
-vite.config.ts
+    live-timer.css       # 客户端计时器的 shadow 样式
+    live-timer.tsx       # 仅客户端计时器岛（hydrate: 'only'、ssr: false）
+    my-counter.css       # 计数器岛的 shadow 样式
+    my-counter.tsx       # DSD shadow 交互岛，空闲时水合
+  routes/
+    api/
+      ping.ts            # /api/ping，请求时返回 JSON
+    404.tsx              # 未匹配路径的动态 404 页面
+    about.tsx             # /about，不含交互岛的静态页面
+    index.tsx             # /，带计数器与计时器示例的静态首页
+  styles/
+    theme.css             # Tailwind v4 @theme 与基础样式
+  head.tsx                # 站点级 <head> 条目数组（color-scheme meta）
+  layout.tsx              # app-layout 外壳，接收 currentPath 与 <slot>
+openelement.config.ts     # tailwind.theme 与共享 head 标题/描述/favicon
+package.json              # dev/build/start/test/typecheck/lint/fmt 脚本
 public/
+  openelement-mark.svg    # favicon 与页头标记
 tests/
+  ping.test.ts            # /api/ping 的 node:test 测试
+tsconfig.json
+vite.config.ts            # Vite 配置，插件列表为 [...openElement()]
 ```
 
-`app/routes` 里的文件路径就是 URL，文件默认导出页面函数。`app/components` 放两种组件：只在服务端渲染的普通函数组件，以及带 sidecar 的交互组件。`app/layout.tsx` 由框架自动注册并套在每个页面外层，示例中它用 `currentPath` 标出当前导航项。`app/head.tsx` 默认导出结构化条目数组，适合放 `color-scheme`、字体预加载和站点级 meta。`openelement.config.ts` 保存框架选项，`vite.config.ts` 只负责 Vite 构建；其余选项可以留空，交给文件约定。
+`app/routes` 里的文件路径就是 URL，文件默认导出页面函数。`app/components` 同时放普通服务器组件和带 `openElement` sidecar 的交互组件：`my-counter.tsx` 在 `styles` 中声明 `my-counter.css`，`live-timer.tsx` 则是仅客户端计时器。`app/layout.tsx` 会自动注册为 `app-layout` 元素并套在每个页面外层，它接收 `currentPath` 来标出当前导航项。`app/head.tsx` 默认导出站点级结构条目数组（或返回数组的函数），例如 `{ meta: { name: 'color-scheme', content: 'light dark' } }`。`openelement.config.ts` 保存框架选项（`tailwind.theme` 与默认 `head` 元数据），`vite.config.ts` 只负责添加 `openElement()`。`tests/ping.test.ts` 直接导入 ping 处理器，在 Node.js 22.12+ 上通过 `npm test` 运行。
 
 ## 修改第一个页面
 
@@ -80,7 +92,7 @@ export default function HomePage() {
 }
 ```
 
-`app/components/my-counter.tsx` 的核心结构如下：
+`app/components/my-counter.tsx` 简化后的核心结构如下（实际模板还包含 Reset 按钮与禁用状态）：
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -120,7 +132,7 @@ npm run build
 npm start
 ```
 
-`npm run build` 会写出两个目录：`dist-public/` 是可以上传到静态托管或 CDN 的公开文件，`dist/server/` 是请求时服务端入口，包含 `/api/ping` 和表单 POST 所需的处理逻辑。不要把 `dist/server/` 当成静态资源上传。`npm start` 同时提供公开文件与请求时路由，行为接近生产环境。上传前运行 `npx oe publish --check`，让 CLI 核对公开目录是否符合发布清单。
+`npm run build` 会写出两个目录：`dist-public/` 是可以上传到静态托管或 CDN 的公开文件，`dist/server/` 是请求时服务端入口，包含 `/api/ping` 和表单 POST 所需的处理逻辑。不要把 `dist/server/` 当成静态资源上传。`npm start` 同时提供公开文件与请求时路由，行为接近生产环境。只有静态输出的构建可以用 `npx oe start --mode=preview` 在本地预览，它遇到带请求时服务端的构建会直接拒绝。上传前运行 `npx oe publish --check`，让 CLI 核对公开目录是否符合发布清单。
 
 ## 下一步
 

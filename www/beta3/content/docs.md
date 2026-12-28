@@ -57,8 +57,8 @@ Use `<site-counter></site-counter>` in a page. The filename supplies the tag; `s
 
 ## What is new in Beta 3
 
-- **Direct page functions**: pages default-export a function and declare `head`, `render`, `loader`, `action`, `staticPaths` and `middleware` as named exports.
-- **One component directory**: `app/components` holds server components and interactive components; `app/islands` fails with `OE-MIGRATE-002`.
+- **Direct page functions**: pages default-export a function and declare `head`, `render`, `loader`, `action`, `actions`, `staticPaths` and `middleware` as named exports.
+- **One component directory**: `app/components` holds server components and interactive components; a non-empty `app/islands` fails with `OE-MIGRATE-002`.
 - **`_error.tsx` error boundaries**: the nearest boundary catches loader, action and render failures; `redirect()` and `notFound()` pass through. Unmatched paths render `404.tsx`.
 - **Oros 0.3.0 and site-owned themes**: the documentation generator ships no default CSS; the site compiles its own theme entry. This site uses Basecoat (CSS-only) and Tailwind v4, which are not required dependencies of a Router application.
 - **Element and Lit**: Element compiles TSX function components to native Custom Elements with Declarative Shadow DOM; Router keeps an optional Lit DSD SSR adapter at `@openelement/router/lit`.

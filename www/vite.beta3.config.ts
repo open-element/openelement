@@ -10,6 +10,7 @@ import { siteReference } from './beta3/reference.ts';
 import { sitePages } from './beta3/site-pages.ts';
 import { measureSite, ledgerModuleSource } from './beta3/site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './beta3/site-metrics-format.ts';
+import { publicPath, SITE_ORIGIN } from './beta3/head.ts';
 
 const root = fileURLToPath(new URL('./beta3/', import.meta.url));
 
@@ -107,14 +108,13 @@ export default defineConfig({
             );
             const urls = ledger.pages
               .filter(({ path }) => path !== '/404')
-              .map(({ path }) => {
-                const publicPath = path === '/' ? '/' : path.endsWith('/') ? path : path + '/';
-                return (
-                  '<url><loc>https://openelement.org' +
-                  publicPath.replaceAll('&', '&amp;') +
-                  '</loc></url>'
-                );
-              });
+              .map(
+                ({ path }) =>
+                  '<url><loc>' +
+                  SITE_ORIGIN +
+                  publicPath(path).replaceAll('&', '&amp;') +
+                  '</loc></url>',
+              );
             await writeFile(
               join(outDir, 'sitemap.xml'),
               '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +

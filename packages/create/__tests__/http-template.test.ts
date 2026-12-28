@@ -202,7 +202,7 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
       'typecheck',
     ]);
     expect(manifest.scripts.dev).toEqual('oe dev');
-    expect(manifest.scripts.test).toEqual('node --test');
+    expect(manifest.scripts.test).toEqual('node --experimental-strip-types --test');
     expect(manifest.engines).toEqual({ node: '>=22.12' });
 
     const tsconfig = json<TemplateTsconfig>(files['tsconfig.json']!);
@@ -324,7 +324,7 @@ test('CLI scaffolds all three HTTP server entries with --no-install and no share
       }
 
       // The shipped Node test runs without installing dependencies.
-      const tested = spawnSync(process.execPath, ['--test'], {
+      const tested = spawnSync(process.execPath, ['--experimental-strip-types', '--test'], {
         cwd: appDir,
         encoding: 'utf8',
         timeout: 60_000,

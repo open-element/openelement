@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/guide/getting-started/) · [Changelog](./CHANGELOG.md)
+[Documentation](https://openelement.org/start/getting-started/) · [Changelog](./CHANGELOG.md)
 
 One Markdown / Markdoc / MDX source produces two outputs:
 - **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.

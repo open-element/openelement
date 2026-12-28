@@ -19,7 +19,7 @@
 <p align="center">
   English ·
   <a href="./README.zh.md">简体中文</a> ·
-  <a href="https://openelement.org/guide/getting-started/">Documentation</a> ·
+  <a href="https://openelement.org/start/getting-started/">Documentation</a> ·
   <a href="https://openelement.org/#home-live-demo">Live Demo</a> ·
   <a href="https://openelement.org/reference/">API Reference</a> ·
   <a href="./CHANGELOG.md">Changelog</a>
@@ -124,7 +124,7 @@ npm start
 ```
 
 - **Static hosting**: upload only `dist-public/` and keep `dist/server/` private.
-- **Server & Edge**: deploy the WinterCG server entry for request-time routes, form actions, and `/api/*` endpoints (Node.js, Cloudflare Workers, containers). See the [Deployment Guide](https://openelement.org/guide/deployment/).
+- **Server & Edge**: deploy the WinterCG server entry for request-time routes, form actions, and `/api/*` endpoints (Node.js, Cloudflare Workers, containers). See [Build and preview](https://openelement.org/start/getting-started/#build-and-preview).
 
 ## Examples & Ecosystem
 
@@ -133,7 +133,7 @@ npm start
 - **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit and compiled Element components nested together with streaming SSR.
 - **[Lit Quote](./examples/lit-quote/README.md)** — server-rendered Lit form that works with JavaScript disabled.
 - **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — native forms with Cloudflare Workers / Node containers.
-- Browse all walkthroughs in [`examples/README.md`](./examples/README.md), follow the [Form Tutorial](https://openelement.org/guide/tutorial/), or inspect the offline manual in [`www/content/docs/guide/getting-started.md`](./www/content/docs/guide/getting-started.md).
+- Browse all walkthroughs in [`examples/README.md`](./examples/README.md), follow the [Tutorial](https://openelement.org/start/tutorial/), or read the getting-started source in [`www/beta3/content/start/getting-started.md`](./www/beta3/content/start/getting-started.md).
 - Routing is indexed by [URLPatternList](https://github.com/open-element/url-pattern-list), shared across server and browser in [`url-pattern-router.ts`](./packages/router/src/internal/router/url-pattern-router.ts).
 
 ## Contribute

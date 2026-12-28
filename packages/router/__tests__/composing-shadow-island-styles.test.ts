@@ -11,14 +11,13 @@
  * `OE_ISLAND_STYLE_SHADOW_UNWIRED`.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { buildApp } from '../src/vite/index.ts';
 
 const REPO_ROOT = join(import.meta.dirname, '../../..');
-const require = createRequire(import.meta.url);
 
 async function createApp(files: Record<string, string>): Promise<{
   root: string;
@@ -40,7 +39,7 @@ async function createApp(files: Record<string, string>): Promise<{
       );
     }
     await symlink(
-      await realpath(dirname(require.resolve('vite/package.json'))),
+      await realpath(dirname(fileURLToPath(import.meta.resolve('vite/package.json')))),
       join(dir, 'node_modules/vite'),
       'dir',
     );
