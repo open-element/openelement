@@ -118,6 +118,14 @@ test.each([
     'style escaped quote followed by quoted comment opener hides url',
     `<div style='font-family:"a\\"/*";background-image:url(https://evil.test/beacon.png);font-family:"*/"'>x</div>`,
   ],
+  [
+    'style escaped slash before comment opener hides url',
+    `<div style="font-family:\\/*;background-image:url(https://evil.test/beacon.png);/* */">x</div>`,
+  ],
+  [
+    'style escaped slash before comment opener hides image-set',
+    `<div style="font-family:\\/*;background-image:image-set('https://evil.test/beacon.png' 1x);/* */">x</div>`,
+  ],
 ])('Oros articleJsx rejects unsafe URL/style: %s', (_, html) => {
   expect(() => articleJsx(html)).toThrow(/unsafe (URL|style)/);
 });

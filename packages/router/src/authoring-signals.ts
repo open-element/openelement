@@ -138,23 +138,33 @@ export function notFound(message = 'Not Found'): never {
   throw new OpenElementNotFound(message);
 }
 
+/** Own data property read: accessors/prototypes are not trusted redirect shapes. */
+function ownDataProperty(object: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(object, key);
+  return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+}
+
 /** Type guard for {@linkcode OpenElementRedirect}, including its duck-typed cross-realm shape. */
 export function isOpenElementRedirect(error: unknown): error is OpenElementRedirect {
+  if (typeof error !== 'object' || error === null) return false;
+  const isInstance = error instanceof OpenElementRedirect;
+  const name = isInstance ? (error as OpenElementRedirect).name : ownDataProperty(error, 'name');
+  const location = isInstance
+    ? (error as OpenElementRedirect).location
+    : ownDataProperty(error, 'location');
+  const status = isInstance
+    ? (error as OpenElementRedirect).status
+    : ownDataProperty(error, 'status');
+  // Revalidate the current fields even for an instanceof match: the object's
+  // writable `location` can be changed after construction. A duck-typed
+  // cross-realm signal must be plain own data (no getter/proxy shape can
+  // pass the guard and then hand the catch site a different Location).
   return (
-    error instanceof OpenElementRedirect ||
-    (typeof error === 'object' &&
-      error !== null &&
-      (error as { name?: unknown }).name === 'OpenElementRedirect' &&
-      typeof (error as { location?: unknown }).location === 'string' &&
-      // A duck-typed cross-realm signal must satisfy the same Location
-      // contract as the constructor. Generated catch sites trust this guard,
-      // so an unsafe shape must fall through to the error path instead.
-      isSafeRedirectTarget((error as { location: string }).location) &&
-      typeof (error as { status?: unknown }).status === 'number' &&
-      // decision 0121 (#583): the duck-typed branch honors the same whitelist —
-      // a shaped object must not smuggle an arbitrary status into the
-      // redirect channel.
-      REDIRECT_STATUSES.has((error as { status: number }).status))
+    name === 'OpenElementRedirect' &&
+    typeof location === 'string' &&
+    isSafeRedirectTarget(location) &&
+    typeof status === 'number' &&
+    REDIRECT_STATUSES.has(status)
   );
 }
 

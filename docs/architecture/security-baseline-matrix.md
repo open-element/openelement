@@ -22,7 +22,7 @@ them findable and keeps the gaps visible.
 | 通道 | 走什么 | 说明 |
 | --- | --- | --- |
 | request-time | `dispatchRequest` → 生成 handler → 内建 middleware 链（requestId/logger/cors/securityHeaders/csp） | 动态路由、POST、非静态回退；dev server / `oe start` / Nitro / Workers 同一条路径（parity 契约测试锁住） |
-| static (SSG) | `static-serve.ts` 的 `tryStaticOutcome` 直接返回；**不经** middleware 链 | 静态 GET/HEAD 响应写 `content-type` + `cache-control` + `X-Content-Type-Options: nosniff` + `Referrer-Policy: strict-origin-when-cross-origin`（`static-serve.ts:243-248`；11 个 baseline 名称中的 2 个；纯静态 405 只带 `Allow`，`:389-391`）；**只有配置 `middleware.csp.policy` 时**才另经 policy-only `<meta http-equiv="Content-Security-Policy">` 交付（`postprocess.ts:75-139`、`ssg-render.ts:470-478`），meta 承载能力受限（见 §1 CSP 行与 §4） |
+| static (SSG) | `static-serve.ts` 的 `tryStaticOutcome` 直接返回；**不经** middleware 链 | 静态 GET/HEAD 响应写 `content-type` + `cache-control` + `X-Content-Type-Options: nosniff` + `Referrer-Policy: strict-origin-when-cross-origin`（`static-serve.ts:243-248`；11 个 baseline 名称中的 2 个；纯静态 405 带 `Allow` 与自动 `content-type`，`:389-391`）；**只有配置 `middleware.csp.policy` 时**才另经 policy-only `<meta http-equiv="Content-Security-Policy">` 交付（`postprocess.ts:75-139`、`ssg-render.ts:470-478`），meta 承载能力受限（见 §1 CSP 行与 §4） |
 | static (host) | CDN / 反代 / Workers 宿主 | 框架不拥有；矩阵里标 infrastructure |
 
 **结论性事实（2026-11-14 更正，2026-12-28 静态头复核，取代 A9 的“预渲染页已覆盖”措辞）**：CSP 是**按应用配置**的通道能力——只有声明 `middleware.csp` 时才存在（request-time 走 header；SSG 仅在配置 `middleware.csp.policy` 时走 policy-only `<meta>`）。未配置时两条通道都不输出 CSP，由部署层/宿主自行决定。meta 通道不是 header 的等价物：`report-only` 与 `frame-ancestors` / `report-uri` / `report-to` / `sandbox` 在构建期 fail-closed（`OE_SSG_CSP_META_UNSUPPORTED`），per-request nonce 不适用于静态字节（警告后回退 policy-only）；这些形状需要请求时路由或宿主响应头交付。`X-Frame-Options` 等其余 9 个 baseline 头**只在 request-time 通道**由框架设置；`X-Content-Type-Options` 与 `Referrer-Policy` 两个头由 static handler 单独设置（见下），static 通道仍缺其余 9 个 baseline 头与 CSP header —— 这仍决定下表 owner 的划分。
@@ -65,7 +65,7 @@ CSP 措辞按源码更正；矩阵仍是带缺口记录的索引，不是合规�
 - **CSP 是显式配置项，不是默认覆盖。** request-time middleware 只在应用声明 `middleware.csp` 时生成（`entry-descriptor.ts:370` 的 `if (mw?.csp)`）；SSG meta 还要求配置 `middleware.csp.policy`（`ssg-render.ts:470-478`）。未配置时框架不输出 CSP；需要时由宿主/部署层头或请求时路由提供（infrastructure 通道不变）。
 - **request-time header 通道能力完整。** `entry-server-codegen.ts:87-131` 按配置输出 `Content-Security-Policy` 或 `Content-Security-Policy-Report-Only`，`nonce` 走逐请求 auto-nonce；meta 的限制不适用于该通道。
 - **static meta 通道只承载 policy-only 策略。** `postprocess.ts` 对 `reportOnly` 与携带 `frame-ancestors` / `report-uri` / `report-to` / `sandbox` 的策略抛 `OE_SSG_CSP_META_UNSUPPORTED`（构建期拒绝，不降级）；`nonce: true` 记录警告并回退为 policy-only meta。需要这些形状时用请求时路由或宿主响应头。
-- **静态文件响应头已按源码核对（2026-12-28）。** `static-serve.ts:243-248` 写 `content-type`、`cache-control`、`X-Content-Type-Options: nosniff` 与 `Referrer-Policy: strict-origin-when-cross-origin`；11 个 baseline 中只有这 2 个在 static GET/HEAD 通道，其余 9 个与 CSP header 只在 request-time 通道。纯静态部署的 GET/HEAD 之外方法由 `static-serve.ts:389-391` 返回只带 `Allow` 的 405。
+- **静态文件响应头已按源码核对（2026-12-28）。** `static-serve.ts:243-248` 写 `content-type`、`cache-control`、`X-Content-Type-Options: nosniff` 与 `Referrer-Policy: strict-origin-when-cross-origin`；11 个 baseline 中只有这 2 个在 static GET/HEAD 通道，其余 9 个与 CSP header 只在 request-time 通道。纯静态部署的 GET/HEAD 之外方法由 `static-serve.ts:389-391` 返回带 `Allow` 与自动 `content-type` 的 405。
 
 ### 2026-12-28 — Beta 3 CSRF / trustedHtml correction
 

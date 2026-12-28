@@ -188,6 +188,6 @@ middleware: `static-serve.ts` sends `content-type`, `cache-control`,
 names — plus a policy-only `<meta http-equiv="Content-Security-Policy">` when
 `middleware.csp.policy` is configured. The remaining nine baseline headers and
 the CSP header are not sent by static dispatch; a pure-static 405 response
-carries only `Allow`. A purely static deployment must send full response
+carries `Allow` plus the runtime's automatic `content-type`. A purely static deployment must send full response
 headers at its host layer (for example the official site's `_headers` file or a
 reverse proxy); the framework does not claim those static headers.

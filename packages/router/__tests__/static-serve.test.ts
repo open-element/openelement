@@ -120,6 +120,7 @@ test('static responses carry the documented headers and pure-static 405 carries 
     );
     expect(mutation.status).toBe(405);
     expect(mutation.headers.get('allow')).toBe('GET, HEAD');
+    expect(mutation.headers.get('content-type')).toBe('text/plain;charset=UTF-8');
     expect(mutation.headers.get('x-content-type-options')).toBeNull();
     expect(mutation.headers.get('referrer-policy')).toBeNull();
   } finally {

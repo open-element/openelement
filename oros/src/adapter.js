@@ -158,6 +158,17 @@ function stripCssComments(css) {
       out += char;
       continue;
     }
+    // An unquoted backslash escapes the next code point in CSS. In particular
+    // `\/` is not the `/` of a comment opener; blindly treating it as one lets
+    // an escaped slash swallow a real declaration from the denylist fold.
+    if (char === '\\') {
+      out += char;
+      if (index + 1 < css.length) {
+        out += css[index + 1];
+        index += 1;
+      }
+      continue;
+    }
     if (char === '/' && next === '*') {
       index += 2;
       while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) index += 1;
