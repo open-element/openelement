@@ -34,18 +34,15 @@ Oros 用 Pagefind 在本地生成索引。上线时，记得把整个 `pagefind/
 
 Oros 不再内置默认 CSS。在 `oros.config.mjs` 旁新建 `theme.css`，并在配置里声明它。Oros 会用 Vite 和 Tailwind CSS 编译这个入口，生成 `dist/oros-theme.css`，并在每个页面中链接它。不设置 `theme` 时输出的是没有样式的语义化 HTML；已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。
 
-主题入口就是普通的 CSS：可以引入 Tailwind，设置语义 token，或为页面外壳的类名（`oros-layout`、`oros-pages`、`oros-outline`、`sample` 等）编写样式。也可以引入纯 CSS 组件库；代码里 import 的包需要先安装到项目中。
+主题入口就是普通的 CSS：可以引入 Tailwind 与 Basecoat（本站使用 `basecoat-css/nova`），设置语义 token，或为页面外壳的类名（`oros-layout`、`oros-pages`、`oros-outline`、`sample` 等）编写样式。代码里 import 的包需要先安装到项目中。
 
 ```css
 @import "tailwindcss";
+@import "basecoat-css/nova";
 
 :root {
-  --primary: #3844cc;
-}
-
-.oros-pages a[aria-current] {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  --radius: 0.5rem;
+  --primary: #404fe2;
 }
 ```
 
@@ -62,4 +59,4 @@ export default {
 
 修改配置后需要重启开发服务器。修改 `theme.css` 并保存，就能看到编译后的样式变化。已有可直接加载的样式表时，用 `stylesheet` 指定它的 URL。页头函数返回 HTML，插入外部数据前请先转义。
 
-想看本站如何加载本地字体、自定义页头以及 Tailwind 主题（用 `headScripts` 做首绘偏好、用 `search: 'lazy'` 按需加载搜索），可以打开[本站配置](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js)。接下来就可以[部署站点](./deploy.md)了。
+想看本站如何加载本地字体、自定义页头、Basecoat Nova token、字体预加载、用 `decorateHtml` 给生成标记加 Basecoat 类、用 `headScripts` 做首绘偏好、用 `search: 'lazy'` 按需加载搜索，可以打开[本站配置](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js)。接下来就可以[部署站点](./deploy.md)了。

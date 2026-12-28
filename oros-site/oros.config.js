@@ -1,4 +1,5 @@
 import oros from '@openelement/oros/package.json' with { type: 'json' };
+import { decorateHtml } from './decorate.js';
 import { header } from './header.js';
 
 const assetFiles = {};
@@ -13,12 +14,16 @@ export default {
     text.replaceAll('{{OROS_ARCHIVE}}', `openelement-oros-${oros.version}.tgz`),
   title: 'Oros by openElement',
   origin: 'https://oros.openelement.org',
+  image: '/og-default.png',
+  colorScheme: 'light dark',
   cleanCanonicalUrls: true,
   icon: '/mark.svg',
   assets: 'public',
   assetFiles,
   theme: 'theme.css',
   headScripts: ['/preference.js'],
+  fontPreloads: ['/inter.woff2', '/jetbrains-mono.woff2'],
+  decorateHtml,
   header,
   sectionAnchor: (lang, heading) => (lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`),
   alignedSections: true,

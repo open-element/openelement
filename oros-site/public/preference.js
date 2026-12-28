@@ -32,6 +32,10 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     apply();
+    // The Oros client collapses the mobile chapter list and marks disclosures
+    // as enhanced after it runs; mirror that mark so CSS can keep the initial
+    // (pre-script) paint collapsed without blocking user toggles or no-JS.
+    document.querySelector('.oros-pages')?.classList.add('enhanced');
     const modal = document.querySelector('pagefind-modal');
     const lazy = document.querySelector('[data-search-lazy]');
 

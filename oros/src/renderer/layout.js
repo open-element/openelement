@@ -60,6 +60,8 @@ function render(page, index, options, locale, datedPosts) {
     stylesheet,
     search,
     headScripts = [],
+    fontPreloads = [],
+    colorScheme,
     nav,
     feedHref,
     feedTitle,
@@ -126,7 +128,16 @@ function render(page, index, options, locale, datedPosts) {
   const headScriptTags = headScripts
     .map((src) => `<script src="${escapeAttr(src)}"></script>`)
     .join('\n  ');
-  const headExtras = [feedHead, headScriptTags].filter(Boolean).join('\n  ');
+  // Font preloads give the browser the woff2 files before layout so a stored
+  // webfont cannot reflow the first painted page. They are plain link tags,
+  // not inline script, so a strict script-src CSP stays satisfied.
+  const fontPreloadTags = fontPreloads
+    .map(
+      (href) =>
+        `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${escapeAttr(href)}">`,
+    )
+    .join('\n  ');
+  const headExtras = [feedHead, fontPreloadTags, headScriptTags].filter(Boolean).join('\n  ');
   if (origin) {
     links.push(
       { rel: 'canonical', href: canonicalUrl(options, href) },
@@ -137,18 +148,27 @@ function render(page, index, options, locale, datedPosts) {
       })),
     );
   }
-  const socialImage = resolveSocialImage(page.metadata.image, { origin, base });
+  const socialImage = resolveSocialImage(page.metadata.image ?? options.image, { origin, base });
   const metaTags = [
+    ...(colorScheme ? [{ name: 'color-scheme', content: colorScheme }] : []),
     { property: 'og:title', content: title },
     { property: 'og:description', content: page.description },
     { property: 'og:type', content: post ? 'article' : 'website' },
+    ...(brand ? [{ property: 'og:site_name', content: brand }] : []),
     ...(origin ? [{ property: 'og:url', content: canonicalUrl(options, href) }] : []),
     ...(socialImage
       ? [
           { property: 'og:image', content: socialImage },
           { name: 'twitter:card', content: 'summary_large_image' },
+          { name: 'twitter:title', content: title },
+          { name: 'twitter:description', content: page.description },
+          { name: 'twitter:image', content: socialImage },
         ]
-      : [{ name: 'twitter:card', content: 'summary' }]),
+      : [
+          { name: 'twitter:card', content: 'summary' },
+          { name: 'twitter:title', content: title },
+          { name: 'twitter:description', content: page.description },
+        ]),
   ];
   // Only developer-provided header markup and the sanitized article cross the
   // trusted HTML boundary. All authored labels are escaped by Element.
@@ -269,7 +289,7 @@ function render(page, index, options, locale, datedPosts) {
   });
   const body = Skip({ label: t('skip') }) + masthead + (search ? Modal() : '') + content;
   // Element's wrapper owns the full document except the locale direction.
-  return wrapInDocument(body, {
+  const document = wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
     lang,
     meta: { description: page.description, tags: metaTags },
@@ -278,6 +298,18 @@ function render(page, index, options, locale, datedPosts) {
     allowHeadExtrasScripts: headScripts.length > 0,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
+  // Trusted site hook for decorating generated markup (for example adding a
+  // component-library class to Markdown output that authors do not write by
+  // hand). Build-time code only; Oros never accepts it from page content.
+  return options.decorateHtml
+    ? options.decorateHtml(document, {
+        path: page.path,
+        href,
+        lang,
+        title,
+        description: page.description,
+      })
+    : document;
 }
 
 // Compile only the site-declared theme entry. Oros ships no default stylesheet.
@@ -318,6 +350,8 @@ export async function writeSite(articles, options) {
     theme,
     scripts = [],
     headScripts = [],
+    fontPreloads = [],
+    colorScheme,
     islands: rawIslands = [],
     feed = false,
     drafts = false,
@@ -325,6 +359,10 @@ export async function writeSite(articles, options) {
   checkBase(base);
   if (search !== undefined && typeof search !== 'boolean' && search !== 'lazy')
     throw Error("Oros: search must be true, false or 'lazy'");
+  if (colorScheme !== undefined && !['light', 'dark', 'light dark'].includes(colorScheme))
+    throw Error("Oros: colorScheme must be 'light', 'dark' or 'light dark'");
+  if (options.decorateHtml !== undefined && typeof options.decorateHtml !== 'function')
+    throw Error('Oros: decorateHtml must be a function');
   if (theme !== undefined && (typeof theme !== 'string' || !theme))
     throw Error('Oros: theme must be a path to a local CSS file');
   const islands = validateIslands(rawIslands, base);
@@ -365,6 +403,17 @@ export async function writeSite(articles, options) {
     )
   ) {
     throw Error('Oros: expected root-relative .js head script paths under base');
+  }
+  if (
+    !Array.isArray(fontPreloads) ||
+    fontPreloads.some(
+      (src) =>
+        typeof src !== 'string' ||
+        !src.startsWith(base) ||
+        !/^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.woff2$/.test(src),
+    )
+  ) {
+    throw Error('Oros: expected root-relative .woff2 font preload paths under base');
   }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
@@ -459,6 +508,7 @@ export async function writeSite(articles, options) {
   files.set('oros.js', await asset('../oros.js'));
   if (theme) files.set(THEME_ASSET, await buildTheme({ base, theme }));
   const pendingScripts = new Set([...scripts, ...headScripts]);
+  const pendingPreloads = new Set(fontPreloads);
   async function addAsset(name, source) {
     if (
       files.has(name) ||
@@ -468,6 +518,7 @@ export async function writeSite(articles, options) {
     )
       throw Error('Oros: conflicting asset ' + name);
     pendingScripts.delete(base + name);
+    pendingPreloads.delete(base + name);
     files.set(name, await readFile(source));
   }
   if (assets) {
@@ -491,6 +542,8 @@ export async function writeSite(articles, options) {
 
   if (pendingScripts.size)
     throw Error('Oros: missing script assets: ' + [...pendingScripts].join(', '));
+  if (pendingPreloads.size)
+    throw Error('Oros: missing font preload assets: ' + [...pendingPreloads].join(', '));
 
   // Inspect actual output paths. A state file can never supply a deletion path.
   const entries = await checkOutput(output, [...files.keys(), state, 'pagefind']);

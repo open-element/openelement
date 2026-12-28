@@ -1,6 +1,6 @@
 ---
 name: Oros by openElement
-description: The restored Starlight-inspired Oros documentation site, compiled by the Oros 0.3.0 Tailwind v4 theme pipeline.
+description: The restored Starlight-inspired Oros documentation site, built with Basecoat (Nova) on the Oros 0.3.0 Tailwind v4 theme pipeline.
 colors:
   paper: "#ffffff / #111219"
   ink: "#191b24 / #f7f8fc"
@@ -92,58 +92,101 @@ search pill, a white reading page, rounded code samples, and a three-column
 documentation grid with a blue selected chapter and an “On this page” outline.
 
 `theme.css` is the single theme entry. Oros 0.3.0 compiles it with Vite and
-Tailwind CSS v4 into `oros-theme.css`. It imports only Tailwind, the site's
-prose layer (`docs-prose.css`), the public Oros highlight tokens
-(`highlight.css` → `@openelement/oros/highlight.css`) and the palette
-(`oe-tokens.css`). Basecoat Sera, Lit and the retired Oros default theme are
-not imported: Sera's square editorial components were ~275 KB of CSS and
-contradicted the restored visual contract. The Basecoat tokens left in
-`oe-tokens.css` are generic compatibility aliases; the site itself reads the
-Oros tokens.
+Tailwind CSS v4 into `oros-theme.css`: `@import "tailwindcss"` →
+`@import "basecoat-css/nova"` → `oe-tokens.css` → `docs-prose.css` →
+`highlight.css`. **Basecoat Nova is the component and token base**: buttons,
+kbd, cards, tables, alerts and the reset come from Basecoat, compiled by
+Tailwind from its `@apply` sources. `oe-tokens.css` re-points Basecoat's
+semantic tokens (`--background`, `--foreground`, `--primary`, `--muted`,
+`--accent`, `--secondary`, `--border`, `--input`, `--ring`, `--radius`, …) to
+the Oros palette. `decorateHtml` (trusted build hook in `decorate.js`) adds
+Basecoat/Tailwind classes to the markup Oros generates: Basecoat `.btn` for
+the home CTAs, `.card` for the three home features (flattened with utilities
+to the old hairline columns), `.table-container` + `.table` for Markdown
+tables, and the shell/sidebar/outline utility classes. `header.js` and
+`404.html` carry Basecoat `.btn`/`.kbd`/`.card` classes directly.
+`docs-prose.css` is the thin site layer (~625 lines after the earlier 1,450
+line rewrite) for Markdown prose, code samples/copy, Pagefind states, the
+handbook pseudo-element and the 404 shell. No Lit, Basecoat JS or retired Oros
+theme runtime ships.
 
 ## Colors and type
 
 `oe-tokens.css` owns one semantic palette, declared with `light-dark()` so the
 system preference works without JavaScript; `data-theme` and `html.dark` lock
-an explicit choice. Indigo is reserved for the brand mark, links, focus and
-active navigation: `--key` (`#404fe2` / `#a8b2ff`) fills the selected chapter
-and the primary pill button, `--accent` (`#3845cf` / `#a8b2ff`) carries links
-and active outline entries, and `--wash` (`#eef0ff` / `#252a48`) carries hover
-states. `--paper` is the reading surface, `--chrome` the masthead and inline
-code surface, `--caption` the code caption, `--edge` code-block and search
-borders, and `--line` the hairline rules. `--text` is prose; `--muted` is
-navigation, captions and secondary copy.
+an explicit choice. Basecoat's tokens are the public names: `--background`
+(paper `#ffffff` / `#111219`), `--foreground` (ink `#191b24` / `#f7f8fc`),
+`--muted` (chrome `#f6f7fb` / `#191b25`), `--muted-foreground` (`#585e70` /
+`#aeb3c5`), `--secondary` (caption `#edf0f7` / `#222533`), `--input` (edge
+`#cbd0df` / `#454a5e`), `--border` (line `#e1e4ed` / `#303340`), `--primary`
+(key `#404fe2` / `#a8b2ff`), `--primary-foreground` (`#ffffff` / `#121631`),
+`--accent` (wash `#eef0ff` / `#252a48`), `--accent-foreground` (`#3845cf` /
+`#a8b2ff`), `--ring` (`#3845cf` / `#a8b2ff`), `--card` (code surface
+`#f7f8fc` / `#181a23`) and `--radius: 0.5rem` (Nova's `rounded-lg`/`md`/`sm`
+then land on 8/6/4px). Oros-specific aliases (`--paper`, `--ink`, `--text`,
+`--line`, `--chrome`, `--caption`, `--edge`, `--key`, `--on-key`, `--wash`,
+`--surface-code`, `--gutter`, `--rail`, `--anchor-offset`) remain for the
+prose layer and the Pagefind `--pf-*` map. Indigo is reserved for the brand
+mark, links, focus and active navigation; `--accent` is the hover wash while
+`--accent-foreground` is the link/outline indigo.
 
 Inter Variable carries the Latin UI and prose, with native Chinese fallbacks;
 JetBrains Mono Variable carries code and the language label. Both fonts and
-their licenses ship from the site's public directory. Fonts use
-`font-display: optional` so a slow first visit never reflows the article after
-paint. Chinese copy uses a slightly airier line height (`1.82`) and looser
-tracking on headings.
+their licenses ship from the site's public directory. Oros `fontPreloads`
+emits `rel="preload" as="font" type="font/woff2" crossorigin="anonymous"` for
+both files so layout uses them before the first paint; `font-display:
+optional` prevents a late swap, and metric-matched local fallbacks (`Inter
+Fallback` = Arial with `size-adjust: 107.12%`, `Ascent 90.49%`, `Descent
+22.56%`; `JetBrains Mono Fallback` = Courier New with 102%/30%) keep wrapping
+stable if the webfonts are unavailable. Basic-Latin-only `unicode-range` on
+the metric faces lets arrows keep falling back to system-ui like the old site.
+Chinese copy uses a slightly airier line height (`1.82`) and looser tracking
+on headings.
 
 ## Layout
 
-The header is 64px tall, sticky, background `--chrome`, bottom rule
-`--line`, and horizontal padding `clamp(1rem, 5vw, 8rem)` (16px below 899px,
-6px below 480px). Its order is identity (a 32px mark + 14px/800 wordmark,
-then the 14px “by openElement” publisher), theme and source controls (38px
-circles), the search pill (368px × 44px, 8px radius, 1px `--edge` border),
-and the 12px monospace language link. Below 800px the publisher is hidden and
-the search pill collapses to a 44px icon.
+The header is 64px tall, sticky, background `bg-muted` (chrome), bottom
+`border-border` (line), and horizontal padding `clamp(1rem, 5vw, 8rem)` (16px
+below 899px, 6px below 480px), all Tailwind utilities applied to the
+generated `<header>` by `decorate.js`. Its order is identity (a 32px mark +
+14px/800 wordmark, then the 14px “by openElement” publisher), Basecoat ghost
+`.btn` controls for theme and source at **44px circles** (`size-11
+rounded-full`, icon 16px / 20px), the search pill (368px × 44px, 8px radius,
+1px `--input` border, `.btn` + `.kbd` shortcut keys), and the 12px monospace
+language link (44px target). Below 800px the publisher is hidden and the
+search pill collapses to a 44px icon. The theme button is hidden by CSS until
+`data-theme` exists (set by the head script) so it appears on the first paint
+instead of popping in at `DOMContentLoaded`.
 
 Documentation uses a three-column grid: chapter rail `var(--rail)`
 (clamp 15–19rem), a flexible reading column, and a 16–22rem outline
-(`clamp(16rem, 18vw, 22rem)`). The rail and outline are sticky under the
-header, 24px padded, 14px text; the reading column is padded 40px by
-`var(--gutter)` (clamp 1–3rem) with a right hairline. Main copy is capped at
-75ch. Below 70rem the outline moves above the article and becomes a sticky
-native disclosure once enhanced; below 50rem the layout is a single column
-with two native `<details>` disclosures (chapters and outline) and no
-JavaScript requirement. The home page is a wide 5fr/4fr hero grid with the
-handbook illustration, indigo pill CTA, text-link secondary action, Node
-requirement line, and a top-ruled three-column feature grid.
+(`clamp(16rem, 18vw, 22rem)`). The layout, sticky rail/outline (24px padded,
+14px text), link states (`aria-[current=page]` / `aria-[current=location]`),
+and reading-column utilities are applied to the Oros-generated elements by
+`decorate.js`; prose padding is 40px by `var(--gutter)` (clamp 1–3rem) with a
+right hairline. Main copy is capped at 75ch. Below 70rem the outline moves
+above the article and becomes a sticky native disclosure once enhanced; below
+50rem the layout is a single column with two native `<details>` disclosures
+(chapters and outline) and no JavaScript requirement. The home page is a wide
+5fr/4fr hero grid (utilities from `decorate.js`), with the handbook
+illustration pseudo-element, Basecoat `.btn` primary “Get started →” and link
+“Existing project” CTAs, Node requirement line, and a top-ruled three-column
+feature grid whose `<li>`s are Basecoat `.card`s flattened with utilities to
+the old hairline columns (no rings/surfaces/numbering).
 
 ## Components
+
+Basecoat components are used directly where the site owns or decorates the
+markup: header theme/source `.btn` ghost icon controls, the lazy search pill
+(`.btn` + `.kbd`), search-help/retry `.btn` link buttons and `.alert`
+failure state, home `.btn` default/primary and link-variant CTAs, home
+feature `.card`s, Markdown `.table-container` + `.table` (12px cell rhythm
+overrides), the 404 `.card` + `.btn` actions, and the footer. **Exceptions
+owned by other libraries:** the Pagefind dialog input/buttons are rendered by
+Pagefind, so they cannot carry Basecoat `.input`/`.field` classes and are
+themed through `--pf-*` variables mapped to the Basecoat/Oros palette; the
+Oros code samples keep Oros's documented `.sample`/figcaption structure for
+Shiki highlighting, with only their caption/copy chrome in `docs-prose.css`.
 
 Search is Pagefind's native modal with the Oros palette mapped onto its
 `--pf-*` variables (8px field radius, 12px modal radius, `--wash` hover,
@@ -172,9 +215,15 @@ no numbering: a 20px/28px ink heading, a muted paragraph, and accent links.
 Theme preference is captured by `/preference.js`, emitted synchronously in
 `<head>` via Oros `headScripts` so a stored light/dark choice paints on the
 first frame instead of flashing the system theme; the script also mirrors the
-choice onto `html.dark` and the theme-toggle label. With no JavaScript,
-`:root { color-scheme: light dark }` plus `light-dark()` tokens still give
-readers their system theme, and both navigation disclosures work natively.
+choice onto `html.dark` and the theme-toggle label. Oros `colorScheme: 'light
+dark'` emits `<meta name="color-scheme">` before the stylesheets. With no
+JavaScript, `:root { color-scheme: light dark }` plus `light-dark()` tokens
+still give readers their system theme, and both navigation disclosures work
+natively. On phones the Oros shell initially ships `.oros-pages` open; the
+head script sets `data-theme`, so CSS collapses that list from the first
+paint and `/preference.js` adds `.enhanced` at `DOMContentLoaded` after the
+Oros client has run, keeping the disclosure usable while removing the
+~400px article jump that caused the old CLS 0.429.
 
 Motion is limited to the skip-link slide and 150ms color/background
 transitions; `prefers-reduced-motion: reduce` removes them. Browser surfaces
@@ -187,9 +236,15 @@ width), and links use a 4px underline offset with a 2px hover thickness.
 
 Checked against the old build and screenshots at 1440, 1024, 768, 390 and
 320px in light and dark, plus zh pages and the open/results search dialog:
-computed layout, type and palette values match the old site; axe-core reports
-0 violations on home/docs/search states; keyboard tests cover skip link,
-Ctrl+K, click, Escape, focus return and native mobile disclosures; the
-`@openelement/oros-site` build emits 16 pages, `oros-theme.css`, robots,
-sitemap and Pagefind; `oros/__tests__/oros-site.test.ts` locks the head-script
-bootstrap, lazy search, theme chain and CSS budget.
+home/docs computed layout, type and palette match the old site (the only
+intentional deltas are the 44px header controls and Basecoat button/border
+internals); axe-core reports 0 violations on 9 states; keyboard tests cover
+skip link, Ctrl+K, click, Escape, focus return and native mobile disclosures;
+the `@openelement/oros-site` build emits 16 pages + `404.html`, `_headers`,
+`og-default.png`, `oros-theme.css`, robots, sitemap and Pagefind;
+`oros/__tests__/oros-site.test.ts` locks the Basecoat Nova chain, the
+Basecoat-decorated markup, preloads, color-scheme/OG/Twitter meta, the 404 and
+headers contract, lazy search, head-script bootstrap and the CSS budget.
+Lighthouse 13.9.1 (mobile & desktop, 3 runs each, simulated, gzip) on home /
+guide / reference is recorded in `findings/oros-final.md`; the article CLS is
+0 and Agentic Browsing is 100.

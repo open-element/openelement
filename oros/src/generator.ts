@@ -60,6 +60,13 @@ export type SiteOptions = ArticleOptions & {
   origin?: string;
   /** Site icon URL, including the base path. */
   icon?: string;
+  /** Default social preview image for pages without a page-level `image` front matter.
+   * A site-absolute path (`/og-default.png`) or an absolute http(s) URL. Emitted as
+   * `og:image` and `twitter:image` (absolute when `origin` is set). */
+  image?: string;
+  /** Value for `<meta name="color-scheme">`, e.g. `'light dark'`. Omit when the theme
+   * does not support the declared schemes; the meta tag is only emitted when set. */
+  colorScheme?: 'light' | 'dark' | 'light dark';
   /** Optional top-level navigation links rendered in the site header (ideal for personal sites and blogs). */
   nav?: readonly { label: string; href: string }[];
   /** Emit an RSS 2.0 feed for dated non-draft posts (requires `origin`). Defaults to `rss.xml`. */
@@ -84,6 +91,18 @@ export type SiteOptions = ArticleOptions & {
    * The files must be present in `assets`; no inline script is emitted, so CSP script-src 'self'
    * keeps working. */
   headScripts?: readonly string[];
+  /** Root-relative `.woff2` URLs (including the site base) from `assets` to preload in `<head>`
+   * as `rel="preload" as="font" type="font/woff2" crossorigin="anonymous"`. Keeps webfonts from
+   * reflowing the first painted page; files must exist in `assets` or `assetFiles`. */
+  fontPreloads?: readonly string[];
+  /** Trusted build code receiving each finished HTML document and its page metadata, returning
+   * the document to write. Intended for decorating generated markup with component classes the
+   * author cannot write in plain Markdown (for example Basecoat table/card/button classes).
+   * Escape or validate anything you interpolate; never pass a callback from page content. */
+  decorateHtml?: (
+    html: string,
+    page: { path: string; href: string; lang: string; title: string; description?: string },
+  ) => string;
   /** Trusted build code returning the contents of the site header. */
   header?: (page: { lang: string; title: string; href: string }) => string;
 };

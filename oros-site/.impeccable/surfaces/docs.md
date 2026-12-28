@@ -2,7 +2,10 @@
 
 A bilingual static manual that demonstrates the Oros 0.3.0 generator readers
 install. The surface was rebuilt to the pre-0.3.0 Oros site: Starlight-inspired
-reading layout on the Oros 0.3.0 Tailwind v4 theme pipeline.
+reading layout on the Oros 0.3.0 Tailwind v4 theme pipeline, with Basecoat
+(Nova) as the real component/token base, `decorateHtml` adding Basecoat and
+Tailwind classes to generated markup, and only a thin prose/site layer in
+`docs-prose.css`.
 
 - **Mode:** Read for documentation; the `/` home page is a Persuade entry into
   the manual. Visitor job: run the first local command, then find the right
@@ -14,8 +17,13 @@ reading layout on the Oros 0.3.0 Tailwind v4 theme pipeline.
   reference declarations, the handbook illustration and the existing 0.3.0
   bilingual copy. No customer or benchmark claims.
 - **Constraints:** keep `headScripts` first-paint theme bootstrapping,
+  `fontPreloads` + metric-matched fallbacks, `colorScheme`/`image`
+  metadata, `decorateHtml` for Basecoat-decorated generated markup,
   `search: 'lazy'` Pagefind, native `<details>` navigation, working no-JS
-  reading, and the 16-page build with robots/sitemap/Pagefind/theme output.
+  reading, the 16-page build with robots/sitemap/Pagefind/theme output, a
+  real 404 page and `_headers` security/cache rules. Anchor layout must keep
+  CLS at 0 on mobile docs/reference (theme toggle visible from first paint,
+  mobile chapters collapsed until the client marks them enhanced).
 
 ## Direction contract
 
@@ -31,7 +39,10 @@ selected chapter and pill CTA, `#3845cf` for links and active outline entries;
 8px rounded code samples and search field, 6px rounded navigation rows and copy
 buttons, 4px inline code, fully rounded pills; Inter Variable + JetBrains Mono
 Variable; light borders `#e1e4ed` and code edge `#cbd0df`; matching dark world
-on `#111219` paper and `#191b25` chrome.
+on `#111219` paper and `#191b25` chrome. Basecoat Nova's `--radius: 0.5rem`
+and semantic tokens carry these values; `.btn`, `.kbd`, `.card`, `.alert`,
+`.table`/`.table-container` are used where markup allows, with Tailwind
+utilities for the Oros-generated shell.
 
 STORY: The reader recognises Oros immediately, sees the Node.js 22.12
 requirement and the two ways to start on the first viewport, then reads or
@@ -57,7 +68,12 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 - Pagefind's own modal hard-codes its 12px modal radius outside the token map;
   the field radius follows `--pf-border-radius: 0.5rem`.
-- The old site had no footer; none was added. Browser surfaces (selection,
-  focus, scrollbar, caret) are themed from the palette instead.
-- No rasters were produced; the handbook and mark remain the existing authored
-  vectors in `public/`.
+- The old site had no footer; none is added on reading pages. The standalone
+  `404.html` has a small old-style footer and a Basecoat `.card`; its footer is
+  not part of the reading shell.
+- Pagefind renders the search input/dialog itself, so Basecoat `.input`/`.field`
+  and component radii cannot be applied to its internals; the palette is mapped
+  through `--pf-*` tokens.
+- The social preview raster `public/og-default.png` (1200×630) is copied from
+  the existing `www/beta3/public/brand/og-default.png`; no new raster was
+  produced. The handbook and mark remain authored vectors in `public/`.

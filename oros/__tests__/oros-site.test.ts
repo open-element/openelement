@@ -28,24 +28,23 @@ async function buildSiteToTemp() {
   return { config, output };
 }
 
-test('oros-site builds a self-contained Oros 0.3.0 docs shell without the retired theme', async () => {
+test('oros-site builds a Basecoat Nova docs shell on the Oros 0.3.0 theme pipeline', async () => {
   const theme = await readFile(join(siteRoot, 'theme.css'), 'utf8');
   expect(theme).toMatch(/^@import "tailwindcss";/);
+  expect(theme).toContain('@import "basecoat-css/nova";');
   expect(theme).toContain('@import "./docs-prose.css";');
   expect(theme).toContain('@import "./highlight.css";');
   expect(theme).toContain('@import "./oe-tokens.css";');
   expect(theme).not.toContain('@reference');
   expect(theme).not.toContain('@openelement/ui');
-  // The restored Starlight-inspired shell is site-owned CSS: Basecoat Sera's
-  // square editorial layer (~275 KB of components) must not ship again.
-  expect(theme).not.toContain('basecoat-css');
+  expect(theme).not.toContain('basecoat-css/sera');
 
   const manifest = JSON.parse(await readFile(join(siteRoot, 'package.json'), 'utf8'));
   const deps = Object.keys(manifest.devDependencies);
   expect(deps).toContain('@openelement/oros');
   expect(deps).not.toContain('@openelement/compiler');
   expect(deps).not.toContain('@openelement/ui');
-  expect(deps).not.toContain('basecoat-css');
+  expect(deps).toContain('basecoat-css');
   expect(manifest.devDependencies['@openelement/oros']).toBe('workspace:*');
 
   const configSource = await readFile(join(siteRoot, 'oros.config.js'), 'utf8');
@@ -66,6 +65,10 @@ test('oros-site builds a self-contained Oros 0.3.0 docs shell without the retire
     const files = await readdir(output, { recursive: true });
     const index = await readFile(join(output, 'index.html'), 'utf8');
     const start = await readFile(join(output, 'start.html'), 'utf8');
+    const reference = await readFile(join(output, 'reference.html'), 'utf8');
+    const notFound = await readFile(join(output, '404.html'), 'utf8');
+    const headers = await readFile(join(output, '_headers'), 'utf8');
+    const sitemap = await readFile(join(output, 'sitemap.xml'), 'utf8');
     const css = await readFile(join(output, 'oros-theme.css'), 'utf8');
     const preference = await readFile(join(output, 'preference.js'), 'utf8');
 
@@ -79,10 +82,62 @@ test('oros-site builds a self-contained Oros 0.3.0 docs shell without the retire
     expect(css).toContain('.oros-pages');
     expect(css).toContain('.oros-home');
     expect(css).toContain('.sample');
+    expect(css).toContain('.btn');
+    expect(css).toContain('.card');
+    expect(css).toContain('.kbd');
+    expect(css).toContain('.table');
+    expect(css).toContain('.alert');
     expect(css).not.toContain('@reference');
-    // The old reading surface was ~33 KB of CSS; keep the Tailwind-compiled
-    // theme in the same budget class instead of the 330 KB Sera bundle.
-    expect(Buffer.byteLength(css)).toBeLessThan(120_000);
+    // Basecoat Nova (compiled by Tailwind via @apply) + the Oros site layer.
+    expect(Buffer.byteLength(css)).toBeLessThan(420_000);
+    // The site layer stays a thin layer over Basecoat rather than a second
+    // component library: docs-prose.css is far below the old ~1,450 lines.
+    const prose = await readFile(join(siteRoot, 'docs-prose.css'), 'utf8');
+    expect(prose.split('\n').length).toBeLessThan(700);
+
+    // Basecoat components + Tailwind utilities decorate generated markup.
+    expect(index).toMatch(/<a class="btn [^"]*" href="\.\/start\.html">Get started/);
+    expect(index).toMatch(/<li class="card group [^"]*">/);
+    expect(reference).toContain('<div class="table-container"');
+    expect(reference).toContain('<table class="table">');
+
+    // First-paint theme/SEO/headers/error document.
+    expect(index).toContain('<meta name="color-scheme" content="light dark">');
+    expect(index).toContain('<meta property="og:site_name" content="Oros by openElement">');
+    expect(index).toContain(
+      '<meta property="og:image" content="https://oros.openelement.org/og-default.png">',
+    );
+    expect(index).toContain(
+      '<meta name="twitter:image" content="https://oros.openelement.org/og-default.png">',
+    );
+    expect(index).toContain('<meta name="twitter:title" content="The Oros manual">');
+    expect(index).toContain(
+      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/inter.woff2">',
+    );
+    expect(index).toContain(
+      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/jetbrains-mono.woff2">',
+    );
+    expect(files).toContain('404.html');
+    expect(files).toContain('_headers');
+    expect(files).toContain('og-default.png');
+    expect(files).not.toContain('404.md');
+    expect(notFound).toContain('noindex');
+    expect(notFound).toContain('Page not found');
+    expect(notFound).toContain('href="/oros-theme.css"');
+    expect(notFound).toMatch(/class="card oros-notfound-card"/);
+    expect(notFound).not.toContain('canonical');
+    expect(sitemap).not.toContain('404');
+    expect((sitemap.match(/<loc>/g) || []).length).toBe(16);
+    expect(headers).toContain('Content-Security-Policy:');
+    expect(headers).toMatch(/script-src 'self' 'wasm-unsafe-eval'/);
+    expect(headers).not.toMatch(/script-src[^;\n]*unsafe-inline/);
+    expect(headers).toContain('X-Content-Type-Options: nosniff');
+    expect(headers).toContain('X-Frame-Options: DENY');
+    expect(headers).toContain('Referrer-Policy: strict-origin-when-cross-origin');
+    expect(headers).toContain('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    expect(headers).toContain('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    expect(headers).toContain('Cache-Control: public, max-age=0, must-revalidate');
+    expect(headers).toContain('/pagefind/*');
 
     // Theme bootstrap is a synchronous same-origin script in <head> so a
     // stored preference paints on the first frame; Pagefind's component UI is
@@ -98,6 +153,8 @@ test('oros-site builds a self-contained Oros 0.3.0 docs shell without the retire
     expect(files).toContain('pagefind/pagefind-component-ui.css');
     expect(preference).toContain("import('/pagefind/pagefind-component-ui.js')");
     expect(preference).toContain("link.dataset.pagefindUi = ''");
+    expect(preference).toContain("classList.add('enhanced')");
+    expect(preference).toContain('data-search-mod');
 
     // Oros docs are static: no Lit, no DSD, no Basecoat JavaScript.
     expect(index).not.toContain('shadowrootmode');

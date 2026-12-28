@@ -1,15 +1,13 @@
-/* Oros documentation shell — restored Starlight-inspired reading surface.
-   Built on the Oros 0.3.0 theme pipeline: `theme.css` imports Tailwind v4,
-   this file, `highlight.css` and `oe-tokens.css`. Every visual decision below
-   is owned by the site; no default Oros theme or Basecoat stylesheet ships.
-   Tokens live in oe-tokens.css. */
+/* Oros docs shell on Basecoat (Nova) + Tailwind.
+   Basecoat supplies reset, tokens and components (`.btn`, `.kbd`, `.card`,
+   `.alert`, `.table`, `.table-container`). decorate.js puts Basecoat and
+   Tailwind classes on the markup Oros generates (shell, sidebar, outline,
+   home, tables); header.js and 404.html carry them directly. This file keeps
+   only what classes cannot express: Markdown prose, code samples/copy,
+   pseudo-element hooks, Pagefind variables/states and the 404 shell. */
 
 [hidden] {
   display: none !important;
-}
-
-* {
-  box-sizing: border-box;
 }
 
 :root {
@@ -19,23 +17,18 @@
 html {
   background-color: var(--paper);
   -webkit-text-size-adjust: 100%;
-  tab-size: 4;
 }
 
 body {
   margin: 0;
-  min-height: 100dvh;
-  background-color: var(--paper);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 1rem;
   line-height: 1.625;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   overflow-wrap: anywhere;
-  accent-color: var(--accent);
-  caret-color: var(--accent);
-  scrollbar-color: var(--muted) var(--chrome);
+  accent-color: var(--accent-fg);
+  caret-color: var(--accent-fg);
+  scrollbar-color: var(--muted-fg) var(--chrome);
 }
 
 ::selection {
@@ -44,37 +37,8 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-fg);
   outline-offset: 2px;
-}
-
-button,
-input {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
-button {
-  padding: 0;
-}
-
-button,
-summary {
-  cursor: pointer;
-}
-
-a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-@media (hover: hover) {
-  a:hover {
-    text-decoration-thickness: 2px;
-  }
 }
 
 :root:has(dialog[open]) {
@@ -82,272 +46,55 @@ a {
 }
 
 .skip {
-  position: fixed;
-  z-index: 10;
-  top: 0.5rem;
-  inset-inline-start: 1rem;
-  padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-decoration: none;
-  box-shadow: 0 8px 24px var(--shadow);
+  @apply fixed start-4 top-2 z-30 rounded-lg bg-background px-4 py-2 text-sm font-semibold text-foreground no-underline;
+  box-shadow: 0 8px 24px rgb(10 15 43 / 25%);
 }
 
 .skip:not(:focus) {
-  transform: translateY(-5rem);
+  @apply -translate-y-20;
 }
 
-/* Header: Oros identity, theme, source, search and language. */
-header {
-  --oe-header-gap: 0.25rem;
-  --oe-header-gutter: clamp(1rem, 5vw, 8rem);
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--oe-header-gap);
-  height: var(--header-height);
-  padding-inline: var(--oe-header-gutter);
-  border-bottom: 1px solid var(--line);
-  background: var(--chrome);
-}
-
-@media (max-width: 899px) {
-  header {
-    --oe-header-gutter: 1rem;
-  }
-}
-
-@media (max-width: 480px) {
-  header {
-    --oe-header-gutter: 0.375rem;
-    --oe-header-gap: 0.125rem;
-  }
-}
-
-@media (max-width: 399px) {
-  header {
-    --oe-header-gap: 0.0625rem;
-  }
-}
-
-.oe-header-identity {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-  margin-inline-end: auto;
-}
-
-.oe-brand {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  color: var(--ink);
-  font-size: 0.875rem;
-  font-weight: 800;
-  line-height: 1.625;
-  letter-spacing: -0.045em;
-  white-space: nowrap;
-  text-decoration: none;
-}
-
+/* Oros-owned header pieces: brand mark, language link, Pagefind trigger. */
 .oe-brand-mark {
-  flex: none;
-  width: 2rem;
-  height: 2rem;
-  background: light-dark(#5046cc, #ada6ff);
+  @apply inline-block size-8 shrink-0;
+  background: var(--brand-mark);
   mask: url("/mark.svg") center / contain no-repeat;
 }
 
-.publisher {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  text-decoration: none;
-}
-
-.publisher:hover,
-header [hreflang]:hover {
-  text-decoration: underline;
-}
-
-@media (max-width: 50rem) {
-  .publisher {
-    display: none;
-  }
+header > a[hreflang] {
+  @apply order-1 flex min-h-11 min-w-11 shrink-0 items-center justify-center overflow-hidden font-mono text-xs leading-4 whitespace-nowrap no-underline hover:underline;
+  max-inline-size: min(30vw, 12rem);
+  color: var(--text);
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 480px) {
-  .oe-brand {
-    gap: 0.375rem;
-    font-size: 0.75rem;
-  }
-
   .oe-brand-mark {
-    width: 1.75rem;
-    height: 1.75rem;
+    @apply size-7;
   }
 }
 
 @media (max-width: 399px) {
-  .oe-brand {
-    gap: 0.25rem;
-  }
-
   .oe-brand-mark {
-    width: 1.625rem;
-    height: 1.625rem;
+    @apply size-[1.625rem];
   }
 }
 
-.oe-header-actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: var(--oe-header-gap);
+/* JS-only controls: the head script already set data-theme before paint. */
+.oe-theme-control {
+  display: none !important;
 }
 
-.oe-theme-control:not([hidden]),
-.oe-header-repo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.375rem;
-  height: 2.375rem;
-  border-radius: 50%;
-  color: inherit;
-  text-decoration: none;
+:root[data-theme] .oe-theme-control {
+  display: inline-flex !important;
 }
 
-.oe-theme-control:not([hidden]) {
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-}
-
-.oe-theme-control:hover,
-.oe-header-repo:hover {
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
-}
-
-.oe-theme-control:focus-visible,
-.oe-header-repo:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.oe-theme-control svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.oe-header-repo svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.sun,
-:root[data-theme="dark"] .moon,
-html.dark .moon {
-  display: none;
-}
-
-:root[data-theme="dark"] .sun,
-html.dark .sun {
-  display: inline;
-}
-
-@media (max-width: 480px), (pointer: coarse) {
-  .oe-brand,
-  .oe-header-actions > :is(a, button),
-  .oe-theme-control:not([hidden]) {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
-}
-
-/* Search pill. The lazy button owns the slot while the Pagefind component UI
-   is loading; once `<pagefind-modal-trigger>` is defined the native trigger
-   takes over with the same dimensions and the button disappears. */
 .oe-search-lazy {
   display: none;
 }
 
 :root[data-theme] .oe-search-lazy {
   display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 0.5rem;
-  width: min(32vw, 23rem);
-  height: 2.75rem;
-  padding: 0 0.875rem;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
-  background: var(--paper);
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.2;
-  text-align: start;
-}
-
-:root[data-theme] .oe-search-lazy:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-:root[data-theme] .oe-search-lazy:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.oe-search-lazy-icon {
-  display: block;
-  flex: none;
-  color: var(--muted);
-}
-
-.oe-search-lazy-icon svg {
-  display: block;
-}
-
-.oe-search-lazy-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.oe-search-lazy-shortcut {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-inline-start: 0.5rem;
-}
-
-.oe-search-lazy-shortcut kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
-  background: var(--wash);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
 }
 
 header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
@@ -355,8 +102,7 @@ header:has(pagefind-modal-trigger:defined) .oe-search-lazy {
 }
 
 header pagefind-modal-trigger {
-  flex-shrink: 0;
-  width: min(32vw, 23rem);
+  @apply w-[min(32vw,23rem)] shrink-0;
   margin-inline: 0;
 }
 
@@ -365,78 +111,15 @@ pagefind-modal:not(:defined) {
   display: none;
 }
 
-/* Pagefind resets each custom element with all: initial. */
+/* Pagefind resets its custom elements with all: initial. */
 header pagefind-modal-trigger,
 body pagefind-modal,
 pagefind-modal * {
   color-scheme: inherit !important;
 }
 
-header > a[hreflang] {
-  order: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  max-inline-size: min(30vw, 12rem);
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-decoration: none;
-}
-
-/* Documentation grid: chapter rail, reading column, article outline. */
-.oros-layout {
-  display: grid;
-  align-items: start;
-  grid-template-columns: var(--rail) minmax(0, 1fr) clamp(16rem, 18vw, 22rem);
-}
-
-.oros-pages,
-.oros-outline {
-  position: sticky;
-  top: var(--header-height);
-  max-height: calc(100dvh - var(--header-height));
-  overflow: auto;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-.oros-pages {
-  grid-column: 1;
-  grid-row: 1;
-  height: calc(100dvh - var(--header-height));
-  padding: 1.5rem;
-  border-inline-end: 1px solid var(--line);
-}
-
-.oros-outline {
-  grid-column: 3;
-  grid-row: 1;
-  padding: 1.5rem 1.5rem 1.5rem 1.75rem;
-}
-
-.oros-pages > summary,
-.oros-outline > summary {
-  display: list-item;
-  list-style: none;
-  color: var(--ink);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 2.5rem;
-}
-
-.oros-pages > summary::-webkit-details-marker,
-.oros-outline > summary::-webkit-details-marker {
-  display: none;
-}
-
+/* Disclosure chevrons and the sticky outline are the only shell styles that
+   need pseudo-element / state selectors; layout lives on the markup. */
 .oros-pages > summary::after,
 .oros-outline > summary::after {
   content: "";
@@ -454,84 +137,37 @@ header > a[hreflang] {
   transform: rotate(45deg);
 }
 
-.oros-pages nav,
-.oros-outline nav {
-  display: grid;
-  gap: 0.25rem;
-  margin-top: 0.25rem;
+@media (max-width: 70rem) {
+  :root:has(.oros-outline.enhanced) {
+    --anchor-offset: 8rem;
+  }
+
+  .oros-outline.enhanced {
+    @apply sticky top-16 z-10 max-h-[calc(100dvh-5rem)] bg-background;
+  }
 }
 
-.oros-pages a,
-.oros-outline a {
-  display: flex;
-  align-items: center;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.375rem;
-  color: var(--muted);
-  line-height: 1.3125rem;
-  text-decoration: none;
-}
+@media (max-width: 50rem) {
+  header pagefind-modal-trigger {
+    @apply w-11;
+  }
 
-.oros-pages a:hover,
-.oros-outline a:hover {
-  background: var(--wash);
-  color: var(--accent);
-}
+  header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) {
+    display: none !important;
+  }
 
-.oros-pages a[aria-current] {
-  background: var(--key);
-  color: var(--on-key);
-  font-weight: 600;
-}
+  header .pf-trigger-btn {
+    border-color: transparent !important;
+    background: transparent !important;
+  }
 
-.oros-outline a {
-  padding: 0.25rem 0.5rem;
-}
-
-.oros-outline a[data-depth="3"] {
-  padding-inline-start: 1.5rem;
-}
-
-.oros-outline a[aria-current] {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.oros-pages a:is([href$="/deploy.html"], [href$="/reference.html"]) {
-  margin-block-start: 1rem;
-}
-
-main {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-  padding: 2.5rem var(--gutter) 0;
-  border-inline-end: 1px solid var(--line);
-}
-
-.oros-neighbors {
-  grid-column: 2;
-  grid-row: 2;
-  display: flex;
-  gap: 1rem;
-  margin: 2.75rem var(--gutter) 5rem;
-  font-size: 1rem;
-}
-
-.oros-neighbors a {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  text-decoration: none;
-}
-
-.oros-neighbors a:hover {
-  text-decoration: underline;
-}
-
-.oros-neighbors [rel="next"] {
-  margin-inline-start: auto;
+  /* Oros emits the mobile chapter list open for no-JS/desktop; its client
+     collapses it on phones. Collapse it from the first paint when JS runs,
+     then `.enhanced` (added after the client ran) re-enables user toggles so
+     the article never jumps when the module closes the list. */
+  :root[data-theme] .oros-pages:not(.enhanced) > nav {
+    display: none;
+  }
 }
 
 .oros-neighbors [rel="next"]::after,
@@ -544,119 +180,100 @@ main {
   content: "←";
 }
 
-/* Prose rhythm and type. */
+/* Markdown prose. */
 .oros-layout :is([id], :focus) {
-  scroll-margin-top: var(--anchor-offset);
+  @apply scroll-mt-[var(--anchor-offset)];
 }
 
-main p,
-main li {
-  text-wrap: pretty;
+.oros-layout main:not(.oros-home) p,
+.oros-layout main:not(.oros-home) li {
+  @apply text-pretty;
+}
+
+main a:not(.btn):not(.heading-anchor) {
+  color: var(--accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) {
+  main a:not(.btn):not(.heading-anchor):hover {
+    text-decoration-thickness: 2px;
+  }
 }
 
 .oros-layout main:not(.oros-home) > :is(p, ul, ol, blockquote) {
   max-inline-size: 75ch;
 }
 
-main p {
-  margin-block: 1rem;
+.oros-layout main:not(.oros-home) p {
+  @apply my-4;
 }
 
-main ul,
-main ol {
-  margin-block: 1rem;
-  padding-inline-start: 2.5rem;
+.oros-layout main:not(.oros-home) :is(ul, ol) {
+  @apply my-4 ps-10;
 }
 
-main ul {
-  list-style: disc;
+.oros-layout main:not(.oros-home) ul {
+  @apply list-disc;
 }
 
-main ol {
-  list-style: decimal;
+.oros-layout main:not(.oros-home) ol {
+  @apply list-decimal;
 }
 
-main li {
-  margin-block: 0;
+.oros-layout main:not(.oros-home) li {
+  @apply my-0;
 }
 
-main li > ul,
-main li > ol {
-  margin-block: 0.25rem;
+.oros-layout main:not(.oros-home) li > :is(ul, ol) {
+  @apply my-1;
 }
 
-main h1,
-main h2,
-main h3,
-main h4 {
-  color: var(--ink);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
+.oros-layout main:not(.oros-home) :is(h1, h2, h3, h4) {
+  @apply text-balance font-bold tracking-tight text-foreground;
 }
 
-main h1 {
-  margin: 0 calc(var(--gutter) * -1) 1.5rem;
-  padding: 0 var(--gutter) 2rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 2.25rem;
-  line-height: 1.25;
+.oros-layout main:not(.oros-home) h1 {
+  @apply mx-[calc(var(--gutter)*-1)] mt-0 mb-6 border-b border-border px-[var(--gutter)] pb-8 text-4xl leading-[1.25];
 }
 
-main h2 {
-  margin: 2.25rem 0 1rem;
-  font-size: 1.875rem;
-  line-height: 1.25;
+.oros-layout main:not(.oros-home) h2 {
+  @apply mt-9 mb-4 text-3xl leading-[1.25];
 }
 
-main h3 {
-  margin: 2rem 0 0.75rem;
-  font-size: 1.25rem;
-  line-height: 1.75rem;
+.oros-layout main:not(.oros-home) h3 {
+  @apply mt-8 mb-3 text-xl leading-7;
 }
 
-main h4 {
-  margin: 1.5rem 0 0.5rem;
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
-  letter-spacing: -0.01em;
+.oros-layout main:not(.oros-home) h4 {
+  @apply mt-6 mb-2 text-[1.0625rem] leading-6 tracking-[-0.01em];
 }
 
-main strong {
-  font-weight: 700;
+.oros-layout main:not(.oros-home) strong {
+  @apply font-bold;
 }
 
-main blockquote {
-  margin: 1rem 2.5rem;
+.oros-layout main:not(.oros-home) blockquote {
+  @apply mx-10 my-4;
 }
 
-main hr {
-  margin-block: 2rem;
-  border: 0;
-  border-top: 1px solid var(--line);
+.oros-layout main:not(.oros-home) hr {
+  @apply my-8 border-0 border-t border-border;
 }
 
 .heading-anchor {
-  display: inline-grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  color: var(--accent);
-  text-decoration: none;
-  vertical-align: middle;
+  @apply inline-grid size-7 place-items-center align-middle text-accent-foreground no-underline;
 }
 
 .heading-anchor::after {
   content: "#";
-  font-family: var(--font-mono);
-  font-size: 1.125rem;
-  font-weight: 500;
-  line-height: 1;
+  @apply font-mono text-lg leading-none font-medium;
 }
 
 @media (hover: hover) {
   :is(h2, h3):not(:hover, :focus-within, :target) .heading-anchor {
-    opacity: 0;
+    @apply opacity-0;
   }
 }
 
@@ -670,43 +287,41 @@ main kbd,
 
 main code,
 main pre {
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  line-height: 1.625;
+  @apply font-mono text-sm leading-relaxed;
 }
 
 main :not(pre) > code {
-  padding: 0 0.25rem;
-  border-radius: 0.25rem;
-  background: var(--chrome);
-  color: var(--ink);
+  @apply rounded-sm bg-muted px-1 text-foreground;
 }
 
 main pre {
-  display: block;
-  max-width: 100%;
-  margin-block: 1.25rem;
-  overflow: auto;
+  @apply my-5 block max-w-full overflow-auto;
 }
 
 main table {
-  display: block;
-  max-width: 100%;
-  margin-block: 1.25rem;
-  overflow: auto;
-  border-collapse: collapse;
+  @apply my-5 block max-w-full overflow-auto border-collapse;
 }
 
-main th,
-main td {
-  padding: 0.75rem;
-  border-bottom: 1px solid var(--line);
-  text-align: start;
+/* Basecoat `.table` / `.table-container` keep the old Oros cell rhythm. */
+.table {
+  @apply w-full border-collapse text-base;
 }
 
-main th {
-  background: var(--chrome);
-  font-weight: 700;
+.table th,
+.table td {
+  @apply h-auto border-b border-border p-3 align-middle text-start whitespace-normal;
+}
+
+.table td:first-child {
+  @apply whitespace-nowrap;
+}
+
+.table th {
+  @apply bg-muted font-bold text-foreground;
+}
+
+.table tr {
+  @apply border-0 hover:bg-transparent;
 }
 
 main img,
@@ -717,34 +332,16 @@ main svg {
 
 /* Code samples, captions and the copy control. */
 .sample {
-  margin: 1.25rem 0;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
-  background: var(--surface-code);
+  @apply my-5 rounded-lg border border-input bg-card;
 }
 
 .sample figcaption {
-  display: flex;
-  align-items: center;
-  height: 2.75rem;
-  padding: 0 0.25rem 0 1rem;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0.5rem 0.5rem 0 0;
-  background: var(--caption);
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  @apply flex h-11 items-center rounded-t-lg border-b border-border bg-secondary ps-4 pe-1 text-sm leading-5 font-medium text-muted-foreground;
 }
 
 .sample figcaption::before {
   content: "</>";
-  margin-inline-end: 0.5rem;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1;
+  @apply me-2 font-mono text-base leading-none font-semibold text-accent-foreground;
 }
 
 .sample.terminal figcaption::before {
@@ -752,17 +349,13 @@ main svg {
 }
 
 .sample pre {
-  margin: 0;
-  padding: 1rem;
-  border-radius: 0 0 0.5rem 0.5rem;
-  background: transparent;
+  @apply m-0 rounded-b-lg p-4;
   tab-size: 2;
+  background: transparent;
 }
 
 .sample pre code {
-  padding: 0;
-  border: 0;
-  background: transparent;
+  @apply border-0 bg-transparent p-0;
   font: inherit;
 }
 
@@ -771,38 +364,20 @@ oros-code-copy:not(:defined) {
 }
 
 oros-code-copy {
-  display: inline-flex;
-  align-items: center;
-  margin-inline-start: auto;
+  @apply ms-auto inline-flex items-center;
 }
 
 .oros-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-width: 2.75rem;
-  min-height: 2.5rem;
-  margin-inline-start: auto;
-  padding: 0 0.5rem;
-  border-radius: 0.375rem;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  @apply ms-auto inline-flex min-h-10 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm leading-5 font-medium text-muted-foreground;
 }
 
 .oros-copy:hover {
-  background: var(--wash);
-  color: var(--accent);
+  @apply bg-accent text-accent-foreground;
 }
 
 .oros-copy::after {
   content: "";
-  width: 1rem;
-  height: 1rem;
-  background: currentColor;
+  @apply size-4 bg-current;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='8' y='8' width='13' height='13' rx='2.5'/%3E%3Cpath d='M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
@@ -812,331 +387,34 @@ oros-code-copy {
 }
 
 .oros-copy:has(span:not(:empty)) {
-  color: var(--accent);
+  @apply text-accent-foreground;
 }
 
-/* Home, post and list layouts. */
-.oros-layout:has(.oros-home, .oros-post, .oros-list) {
-  display: block;
-  max-width: 48rem;
-  margin-inline: auto;
-}
-
-.oros-layout:has(.oros-home) {
-  max-width: none;
-}
-
-.oros-layout:has(> .oros-home) > .oros-pages {
-  display: none;
-}
-
-main.oros-home {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
-  grid-template-rows: 1fr auto auto 1fr auto;
-  align-items: center;
-  column-gap: clamp(1.25rem, 4vw, 6rem);
-  max-width: none;
-  margin-inline: auto;
-  padding: 4rem clamp(1.5rem, 5vw, 8rem);
-  border: 0;
-}
-
+/* Home: only the handbook pseudo-element is not expressible as markup classes. */
 main.oros-home::before {
   content: "";
-  grid-column: 2;
-  grid-row: 1 / span 4;
-  justify-self: center;
-  width: 100%;
-  max-width: 42rem;
+  @apply col-start-2 row-span-4 row-start-1 w-full max-w-2xl justify-self-center;
   aspect-ratio: 6 / 5;
   background: url("/handbook.svg") center / contain no-repeat;
 }
 
-main.oros-home > h1 {
-  align-self: end;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--ink);
-  font-size: clamp(3.75rem, 7vw, 8rem);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-main.oros-home > p:first-of-type {
-  max-width: 42rem;
-  margin: 1.25rem 0 0;
-  color: var(--text);
-  font-size: 1.5rem;
-  line-height: 1.625;
-  letter-spacing: normal;
-  text-wrap: balance;
-}
-
-main.oros-home > p:nth-of-type(2) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1.5rem;
-  margin: 2rem 0 0;
-}
-
-main.oros-home > p:nth-of-type(2) a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 3rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-main.oros-home > p:nth-of-type(2) a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-main.oros-home > p:nth-of-type(2) a:first-child {
-  padding-inline: 1.5rem;
-  border-radius: 9999px;
-  background: var(--key);
-  color: var(--on-key);
-}
-
-main.oros-home > p:last-of-type {
-  align-self: start;
-  margin: 1rem 0 0;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-main.oros-home > ul {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: 3rem;
-  margin: 4rem 0 1rem;
-  padding: 2.5rem 0 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-main.oros-home > ul > li {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  margin: 0;
-  color: var(--muted);
-}
-
-main.oros-home > ul > li p {
-  margin: 0;
-}
-
-main.oros-home > ul strong {
-  color: var(--ink);
-  font-size: 1.25rem;
-  font-weight: 700;
-  line-height: 1.75rem;
-}
-
-main.oros-home > ul > li p:last-child {
-  margin-top: auto;
-}
-
-main.oros-home > ul a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  font-weight: 500;
-  text-decoration: underline;
-}
-
-@media (max-width: 70rem) {
-  .oros-layout {
-    grid-template-columns: var(--rail) minmax(0, 1fr);
-  }
-
-  .oros-pages {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-  }
-
-  .oros-outline {
-    position: static;
-    grid-column: 2;
-    grid-row: 1;
-    max-height: none;
-    padding: 0.5rem var(--gutter);
-    border-bottom: 1px solid var(--line);
-  }
-
-  :root:has(.oros-outline.enhanced) {
-    --anchor-offset: 8rem;
-  }
-
-  .oros-outline.enhanced {
-    position: sticky;
-    top: var(--header-height);
-    z-index: 1;
-    max-height: calc(100dvh - 5rem);
-    background: var(--paper);
-  }
-
-  .oros-outline > summary,
-  .oros-pages > summary {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  main {
-    grid-column: 2;
-    grid-row: 2;
-    padding-top: 1.75rem;
-    border-inline-end: 0;
-  }
-
-  .oros-neighbors {
-    grid-column: 2;
-    grid-row: 3;
-  }
-}
-
-@media (max-width: 60rem) {
-  main.oros-home {
-    column-gap: 1.25rem;
-    padding-inline: 1.5rem;
-  }
-
-  main.oros-home > p:first-of-type {
-    font-size: 1.25rem;
-  }
-
-  main.oros-home > ul {
-    gap: 1.5rem;
+@media (max-width: 48rem) {
+  main.oros-home::before {
+    @apply mx-auto mb-4 block w-52;
   }
 }
 
 @media (max-width: 50rem) {
-  header pagefind-modal-trigger {
-    width: 2.75rem;
-    margin: 0;
-  }
-
-  header pagefind-modal-trigger :is(.pf-trigger-text, .pf-trigger-shortcut) {
-    display: none !important;
-  }
-
-  header .pf-trigger-btn {
-    border-color: transparent !important;
-    background: transparent !important;
-  }
-
-  :root[data-theme] .oe-search-lazy {
-    justify-content: center;
-    width: 2.75rem;
-    padding: 0;
-    border-color: transparent;
-    background: transparent;
-  }
-
-  :root[data-theme] .oe-search-lazy .oe-search-lazy-text,
-  :root[data-theme] .oe-search-lazy .oe-search-lazy-shortcut {
-    display: none;
-  }
-
-  .oros-layout {
-    display: block;
-  }
-
-  .oros-pages,
-  .oros-outline {
-    position: static;
-    height: auto;
-    min-height: 0;
-    max-height: none;
-    padding: 0 1rem;
-    border: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .oros-outline.enhanced {
-    position: sticky;
-    top: var(--header-height);
-    z-index: 1;
-    max-height: calc(100dvh - 5rem);
-  }
-
-  .oros-pages nav,
-  .oros-outline nav {
-    padding-bottom: 0.75rem;
-  }
-
-  .oros-pages > summary,
-  .oros-outline > summary {
-    font-size: 0.875rem;
-    line-height: 2.5rem;
-  }
-
   td:first-child > code:only-child {
-    white-space: nowrap;
+    @apply whitespace-nowrap;
   }
 
-  main {
-    padding: 1.75rem 1rem 0;
+  .oros-layout main:not(.oros-home) h1 {
+    @apply -mx-4 px-4 pb-5 text-3xl;
   }
 
-  main h1 {
-    margin-inline: -1rem;
-    padding-inline: 1rem;
-    padding-bottom: 1.25rem;
-    font-size: 1.875rem;
-  }
-
-  main h2 {
-    font-size: 1.5rem;
-  }
-
-  .oros-neighbors {
-    margin-inline: 1rem;
-  }
-
-  main.oros-home {
-    padding-block: 2.5rem;
-  }
-}
-
-@media (max-width: 48rem) {
-  main.oros-home {
-    display: block;
-    padding-top: 1.25rem;
-    text-align: center;
-  }
-
-  main.oros-home::before {
-    display: block;
-    width: 13rem;
-    margin: 0 auto 1rem;
-  }
-
-  main.oros-home > p:first-of-type {
-    max-width: 28rem;
-    margin-inline: auto;
-  }
-
-  main.oros-home > p:nth-of-type(2) {
-    justify-content: center;
-    margin-top: 1.5rem;
-    column-gap: 1rem;
-    row-gap: 0.25rem;
-  }
-
-  main.oros-home > ul {
-    margin-top: 2.5rem;
-    padding-top: 2rem;
-    text-align: start;
+  .oros-layout main:not(.oros-home) h2 {
+    @apply text-2xl;
   }
 }
 
@@ -1164,39 +442,34 @@ main.oros-home > ul a {
 }
 
 @media (pointer: coarse), (max-width: 50rem) {
-  .oros-pages a,
-  .oros-outline a,
-  summary,
   .oros-copy,
   .sample figcaption {
-    min-height: 2.75rem;
+    @apply min-h-11;
   }
 
   .heading-anchor {
-    width: 2.75rem;
-    height: 2.75rem;
-    margin-block: -0.25rem;
+    @apply size-11 -my-1;
   }
 }
 
-/* Pagefind trigger, modal and help states mapped onto the Oros palette. */
+/* Pagefind modal and help states mapped onto the Basecoat/Oros palette. */
 body {
   --pf-text: var(--ink);
   --pf-text-secondary: var(--text);
-  --pf-text-muted: var(--muted);
+  --pf-text-muted: var(--muted-fg);
   --pf-background: var(--paper);
   --pf-border: var(--edge);
-  --pf-border-focus: var(--accent);
+  --pf-border-focus: var(--accent-fg);
   --pf-hover: var(--wash);
-  --pf-mark: var(--accent);
+  --pf-mark: var(--accent-fg);
   --pf-font: "Inter Variable", system-ui, sans-serif;
-  --pf-outline-focus: var(--accent);
+  --pf-outline-focus: var(--accent-fg);
   --pf-outline-width: 2px;
   --pf-outline-offset: 2px;
   --pf-skeleton: var(--chrome);
   --pf-skeleton-shine: var(--caption);
   --pf-modal-backdrop: var(--scrim);
-  --pf-border-radius: 0.5rem;
+  --pf-border-radius: var(--radius);
   --pf-result-title-font-size: 1rem;
   --pf-result-excerpt-font-size: 0.875rem;
   --pf-summary-font-size: 0.875rem;
@@ -1208,28 +481,21 @@ body {
 }
 
 .search-grouping {
-  display: none;
-  margin: 0.5rem 1rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  @apply mx-4 my-2 hidden text-sm text-muted-foreground;
 }
 
 pagefind-modal-body:has(.pf-result-link) .search-grouping {
-  display: block;
+  @apply block;
 }
 
 .search-help {
-  display: none;
-  margin: 0.75rem 1rem;
+  @apply mx-4 my-3 hidden text-sm leading-normal;
   color: var(--text);
-  font-size: 0.875rem;
-  line-height: 1.5;
 }
 
 pagefind-modal-body:has(.pf-summary:not(:empty)):has(.pf-results[aria-busy="false"]:empty)
   .search-help {
-  display: block;
+  @apply block;
 }
 
 pagefind-modal-body:has(.pf-results[aria-busy="false"]) .search-slow,
@@ -1238,7 +504,7 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-empty {
 }
 
 pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
-  display: block;
+  @apply block;
   animation: reveal-help 0s 3s backwards;
 }
 
@@ -1253,15 +519,12 @@ pagefind-modal-body:has(.pf-results[aria-busy="true"]) .search-help {
 }
 
 .search-help summary {
-  color: var(--accent);
-  line-height: 2.5rem;
+  @apply cursor-pointer leading-10 text-accent-foreground;
 }
 
 .search-failure {
-  display: none;
-  margin: 1rem;
+  @apply m-4 hidden text-sm;
   color: var(--text);
-  font-size: 0.875rem;
 }
 
 pagefind-modal:has(.pf-error) :is(.pf-error, pagefind-summary, .search-help, .search-grouping) {
@@ -1269,31 +532,58 @@ pagefind-modal:has(.pf-error) :is(.pf-error, pagefind-summary, .search-help, .se
 }
 
 pagefind-modal:has(.pf-error) .search-failure {
-  display: block;
+  @apply block;
 }
 
-.search-failure button,
-.search-help button {
-  min-height: 2.75rem;
-  color: var(--accent);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+/* Standalone 404 page and its small site footer. */
+.oros-notfound {
+  @apply mx-auto flex min-h-[calc(100dvh-8rem)] w-full max-w-3xl flex-col justify-center px-6 py-16;
+}
+
+.oros-notfound-code {
+  @apply m-0 text-[clamp(5rem,16vw,9rem)] leading-none font-bold tracking-[-0.06em] text-foreground;
+}
+
+.oros-notfound h1 {
+  @apply mt-4 mb-3 text-3xl font-bold tracking-tight text-foreground;
+}
+
+.oros-notfound-lede {
+  @apply m-0 max-w-xl text-lg leading-relaxed;
+  color: var(--text);
+}
+
+.oros-notfound-actions {
+  @apply mt-8 flex flex-wrap items-center gap-4;
+}
+
+.oros-notfound-links {
+  @apply mt-10 flex flex-wrap gap-x-6 gap-y-1 text-sm;
+}
+
+.oros-site-footer {
+  @apply border-t border-border;
+}
+
+.oros-site-footer > div {
+  @apply mx-auto flex w-full max-w-5xl flex-col gap-3 px-6 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between;
+}
+
+.oros-site-footer a {
+  @apply text-muted-foreground no-underline hover:text-foreground hover:underline;
+}
+
+.oe-footer-brand {
+  @apply inline-flex items-center gap-2 font-semibold text-foreground no-underline hover:no-underline;
+}
+
+.oe-footer-links {
+  @apply flex flex-wrap items-center gap-4;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .skip {
-    transition: transform 0.15s ease;
-  }
-
-  button,
-  nav a,
-  .oros-pages a,
-  .oros-outline a {
-    transition:
-      color 0.15s ease,
-      background-color 0.15s ease,
-      border-color 0.15s ease;
+    @apply transition-transform duration-150;
   }
 }
 

@@ -165,13 +165,16 @@ A theme entry is ordinary CSS: import Tailwind, design tokens, or a pure-CSS
 component library you install in your project. Use semantic custom properties
 for your palette and style the shell classes (`oros-layout`, `oros-pages`,
 `oros-outline`, `sample`, and so on) or your own header. The Oros site itself
-ships a Tailwind-only Starlight-inspired theme in `oros-site/theme.css`.
+uses Tailwind + Basecoat (Nova) in `oros-site/theme.css`: `oe-tokens.css`
+re-points Basecoat's semantic tokens to the Oros palette, and generated
+markup is decorated with Basecoat/Tailwind classes where plain Markdown cannot
+carry them (see `decorateHtml` below).
 
 ```css
 @import "tailwindcss";
+@import "basecoat-css/nova";
 
-:root { --primary: #3844cc; }
-main a { @apply underline decoration-2 underline-offset-4; }
+:root { --radius: 0.5rem; --primary: #404fe2; }
 ```
 
 Dev watches the theme entry. Restart after editing imported CSS files.
@@ -241,7 +244,19 @@ root-relative `.js` URL and asset validation but emits external
 `<script src>` tags synchronously in `<head>` after the stylesheets, for
 first-paint bootstrapping such as restoring a stored color preference before
 the body paints. No inline script is emitted, so a `script-src 'self'` CSP
-keeps working.
+keeps working. `fontPreloads` lists root-relative `.woff2` URLs from `assets`
+and emits `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous">`
+so webfonts are ready before the first layout; the files must exist in the
+output. `colorScheme` (`'light'`, `'dark'` or `'light dark'`) emits
+`<meta name="color-scheme">`. `image` supplies the default social preview
+image (site-absolute path or `https://` URL) for pages without front-matter
+`image`; it is resolved against `origin` for `og:image`/`twitter:image` and
+also enables `twitter:title`/`twitter:description`.
+`decorateHtml(html, page)` is trusted build code that receives each finished
+document and returns the document to write. Use it to add component-library
+classes to Markdown-generated markup the author cannot annotate (buttons,
+cards, tables); escape or validate anything you interpolate and never accept
+the callback from page content.
 Oros emits highlighted code blocks by default and enhances them with copy
 controls at runtime; include `@openelement/oros/highlight.css` in your theme
 for Shiki token colors and style the `oros-*` classes in your theme.

@@ -1,0 +1,30 @@
+# Oros documentation site for Cloudflare Pages and compatible static hosts.
+# Security headers apply to every path; cache rules are per asset class.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Pagefind's index, metadata and wasm change on every deploy.
+/pagefind/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Self-hosted fonts and artwork are stable but not fingerprinted.
+/inter.woff2
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/jetbrains-mono.woff2
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/og-default.png
+  Cache-Control: public, max-age=604800
+
+/handbook.svg
+  Cache-Control: public, max-age=604800
+
+/mark.svg
+  Cache-Control: public, max-age=604800
