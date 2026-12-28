@@ -8,6 +8,11 @@ train and framework tags unchanged. Use the matching prerelease channel
 (`alpha`, `beta` or `rc`) or `latest` for a stable version, including when the
 framework has the same version.
 
+The scaffolded Oros starter floor lives in
+[`OROS_STARTER_VERSION`](../../packages/create/src/version.ts); keep it aligned
+with the Oros manifest when a starter-visible change (such as the site-owned
+starter `theme.css`) needs a newer floor. The create tests compare the two.
+
 > **Tooling note (revised 2026-12-28).** Oros is not part of the framework
 > release train. Its explicit [Oros release workflow](../../.github/workflows/oros-release.yml)
 > runs only on `workflow_dispatch`, binds the run to a reviewed `main` commit

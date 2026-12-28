@@ -23,7 +23,7 @@ its sections and the next step obvious without JavaScript.
 
 Built on browser standards: Element compiles TSX into Custom Elements with
 Declarative Shadow DOM, Router owns file routing and the WinterCG boundary,
-Create scaffolds the app, and Oros 0.3.0 supplies the content pipeline. The
+Create scaffolds the app, and Oros 0.2.2 supplies the content pipeline. The
 site itself is the proof — the homepage runs the compiled hero and the
 two-lane Element/Lit exhibit, while every static page remains readable with
 JavaScript disabled.

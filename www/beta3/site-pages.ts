@@ -7,7 +7,7 @@
  * Every page renders through the same `renderDocShell` as the documentation
  * and reference pages, so the old header, grouped sidebar, reading column,
  * "On this page" rail and footer stay one implementation. Content is Beta 3
- * truth: three published packages, direct page modules, Oros 0.3.0, and the
+ * truth: three published packages, direct page modules, Oros 0.2.2, and the
  * Beta 3 candidate status (no invented dates or npm claims).
  */
 import { mkdir } from 'node:fs/promises';
@@ -70,8 +70,8 @@ function blogHtml(lang: string): string {
     (zh ? '更清晰的 openElement 网站' : 'A clearer openElement site') +
     '</a></h2><p class="m-0 max-w-[65ch] text-[15px] leading-relaxed text-muted-foreground">' +
     (zh
-      ? '一次站点重建记录：旧版的信息架构与视觉语言，如何与 Beta 3 的直接页面、Element/Lit 和 Oros 0.3.0 栈结合。'
-      : 'How the old site’s information architecture and visual world meet the Beta 3 stack: direct pages, Element/Lit and Oros 0.3.0.') +
+      ? '一次站点重建记录：旧版的信息架构与视觉语言，如何与 Beta 3 的直接页面、Element/Lit 和 Oros 0.2.2 栈结合。'
+      : 'How the old site’s information architecture and visual world meet the Beta 3 stack: direct pages, Element/Lit and Oros 0.2.2.') +
     '</p><p class="m-0 text-sm"><a class="' +
     LINK +
     '" href="' +
@@ -107,8 +107,8 @@ function changelogHtml(lang: string): string {
       : '<strong>Removed APIs</strong>: <code>definePage</code>, <code>defineIslandConfig</code>, <code>defineConfig</code> and <code>openPipeline</code> are removed with no compatibility shims; islands live in <code>app/components</code>.') +
     '</li><li>' +
     (zh
-      ? '<strong>Oros 0.3.0</strong>：内容管线与离线手册生成器，主题由站点自有；本站的文档、参考与首页指标由同一次生产构建生成。'
-      : '<strong>Oros 0.3.0</strong>: content pipeline and offline manual generator with site-owned themes; this site’s docs, reference and homepage metrics come from the same production build.') +
+      ? '<strong>Oros 0.2.2</strong>：内容管线与离线手册生成器，主题由站点自有；本站的文档、参考与首页指标由同一次生产构建生成。'
+      : '<strong>Oros 0.2.2</strong>: content pipeline and offline manual generator with site-owned themes; this site’s docs, reference and homepage metrics come from the same production build.') +
     '</li><li>' +
     (zh
       ? '<strong>站点</strong>：Tailwind v4 + Basecoat（仅 CSS，0 B JS）承载布局与组件；Element 编译首屏交互岛，Lit 为可选的按需 DSD 通道。'
@@ -119,7 +119,7 @@ function changelogHtml(lang: string): string {
       REPO + '/blob/main/CHANGELOG.md',
     ) +
     ' · ' +
-    pageLink('Oros 0.3.0', REPO + '/blob/main/oros/CHANGELOG.md') +
+    pageLink('Oros 0.2.2', REPO + '/blob/main/oros/CHANGELOG.md') +
     '</p></section>'
   );
 }
@@ -206,8 +206,8 @@ function roadmapHtml(lang: string): string {
       : '<strong>1.0.0-beta.3 candidate</strong>: the source is ready for release review and awaits authorization; the npm registry still serves 1.0.0-beta.2 as latest/beta.') +
     '</li><li>' +
     (zh
-      ? '<strong>站点重建</strong>：官网恢复旧版信息架构与视觉语言，同时运行在 Beta 3 的直接页面、Oros 0.3.0、Tailwind v4 + Basecoat 与 Element/Lit 岛上。'
-      : '<strong>Site rebuild</strong>: the official site restores the old information architecture and visual world on Beta 3 direct pages, Oros 0.3.0, Tailwind v4 + Basecoat and the Element/Lit islands.') +
+      ? '<strong>站点重建</strong>：官网恢复旧版信息架构与视觉语言，同时运行在 Beta 3 的直接页面、Oros 0.2.2、Tailwind v4 + Basecoat 与 Element/Lit 岛上。'
+      : '<strong>Site rebuild</strong>: the official site restores the old information architecture and visual world on Beta 3 direct pages, Oros 0.2.2, Tailwind v4 + Basecoat and the Element/Lit islands.') +
     '</li><li>' +
     (zh
       ? '<strong>发布门禁</strong>：发布需要精确候选 SHA 的完整 CI 资格、独立验证与维护者明确批准；本地通过不构成发布授权。'
@@ -230,8 +230,8 @@ function roadmapHtml(lang: string): string {
       : 'Public packages: <code>@openelement/element</code>, <code>@openelement/router</code> and <code>@openelement/create</code>.') +
     '</li><li>' +
     (zh
-      ? '可选的 Lit DSD 通道与 Oros 0.3.0 内容管线（独立版本）。'
-      : 'Optional Lit DSD lane and the independently versioned Oros 0.3.0 content pipeline.') +
+      ? '可选的 Lit DSD 通道与 Oros 0.2.2 内容管线（独立版本）。'
+      : 'Optional Lit DSD lane and the independently versioned Oros 0.2.2 content pipeline.') +
     '</li></ul></section><section id="out-of-scope" class="mt-10"><h2 class="' +
     H2 +
     ' mb-3">' +
@@ -296,12 +296,12 @@ function referenceIndexHtml(lang: string): string {
       : 'The public API lives in <code>@openelement/element</code> and <code>@openelement/router</code>; <code>@openelement/create</code> is the project scaffolder CLI. The compiler and protocol sources ship inside Element instead of as separate packages, and <code>@openelement/ui</code> no longer publishes.') +
     '</p><p class="max-w-[70ch] text-[15px] leading-relaxed">' +
     (zh
-      ? '参考页覆盖 Element 与 Router 的公开入口，包括 <code>element/css-modules</code>、<code>jsx-runtime</code>、<code>jsx-dev-runtime</code>、<code>router/lit</code>、<code>router/lit/hydrate</code>、<code>router/hono</code> 与 <code>router/vite/http</code>。Oros 0.3.0 作为独立版本发布的内容管线，其变更记录在 <a class="' +
+      ? '参考页覆盖 Element 与 Router 的公开入口，包括 <code>element/css-modules</code>、<code>jsx-runtime</code>、<code>jsx-dev-runtime</code>、<code>router/lit</code>、<code>router/lit/hydrate</code>、<code>router/hono</code> 与 <code>router/vite/http</code>。Oros 0.2.2 作为独立版本发布的内容管线，其变更记录在 <a class="' +
         LINK +
         '" href="' +
         REPO +
         '/blob/main/oros/CHANGELOG.md">oros/CHANGELOG.md</a>。'
-      : 'The reference covers Element’s and Router’s public entries, including <code>element/css-modules</code>, <code>jsx-runtime</code>, <code>jsx-dev-runtime</code>, <code>router/lit</code>, <code>router/lit/hydrate</code>, <code>router/hono</code> and <code>router/vite/http</code>. Oros 0.3.0 is the independently versioned content pipeline; its changes live in <a class="' +
+      : 'The reference covers Element’s and Router’s public entries, including <code>element/css-modules</code>, <code>jsx-runtime</code>, <code>jsx-dev-runtime</code>, <code>router/lit</code>, <code>router/lit/hydrate</code>, <code>router/hono</code> and <code>router/vite/http</code>. Oros 0.2.2 is the independently versioned content pipeline; its changes live in <a class="' +
         LINK +
         '" href="' +
         REPO +
@@ -363,8 +363,8 @@ const PAGES: readonly PageSpec[] = [
     route: '/changelog',
     title: { en: 'Changelog', zh: '更新日志' },
     description: {
-      en: 'What changed in openElement 1.0.0-beta.3: direct page modules, removed APIs, Oros 0.3.0 and the rebuilt documentation site.',
-      zh: 'openElement 1.0.0-beta.3 的变化：直接页面模块、移除的 API、Oros 0.3.0 与重建的文档站点。',
+      en: 'What changed in openElement 1.0.0-beta.3: direct page modules, removed APIs, Oros 0.2.2 and the rebuilt documentation site.',
+      zh: 'openElement 1.0.0-beta.3 的变化：直接页面模块、移除的 API、Oros 0.2.2 与重建的文档站点。',
     },
     lede: {
       en: 'The Beta 3 candidate changes, kept in the same source tree as the release notes.',

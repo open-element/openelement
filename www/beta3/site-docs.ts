@@ -19,7 +19,7 @@ import { isZhLang, publicUrlPath, SECTIONS, sectionHref, type PagerLink } from '
 import { pageHead } from './head.ts';
 import { renderDocShell } from './site-html.ts';
 import { navGroups, writeHtmlPageModule } from './site-module.ts';
-import { classifySitePath, historicalText, mapSitePath } from './site.ts';
+import { classifySitePath, historicalText, mapSitePath, siteNavigation } from './site.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 
@@ -42,87 +42,66 @@ function pagerFor(
   return {};
 }
 
-/** Reuse the Oros adapter's path mapping for links inside article HTML. */
-function hrefRewriter(
-  article: Article,
-  paths: ReadonlyMap<string, string>,
-): (href: string) => string {
-  return (href) => {
-    if (/^(?:https?:|mailto:|#|\?)/i.test(href)) return href;
-    const url = new URL(href, 'https://oros.invalid' + article.path + '.html');
-    if (url.origin !== 'https://oros.invalid') return href;
-    let key = decodeURIComponent(url.pathname)
-      .replace(/\.(?:html|md)$/, '')
-      .replace(/\/$/, '');
-    let lang = article.lang;
-    if (key.startsWith('/zh/')) {
-      lang = 'zh';
-      key = key.slice(3);
-    }
-    if (key.endsWith('.zh')) {
-      lang = 'zh';
-      key = key.slice(0, -3);
-    }
-    // Older docs linked the configuration section as `#middleware-use`; the
-    // generated heading id is `middlewareuse` (and zh uses the same id).
-    const hash =
-      url.hash === '#middleware-use' && key.endsWith('/configuration')
-        ? '#middlewareuse'
-        : url.hash;
-    const target = paths.get(key + '|' + lang);
-    if (target) return target + url.search + hash;
-    // Links inside archived Beta 2 guides that pointed at the retired site's
-    // index routes; keep them useful instead of dead.
-    const aliases: Record<string, string> = {
-      '/docs': '/docs/',
-      '/errors': '/errors/',
-      '/changelog': '/changelog/',
-      '/architecture': '/guides/migration/beta2/architecture/architecture/',
-      '/reference': '/reference/',
-      '/guides/updates/a-clearer-open-element-site': '/blog/a-clearer-open-element-site/',
-    };
-    const alias = aliases[key];
-    if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + hash;
-    // Any other site-root link is a page link: use the canonical trailing
-    // slash so it never takes a redirect on the static host.
-    if (href.startsWith('/') && !href.startsWith('//') && !/\.[a-z0-9]+(?:[?#]|$)/i.test(href)) {
-      return publicUrlPath(url.pathname) + url.search + url.hash;
-    }
-    return href;
-  };
+/** Known public routes for every generated site page, used to validate link rewrites. */
+function knownSiteRoutes(): Set<string> {
+  const routes = new Set<string>(['/docs/', '/zh/docs/']);
+  for (const lang of ['en', 'zh'] as const)
+    for (const item of siteNavigation()[lang] ?? []) routes.add(publicUrlPath(item.href));
+  return routes;
 }
 
-function escapeAttribute(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
-}
-
-function decodeAttribute(value: string): string {
-  return value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
-}
-
-/** Rewrite authored Markdown links to the site's mapped article paths. */
-function rewriteArticleHtml(article: Article, paths: ReadonlyMap<string, string>): string {
-  const rewrite = hrefRewriter(article, paths);
-  // Link rewriting is a template concern: never touch code samples (which may
-  // legitimately contain href="..." text) while rewriting the article body.
-  const rewriteLinks = (segment: string) =>
-    segment.replace(/href="([^"]*)"/g, (match, raw: string) => {
-      const href = decodeAttribute(raw);
-      const next = rewrite(href);
-      return next === href ? match : `href="${escapeAttribute(next)}"`;
-    });
-  let output = '';
-  let cursor = 0;
-  for (const block of article.html.matchAll(/<(pre|code)\b[\s\S]*?<\/\1>/gi)) {
-    const index = block.index ?? 0;
-    output += rewriteLinks(article.html.slice(cursor, index)) + block[0];
-    cursor = index + block[0].length;
+/**
+ * Resolve Markdown links on the Oros AST, before HTML serialization. The site
+ * owns only this locale/IA policy; the generic AST pass (and code-sample
+ * safety) belongs to Oros's `normalizeHref(href, { path, lang })` contract.
+ */
+function resolveSiteHref(
+  href: string,
+  context: { path: string; lang: string },
+  knownRoutes: ReadonlySet<string>,
+): string {
+  if (/^(?:https?:|mailto:|#|\?)/i.test(href)) return href;
+  const url = new URL(href, 'https://oros.invalid' + context.path + '.html');
+  if (url.origin !== 'https://oros.invalid') return href;
+  let key = decodeURIComponent(url.pathname)
+    .replace(/\.(?:html|md)$/, '')
+    .replace(/\/$/, '');
+  let lang = context.lang;
+  if (key.startsWith('/zh/')) {
+    lang = 'zh';
+    key = key.slice(3);
   }
-  return output + rewriteLinks(article.html.slice(cursor));
+  if (key.endsWith('.zh')) {
+    lang = 'zh';
+    key = key.slice(0, -3);
+  }
+  // Older docs linked the configuration section as `#middleware-use`; the
+  // generated heading id is `middlewareuse` (and zh uses the same id).
+  const hash =
+    url.hash === '#middleware-use' && key.endsWith('/configuration') ? '#middlewareuse' : url.hash;
+  // Links inside archived Beta 2 guides that pointed at the retired site's
+  // index routes; keep them useful instead of dead.
+  const aliases: Record<string, string> = {
+    '/docs': '/docs/',
+    '/errors': '/errors/',
+    '/changelog': '/changelog/',
+    '/architecture': '/guides/migration/beta2/architecture/architecture/',
+    '/reference': '/reference/',
+    '/guides/updates/a-clearer-open-element-site': '/blog/a-clearer-open-element-site/',
+  };
+  const alias = aliases[key];
+  if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + hash;
+  if (key && key !== '/') {
+    const articlePath = (key.startsWith('/') ? key : '/' + key) + (lang === 'zh' ? '.zh' : '');
+    const target = publicUrlPath(mapSitePath(articlePath, lang));
+    if (knownRoutes.has(target)) return target + url.search + hash;
+  }
+  // Any other site-root link is a page link: use the canonical trailing slash
+  // so it never takes a redirect on the static host.
+  if (href.startsWith('/') && !href.startsWith('//') && !/\.[a-z0-9]+(?:[?#]|$)/i.test(href)) {
+    return publicUrlPath(url.pathname) + url.search + url.hash;
+  }
+  return href;
 }
 
 function noticeFor(article: Article): string | undefined {
@@ -184,6 +163,7 @@ export function siteDocs(): OpenElementAdapter {
         const prefix = pattern.split(/[*?{[]/, 1)[0]!;
         ctx.addWatchFile(prefix.endsWith('/') ? prefix : dirname(prefix));
       }
+      const knownRoutes = knownSiteRoutes();
       articles = await buildArticles(inputs, {
         mdx: true,
         reservedIds: ['page-outline'],
@@ -191,6 +171,7 @@ export function siteDocs(): OpenElementAdapter {
         transformText: historicalText,
         sectionAnchor: (lang, heading) =>
           lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
+        normalizeHref: (href, context) => resolveSiteHref(href, context, knownRoutes),
       });
 
       const paths = new Map<string, string>();
@@ -253,7 +234,7 @@ export function siteDocs(): OpenElementAdapter {
           metaLine,
           sectionLabel,
           sectionHref: sectionLink,
-          html: rewriteArticleHtml(article, paths),
+          html: article.html,
           outline: article.outline,
           ...(noticeFor(article) ? { notice: noticeFor(article) } : {}),
           ...(pager.prev ? { prev: pager.prev } : {}),

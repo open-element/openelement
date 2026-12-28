@@ -1,8 +1,8 @@
 # Oros documentation
 
-A bilingual static manual that demonstrates the Oros 0.3.0 generator readers
-install. The surface was rebuilt to the pre-0.3.0 Oros site: Starlight-inspired
-reading layout on the Oros 0.3.0 Tailwind v4 theme pipeline, with Basecoat
+A bilingual static manual that demonstrates the Oros 0.2.2 generator readers
+install. The surface was rebuilt to the pre-0.2.2 Oros site: Starlight-inspired
+reading layout on the Oros 0.2.2 Tailwind v4 theme pipeline, with Basecoat
 (Nova) as the real component/token base, `decorateHtml` adding Basecoat and
 Tailwind classes to generated markup, and only a thin prose/site layer in
 `docs-prose.css`.
@@ -14,7 +14,7 @@ Tailwind classes to generated markup, and only a thin prose/site layer in
   manuals offline, in English and Simplified Chinese, on desktop and small
   phones.
 - **Proof/content:** the installed Oros package version, working commands,
-  reference declarations, the handbook illustration and the existing 0.3.0
+  reference declarations, the handbook illustration and the existing 0.2.2
   bilingual copy. No customer or benchmark claims.
 - **Constraints:** keep `headScripts` first-paint theme bootstrapping,
   `fontPreloads` + metric-matched fallbacks, `colorScheme`/`image`
@@ -30,7 +30,7 @@ Tailwind classes to generated markup, and only a thin prose/site layer in
 THESIS: Bring back the familiar Oros reading site — light-grey masthead, white
 page, indigo links, rounded indigo pills and a three-column manual — rather
 than Basecoat Sera's square editorial "MANUAL" restyle; the content may keep
-its better 0.3.0 wording while the visual and information architecture match
+its better 0.2.2 wording while the visual and information architecture match
 the old site.
 
 OWN-WORLD: Cool-grey `#f6f7fb` chrome over white paper; ink `#191b24` headings,
@@ -59,8 +59,8 @@ plus the indigo "Existing project" text link, the muted Node.js 22.12 note, and
 the handbook illustration balancing the right column; a hairline then opens the
 three-column feature row.
 
-FORM: Rebuild of the incumbent pre-0.3.0 Oros world; no concept tournament.
-seed: none (pinned) — user pinned the old site: "新版 Oros 站点（oros-site）要重建回老版本的视觉与信息架构（内容不必 100% 一致），同时保留 Oros 0.3.0 新栈/主题管线".
+FORM: Rebuild of the incumbent pre-0.2.2 Oros world; no concept tournament.
+seed: none (pinned) — user pinned the old site: "新版 Oros 站点（oros-site）要重建回老版本的视觉与信息架构（内容不必 100% 一致），同时保留 Oros 0.2.2 新栈/主题管线".
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
 

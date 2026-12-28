@@ -55,7 +55,7 @@ export function article(
   });
   visit(tree, 'element', (node) => {
     if (node.tagName === 'a' && node.properties.href && normalizeHref) {
-      const href = normalizeHref(node.properties.href);
+      const href = normalizeHref(node.properties.href, { path, lang });
       if (!['http:', 'https:', 'mailto:'].includes(new URL(href, 'https://oros.invalid').protocol))
         throw Error(path + ': unsupported URL ' + href);
       node.properties.href = href;

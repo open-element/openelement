@@ -131,6 +131,36 @@ test('Oros articleJsx rejects unsafe MDX output after an explicit opt-in', async
   }
 });
 
+test('normalizeHref receives article path and language and never rewrites code samples', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-normalize-href-'));
+  try {
+    await writeFile(
+      join(root, 'post.md'),
+      '# Post\n\nSee [the guide](/guide) and `[inline code](/inline)`.\n\n```ts\nconst link = "[sample](/sample)";\n```\n',
+    );
+    await writeFile(join(root, 'post.zh.md'), '# 文章\n\n查看[指南](/guide)。\n');
+    const calls: [string, { path: string; lang: string }][] = [];
+    const { buildArticles } = await import('../src/generator.js');
+    const articles = await buildArticles([join(root, 'post*.md')], {
+      highlight: (_code, _language, escaped) => escaped,
+      language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
+      normalizeHref: (href, context) => {
+        calls.push([href, context]);
+        return '/mapped' + href;
+      },
+    });
+    expect(calls).toContainEqual(['/guide', { path: '/post', lang: 'en' }]);
+    expect(calls).toContainEqual(['/guide', { path: '/post.zh', lang: 'zh' }]);
+    const en = articles.find((article) => article.lang === 'en')!;
+    expect(en.html).toContain('href="/mapped/guide"');
+    expect(en.html).not.toContain('/mapped/inline');
+    expect(en.html).not.toContain('/mapped/sample');
+    expect(calls).toHaveLength(2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('Oros public adapter serves and builds bilingual content through Router', async () => {
   const parent = join(process.cwd(), 'www', '.openElement');
   await mkdir(parent, { recursive: true });

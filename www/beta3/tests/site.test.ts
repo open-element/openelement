@@ -551,12 +551,12 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(footer).not.toContain('GitHub');
   expect(footer).not.toContain('Agent contract');
   expect(footer).not.toContain('llms.txt');
-  expect(footer).not.toContain('Oros 0.3.0');
+  expect(footer).not.toContain('Oros 0.2.2');
   const docsHub = read('docs/index.html');
   expect(docsHub).toContain('https://github.com/open-element/openelement');
   expect(docsHub).toContain('Agent contract');
   expect(docsHub).toContain('llms.txt');
-  expect(docsHub).toContain('Oros 0.3.0');
+  expect(docsHub).toContain('Oros 0.2.2');
   const docsBreadcrumb = /<nav class="oe-doc-breadcrumb[\s\S]*?<\/nav>/.exec(docsHub)?.[0] ?? '';
   expect(docsBreadcrumb).toContain('>Docs<');
   expect(docsBreadcrumb).toContain('href="/docs/"');
@@ -717,7 +717,7 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   const changelog = read('changelog/index.html');
   expect(changelog).toContain('1.0.0-beta.3');
   expect(changelog).toContain('CHANGELOG.md');
-  expect(changelog).toContain('Oros 0.3.0');
+  expect(changelog).toContain('Oros 0.2.2');
   const contributing = read('contributing/index.html');
   expect(contributing).toContain('pnpm install --frozen-lockfile');
   expect(contributing).toContain('git commit -s');

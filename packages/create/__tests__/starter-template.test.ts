@@ -20,7 +20,7 @@ import {
   resolveVersions,
   TEMPLATE_FILES,
 } from '../src/template-builder.ts';
-import { CREATE_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
+import { CREATE_VERSION, OROS_STARTER_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
 import { assertNodeManifests, packageDir } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
@@ -336,6 +336,27 @@ test('the starter manifest consumes the version-pin constants (S2-12)', async ()
   // silently drifting from the constant on the next bump.
   const rawTemplate = readTemplate('package.json.tmpl');
   expect(rawTemplate).toContain('${v.tailwind}');
+});
+
+test('the showcase starter uses Beta 3 authoring conventions and no retired APIs', async () => {
+  const templates = await buildTemplates(resolveVersions(), 'sample-app');
+  const source = Object.values(templates).join('\n');
+  for (const retired of [
+    'definePage(',
+    'defineIslandConfig(',
+    'openPipeline(',
+    '@openelement/compiler',
+    '@openelement/ui',
+    'app/islands',
+  ]) {
+    expect(source, `starter must not contain ${retired}`).not.toContain(retired);
+  }
+  expect(templates['app/routes/index.tsx']).toContain('export default function HomePage');
+  expect(templates['app/routes/index.tsx']).toContain('export const head =');
+  expect(templates['app/components/my-counter.tsx']).toContain('export const openElement =');
+  expect(templates['app/head.tsx']).toContain('export default [{ meta');
+  expect(templates['app/layout.tsx']).toContain('tag: "app-layout"');
+  expect(templates['vite.config.ts']).toContain('openElement()');
 });
 
 const starterPages = {
@@ -671,12 +692,29 @@ test('create README documents the versionless canonical install and registry-tru
 });
 
 test('Create and all support-distribution packages share one release version', () => {
-  const versions = ['router', 'create', 'element', 'compiler'].map(
+  const versions = ['router', 'create', 'element'].map(
     (name) =>
       JSON.parse(readFileSync(join(packageDir, '..', name, 'package.json'), 'utf8'))
         .version as string,
   );
   expect([...new Set(versions)]).toEqual([resolveVersions().router]);
+});
+
+test('the Oros template ships a site-owned starter theme and pins the current Oros floor', async () => {
+  const orosManifest = JSON.parse(
+    readFileSync(join(packageDir, '..', '..', 'oros', 'package.json'), 'utf8'),
+  ) as { version: string };
+  expect(OROS_STARTER_VERSION).toEqual(orosManifest.version);
+  const templates = await buildTemplates(resolveVersions(), 'my-docs', 'oros');
+  expect(templates['theme.css']).toContain('@import "@openelement/oros/highlight.css"');
+  expect(templates['theme.css']).toContain('.oros-layout');
+  expect(templates['theme.css']).toContain('.sample');
+  expect(templates['oros.config.mjs']).toContain("theme: './theme.css'");
+  expect(templates['oros.config.mjs']).toContain("colorScheme: 'light dark'");
+  const manifest = JSON.parse(templates['package.json']!) as {
+    devDependencies: Record<string, string>;
+  };
+  expect(manifest.devDependencies['@openelement/oros']).toEqual('>=' + orosManifest.version);
 });
 
 test('Create rejects mixed product versions instead of silently generating', () => {
@@ -685,7 +723,6 @@ test('Create rejects mixed product versions instead of silently generating', () 
       assertUnifiedProductVersions({
         router: '0.41.0-alpha.12',
         element: '0.41.0-alpha.13',
-        compiler: '0.41.0-alpha.12',
       }),
     Error,
     'same-version release invariant',

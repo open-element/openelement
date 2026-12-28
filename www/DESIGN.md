@@ -46,7 +46,7 @@ typography:
 The site restores the pre-Beta-3 openElement identity — documented in the old
 site's `site-css.css` and `site-chrome` partials and captured in
 `/private/tmp/old-www-shots` — while keeping the Beta 3 architecture:
-direct function pages, Oros 0.3.0 content generation, compiled Element
+direct function pages, Oros 0.2.2 content generation, compiled Element
 islands, Tailwind v4 + CSS-only Basecoat, and the same production build.
 
 The homepage is the old information architecture in the old visual world:

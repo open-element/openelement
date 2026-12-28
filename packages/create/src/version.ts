@@ -1,6 +1,9 @@
 /** The published CLI version, embedded so packed npm installs are self-contained. */
 export const CREATE_VERSION = '1.0.0-beta.3';
 
+/** The Oros starter floor; Oros is versioned independently from the framework. */
+export const OROS_STARTER_VERSION = '0.2.2';
+
 /**
  * The Tailwind line pinned into the generated starter's devDependencies (the
  * Tailwind-ON single-default scaffold): both `tailwindcss` and

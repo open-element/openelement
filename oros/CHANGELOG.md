@@ -1,12 +1,20 @@
 # Oros by openElement
 
-## 0.3.0
+## 0.2.2
 
 - **Site-owned themes**: Oros ships no default CSS and no longer writes or
   links `oros.css`. Declare `theme` to compile that entry with Vite and
   Tailwind into `oros-theme.css`; omit it to emit semantic, unstyled HTML.
   Theme entries import Tailwind or prebuilt CSS directly—`@reference "oros-theme"`
   is gone. `@openelement/oros/highlight.css` remains for Shiki token colors.
+- **Starter theme**: `npm create @openelement -- --template oros` and
+  `oros init` now write a site-owned `theme.css` and wire it through
+  `theme: './theme.css'`, so a fresh project is styled out of the box. The
+  Oros template floor is `@openelement/oros >=0.2.2`.
+- **Link resolution context**: `normalizeHref(href, { path, lang })` now
+  receives the article path and language, so a custom site shell can map
+  localized and information-architecture links before HTML serialization.
+  Code samples stay untouched because links are resolved on the Markdown AST.
 - **Beta 3 public API baseline**: renderer views are built through
   `@openelement/element/vite`'s public `compileServerComponentIfAdmitted`
   compiler bridge instead of importing the private `@openelement/compiler`

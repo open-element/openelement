@@ -88,7 +88,7 @@ for (const { path, outline } of articles) {
 
 ### 文章选项
 
-两个构建函数都接受 `language(path)`、`headingId(label, usedIds)`、`sectionAnchor(language, heading)`、`normalizeHref(href)` 和 `transformText(text)`。文本转换也会处理行内代码与代码块。
+两个构建函数都接受 `language(path)`、`headingId(label, usedIds)`、`sectionAnchor(language, heading)`、`normalizeHref(href, context)` 和 `transformText(text)`。`context` 是当前文章的 `{ path, lang }`；链接在 Markdown AST 上解析，因此不会改写代码示例。文本转换也会处理行内代码与代码块。
 
 `highlight(code, language, escapedBlock)` 回调可以返回高亮后的 HTML。请转义源文本。遇到不认识的语言时，原样返回第三个参数。回调是可执行的构建代码，请勿从投稿文档中读取。
 

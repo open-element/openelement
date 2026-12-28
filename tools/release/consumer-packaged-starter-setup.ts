@@ -19,7 +19,11 @@ import {
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
-import { TAILWIND_STARTER_PIN, CREATE_VERSION } from '../../packages/create/src/version.ts';
+import {
+  TAILWIND_STARTER_PIN,
+  CREATE_VERSION,
+  OROS_STARTER_VERSION,
+} from '../../packages/create/src/version.ts';
 import { tmpdir } from 'node:os';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -135,11 +139,12 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
       preview: 'oros preview',
       manual: 'oros manual',
     },
-    devDependencies: { '@openelement/oros': '>=0.1.0' },
+    devDependencies: { '@openelement/oros': '>=' + OROS_STARTER_VERSION },
   });
   for (const file of [
     '.gitignore',
     'oros.config.mjs',
+    'theme.css',
     'docs/index.md',
     'docs/guide.md',
     'docs/api.md',
@@ -148,6 +153,8 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
     'docs/zh/api.md',
   ])
     assert.ok(existsSync(join(docs, file)), 'Missing Oros file ' + file);
+  assert.match(await readFile(join(docs, 'oros.config.mjs'), 'utf8'), /theme: '\.\/theme\.css'/);
+  assert.match(await readFile(join(docs, 'theme.css'), 'utf8'), /\.oros-layout/);
   assert.match(await readFile(join(docs, 'docs/index.md'), 'utf8'), /Welcome to my-docs/);
   assert.ok(!existsSync(join(docs, 'app')));
 

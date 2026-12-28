@@ -55,7 +55,7 @@ cd my-docs
 npm run dev
 ```
 
-Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+The starter ships a site-owned `theme.css` wired through `theme: './theme.css'`, so the generated site is styled out of the box; edit it to change colors and typography. Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
 
 ## For an existing package
 
@@ -70,8 +70,9 @@ npx oros manual
 ```
 
 In a package without docs, `npx oros init` writes bilingual Markdown, an API
-example and one `oros.config.mjs`. It refuses to overwrite an existing
-docs directory or config. Add the following scripts to your project.
+example, one `oros.config.mjs` and a site-owned `theme.css`. It refuses to
+overwrite an existing docs directory or config; an existing `theme.css` is
+left untouched. Add the following scripts to your project.
 
 ```json
 {
@@ -214,7 +215,9 @@ keyboard, focus-trap and Escape handling are unchanged.
 
 For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
 per build process. Reserve layout IDs before allocating heading IDs.
-The optional highlight callback is trusted build code and must escape
+`normalizeHref(href, { path, lang })` can resolve relative links for locale or
+information-architecture mapping; it sees Markdown links only, never code
+samples. The optional highlight callback is trusted build code and must escape
 source text. Its third argument is an already escaped fallback block.
 Never accept callbacks from Markdown or dependency documentation.
 

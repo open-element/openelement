@@ -455,11 +455,11 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 > 测试、Router 252/2333、Compiler 191/2239、UI 13/103、create 6/72、tools 10/120、Element
 > browser 10/63）；`lint`/`test`/`e2e`/`pack`/CodeQL/Cloudflare 等非 skipped 托管检查通过；
 > `pack` 的 Node 22.12 packed-consumer proof 步骤通过；CP3 删除轮（180 个旧 www 文件、5 个
-> 旧生成器、四项 API 与旧入口）已落地；Oros 0.3.0 的渲染器经
+> 旧生成器、四项 API 与旧入口）已落地；Oros 0.2.2 的渲染器经
 > `@openelement/element/vite` 公开 bridge 编译，发布产物只导入 `@openelement/element/html`。
 > `e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch` 专用，PR 事件按设计跳过；
 > CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3 同候选全矩阵验收、发布授权与 Phase 3
-> 最终验收仍未完成。当前 74 页站点与 Oros 0.3.0 已在新栈上构建，但用户已确认需要把
+> 最终验收仍未完成。当前 74 页站点与 Oros 0.2.2 已在新栈上构建，但用户已确认需要把
 > `www`/`oros-site` 的视觉与信息架构回退到旧版并切换 Cloudflare Pages 到 `www/dist-public`，
 > 因此 Phase 3 不勾选。
 

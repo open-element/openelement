@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { CREATE_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
+import { CREATE_VERSION, OROS_STARTER_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
 
 // npm package-name ceiling (validate-npm-package-name); a generated project
 // directory must stay a legal package name so `npm init`-style flows and
@@ -76,7 +76,6 @@ export function inPlaceProjectName(directory: string): string {
 interface ProductVersions {
   router: string;
   element: string;
-  compiler: string;
 }
 
 /**
@@ -89,7 +88,6 @@ export function resolveVersions(): ProductVersions {
   return {
     router: CREATE_VERSION,
     element: CREATE_VERSION,
-    compiler: CREATE_VERSION,
   };
 }
 
@@ -198,7 +196,7 @@ function versionTokens(v: ProductVersions): Record<string, string> {
   return {
     ['$' + '{v.router}']: v.router,
     ['$' + '{v.element}']: v.element,
-    ['$' + '{v.compiler}']: v.compiler,
+    ['$' + '{v.oros}']: OROS_STARTER_VERSION,
     ['$' + '{v.tailwind}']: TAILWIND_STARTER_PIN,
   };
 }

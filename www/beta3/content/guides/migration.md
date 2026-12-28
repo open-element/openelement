@@ -82,7 +82,7 @@ export default function RouteError({ status }: ErrorBoundaryProps) {
 
 Boundaries match by directory and catch loader, action and render errors; `redirect()`, `notFound()` and the JSON action channel do not enter a boundary. See [Routing](/core/routing/) for the full rules.
 
-## Configuration and Oros 0.3.0
+## Configuration and Oros 0.2.2
 
 `defineConfig` is removed from Router, and `openelement.config.ts` default-exports a plain object constrained by `OpenElementUserConfig`:
 
@@ -94,7 +94,7 @@ export default { head: { title: 'My site', favicon: '/favicon.svg' } } satisfies
 
 `openPipeline()` (including the default export of `@openelement/router/vite`) is also removed; configure Vite with the named `openElement()`. Old options `routes.dir`, `island.dir` and `output.outDir` become `routesDir`, `islandsDir` and `build.outDir`. Framework options have one home: when `openelement.config.ts` is non-empty, `openElement()` no longer accepts inline framework options; merge both into one place.
 
-If the site generates documentation with Oros, note the Oros 0.3.0 style change: it ships no default CSS and no longer writes or links `oros.css`. The site's own CSS entry owns the theme: declare `theme: './theme.css'` in the configuration, and Vite with Tailwind compiles it to `oros-theme.css`; omitting `theme` produces semantic, unstyled HTML. Theme entries import Tailwind or prebuilt CSS directly, and the old `@reference "oros-theme"` form is gone. `@openelement/oros/highlight.css` remains for syntax-highlight tokens. Oros's default `buildSite` shell, navigation and templates still exist for sites that use them; this site renders its documentation through `buildArticles` and its own TSX documentation shell.
+If the site generates documentation with Oros, note the Oros 0.2.2 style change: it ships no default CSS and no longer writes or links `oros.css`. The site's own CSS entry owns the theme: declare `theme: './theme.css'` in the configuration, and Vite with Tailwind compiles it to `oros-theme.css`; omitting `theme` produces semantic, unstyled HTML. Theme entries import Tailwind or prebuilt CSS directly, and the old `@reference "oros-theme"` form is gone. `@openelement/oros/highlight.css` remains for syntax-highlight tokens. Oros's default `buildSite` shell, navigation and templates still exist for sites that use them; this site renders its documentation through `buildArticles` and its own TSX documentation shell.
 
 ## Archived Beta 2 guides
 

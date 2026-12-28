@@ -60,7 +60,7 @@ Use `<site-counter></site-counter>` in a page. The filename supplies the tag; `s
 - **Direct page functions**: pages default-export a function and declare `head`, `render`, `loader`, `action`, `actions`, `staticPaths` and `middleware` as named exports.
 - **One component directory**: `app/components` holds server components and interactive components; a non-empty `app/islands` fails with `OE-MIGRATE-002`.
 - **`_error.tsx` error boundaries**: the nearest boundary catches loader, action and render failures; `redirect()` and `notFound()` pass through. Unmatched paths render `404.tsx`.
-- **Oros 0.3.0 and site-owned themes**: the documentation generator ships no default CSS; the site compiles its own theme entry. This site uses Basecoat (CSS-only) and Tailwind v4, which are not required dependencies of a Router application.
+- **Oros 0.2.2 and site-owned themes**: the documentation generator ships no default CSS; the site compiles its own theme entry. This site uses Basecoat (CSS-only) and Tailwind v4, which are not required dependencies of a Router application.
 - **Element and Lit**: Element compiles TSX function components to native Custom Elements with Declarative Shadow DOM; Router keeps an optional Lit DSD SSR adapter at `@openelement/router/lit`.
 
 ## Project and resources
@@ -68,7 +68,7 @@ Use `<site-counter></site-counter>` in a page. The filename supplies the tag; `s
 - [GitHub repository](https://github.com/open-element/openelement): source, examples and issue tracker.
 - [Agent contract](https://github.com/open-element/openelement/blob/main/docs/agent-contract.md): repository rules for coding agents, including build and test entries.
 - [llms.txt](/llms.txt): a machine-readable index of the site's main documentation and reference pages.
-- [Oros 0.3.0 changelog](https://github.com/open-element/openelement/blob/main/oros/CHANGELOG.md): what changed in the content pipeline and offline manual generator.
+- [Oros 0.2.2 changelog](https://github.com/open-element/openelement/blob/main/oros/CHANGELOG.md): what changed in the content pipeline and offline manual generator.
 
 ## Next steps
 

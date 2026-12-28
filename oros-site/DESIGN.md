@@ -1,6 +1,6 @@
 ---
 name: Oros by openElement
-description: The restored Starlight-inspired Oros documentation site, built with Basecoat (Nova) on the Oros 0.3.0 Tailwind v4 theme pipeline.
+description: The restored Starlight-inspired Oros documentation site, built with Basecoat (Nova) on the Oros 0.2.2 Tailwind v4 theme pipeline.
 colors:
   paper: "#ffffff / #111219"
   ink: "#191b24 / #f7f8fc"
@@ -84,14 +84,14 @@ typography:
 
 ## Overview
 
-The site is the reference build of Oros 0.3.0: a static, zero-JS-first
+The site is the reference build of Oros 0.2.2: a static, zero-JS-first
 bilingual manual whose visual and information architecture is restored from
-the pre-0.3.0 Starlight-inspired Oros site. The reader sees the familiar
+the pre-0.2.2 Starlight-inspired Oros site. The reader sees the familiar
 Oros: a 64px cool-grey header with “Oros · by openElement”, a rounded indigo
 search pill, a white reading page, rounded code samples, and a three-column
 documentation grid with a blue selected chapter and an “On this page” outline.
 
-`theme.css` is the single theme entry. Oros 0.3.0 compiles it with Vite and
+`theme.css` is the single theme entry. Oros 0.2.2 compiles it with Vite and
 Tailwind CSS v4 into `oros-theme.css`: `@import "tailwindcss"` →
 `@import "basecoat-css/nova"` → `oe-tokens.css` → `docs-prose.css` →
 `highlight.css`. **Basecoat Nova is the component and token base**: buttons,

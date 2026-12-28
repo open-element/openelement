@@ -64,7 +64,7 @@ export default function SiteCounter() {
 - **直接页面函数**：页面默认导出函数，用 `head`、`render`、`loader`、`action`、`actions`、`staticPaths`、`middleware` 等具名导出声明能力，不再需要额外的页面定义包装。
 - **组件与岛屿同目录**：`app/components` 同时容纳服务器组件和交互组件，非空的 `app/islands` 目录会报 `OE-MIGRATE-002`。
 - **`_error.tsx` 错误边界**：最近的边界捕获 loader、action 与渲染异常；`redirect()`、`notFound()` 不进入边界。未匹配路径由 `404.tsx` 渲染。
-- **Oros 0.3.0 与站点自有主题**：文档站不再自带默认样式，主题由站点自己的 CSS 入口编译。本站用 Basecoat（纯 CSS）与 Tailwind v4 搭建阅读界面，这些不是 Router 应用的必需依赖。
+- **Oros 0.2.2 与站点自有主题**：文档站不再自带默认样式，主题由站点自己的 CSS 入口编译。本站用 Basecoat（纯 CSS）与 Tailwind v4 搭建阅读界面，这些不是 Router 应用的必需依赖。
 - **Element 与 Lit**：Element 把 TSX 函数组件编译为原生 Custom Element，并支持声明式 Shadow DOM；Router 仍提供可选的 Lit DSD SSR 适配器（`@openelement/router/lit`）。
 
 ## 项目与资源
@@ -72,7 +72,7 @@ export default function SiteCounter() {
 - [GitHub 仓库](https://github.com/open-element/openelement)：源码、示例与问题跟踪。
 - [Agent contract](https://github.com/open-element/openelement/blob/main/docs/agent-contract.md)：仓库对编码代理的工作约定，以及构建与测试入口。
 - [llms.txt](/llms.txt)：面向工具的站点索引，列出主要文档与参考页。
-- [Oros 0.3.0 更新日志](https://github.com/open-element/openelement/blob/main/oros/CHANGELOG.md)：内容管线与离线手册生成器的本版变化。
+- [Oros 0.2.2 更新日志](https://github.com/open-element/openelement/blob/main/oros/CHANGELOG.md)：内容管线与离线手册生成器的本版变化。
 
 ## 下一步
 

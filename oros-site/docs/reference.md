@@ -88,7 +88,7 @@ Each article also includes `metadata`, `title`, `lang`, `html` and `hasHeading`.
 
 ### Article options
 
-Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnchor(language, heading)`, `normalizeHref(href)` and `transformText(text)`. The text transform also sees inline code and code blocks.
+Both builders accept `language(path)`, `headingId(label, usedIds)`, `sectionAnchor(language, heading)`, `normalizeHref(href, context)` and `transformText(text)`. The context is `{ path, lang }` for the article being rendered; links are resolved on the Markdown AST, so code samples are never rewritten. The text transform also sees inline code and code blocks.
 
 A `highlight(code, language, escapedBlock)` callback can return highlighted HTML. Escape source text. For unknown languages return the third argument unchanged. Treat callbacks as executable build code and keep them out of contributed documents.
 

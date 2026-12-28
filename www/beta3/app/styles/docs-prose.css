@@ -128,7 +128,7 @@
     white-space: nowrap;
   }
 
-  /* Code samples follow the Oros 0.3.0 manual: a captioned figure with the
+  /* Code samples follow the Oros 0.2.2 manual: a captioned figure with the
    * Shiki css-variables theme and a copy control in the caption bar. */
   .docs-prose .sample {
     margin-block: 1.4em;

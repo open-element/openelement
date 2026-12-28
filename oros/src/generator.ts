@@ -19,7 +19,8 @@ export interface ArticleOptions {
   headingId?: (label: string, usedIds: Set<string>) => string;
   language?: (path: string) => string;
   sectionAnchor?: (language: string, heading: string) => string;
-  normalizeHref?: (href: string) => string;
+  /** Resolve a Markdown link on the AST before HTML serialization. Receives the article path and language so custom shells can map locale or IA routes; code samples are never seen here. */
+  normalizeHref?: (href: string, context: { path: string; lang: string }) => string;
   /** Trusted build code. Escape all interpolated content before returning HTML. */
   highlight?: (code: string, language: string, escapedBlock: string) => string;
   transformText?: (text: string) => string;

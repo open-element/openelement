@@ -53,7 +53,7 @@ test('buildArticles highlights fenced code by default and honors a custom highli
   }
 });
 
-test('oros-site builds a Basecoat Nova docs shell on the Oros 0.3.0 theme pipeline', async () => {
+test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeline', async () => {
   const theme = await readFile(join(siteRoot, 'theme.css'), 'utf8');
   expect(theme).toMatch(/^@import "tailwindcss";/);
   expect(theme).toContain('@import "basecoat-css/nova";');
