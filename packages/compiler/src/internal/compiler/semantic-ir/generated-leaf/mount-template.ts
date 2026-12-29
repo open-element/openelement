@@ -205,6 +205,31 @@ function escapeTemplateText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+function isIdentifierChar(char: string | undefined): boolean {
+  if (char === undefined) return false;
+  const code = char.charCodeAt(0);
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code === 0x24 ||
+    code === 0x5f
+  );
+}
+
+function containsIdentifier(text: string, name: string): boolean {
+  if (name.length === 0) return false;
+  let index = text.indexOf(name);
+  while (index !== -1) {
+    const before = index === 0 ? undefined : text[index - 1];
+    const afterIndex = index + name.length;
+    const after = afterIndex >= text.length ? undefined : text[afterIndex];
+    if (!isIdentifierChar(before) && !isIdentifierChar(after)) return true;
+    index = text.indexOf(name, index + 1);
+  }
+  return false;
+}
+
 function escapeTemplateAttr(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -831,8 +856,7 @@ function tryHoistTemplateBuilder(
   const bodyLines = [...child.lines];
   const bodyText = bodyLines.join('\n');
   const prologue: string[] = [];
-  const hasIdent = (name: string): boolean =>
-    new RegExp(`\\b${name.replace(/[$]/g, '\\$&')}\\b`).test(bodyText);
+  const hasIdent = (name: string): boolean => containsIdentifier(bodyText, name);
   if (state.propsName !== null && hasIdent(state.propsName)) {
     prologue.push(`  const ${state.propsName} = ${MOUNT_PROPS};`);
   }

@@ -58,7 +58,7 @@ async function scanSkippedCem(
   manifests: OpenElementPackageManifest[],
   detection: CemDetectionResult,
 ): Promise<{ state: ReturnType<typeof createOpenPluginState>; lines: string[] }> {
-  const state = createOpenPluginState({}, undefined, {});
+  const state = createOpenPluginState({});
   state.ctx.phase1.packageManifests = manifests;
   resetBuildExitRecords();
   const capture = captureConsoleWarn();
@@ -71,7 +71,7 @@ async function scanSkippedCem(
 }
 
 test('scan: a crashing CEM detection channel fails closed with OE_SCAN_CEM_DETECTION_UNAVAILABLE', async () => {
-  const state = createOpenPluginState({}, undefined, {});
+  const state = createOpenPluginState({});
   const boom = new Error('cem walk exploded');
   resetBuildExitRecords();
   let thrown: unknown;
@@ -93,7 +93,7 @@ test('scan: a crashing CEM detection channel fails closed with OE_SCAN_CEM_DETEC
 });
 
 test('scan: a crashing foreign-tag channel fails closed with OE_SCAN_FOREIGN_TAG_UNAVAILABLE', async () => {
-  const state = createOpenPluginState({}, undefined, {});
+  const state = createOpenPluginState({});
   const boom = new Error('foreign-tag discovery exploded');
   resetBuildExitRecords();
   let thrown: unknown;
@@ -365,7 +365,7 @@ test('scan: real classification evidence outranks the synthetic downgrade for a 
 });
 
 test('scan: unreadable foreign-tag modules surface as coded warnings through the envelope channel', async () => {
-  const state = createOpenPluginState({}, undefined, {});
+  const state = createOpenPluginState({});
   const result: ForeignTagScanResult = {
     foreignTags: ['sl-button'],
     unreadable: [{ path: '/app/routes/ghost.tsx', reason: 'EACCES: permission denied' }],

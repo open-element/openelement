@@ -192,10 +192,17 @@ export default function EffectCard() {
       globals.__oeEffectCleanup = [];
       customElements.define(tagName, mod.GeneratedElement);
       const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+      const stripComments = (html: string): string => {
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html;
+        const walker = document.createTreeWalker(tpl.content, NodeFilter.SHOW_COMMENT);
+        const comments: Node[] = [];
+        while (walker.nextNode()) comments.push(walker.currentNode);
+        for (const comment of comments) comment.remove();
+        return tpl.innerHTML;
+      };
       // SSR runs before any element exists and must not evaluate the effect.
-      const ssrHtml = mod.EffectCard__ssr
-        ? mod.EffectCard__ssr({}).replace(/<!--[\s\S]*?-->/g, '')
-        : null;
+      const ssrHtml = mod.EffectCard__ssr ? stripComments(mod.EffectCard__ssr({})) : null;
       const ssr = {
         html: ssrHtml,
         log: [...globals.__oeEffectLog],
