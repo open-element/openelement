@@ -39,7 +39,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { createDirectScanSources, type ModuleScanSources } from './scan-module-sources.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { isSourceModulePath } from './source-extensions.ts';
 
 const log = createLogger('module-graph-walk');

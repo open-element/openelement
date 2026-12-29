@@ -144,7 +144,7 @@ async function appWithPackage(
   return root;
 }
 
-/** One installed package with an element module (named export, like @openelement/ui). */
+/** One installed package with an element module (named export, like a component package). */
 async function writeComponentPackage(
   root: string,
   packageName: string,

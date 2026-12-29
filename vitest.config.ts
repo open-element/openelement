@@ -79,16 +79,10 @@ export default defineConfig({
         test: { name: 'create', include: ['packages/create/__tests__/**/*.test.ts'] },
       },
       {
-        test: {
-          name: 'ui',
-          include: ['packages/ui/__tests__/**/*.test.ts', 'packages/ui/tools/**/*.test.ts'],
-        },
-      },
-      {
         test: { name: 'oros', include: ['oros/__tests__/**/*.test.ts'] },
       },
       {
-        test: { name: 'www', include: ['www/beta3/tests/**/*.test.ts'] },
+        test: { name: 'www', include: ['www/tests/**/*.test.ts'] },
       },
       {
         test: {
@@ -151,7 +145,7 @@ export default defineConfig({
               ).toString('utf8');
               const css = await readFile(file, 'utf8');
               return [
-                "import { StyleSheet } from '@openelement/element';",
+                "import { StyleSheet } from '@openelement/element/internal/style-sheet';",
                 'const sheet = new StyleSheet();',
                 `sheet.replaceSync(${JSON.stringify(css)});`,
                 'export default sheet;',

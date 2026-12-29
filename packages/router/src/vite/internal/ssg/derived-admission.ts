@@ -28,7 +28,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 import {
   buildError,

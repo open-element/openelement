@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { isSafeAttributeName, unsafeUrlSchemeAttribute } from '@openelement/element';
+import {
+  isSafeAttributeName,
+  unsafeUrlSchemeAttribute,
+} from '@openelement/element/internal/security';
 import { fromHtml } from 'hast-util-from-html';
 import { buildArticles } from './generator.js';
 import { sitemapXml } from './application/sitemap.js';

@@ -131,17 +131,13 @@ function hardDependencies(manifest: PackedManifest): [string, string][] {
 }
 
 /**
- * Workspace-private packages (ADR-0205): compiler/protocol/ui are inlined
+ * Workspace-private packages (ADR-0205): compiler/protocol are inlined
  * into the three retained packages and must never appear as a dependency,
  * peer or optional dependency in a packed tarball. `@openelement/*` alone
  * does not imply private — `@openelement/url-pattern-list` is a published
  * external dependency — so the private set is named explicitly.
  */
-const PRIVATE_PACKAGE_NAMES = new Set([
-  '@openelement/compiler',
-  '@openelement/protocol',
-  '@openelement/ui',
-]);
+const PRIVATE_PACKAGE_NAMES = new Set(['@openelement/compiler', '@openelement/protocol']);
 
 export async function planPackedPublish(
   candidates: readonly PackedCandidate[],

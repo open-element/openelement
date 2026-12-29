@@ -23,7 +23,7 @@
 import process from 'node:process';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import { invalidateEnvironmentModules } from './internal/module-graph-invalidation.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import {
   renderTailwindEntry,
   tailwindEntryModuleId,

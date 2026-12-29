@@ -18,13 +18,12 @@ import { starterSmokeAppDir } from './paths.ts';
 
 // Release qualification already owns the candidate server and its lifetime.
 const runningPort = process.env.OE_PACKED_SERVER_PORT;
-const variant = runningPort && process.env.OE_PACKED_VARIANT;
 const PORT = Number(runningPort ?? process.env.STARTER_SMOKE_PORT ?? 4274);
 const baseURL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: variant === 'ui' ? 'ui-lab.packed.ts' : '*.spec.ts',
+  testMatch: '*.spec.ts',
   // dev.spec.ts targets the vite dev server (playwright.dev.config.ts), not
   // the production `start` server this config boots; the engine projects below
   // also ignore bfcache.spec.ts (Chrome-channel lane).

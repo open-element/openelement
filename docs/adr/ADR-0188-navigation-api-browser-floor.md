@@ -14,7 +14,7 @@
 
 **D-4. Restore vetoed traversals once (#1036).** Before `adapter.rewrite` writes the current route with `history.replaceState`, the router arms a one-shot restore marker with the absolute URL from `adapter.hrefFor`. It intercepts the corresponding same-document `replace` event to supersede the vetoed traversal without rematching or notifying. The state machine owns the marker, deduplicates browser landings and lets the latest navigation win.
 
-**D-5. Require engines with the Navigation API.** The [router runtime](../architecture/router-and-server-runtime.md) targets current Chromium, Firefox and WebKit with native support. As with [native URLPattern](./ADR-0154-alpha-baseline-removals.md), there is no polyfill or separate version guarantee.
+**D-5. Require engines with the Navigation API.** The [router runtime](../architecture/router-and-server-runtime.md) targets current Chromium, Firefox and WebKit with native support. As with native `URLPattern`, there is no polyfill or separate version guarantee.
 
 **D-6. Keep the driver private.** Applications select `RouterMode` through `@openelement/router/client`. The adapter is internal and adds no transport dependency.
 

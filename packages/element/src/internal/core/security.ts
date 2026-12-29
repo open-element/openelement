@@ -18,13 +18,15 @@
  */
 
 import { createLogger } from './logger.ts';
-import { AuthoringErrorCode, formatError, OpenElementError } from './errors.ts';
+import { formatError, OpenElementError } from './errors.ts';
+import { AUTHORING_UNTRUSTED_HTML_SINK_CODE } from '@openelement/protocol/errors';
 import {
   isDangerousKey,
   isSafeAttributeName as protocolIsSafeAttributeName,
 } from '@openelement/protocol/forbidden-sinks';
 
 export { DANGEROUS_KEYS, isDangerousKey } from '@openelement/protocol/forbidden-sinks';
+export { unsafeUrlSchemeAttribute } from '@openelement/protocol/stream-frame-policy';
 
 /**
  * Shared safe-attribute-name predicate (#1033): the SSR face of the one
@@ -76,7 +78,7 @@ export function trustedHtmlValue(value: unknown): string {
   if (typeof value !== 'object' || value === null || !trustedHtmlValues.has(value)) {
     throw new OpenElementError(
       '[openElement] html Part requires a value created by trustedHtml(); ordinary strings are rejected.',
-      { code: AuthoringErrorCode.UNTRUSTED_HTML_SINK, phase: 'render' },
+      { code: AUTHORING_UNTRUSTED_HTML_SINK_CODE, phase: 'render' },
     );
   }
   return (value as TrustedHtml).html;

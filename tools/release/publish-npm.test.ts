@@ -307,7 +307,7 @@ test('ensureAdditionalDistTags never reads or writes in dry-run and advances alp
   reads.length = 0;
   expect(
     await ensureAdditionalDistTags(
-      { name: '@openelement/ui', version: '0.41.0-beta.1' },
+      { name: '@example/legacy-ui', version: '0.41.0-beta.1' },
       { dryRun: false, read, move },
     ),
   ).toEqual([]);

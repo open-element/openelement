@@ -12,8 +12,8 @@ Key primitives included:
 
 - **Signals**: `signal`, `computed`, `effect`, and the `Signal` type
 - **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in the `openElement` sidecar (default: light DOM)
-- **Context & HTML safety**: `createContext` / `provideContext` / `consumeContext`, `StyleSheet`, HTML escaping utilities, and the explicit `trustedHtml` boundary
-- **Error boundaries**: `onError(cb)` (compiler-erased intrinsic that catches connect/claim, update, and event-dispatch failures inside compiled elements)
+- **Context & HTML safety**: `createContext` / `provideContext` / `useContext` / `attachContextProvider`, the explicit `trustedHtml` boundary, and server HTML escaping on `@openelement/element/html`
+- **Error boundaries & telemetry**: `onError(cb)` (compiler-erased intrinsic that catches connect/claim, update, and event-dispatch failures inside compiled elements), plus `setErrorTelemetryHook`, `reportError`, `formatError`, `OpenElementError` and `errorCodes`
 
 ## Install
 
@@ -62,10 +62,10 @@ import; internal entries are not public author API.
 
 | Subpath | Import it for |
 | --- | --- |
-| `@openelement/element` | Runtime surface for generated components: signals, context, `StyleSheet`, HTML escaping, `trustedHtml`, and the compiler-erased lifecycle/context/error intrinsics (`onConnect`, `onDispose`, `onPropertyChange`, `onError`, `provideContext`, `ref`, `useContext`, `useHost`). Lifecycle intrinsics are imported from this root entry; there is no separate lifecycle subpath. |
+| `@openelement/element` | Clean author API: `signal`, `computed`, `effect`, `batch`, `untrack`, the compiler-erased lifecycle/context/error intrinsics (`onConnect`, `onDispose`, `onPropertyChange`, `onError`, `provideContext`, `ref`, `useContext`, `useHost`), `attachContextProvider`, `defineElement`, `trustedHtml`, and the error/telemetry surface (`setErrorTelemetryHook`, `OpenElementError`, `formatError`, `reportError`, `errorCodes`). Lifecycle intrinsics are imported from this root entry; there is no separate lifecycle subpath. |
 | `@openelement/element/jsx-runtime` | Automatic JSX runtime target (`jsxImportSource`); typecheck-only — compiled output never calls the factories, they fail closed. |
 | `@openelement/element/jsx-dev-runtime` | Development JSX runtime target; same typecheck-only, fail-closed contract. |
-| `@openelement/element/html` | Server HTML entry: `renderToString`, `wrapInDocument`, `escapeHtml`/`escapeAttr`, `trustedHtml`, plus the compiled-template ABI `__h`/`__t` retained for build pipelines (not author API; `__t` escapes text, `__h` takes serialized children and a `trustedHtml`-branded `innerHTML` sink). It reaches the compiled server renderer, not the browser kernel, compiler or client entry. |
+| `@openelement/element/html` | Server HTML entry: `renderToString`, `wrapInDocument`, `escapeHtml`/`escapeAttr`, `documentStreamParts`, `createDocumentStyleResources`, `trustedHtml`, plus the compiled-template ABI `__h`/`__t` retained for build pipelines (not author API; `__t` escapes text, `__h` takes serialized children and a `trustedHtml`-branded `innerHTML` sink). It reaches the compiled server renderer, not the browser kernel, compiler or client entry. |
 | `@openelement/element/vite` | Standalone Vite plugin `element(options)` for independent component packages and Vite applications. |
 | `@openelement/element/package` | Component-package build entry: `buildComponentPackage({ root, outDir })` and the `ComponentManifest` contract. |
 | `@openelement/element/css-modules` | Ambient `*.css` module type (#1558): the default export of an imported `.css` sheet is the cross-realm `StyleSheetLike`. Types-only — load it through tsconfig `types` (the vite/client pattern); it resolves no runtime module. |
@@ -74,19 +74,22 @@ import; internal entries are not public author API.
 
 | Subpath | Import it for |
 | --- | --- |
-| `@openelement/element/internal/server` | HTML constructors called by compiled server function components. |
+| `@openelement/element/internal/server` | HTML constructors and the request-time stylesheet URL channel called by compiled/generated server entries. |
 | `@openelement/element/internal/document-services` | Document-level installers for fragment navigation into shadow roots and pre-upgrade event capture. |
 | `@openelement/element/internal/build-utils` | Build orchestration for adapters: JSON formatting, tag/path helpers, `SsrRenderError`, island transforms, runtime adapters. |
+| `@openelement/element/internal/logger` | Structured logger (`createLogger`, `createWarnScope`, `warnOnce`) used by Router tooling. |
+| `@openelement/element/internal/security` | Shared attribute/URL sink predicates (`isSafeAttributeName`, `unsafeUrlSchemeAttribute`, `DANGEROUS_KEYS`, `isDangerousKey`) used by build adapters. |
+| `@openelement/element/internal/style-sheet` | Cross-realm `StyleSheet` constructor and `StyleSheetLike` type used by generated style adapters and SSR polyfills. |
 | `@openelement/element/internal/compiled/leaf-runtime` | Runtime helpers imported by compiler-generated components, including mount, claim, and server context. |
 | `@openelement/element/internal/compiled/generated-element/shell` | The generated Native Custom Element shell (`createGeneratedElementClass`, `defineGeneratedElement`). Emitted-code import target; not author API — the compiler-private descriptor is the only contract. |
 | `@openelement/element/internal/_protocol/*` | Inlined private protocol modules (Beta 3 three-package line); packed Router-internal import target, not author API. |
 | `@openelement/element/internal/_compiler/*` | Inlined private compiler modules (Beta 3 three-package line); packed Router-internal import target, not author API. |
 
-The former `./authoring` and `./logger` aliases were removed from the public
-surface. Authoring guards ship inside the element package and are reached
+The former `./authoring` and `./logger` public aliases were removed from the
+author surface. Authoring guards ship inside the element package and are reached
 through `@openelement/element` (the error class and shared helpers live on the
-package root), and the structured logger (`createLogger`, `createWarnScope`,
-`warnOnce`) is imported from `@openelement/element`.
+package root), while the structured logger, security predicates and stylesheet
+constructor are internal ABI reached through their `./internal/*` subpaths.
 
 In a compiled component, import `provideContext`, `useContext`, and the other
 lifecycle intrinsics from `@openelement/element`: call

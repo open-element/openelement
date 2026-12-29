@@ -332,7 +332,7 @@ async function discoverServerRenderedModules(
     // A PAGE-LOCAL generated component (P-2) has no island declaration: its
     // identity is the sidecar's own `tag`, and its scope is the sidecar's `root`.
     // Reading it here is what puts such a component's utilities in the shared
-    // component sheet — measured on `router-ui-dogfood`'s TSX-only Tailwind probe,
+    // component sheet — measured on the legacy TSX-only Tailwind probe,
     // whose shadow tree was unstyled until this branch registered it.
     // The compiler's stable module id for this module. The registration KEY and
     // the cross-module resolvers' IMPORTER key must be this same identity: the

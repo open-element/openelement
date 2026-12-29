@@ -21,7 +21,7 @@ Playwright uses the shared browser cache.
 
 ## Compile path
 
-Tests import TSX fixtures and UI components directly. The Element Vite plugin
+Tests import TSX fixtures directly. The Element Vite plugin
 uses the filename as the tag, with `oe-program-counter` for the counter.
 Package exports resolve the runtime. UI helpers and stylesheet links resolve
 relative to the original modules. The client sheet adapter in
@@ -47,11 +47,6 @@ the tag is the fixture's site fact, not an export name.
 - **Popover toggle events coalesce per spec**: state flips separated by less
   than a task dispatch emit no toggle event. Overlay tests settle each
   transition (state AND its toggle event) before the next action.
-- **open-dropdown focus-restore race (fixed)**: `watchFocusReturn` used to
-  reset `popoverHadFocus` in the queued 'open' toggle handler, silently
-  losing focus-return. The capture/reset is anchored at the SYNCHRONOUS
-  'beforetoggle' point (`packages/ui/src/open-dropdown.tsx`); two regression
-  tests in `tests/overlay-contract.test.js` pin both racy orderings.
 - `event.composedPath()` returns `[]` after dispatch ends; the path must be
   captured inside the listener.
 - A FACE host does **not** expose `validity`/`checkValidity()`; `:invalid`

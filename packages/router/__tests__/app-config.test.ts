@@ -296,7 +296,7 @@ test('app config: type violations fail closed with the offending key named', () 
     { dirs: 'app' },
     { layout: { import: '' } },
     { layout: true },
-    { packageIslands: '@openelement/ui' },
+    { packageIslands: '@acme/ui' },
     { packageIslands: [1, 2] },
     { head: { title: 42 } },
     { head: { stylesheets: '/a.css' } },
@@ -584,12 +584,12 @@ test('app config: packageIslands becomes the SSR noExternal list', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
     configFile: '/tmp/openelement.config.ts',
-    importedConfig: { packageIslands: ['@openelement/ui', '@acme/components'] },
+    importedConfig: { packageIslands: ['@acme/ui', '@acme/components'] },
   });
-  expect(resolved.options.packageIslands).toEqual(['@openelement/ui', '@acme/components']);
+  expect(resolved.options.packageIslands).toEqual(['@acme/ui', '@acme/components']);
   // The config file has no `ssr.noExternal` key: the loader derives it, so a
   // listed package is bundled rather than imported at run time.
-  expect(resolved.options.ssr).toEqual({ noExternal: ['@openelement/ui', '@acme/components'] });
+  expect(resolved.options.ssr).toEqual({ noExternal: ['@acme/ui', '@acme/components'] });
 });
 
 test('app config: an app without packageIslands derives no noExternal list', () => {
@@ -646,12 +646,12 @@ test('app config: the derivation ADDS to an inline ssr.noExternal list', () => {
     root: process.cwd(),
     configFile: null,
     inlineOptions: {
-      packageIslands: ['@openelement/ui', 'lit'],
+      packageIslands: ['@acme/ui', 'lit'],
       ssr: { noExternal: ['lit', 'some-cjs-package'] },
     },
   });
   expect(resolved.options.ssr).toEqual({
-    noExternal: ['lit', 'some-cjs-package', '@openelement/ui'],
+    noExternal: ['lit', 'some-cjs-package', '@acme/ui'],
   });
 });
 

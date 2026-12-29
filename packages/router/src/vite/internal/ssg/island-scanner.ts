@@ -16,7 +16,7 @@
  * - `delivery.ts` — the delivery strategy resolvers and delivery-tag expansion.
  */
 import type { CompileGeneratedInProject } from '../compiler-project.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';

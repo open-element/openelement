@@ -13,7 +13,7 @@ import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
 import {
   MARKERS,
   entryKeyMarker,

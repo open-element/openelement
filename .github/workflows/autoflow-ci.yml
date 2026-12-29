@@ -188,21 +188,19 @@ jobs:
             git status --porcelain
             exit 1
           fi
-      - name: Check committed UI manifest and CEM outputs
-        run: node tools/repo/gate.ts --descriptor source --phase generated
       - name: Site and Playwright typecheck (gate:source)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck
       - name: Tools typecheck (gate:source)
         # `gate:source` runs `@openelement/tools-repo#typecheck` (which compiles
         # tools/tsconfig.json: tools/repo, tools/lib, tools/release), and no CI
         # step did. The root `typecheck` filters protocol/element/compiler/
-        # router/create/ui, no package tsconfig references tools/, and the only
+        # router/create/oros, no package tsconfig references tools/, and the only
         # other caller is `tools/release#typecheck` — so it was the one
         # gate:source step left with no automated path at all. The selector
         # resolves by exact package name and `--fail-if-no-match` turns a
         # renamed task into a red step instead of a silent no-op.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo typecheck
-      - name: Interface snapshot check
+      - name: Interface snapshots check (author surface + internal ABI)
         run: node tools/repo/check-public-interface-snapshot.ts
       - name: Seams registry (P8 reader)
         # `docs/architecture/seams.md` is the ADR-0163 / P8 live registry, but
@@ -259,18 +257,17 @@ jobs:
         # starter templates and create template wiring live in this workspace;
         # keep its suite on the PR gate alongside the framework packages.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/oros test
-      - name: UI, create and tools tests
-        # The review gap: the PR layer ran only element+router, so ui/create/
-        # tools reds (style shells, stale schedule assertions) were invisible
-        # until the release train. UI, Create and tools now gate the PR too.
+      - name: Create and tools tests
+        # The review gap: the PR layer ran only element+router, so create/
+        # tools reds (stack templates, stale schedule assertions) were invisible
+        # until the release train. Create and tools now gate the PR too.
         # The tools suites ride the root vitest "tools" project (the repo
         # package has no aggregate test task by design).
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/ui test
           vp run --no-cache --fail-if-no-match --filter @openelement/create test
           ./node_modules/.bin/vitest run --project tools
       - name: Compiler tests (independent suite)
-        # The PR layer ran element+router+ui+create+www+tools but never the
+        # The PR layer ran element+router+create+www+tools but never the
         # compiler's own suite, so a lowering/candidate regression was invisible
         # until the release train. It is the package the whole compiled-authoring
         # contract rests on; it gates the PR now.
@@ -462,7 +459,6 @@ jobs:
         if: matrix.leg == 'fixture-gates'
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-native-framework gate
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-ui-dogfood gate
           # The static Router gate checks the root build and serves the shared
           # /sub/ build for the base-path and light-probe browser cases.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only gate

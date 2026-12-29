@@ -279,9 +279,12 @@ test('signal-context: a throwing release stays registered and is retryable exact
   expect(attempts).toEqual(2);
 });
 
-test('signal-context: releaseConsumedContext is exported from the public surface', async () => {
+test('signal-context: consume/release helpers stay off the public root', async () => {
   const surface = await import('../src/index.ts');
-  expect(typeof surface.releaseConsumedContext).toEqual('function');
+  expect('consumeContext' in surface).toEqual(false);
+  expect('releaseConsumedContext' in surface).toEqual(false);
+  expect(typeof consumeContext).toEqual('function');
+  expect(typeof releaseConsumedContext).toEqual('function');
 });
 
 test('signal-context: real @lit/context provider interoperates with an OE consumer', () => {

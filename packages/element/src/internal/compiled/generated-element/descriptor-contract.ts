@@ -7,7 +7,11 @@
  * the descriptor family: it imports types only, so the normalization and
  * property-runtime modules can share the contract without a cycle.
  */
-import { CompilerErrorCode, frameworkError, type ErrorPhase } from '@openelement/protocol/errors';
+import {
+  COMPILER_INVALID_SOURCE_CODE,
+  frameworkError,
+  type ErrorPhase,
+} from '@openelement/protocol/errors';
 import type { RootMode } from '@openelement/protocol/part-program';
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import type { PropertyConversionRecord } from '../../core/property-conversion.ts';
@@ -254,7 +258,7 @@ export interface NormalizedDescriptor {
 /** Guard details at the call site so production bundles omit the strings and interpolations. */
 export function descriptorError(
   message: string | false,
-  code: string = CompilerErrorCode.INVALID_SOURCE,
+  code: string = COMPILER_INVALID_SOURCE_CODE,
   phase: ErrorPhase = 'build',
 ): never {
   throw frameworkError(code, message === false ? code : `[generated-element] ${message}`, {

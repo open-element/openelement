@@ -5,7 +5,7 @@
  * it), which was impossible when middleware sources were inlined via
  * Function.toString().
  */
-import type { Middleware } from '@openelement/element';
+import type { FetchMiddleware } from '@openelement/router/middleware';
 
 export const MIDDLEWARE_HEADER = 'x-fixture-middleware';
 
@@ -18,7 +18,7 @@ export function appendLayer(headers: Headers, layer: string): void {
  * calling a factory. The returned middleware closes over `layer`, exercising
  * module-level closure capture through the generated entry's plain import.
  */
-export function createLayerMiddleware(layer: string): Middleware {
+export function createLayerMiddleware(layer: string): FetchMiddleware {
   return async (_request, next) => {
     const response = await next();
     appendLayer(response.headers, layer);

@@ -25,7 +25,7 @@
  * keep-in-sync contract).
  */
 import { expect, test, vi } from 'vitest';
-import { documentStreamParts } from '@openelement/element';
+import { documentStreamParts } from '@openelement/element/html';
 import {
   createRequestScope,
   documentResponse,

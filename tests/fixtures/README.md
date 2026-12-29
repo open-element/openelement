@@ -16,7 +16,6 @@ and request-time pins the `@zag-js/*`/`valibot`/`zod` request-time stack.
 | --- | --- |
 | `router-native-framework` | app-flow source fixture: SSR, dynamic routes, islands |
 | `router-request-time` | request-time rendering source fixture (native app-flow twin) |
-| `router-ui-dogfood` | UI dogfood (adds `@openelement/ui` subpaths) |
 | `router-nitro` | real Nitro node-server + cloudflare_module proof |
 | `router-static-only` | zero-island SSG and base-path island activation, light-root CSS and assets |
 | `third-party-web-components` | third-party custom-element interop qualification |

@@ -58,6 +58,28 @@ const DEFAULT_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#404fe2"/><path d="M9 8h14v16H9z" fill="#fff"/><path d="M12 12h8M12 16h8M12 20h5" stroke="#404fe2" stroke-width="1.6" stroke-linecap="round"/></svg>',
   );
 
+function scriptAssetSrc(entry) {
+  if (typeof entry === 'string') return entry;
+  if (
+    entry &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    Object.keys(entry).every((key) => key === 'src' || key === 'defer') &&
+    (entry.defer === undefined || typeof entry.defer === 'boolean') &&
+    typeof entry.src === 'string'
+  )
+    return entry.src;
+  return null;
+}
+
+function normalizeScripts(scripts) {
+  return scripts.map((entry) =>
+    typeof entry === 'string'
+      ? { src: entry }
+      : { src: entry.src, ...(entry.defer ? { defer: true } : {}) },
+  );
+}
+
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
 }
@@ -122,10 +144,7 @@ function render(page, index, options, locale, datedPosts) {
   const links = options.theme === false ? [] : [{ rel: 'stylesheet', href: base + THEME_ASSET }];
   links.push({ rel: 'icon', href: icon ?? DEFAULT_ICON });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
-  const scripts = [
-    ...options.scripts.map((src) => ({ src })),
-    { type: 'module', src: base + 'oros.js' },
-  ];
+  const scripts = [...normalizeScripts(options.scripts), { type: 'module', src: base + 'oros.js' }];
   const usedIslands = collectUsedIslands(html, options.islands);
   const seenLinks = new Set(links.map((item) => item.href));
   const seenScripts = new Set(scripts.map((item) => item.src));
@@ -410,9 +429,10 @@ export async function writeSite(articles, options) {
       throw Error('Oros: invalid feed path ' + JSON.stringify(feedConfig.path));
     }
   }
+  const scriptPaths = Array.isArray(scripts) ? scripts.map(scriptAssetSrc) : null;
   if (
-    !Array.isArray(scripts) ||
-    scripts.some(
+    !scriptPaths ||
+    scriptPaths.some(
       (src) =>
         typeof src !== 'string' ||
         !src.startsWith(base) ||
@@ -546,7 +566,7 @@ export async function writeSite(articles, options) {
     files.set(EARLY_SCRIPT, EARLY_SCRIPT_SOURCE);
     files.set(THEME_ASSET, await buildTheme({ base, theme: theme ?? DEFAULT_THEME_ENTRY }));
   }
-  const pendingScripts = new Set([...scripts, ...headScripts]);
+  const pendingScripts = new Set([...scriptPaths, ...headScripts]);
   const pendingPreloads = new Set(fontPreloads);
   async function addAsset(name, source) {
     if (

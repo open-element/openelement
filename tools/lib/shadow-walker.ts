@@ -1,6 +1,6 @@
 /**
  * Browser-context shadow-DOM walker shared by the e2e helpers that reach
- * inside open shadow roots (www/beta3/e2e, the router-ui-dogfood fixture).
+ * inside open shadow roots (www/e2e and other fixtures).
  *
  * Consumers serialize these functions with Function.prototype.toString() and
  * run them inside the page via Playwright string evaluation, so they must

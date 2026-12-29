@@ -31,16 +31,19 @@ block prevails. The sections below remain the decision history.
   default export kept as an escape hatch. `@openelement/router/hono` also keeps
   `toHonoHandler` and `createHonoAdapter` for mounting handlers; the structural
   `.fetch` boundary leaves Hono replaceable.
-- **Optional Element/Compiler peers** and the built-in development listener remain
-  as recorded by the 2026-12-20 Beta 1 amendment and
-  [ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
+- **Three public packages.** `@openelement/element`, `@openelement/router` and
+  `@openelement/create` are the public packages; Compiler and Protocol are
+  private and inlined per
+  [ADR-0205](./ADR-0205-beta3-three-package-topology.md).
 
 The 2026-09-16 hard-dependency statement, the 2026-10-07 framework-free
 composition statement and the first 2026-12-22 wording that made Hono a public
 default framework are superseded; they are retained below with banners for
-history. [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md) and
-[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md) record
-the detailed entry, speculation, Protocol and dependency decisions.
+history. The detailed Beta 1 entry, speculation, Protocol and dependency
+records are preserved in Git history; the [Beta 3 locked
+specification](../architecture/beta3-spec.md) and
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md) govern the current
+topology.
 
 ## Decision
 
@@ -180,8 +183,7 @@ inside a consumer's own Hono app and is the only module that resolves the peer. 
 production entry and the built-in development listener (`packages/router/src/vite/dev-server.ts`,
 added by the 2026-12-22 amendment below) consume the entry's WinterCG export
 `openElementHandler` directly and need no hono; `@hono/vite-dev-server` and the dev-only
-`openElementDevFetch` / `GeneratedApp.devFetch` bridge are retired
-([ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)). Every public authoring contract is unchanged: `@openelement/router/http` keeps its exact
+`openElementDevFetch` / `GeneratedApp.devFetch` bridge are retired. Every public authoring contract is unchanged: `@openelement/router/http` keeps its exact
 WinterCG shape, `_middleware.ts` and `middleware.use` remain `(request, next) => Response`, and
 Route Mode's matching core remains independent.
 
@@ -306,11 +308,10 @@ Rollback restores the earlier app configuration, manifest, lock and built
 assets together. A Native application must retain its compatible Compiler.
 
 The public `@openelement/router/vite/http` and `@openelement/router/document`
-additions, the `speculation: 'headers'` option and the shared Protocol helper
-surface are recorded in [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md).
-The optional Element/Compiler peers, the removal of `@hono/vite-dev-server`, the
-built-in development listener and the Vite `>=8.1.7` floor are recorded in
-[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
+additions, the `speculation: 'headers'` option and the shared helper surface
+remain in force; the Beta 3 locked specification and
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md) govern package topology
+and private inlining.
 
 ## Amendment (2026-12-22): HTML-first, WinterCG public boundary and Hono as internal default engine
 
@@ -355,8 +356,7 @@ enhancement; HTTP is the transport and entry, not the product identity.
   engine is replaced or upstream/platform makes the bridge unnecessary, and the
   structural `.fetch` boundary keeps that swap local.
 
-The explicit HTTP entry, page handler and shared Protocol decisions are recorded
-in [ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md); optional
-Element/Compiler peers (the only optional peers; no Hono peer metadata remains),
-the built-in development listener and the Vite floor are recorded in
-[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
+The explicit HTTP entry and page handler remain in force under the WinterCG
+boundary. The Beta 3 locked specification governs Protocol privacy, and
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md) governs the three-package
+topology.

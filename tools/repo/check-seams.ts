@@ -33,6 +33,15 @@ interface GuardAnalysis {
   unresolvedTestSpellings: string[];
 }
 
+/**
+ * Seam identity is the row's visible name, not the target of a markdown link
+ * inside it. Archiving an ADR or moving documentation must not make an
+ * unchanged seam look removed at the merge base.
+ */
+function normalizeSeamName(name: string): string {
+  return name.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
+}
+
 /** Resolve every path token in a guard cell, threading fixture-relative dirs. */
 function analyzeGuardCell(
   tokens: readonly string[],
@@ -73,8 +82,8 @@ function checkRetirements(
     const match = /^- \*\*(.+?)\*\* — (?:Retired\.|Replaced by \*\*(.+?)\*\*\.) (\S.*)$/u.exec(
       text,
     );
-    const name = match?.[1];
-    const replacement = match?.[2];
+    const name = match?.[1] === undefined ? undefined : normalizeSeamName(match[1]);
+    const replacement = match?.[2] === undefined ? undefined : normalizeSeamName(match[2]);
     if (
       !name ||
       active.has(name) ||
@@ -238,7 +247,7 @@ export function checkSeamsMarkdown(
       continue;
     }
     const row = cells as SeamRow['cells'];
-    const seam = row[0];
+    const seam = normalizeSeamName(row[0]);
     if (seamNames.has(seam)) {
       violations.push({
         kind: 'duplicate-seam',
@@ -381,7 +390,7 @@ export function readBaseSeams(root: string): ReadonlySet<string> | null {
     for (const line of tableRows.slice(2)) {
       const cells = splitTableCells(line);
       if (cells.length === EXPECTED_HEADER.length && cells[0] !== '') {
-        base.add(cells[0]!);
+        base.add(normalizeSeamName(cells[0]!));
       }
     }
     return base.size ? base : null;

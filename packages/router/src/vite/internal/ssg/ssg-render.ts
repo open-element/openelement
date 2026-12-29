@@ -42,7 +42,7 @@ import {
   EMPTY_CLIENT_ASSET_MANIFEST,
   serializeClientAssetsModule,
 } from '@openelement/protocol/client-assets';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
 import { SPECULATION_FILES, SPECULATION_HEADERS } from '../paths.ts';

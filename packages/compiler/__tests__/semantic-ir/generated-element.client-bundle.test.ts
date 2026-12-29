@@ -84,9 +84,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
     expect(client!.ssrHostExport).toBeNull();
     expect(client!.lightSsr).toBe(false);
     expect(client!.classCandidates).toEqual(['panel', 'shell']);
-    expect(client!.code).toContain(
-      'createGeneratedElementClassWithFeatures as __oe_createElementClass',
-    );
+    expect(client!.code).toContain('createDirectScalarShadowClient as __oe_createElementClass');
     expect(client!.code).toContain('function SearchPanel__mount(');
     expect(client!.code).toContain('function SearchPanel__claim(');
     expect(client!.code).toContain('name: "query"');
@@ -119,7 +117,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
       'createGeneratedElementClassWithFeatures as __oe_createElementClass',
     );
     expect(client!.code).toContain(
-      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+      'createDirectScalarLightElementClass as __oe_createElementClass',
     );
     expect(ssrEnabled!.lightSsr).toBe(true);
     expect(ssrEnabled!.code).toContain('ssrProducer: LightBanner__ssr,');
@@ -138,7 +136,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
       { site: { tag: 'light-banner' }, componentModules: null, clientBundle: true },
     );
     expect(client!.code).toContain(
-      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+      'createDirectScalarLightElementClass as __oe_createElementClass',
     );
   });
 

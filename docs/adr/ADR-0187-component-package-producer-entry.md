@@ -41,4 +41,4 @@ Each sheet can use data URLs, fragment references, site-root URLs supplied by th
 
 Deriving metadata from compiler output removes a second source of truth for entry names and styles. The exact runtime pin requires rebuilding on each Element release. Declaration transforms must be checked when TypeScript changes.
 
-The compiler test suite includes the [producer tests](../../packages/compiler/__tests__/component-package-build/). The [packed fixture](../../tests/fixtures/abi-package/build-fixture.ts) uses this entry to exercise the resulting tarball through the stock Router consumer.
+The compiler test suite includes the [producer tests](../../packages/compiler/__tests__/component-package-build/) and [component package tests](../../packages/compiler/__tests__/semantic-ir/component-package.test.ts); the current release gate exercises packed consumers through the stock Router consumer.

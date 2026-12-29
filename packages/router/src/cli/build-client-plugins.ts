@@ -23,6 +23,38 @@ import { browserEntryGraphPlugin } from '../vite/internal/browser-entry-graph.ts
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import type { ClientBuildState } from './build-client-setup.ts';
 
+/**
+ * Compact production replacement for Vite's dynamic-import preload helper.
+ * The client entry's dynamic imports are either dependency-free or CSS-only
+ * (the resolver already filters JS dependency hints), so the helper only needs
+ * to create the link, wait for CSS, and then run the import. Same link shape
+ * and nonce-free CSP-safe modulepreload behavior in a few hundred bytes.
+ */
+function compactPreloadHelperSource(base: string): string {
+  const prefix = `${base}client/`;
+  return `export function __vitePreload(load, deps) {
+  if (!deps || deps.length === 0) return load();
+  return Promise.all(
+    deps.map((dep) => {
+      const href = new URL(${JSON.stringify(prefix)} + dep, import.meta.url).href;
+      const css = href.endsWith('.css');
+      const link = document.createElement('link');
+      link.rel = css ? 'stylesheet' : 'modulepreload';
+      link.crossOrigin = '';
+      link.href = href;
+      document.head.appendChild(link);
+      if (css) {
+        return new Promise((resolve, reject) => {
+          link.onload = resolve;
+          link.onerror = () => reject(Error('Unable to preload CSS for ' + href));
+        });
+      }
+    }),
+  ).then(() => load());
+}
+`;
+}
+
 export function createClientBuildPlugins(input: ClientBuildState): PluginOption[] {
   const {
     root,
@@ -39,6 +71,20 @@ export function createClientBuildPlugins(input: ClientBuildState): PluginOption[
     buildClientEntryCode,
   } = input;
   return [
+    {
+      name: 'open:compact-preload-helper',
+      enforce: 'pre',
+      resolveId(source) {
+        if (source === '\0vite/preload-helper.js' || source === 'vite/preload-helper.js') {
+          return '\0vite/preload-helper-compact.js';
+        }
+        return null;
+      },
+      load(id) {
+        if (id !== '\0vite/preload-helper-compact.js') return null;
+        return compactPreloadHelperSource(clientBase);
+      },
+    },
     {
       name: 'open:exclude-preact-rts',
       resolveId(id: string) {

@@ -1,6 +1,6 @@
 /** Adapter-owned framework, build, content, and routing contracts. */
 import type { OpenElementAdapter } from './adapter.ts';
-import type { FrameworkOptions as ElementFrameworkOptions } from '@openelement/element';
+import type { FrameworkOptions as ElementFrameworkOptions } from '@openelement/protocol/framework';
 import type { TailwindOptions } from '../config.ts';
 import type { CriticalAssetsOptions } from './internal/ssg/critical-assets.ts';
 
@@ -9,11 +9,10 @@ export type {
   CompatibilityClassification,
   CompatibilityTier,
   ComponentLayer,
-  RenderError,
   RouteEntry,
   SpecialFileType,
-  SsrAdmissionDecision,
-} from '@openelement/element';
+} from '@openelement/protocol/framework';
+export type { RenderError, SsrAdmissionDecision } from '@openelement/protocol/render';
 // The router's existing delivery machinery uses the legacy island vocabulary.
 export type { HydrationStrategy } from '@openelement/protocol/framework';
 
@@ -62,7 +61,7 @@ export interface OpenElementI18nContextOptions {
   [key: string]: unknown;
 }
 
-export type { OpenElementPackageManifest } from '@openelement/element';
+export type { OpenElementPackageManifest } from '@openelement/protocol/manifest';
 
 // Build-side extensions are adapter-owned: Element remains unaware of
 // Vite/SSG delivery and critical-path decisions.

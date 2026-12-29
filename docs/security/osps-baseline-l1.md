@@ -29,7 +29,7 @@ Status values: **Met** means evidence exists in the repository or was verified t
 | OSPS-BR-03.01 | Official channels use encrypted transport | Met | README links and badge URLs are HTTPS; npm publishing sets `registry-url: https://registry.npmjs.org` ([autoflow-release.yml](../../.github/workflows/autoflow-release.yml) line 300) | None |
 | OSPS-BR-03.02 | Distribution channel is authenticated against interception | Met | npm Trusted Publishing/OIDC ([SECURITY.md](../../SECURITY.md) line 16); `--provenance` on publish ([publish-npm.ts](../../tools/release/publish-npm.ts)) | None |
 | OSPS-BR-07.01 | Prevent unencrypted secrets in version control | Met | gitleaks history scan in CI ([autoflow-ci.yml](../../.github/workflows/autoflow-ci.yml) lines 163-169); [.gitleaks.toml](../../.gitleaks.toml) | None |
-| OSPS-DO-01.01 | User guides for basic functionality | Met | [getting-started.md](../../www/beta3/content/start/getting-started.md); README Quick Start | None |
+| OSPS-DO-01.01 | User guides for basic functionality | Met | [getting-started.md](../../www/content/start/getting-started.md); README Quick Start | None |
 | OSPS-DO-02.01 | Guide for reporting defects | Partial | [bug.yml](../../.github/ISSUE_TEMPLATE/bug.yml) issue form and [config.yml](../../.github/ISSUE_TEMPLATE/config.yml); no prose guide | Add a "Reporting a defect" section to [CONTRIBUTING.md](../../CONTRIBUTING.md) |
 | OSPS-GV-02.01 | Public mechanism for proposed changes and usage obstacles | Met | Public GitHub Issues with issue forms under [.github/ISSUE_TEMPLATE](../../.github/ISSUE_TEMPLATE); GitHub Discussions enabled (verified through the GitHub API) | None |
 | OSPS-GV-03.01 | Document the contribution process | Met | [CONTRIBUTING.md](../../CONTRIBUTING.md) covers workflow, gates, DCO, and release work | None |
@@ -42,7 +42,7 @@ Status values: **Met** means evidence exists in the repository or was verified t
 | OSPS-QA-02.01 | Repository lists direct dependencies | Met | [package.json](../../package.json), [pnpm-lock.yaml](../../pnpm-lock.yaml), [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | None |
 | OSPS-QA-04.01 | Multi-repository projects list their codebases | Not applicable | Single repository; a pnpm monorepo with six published packages under `packages/` | None |
 | OSPS-QA-05.01 | No generated executable artifacts in version control | Met | `git ls-files` shows no executables or compiled build output; build directories are ignored ([.gitignore](../../.gitignore) lines 31-33) | None |
-| OSPS-QA-05.02 | No unreviewable binary artifacts in version control | Met | Four tracked binaries only: three test fixtures and the self-hosted Inter font [`inter.woff2`](../../www/beta3/public/assets/inter.woff2), whose OFL 1.1 license and copyright ship beside it in [`inter-LICENSE.txt`](../../www/beta3/public/assets/inter-LICENSE.txt) | None |
+| OSPS-QA-05.02 | No unreviewable binary artifacts in version control | Met | Four tracked binaries only: three test fixtures and the self-hosted Inter font [`inter.woff2`](../../www/public/assets/inter.woff2), whose OFL 1.1 license and copyright ship beside it in [`inter-LICENSE.txt`](../../www/public/assets/inter-LICENSE.txt) | None |
 | OSPS-VM-02.01 | Security contacts in project documentation | Partial | [SECURITY.md](../../SECURITY.md) line 7 gives private vulnerability reporting and response targets (line 9); no named contact or email | Add a maintainer handle or security email to SECURITY.md |
 
 Tally: 17 Met, 6 Partial, 0 Gap, 1 Not applicable (24 controls).

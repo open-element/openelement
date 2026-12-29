@@ -10,7 +10,7 @@
  * Zero DOM interaction - cannot interfere with DSD rendering.
  */
 
-import { isValidTagName } from '@openelement/element';
+import { isValidTagName } from '@openelement/protocol/island';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, IslandEntryErrorCode } from '../../../internal/error-codes.ts';
 import {

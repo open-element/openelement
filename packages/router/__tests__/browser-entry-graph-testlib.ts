@@ -81,7 +81,7 @@ export const head = { title: 'module graph probe' };
 export default ProbeHome;
 `;
 
-export const ISLAND_HELPER = `import { renderToString } from '@openelement/element';
+export const ISLAND_HELPER = `import { renderToString } from '@openelement/element/html';
 
 export const helperReachesTheRootBarrel = typeof renderToString;
 `;

@@ -50,7 +50,7 @@ import {
 
 import ts from '@openelement/compiler/internal/typescript';
 import type { RouteEntry, SpecialFileType } from '../../framework.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import { basename, dirname, join, resolve } from 'pathe';
 import {

@@ -16,7 +16,7 @@ Replace the example path with the exact repository-relative Node test for your c
 | Change | What to verify |
 | --- | --- |
 | Package code | Reproduce the bug, add a regression test and run the affected package suite. |
-| Website | Run `pnpm exec vp run site:build` and the `@openelement/www` test task. Edit the Beta 3 site in `www/beta3` and shared content in `www/content`. |
+| Website | Run `pnpm exec vp run site:build` and the `@openelement/www` test task. Edit the site in `www` and its content in `www/content`. |
 | Example | Follow its [run instructions](./examples/README.md) and run `node tools/repo/check-examples.ts`. |
 | Cross-package behavior | Test the consuming application. For a new or changed ownership boundary, update the [seams registry](./docs/architecture/seams.md) and include a consumer test. |
 

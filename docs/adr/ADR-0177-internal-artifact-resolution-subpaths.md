@@ -2,13 +2,12 @@
 
 - Status: ACCEPTED; **AMENDED** 2026-11-20 (the third internal subpath named)
   and 2026-11-28 (`./internal/compiled/runtime` retired with its target module —
-  see [ADR-0184](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md) and the
-  amendment at the end)
+  see the amendment at the end)
 - Date: 2026-11-14
 - Owner authorization: 2026-11-14 session ruling (all recommendations accepted;
   no alias, single source of truth, no JSR or second runtime requirement (ADR-0161), full P1–P8 compliance).
   This ADR is the first written carrier of that ruling.
-- Related: ADR-0137, ADR-0155, ADR-0166, ADR-0174, ADR-0176
+- Related: [ADR-0152](./ADR-0152-product-router-and-alpha-convergence.md), [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md), [ADR-0205](./ADR-0205-beta3-three-package-topology.md)
 
 ## Context
 
@@ -26,24 +25,26 @@ through standard package `exports`, with no build alias and no workspace alias.
 subpath no generated module can be built from the tarball" — and :251 states
 "Both subpaths are public and their names say 'internal'".
 
-`docs/adr/ADR-0137-public-package-ownership-boundaries.md`:8 says "Public package
-entries expose deliberate facade modules and **never name an `internal/` module**".
-Its `:3` is a plain `ACCEPTED`, the record contains no exemption, and `:20-24`
-claims the package-surface / dependency-graph / declaration-graph /
-package-artifact / public-interface snapshot gates enforce these boundaries.
-That claim is not implemented for the naming rule:
-`tools/repo/check-public-interface-snapshot.ts`:63-66,347-368 enumerates shape
-and byte-diffs the snapshot; it has no `internal/` assertion. The snapshot
-(`docs/release/public-interface-snapshot.json`:590-591,954,971) lists 11 and 79
-`publicSymbols` behind the two subpaths and `gate:source` stays green.
+The public-package boundary rule says that public package entries expose
+deliberate facade modules and **never name an `internal/` module**. The current
+three-package topology and the author-facing entry list live in
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md),
+[beta3-capability-migration.md](../architecture/beta3-capability-migration.md)
+and `docs/release/public-interface-snapshot.json`. The public snapshot covers
+only author entries; internal artifact-resolution subpaths are tracked
+separately in `docs/release/internal-abi-snapshot.json`, whose
+`tools/repo/check-public-interface-snapshot.ts` check has no naming assertion
+for `internal/` and leaves the gate policy unchanged. At the time of this
+deviation the internal subpaths carried their own `publicSymbols` entries in
+the snapshot and `gate:source` stayed green.
 
 `design-principles.md`:16-19 makes "comply or explain" the working rule: a
 deviation must be **named in the commit message or ADR, citing the principle it
 trades against**; "an unnamed deviation is a defect and is reverted". The
 introducing change set `3d4992859` (PR #1782, M09-1b) contains explanatory text
 at `:61-73` about the API-reference generator skipping `internal/` subpaths by
-convention and carrying "no stability promise", but it does not cite ADR-0137 §1
-or any P1–P8 principle, and it gives no written retirement condition. The
+convention and carrying "no stability promise", but it does not cite the
+public-entry rule or any P1–P8 principle, and it gives no written retirement condition. The
 preceding shell slice `735749b1c`:72-75 says "This is a release boundary, not a
 gate exemption or a runtime allowlist". The repository does use the naming
 mechanism elsewhere (`1e1bcd759`, `ca4671c75` carry "NAMED DEVIATION (P7/P5/P8)"),
@@ -51,15 +52,15 @@ so the mechanism exists; it was not applied here.
 
 ## Decision
 
-This record names the deviation. **No exemption is granted and §1 of ADR-0137
-remains in force throughout.** ADR-0137's body is not edited, and
+This record names the deviation. **No exemption is granted and the public
+facade rule remains in force throughout.** The public-entry rule is not edited, and
 `packages/element/package.json`:16-17 (`exports`) is unchanged — the public
 surface is neither widened nor renamed. This is a time-limited, evidence-gated
 deviation, not a stability promise.
 
 The deviation is traded against:
 
-- **P1 / ADR-0137 §1** — a public entry names an `internal/` module. The reason is
+- **P1 / public-entry rule** — an author-facing entry names an `internal/` module. The reason is
   that the generated module is a *compiler artifact*: the consumer never writes
   this specifier, and the alternative (a build alias or a hand-maintained
   allowlist) would create a second resolution mechanism, which P6 forbids.
@@ -73,24 +74,24 @@ The deviation is traded against:
 ### Written retirement condition
 
 Both `/internal/*` export subpaths retire — deleted from
-`packages/element/package.json` `exports` and regenerated out of
-`docs/release/public-interface-snapshot.json` in the same commit — when
+`packages/element/package.json` `exports` and removed from
+`docs/release/internal-abi-snapshot.json` in the same commit — when
 `tools/release/check-package-graph.ts` reports zero importers outside
 `packages/element`, `tools/repo/check-esm-boundary.ts` reports no
-external resolution of either specifier, and the snapshot records zero
-`publicSymbols` behind either subpath, with `gate:release` and `gate:packed`
-green at that one SHA; §1 of ADR-0137 remains in force throughout and no fixed
+external resolution of either specifier, and the internal ABI snapshot records
+zero symbols behind either subpath, with `gate:release` and `gate:packed`
+green at that one SHA; the public-entry rule remains in force throughout and no fixed
 version, date or exemption is granted.
 
 The condition is a predicate on existing gate outputs at one reproducible SHA.
-It deliberately does not cite ADR-0137:20-24's nominal gate list as a verdict:
-the naming-boundary assertion does not exist there today.
+It deliberately does not treat the prior nominal gate list as a verdict: the
+naming-boundary assertion does not exist there today.
 
 ### Gates to be verified when the condition is claimed
 
 | Gate | What it proves |
 | --- | --- |
-| `tools/repo/check-public-interface-snapshot.ts` (`tools/repo/check-public-interface-snapshot.ts`) | only that `exports` and snapshot agree; at retirement, that `publicSymbols` behind both subpaths is zero. It cannot alone decide ADR-0137 §1 compliance. |
+| `tools/repo/check-public-interface-snapshot.ts` (`tools/repo/check-public-interface-snapshot.ts`) | only that `exports` and both snapshots agree; at retirement, that the internal ABI snapshot has zero symbols behind both subpaths. It cannot alone decide public-entry-rule compliance. |
 | `tools/release/check-package-graph.ts` (`tools/release/check-package-graph.ts`) + `tools/repo/check-esm-boundary.ts` + `export-files:check` | zero importers / zero external resolution in the packed tarball and module graph — the only decidable source of that predicate. |
 | `tools/release/check-package-artifacts.ts --prepacked` + `gate:packed` + `@openelement/tools-repo#gate:release` | both green at the same SHA, per the [Runtime qualification](../architecture/compiler-and-element-runtime.md#qualification). Browser coverage still requires its own result. |
 
@@ -108,16 +109,16 @@ queue that does not exist.
 
 - `packages/element/package.json`:5 `"//"` annotation gains a derived pointer to
   this record; the `exports` map is untouched. This follows the existing pattern
-  for `./client-only` (ADR-0155:175-205) and `./no-blocks` / `./base`
-  (ADR-0166:134-148), whose written retirement conditions are the compliant
-  precedent. That annotation previously covered only those three subpaths.
+  for the earlier retired entry variants (preserved in Git history), whose
+  written retirement conditions are the compliant precedent. That annotation
+  previously covered only those three subpaths.
 - `docs/adr/README.md` gains one entry; `adr-index:check` covers it in
   `gate:source`.
 - This record creates no version, tag, publication, public API freeze or release
   claim, and no P5 evidence or milestone exit.
 - P7 review gate: (1) platform = the package `exports` map and the module graph,
   not a new registry; (2) compile-time only, no product code; (3) no runtime or
-  server-contract change; (4) precedent = ADR-0155 / ADR-0166 written retirement
+   server-contract change; (4) precedent = the earlier retired-subpath written retirement
   conditions, with the deliberate difference that these subpaths are
   emitted-code import targets rather than author-facing entry variants.
 
@@ -150,19 +151,19 @@ exactly the defect the entry removes.
 It is `internal` rather than public for the same reason as the two subpaths above:
 it is an emitted-code import target the consumer never writes, its resolution has
 to go through standard package `exports` with no build alias, and it names an
-`internal/` module directly — so it is a **named deviation from ADR-0137 §1**, not
+`internal/` module directly — so it is a **named deviation from the public-entry rule**, not
 a deliberate facade. That last clause is what separates it from the two new
-public subpaths this change publishes (`./lifecycle`, `./document-services`):
-those are facade modules whose targets live outside `internal/` and are authorized
-by ADR-0182's 2026-11-20 subpath amendment; this one is the deviation, and this
-record stays its single owner.
+   public subpaths this change published (`./lifecycle`, `./document-services`,
+   later consolidated into the root author surface in Beta 3): those were facade
+   modules whose targets lived outside `internal/`; this one is the deviation,
+   and this record stays its single owner.
 
 The Decision's sentence "`packages/element/package.json`:16-17 (`exports`) is
 unchanged — the public surface is neither widened nor renamed" described that
 change set, not a standing freeze. This PR widens the exports map with three
-subpaths, each authorized by its own record: this amendment for
-`./internal/compiled/leaf-runtime`, and ADR-0182's 2026-11-20 amendment for the
-two public ones.
+   subpaths, each authorized by its own record: this amendment for
+   `./internal/compiled/leaf-runtime`, and the 2026-11-20 amendment for the
+   two public ones.
 
 ### P7 (short form)
 
@@ -175,7 +176,7 @@ two public ones.
 3. **Runtime / server contract.** No runtime or server-contract change; the
    closed set *removes* a module edge and adds none.
 4. **Prior art and deliberate difference.** Precedent = the two subpaths of this
-   record and ADR-0155/ADR-0166's written retirement conditions. The deliberate
+   record and the earlier retired-subpath written retirement conditions. The deliberate
    difference is that this is a closed emitted-code leaf set whose whole value is
    the absence of the executor edge: a "convenience index" reading would recreate
    the measured defect, so the closed-set rule is part of the decision, not a
@@ -188,12 +189,13 @@ retire … either specifier … either subpath". The later reading is: **all thr
 internal artifact-resolution subpaths are covered by the ONE written retirement
 condition of this record**, applied per subpath — `graph:check` reports zero
 importers outside `packages/element`, `esm:boundary-check` reports no external
-resolution, the snapshot records zero `publicSymbols` behind the subpath, and
-`gate:release` + `gate:packed` are green at that one SHA; §1 of ADR-0137 remains
-in force throughout and no fixed version, date or exemption is granted.
+resolution, the internal ABI snapshot records zero symbols behind the subpath,
+and `gate:release` + `gate:packed` are green at that one SHA; the public-entry
+rule remains in force throughout and no fixed version, date or exemption is
+granted.
 
 This record remains the **single record owner** of the internal-subpath deviation
-and of that condition. The ADR-0182 public-subpath conditions are separate events
+and of that condition. The separate public-subpath conditions are separate events
 for separate surfaces and do not own this deviation.
 
 The package manifest lists the exported subpaths. This ADR defines which
@@ -204,9 +206,8 @@ leaf runtime was added and the shared runtime was later retired.
 
 Append-only amendment. Owner-directed 2026-11-28 in session as part of the
 three-PR Alpha17 delivery; the written carrier for the public-surface half is
-[ADR-0184](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md). The
-Context, Decision and both earlier amendments stay as written; this section
-records one covered subpath leaving the set.
+preserved in Git history. The Context, Decision and both earlier amendments stay
+as written; this section records one covered subpath leaving the set.
 
 What changed: `packages/element/package.json` no longer publishes
 `./internal/compiled/runtime`; `packages/element/src/internal/compiled/runtime.ts`
@@ -226,7 +227,7 @@ SHA. Here the target module itself was deleted, so no `exports` entry can
 resolve and the snapshot records nothing behind the specifier. That is a
 stronger event than removing an unused alias; it is not a claim about
 `graph:check` / `esm:boundary-check` output at one SHA, and this record asserts
-no release-lane qualification. Alpha permits the break (ADR-0154); the
+no release-lane qualification. Alpha permits the break; the
 artifact-resolution subpaths carried no stability promise.
 
 Later reading of the covered set: two internal artifact-resolution subpaths
@@ -242,10 +243,10 @@ annotation that this record described as a derived pointer at `:5` of the then
 file was removed in the same change set, alongside the annotations for
 `./client-only`, `./no-blocks` and `./base` whose exports were retired. The
 governance reading: it was a derived pointer, not an owner, so its deletion
-changes no authority — this record's decision, the ADR-0137 §1 deviation naming
+changes no authority — this record's decision, the public-entry-rule deviation naming
 and the retirement condition above remain in force and are now carried by this
 document alone. Consequence recorded for a later change: the two surviving
 internal subpaths currently have no in-package pointer annotation; restoring one
 belongs in a change that already touches that manifest and creates no second
-owner. ADR-0137 §1 remains in force throughout; the retirement narrows the
+owner. The public-entry rule remains in force throughout; the retirement narrows the
 deviation, it grants no exemption.

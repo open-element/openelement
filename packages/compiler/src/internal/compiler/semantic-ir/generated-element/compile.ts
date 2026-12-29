@@ -340,7 +340,11 @@ function compileGeneratedElement(
   const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
-    allowDirectDriver: admission.propsParameter === null,
+    // Production client bundles may route read-only scalar-property islands
+    // through the lightweight direct driver; non-production keeps the strict
+    // no-props-parameter direct policy.
+    allowDirectDriver:
+      admission.propsParameter === null || (clientBundle && admission.properties.length > 0),
     // Omit absent policy settings so the shell applies its defaults.
     ...(admission.root === undefined ? {} : { root: admission.root }),
     ...(admission.scoped ? { scoped: true } : {}),

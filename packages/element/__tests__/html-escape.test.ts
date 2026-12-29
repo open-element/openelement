@@ -216,6 +216,26 @@ test('wrapInDocument: script descriptors serialize byte-identically to the retir
   expect(out.includes('nonce')).toEqual(false);
 });
 
+test('wrapInDocument: deferred script descriptors emit the defer attribute', () => {
+  const out = wrapInDocument('x', {
+    scripts: [
+      { src: '/site-ui.js', defer: true },
+      { src: '/plain.js' },
+      { type: 'module', src: '/client.js', defer: true },
+    ],
+  });
+  expect(out.includes('<script defer src="/site-ui.js"></script>')).toEqual(true);
+  expect(out.includes('<script src="/plain.js"></script>')).toEqual(true);
+  expect(out.includes('<script defer type="module" src="/client.js"></script>')).toEqual(true);
+  const nonced = wrapInDocument('x', {
+    cspNonce: 'nonce123',
+    scripts: [{ src: '/site-ui.js', defer: true }],
+  });
+  expect(nonced.includes('<script defer src="/site-ui.js" nonce="nonce123"></script>')).toEqual(
+    true,
+  );
+});
+
 test('wrapInDocument escapes island selectors on the external bootstrap', () => {
   const out = wrapInDocument('x', {
     cspNonce: 'nonce123',

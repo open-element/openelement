@@ -90,7 +90,7 @@ describe('generated element site resolver source order', () => {
       'app/site-ui/open-artifact-panel.tsx',
       'app/layout.tsx',
       'app/components/profile-card.css',
-      'packages/ui/src/open-button.tsx',
+      'packages/example/src/open-button.tsx',
     ]) {
       expect(after(moduleId), moduleId).toStrictEqual(before(moduleId));
     }

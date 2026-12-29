@@ -20,7 +20,7 @@ import { setAdapterHeadTransformsFor } from '../internal/adapter-head.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 
 import { formatError } from '@openelement/protocol/errors';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
 import { RouteScanDiagnostics } from './internal/ssg/route-scanner.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';

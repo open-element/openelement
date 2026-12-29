@@ -42,14 +42,6 @@ function server(): NonNullable<PlaywrightTestConfig['webServer']> & { url: strin
         command: `exec node server.ts --port ${port} --dir ../dist --base /sub`,
       };
     }
-    case 'router-ui-dogfood': {
-      const port = Number(env.UI_DOGFOOD_E2E_PORT ?? 4197);
-      return {
-        ...options,
-        url: `http://127.0.0.1:${port}`,
-        command: `exec node ../../../packages/router/src/cli/cli.ts start --mode=preview --host 127.0.0.1 --port ${port} --strictPort`,
-      };
-    }
     default:
       throw new Error('Run Playwright from a router fixture directory');
   }
@@ -61,7 +53,7 @@ export default defineConfig({
   testDir,
   outputDir: join(root, 'test-results'),
   testMatch: staticOnly ? '**/*.spec.ts' : '*.spec.ts',
-  testIgnore: fixture === 'router-ui-dogfood' ? 'shadow-tailwind-dev.spec.ts' : [],
+  testIgnore: [],
   forbidOnly: !!env.CI,
   retries: env.CI ? 2 : 0,
   workers: staticOnly && !env.CI ? 3 : 1,

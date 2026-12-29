@@ -6,7 +6,7 @@
 
 ## Element
 
-目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口提供信号、生命周期、Context、`defineElement`、`trustedHtml` 和错误遥测。`html` 提供服务端 HTML 工具。生成代码需要的运行时解析路径统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
+目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口只提供干净的作者 API：信号（`signal`、`computed`、`effect`、`batch`、`untrack` 与 `Signal`/`ReadonlySignal`/`WritableSignal`）、生命周期与 DOM（`onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost` 与 `LifecycleEnv`）、Context（`createContext`、`provideContext`、`useContext`、`attachContextProvider` 与 `Context`）、组件逃生舱与安全 HTML（`defineElement` 及相关类型、`trustedHtml` 与 `TrustedHtml`）、错误与遥测（`setErrorTelemetryHook`、`OpenElementError`、`formatError`、`reportError`、`errorCodes` 与 `RuntimeErrorEvent`/`ErrorTelemetryHook`/`RenderError`）。`html` 提供服务端 HTML 工具（`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr` 等）。`StyleSheet`/`StyleSheetLike`、logger、tag/安全谓词以及协议常量、Router/SSG 类型属于内部 ABI，不再从根入口导出；生成代码与 Router 构建需要的能力统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/logger`、`./internal/security`、`./internal/style-sheet`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
 
 ```ts
 export type RootMode = 'light' | 'open' | 'closed';

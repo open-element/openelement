@@ -52,7 +52,7 @@ Consumers obtain the registered element constructor through the custom-element
 registry. ADR-0186 and
 ADR-0187 govern the later precompiled-package contract, its validation and the
 supported producer entry.
-[UI exports](../../packages/ui/src/index.ts) ·
+UI exports (retired with `@openelement/ui`) ·
 [Package ABI decision](./ADR-0186-component-abi-metadata-and-version-range.md) ·
 [Package producer decision](./ADR-0187-component-package-producer-entry.md)
 
@@ -74,9 +74,9 @@ listener set and increments a generation guard for stale queued work.
 Teardown clears the wiring. The dialog checks current `:modal` membership
 before using its retained session state and re-enters a lost top-layer session.
 [Style ownership](../architecture/compiler-and-element-runtime.md#render-and-claim-a-host) ·
-[Dropdown wiring](../../packages/ui/src/dropdown-machine.ts) ·
-[Dialog session](../../packages/ui/src/dialog-machine.ts) ·
-[Form consumer](../../tests/fixtures/router-ui-dogfood/e2e/ui-form.spec.ts)
+Dropdown wiring (retired with `@openelement/ui`) ·
+Dialog session (retired with `@openelement/ui`) ·
+[Form consumer](../../packages/compiler/__tests__/semantic-ir/generated-element.forms.browser.test.ts)
 
 ## D-18b — Lifecycle, context and references
 
@@ -193,18 +193,22 @@ The supplemental three-engine claim probe preserved node identity on
 | `./document-services` | `deepGetElementById`, `ensureDeepFragmentNavigation`, `ensurePreHydrationClickCapture`. Router's generated document entry invokes the needed installers before scheduling islands. Importing the facade performs no install. |
 | `.` | Includes `onError` and `useHost`. `onError` is root-only. The root's `provideContext` is the host-side helper described above. |
 
-Both public facade targets are outside `internal/` under ADR-0137.
-`./internal/compiled/leaf-runtime` is the emitted-code entry and remains a
-named internal deviation owned by ADR-0177. ADR-0184 retired `./base`,
-`./client-only`, `./no-blocks`, `./internal/compiled/runtime` and the
-installer side effects. The package now declares `sideEffects: false`. The earlier graph cost of an
-authored root import described the retired runtime. Neither the retirement nor the existence of the
-remaining facades is a stable-API commitment.
+The author-facing entries and internal ABI entries are separated by
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md) and the Beta 3 capability
+migration table. `./internal/document-services` and
+`./internal/compiled/leaf-runtime` are internal ABI entries; the latter is a
+named internal deviation owned by ADR-0177. The Alpha 17 retirement removed
+`./base`, `./client-only`, `./no-blocks`, `./internal/compiled/runtime` and the
+installer side effects. The package now declares `sideEffects: false`. The
+earlier graph cost of an authored root import described the retired runtime.
+Neither the retirement nor the existence of the remaining entries is a
+stable-API commitment.
 [Package exports](../../packages/element/package.json) ·
 [Public interface snapshot](../release/public-interface-snapshot.json) ·
-[Public entry rule](./ADR-0137-public-package-ownership-boundaries.md) ·
+[Internal ABI snapshot](../release/internal-abi-snapshot.json) ·
+[Public entry rule](./ADR-0205-beta3-three-package-topology.md) ·
 [Internal deviation](./ADR-0177-internal-artifact-resolution-subpaths.md) ·
-[Alpha17 retirement](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md)
+[Beta 3 capability migration](../architecture/beta3-capability-migration.md)
 
 ## D-18c — JSON seed gate, identity and exclusions
 
@@ -300,14 +304,14 @@ report-only dimensions are separate.
 The historical `www/openelement.config.ts` budget file was removed with the
 Beta 2 site; see the Beta 3 amendment below.
 
-> **Amendment (Beta 3 site rebuild, 2026-12-28):** The Beta 3 `www/beta3` site
+> **Amendment (Beta 3 site rebuild, 2026-12-28):** The Beta 3 `www` site
 > replaced the legacy site and removed `www/openelement.config.ts` and
 > `www/__tests__/build-output.test.ts`, so the 408/84 KiB enforced SLO and the
 > link above are historical. The new site sets no `build.manifestBudget`; its
 > build measures the actual homepage JS, island and lane closures and requires
-> the two measurement passes to agree ([`www/beta3/build.mjs`](../../www/beta3/build.mjs),
-> [`www/beta3/site-metrics.ts`](../../www/beta3/site-metrics.ts),
-> [`www/beta3/tests/site.test.ts`](../../www/beta3/tests/site.test.ts)), without
+> the two measurement passes to agree ([`www/build.mjs`](../../www/build.mjs),
+> [`www/site-metrics.ts`](../../www/site-metrics.ts),
+> [`www/tests/site.test.ts`](../../www/tests/site.test.ts)), without
 > a hard byte ceiling. The shared Router manifest report still emits default
 > **warning** thresholds — single island 50 KB, total JS 200 KB, uncompressed
 > HTML page 200 KB (advisory) — in

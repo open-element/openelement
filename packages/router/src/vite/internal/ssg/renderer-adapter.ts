@@ -6,7 +6,7 @@ const RUNTIME_MODULE = '@openelement/router/internal/server-runtime';
 /** Each generated descriptor owns its import declarations. */
 export function nativeServerImport(): ImportDecl {
   return {
-    from: '@openelement/element',
+    from: '@openelement/element/html',
     names: [
       'createDocumentStyleResources',
       'renderToString',

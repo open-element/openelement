@@ -25,9 +25,7 @@ const PKG_CHARS = /^[A-Za-z0-9@/._-]+$/;
 
 export function parseGateStep(step: string): GateStep {
   if (
-    /^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|surface-only|with-ui))?$/.test(
-      step,
-    )
+    /^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|surface-only))?$/.test(step)
   ) {
     return { pkg: null, task: step };
   }
@@ -104,17 +102,11 @@ async function defaultSpawn(step: string): Promise<number> {
 }
 
 type GateDescriptor = Readonly<Record<string, readonly string[]>>;
-// Compare the checked-in bytes before any site build can overwrite them.
-const TRACKED_CHECKS = [
-  '@openelement/ui#ui-manifest:check',
-  '@openelement/ui#ui-cem:check',
-] as const;
 
 const routerFixtures = [
   '@openelement/fixture-router-static-only#gate',
   '@openelement/fixture-router-native-framework#gate',
   '@openelement/fixture-router-request-time#gate',
-  '@openelement/fixture-router-ui-dogfood#gate',
 ] as const;
 const nitroAndSite = [
   '@openelement/fixture-router-nitro#typecheck',
@@ -125,7 +117,7 @@ const nitroAndSite = [
 const elementBrowsers = '@openelement/element#browser:gate:full';
 
 const RELEASE = {
-  'release-line': [...TRACKED_CHECKS, 'tools/repo/check-release-consistency.ts', 'site:build'],
+  'release-line': ['tools/repo/check-release-consistency.ts', 'site:build'],
   boundaries: [
     '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
@@ -141,7 +133,6 @@ const RELEASE = {
 } as const satisfies GateDescriptor;
 
 const SOURCE = {
-  generated: [...TRACKED_CHECKS],
   'types-and-tests': [
     '@openelement/www#typecheck',
     '@openelement/tools-repo#typecheck',
@@ -157,14 +148,13 @@ const SOURCE = {
 } as const satisfies GateDescriptor;
 
 const COVERED_BEFORE_SOURCE = new Set<string>([
-  ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
   '@openelement/element#test',
   '@openelement/router#test',
 ]);
 
 const VERIFY = {
-  workspace: ['check', ...TRACKED_CHECKS, 'test'],
+  workspace: ['check', 'test'],
   source: Object.values(SOURCE)
     .flat()
     .filter((step) => !COVERED_BEFORE_SOURCE.has(step)),

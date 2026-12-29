@@ -22,7 +22,7 @@ import { walkFileEntries } from './internal/html-files.ts';
 import process from 'node:process';
 import { join } from 'pathe';
 import type { ResolvedConfig } from 'vite';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementBuildContext } from './build-context.ts';

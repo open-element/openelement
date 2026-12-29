@@ -1,11 +1,10 @@
 /**
  * stamp-release-version.ts — mechanical release-stamp writer (P6 single source).
  * Stamps a target version into the release-state projections: the three retained public package
- * manifests, the three workspace-private `packages/*` manifests, `CREATE_VERSION`, private
+ * manifests, the two workspace-private `packages/*` manifests, `CREATE_VERSION`, private
  * `www`/`tools/repo`/`tools/release` manifests,
  * `sourceVersion`/`activeTarget`/`maturity`, and README en/zh preview lines. Authored
- * and generated records (CHANGELOG, registry blocks, `releases.json`, UI manifest) are
- * never touched. Dry-run default; `--write` applies changed files; invalid input and
+ * and generated records (CHANGELOG, registry blocks, `releases.json`) are never touched. Dry-run default; `--write` applies changed files; invalid input and
  * missing/duplicate stamps fail closed before any write.
  */
 import { readFile, writeFile } from 'node:fs/promises';

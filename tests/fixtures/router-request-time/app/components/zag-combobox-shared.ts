@@ -28,7 +28,7 @@
  *   `machine.updateProps`, `machineSnapshot` is written back by the machine on
  *   every publish so the spec can read the state it used to return.
  * - Visuals consume Open Props scale values through --oe-* semantic tokens
- *   (mirroring the @openelement/ui semantic-tokens.css conventions), declared
+ *   (mirroring semantic-token conventions), declared
  *   through the islands' sidecar `styles` list.
  *
  * Zag dependencies resolve from this fixture's own package.json (`@zag-js/*`

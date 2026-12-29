@@ -9,7 +9,7 @@ summary: TSX authoring rules, compiler admission boundaries and runtime verifica
 The generated function-component lane accepts TypeScript and JSX through its
 authored admission rules. Accepted code keeps JavaScript evaluation and
 lexical binding semantics. Rejected forms receive a compiler diagnostic
-instead of entering a runtime JSX renderer. The [public guides](../../www/beta3/content/start/getting-started.md)
+instead of entering a runtime JSX renderer. The [public guides](../../www/content/start/getting-started.md)
 describe supported authoring, and [the case catalogue](./tsx-author-candidate-contract-cases.md)
 lists the behavior to verify for each supported case.
 

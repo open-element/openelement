@@ -38,6 +38,22 @@ export {
   selectOptionSelected,
   selectOptionValue,
 } from './runtime/values.ts';
+// Compact production DOM writes: generated client bundles call these instead
+// of repeating the same slot/attribute/event boilerplate per island.
+export {
+  __oe_bindPropWrites,
+  assertCursorEnd,
+  claimStaticText,
+  claimTake,
+  claimTextSlot,
+  createStaticElement,
+  createTextSlot,
+  listen,
+  setClass,
+  setTextSlot,
+  syncAttr,
+  writeAttr,
+} from './runtime/dom-write.ts';
 // The escaping pair lives in the shared core (one HTML-escape contract with
 // the server serializer); `escapeText` is its text-node half.
 export { escapeAttrValue } from '../core/html-escape.ts';

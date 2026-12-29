@@ -4,7 +4,7 @@
  */
 import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'pathe';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { escapeAttr } from '@openelement/protocol/framework';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { stylesheetLinkTag } from '../../head-injection.ts';

@@ -1,7 +1,7 @@
 # Oros by openElement release
 
-[ADR-0194](../adr/ADR-0194-oros.md) keeps Oros outside the three-package
-framework train. Change only its [manifest version](../../oros/package.json) and
+Oros releases outside the three-package framework train. Change only its
+[manifest version](../../oros/package.json) and
 add a matching heading and release notes to the
 [Oros changelog](../../oros/CHANGELOG.md). Keep the framework ledger, admitted
 train and framework tags unchanged. Use the matching prerelease channel

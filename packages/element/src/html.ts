@@ -11,6 +11,7 @@
  */
 export {
   createDocumentStyleResources,
+  documentStreamParts,
   escapeAttr,
   escapeAttrValue,
   escapeHtml,

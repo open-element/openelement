@@ -13,10 +13,14 @@
 import { createLogger, createWarnScope, warnOnce } from './logger.ts';
 import type { WarnScope } from './logger.ts';
 
-import { AuthoringErrorCode, frameworkError } from './errors.ts';
+import { frameworkError } from './errors.ts';
 import { isSafeAttributeName } from './security.ts';
 import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
-import { StyleErrorCode } from '@openelement/protocol/errors';
+import {
+  AUTHORING_INVALID_STRUCTURED_DATA_CODE,
+  AUTHORING_UNSAFE_META_ATTRIBUTE_CODE,
+  STYLE_INVALID_STYLE_HREF_CODE,
+} from '@openelement/protocol/errors';
 
 const log = createLogger('html-escape');
 
@@ -55,6 +59,8 @@ interface DocumentScriptDescriptor {
   code?: string;
   /** Script type attribute, e.g. 'module'. Omitted means a classic script. */
   type?: string;
+  /** Emit a parser-deferred classic script (`defer`). */
+  defer?: boolean;
 }
 
 interface DocumentWrapOptions {
@@ -159,7 +165,7 @@ function buildStyleLinkTags(links: readonly string[]): string {
     if (typeof href !== 'string' || href === '' || seen.has(href)) continue;
     if (!isComponentStyleHref(href)) {
       throw frameworkError(
-        StyleErrorCode.INVALID_STYLE_HREF,
+        STYLE_INVALID_STYLE_HREF_CODE,
         `wrapInDocument: styleLinks href must be a site-absolute path or an absolute http(s) URL, got ${JSON.stringify(
           href,
         )}`,
@@ -273,6 +279,7 @@ function buildScriptTags(scripts: DocumentScriptDescriptor[], nonce: string | un
   for (const script of scripts) {
     if (!script || (!script.src && !script.code)) continue;
     const attrs: string[] = [];
+    if (script.defer) attrs.push('defer');
     if (script.type) attrs.push(`type="${escapeAttrValue(script.type)}"`);
     if (script.src) attrs.push(`src="${escapeAttrValue(script.src)}"`);
     if (script.src && script.islandTags?.length)
@@ -312,7 +319,7 @@ function buildStructuredDataTags(
   for (const entry of entries) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
       throw frameworkError(
-        AuthoringErrorCode.INVALID_STRUCTURED_DATA,
+        AUTHORING_INVALID_STRUCTURED_DATA_CODE,
         'wrapInDocument: every structuredData entry must be a JSON-LD document (a plain object).',
         { phase: 'build' },
       );
@@ -322,7 +329,7 @@ function buildStructuredDataTags(
       json = JSON.stringify(entry);
     } catch (cause) {
       throw frameworkError(
-        AuthoringErrorCode.INVALID_STRUCTURED_DATA,
+        AUTHORING_INVALID_STRUCTURED_DATA_CODE,
         `wrapInDocument: structuredData entry is not JSON-serializable: ${
           cause instanceof Error ? cause.message : String(cause)
         }`,
@@ -331,7 +338,7 @@ function buildStructuredDataTags(
     }
     if (typeof json !== 'string') {
       throw frameworkError(
-        AuthoringErrorCode.INVALID_STRUCTURED_DATA,
+        AUTHORING_INVALID_STRUCTURED_DATA_CODE,
         'wrapInDocument: structuredData entry is not JSON-serializable.',
         { phase: 'build' },
       );
@@ -447,7 +454,7 @@ function buildMetaTags(meta?: {
         .map(([key, value]) => {
           if (!isSafeAttributeName(key)) {
             throw frameworkError(
-              AuthoringErrorCode.UNSAFE_META_ATTRIBUTE,
+              AUTHORING_UNSAFE_META_ATTRIBUTE_CODE,
               `wrapInDocument: unsafe meta attribute name: ${JSON.stringify(
                 key,
               )}. Meta tag keys must be valid HTML attribute names and must not be event handlers.`,

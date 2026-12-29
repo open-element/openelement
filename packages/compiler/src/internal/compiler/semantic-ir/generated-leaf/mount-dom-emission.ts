@@ -156,8 +156,17 @@ export function emitClientOnlyInstall(
           ? `(event) => { void ${handlerVar}(event).catch(${report}); }`
           : `${state.helpers.use('guardUpdate')}(${listener}, ${report})`;
     }
+    const compactListen = state.emission.compactDom === true && arrow && !refresh && !boundary;
     const install = () => {
       if (refresh) push(state, `${refresh}();`);
+      if (compactListen) {
+        push(
+          state,
+          `${state.helpers.use('listen')}(${state.scopeVar}, ${elementVar}, ${quoteGeneratedJavaScriptValue(eventName)}, ${handlerVar});`,
+          span,
+        );
+        return;
+      }
       if (listenerVar !== handlerVar) push(state, `const ${listenerVar} = ${listener};`, span);
       push(
         state,

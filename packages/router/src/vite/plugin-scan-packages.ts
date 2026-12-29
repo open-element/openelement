@@ -25,7 +25,7 @@ import {
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { PackageAdmissionErrorCode } from '../internal/error-codes.ts';
 import { reportScanWarning } from './internal/build-diagnostics.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 
 const log = createLogger('router-vite');
 

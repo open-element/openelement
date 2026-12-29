@@ -164,21 +164,14 @@ test('generate:all runs the workspace generators and releases catalog', () => {
     );
   const command = scriptsAt('../../package.json')['generate:all']!;
   const steps = resolveGateArgv(command.split(/\s+/).slice(2))!;
-  expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(
-    steps.indexOf('@openelement/ui#generate:ui-cem'),
-  );
   expect(steps.toSorted()).toEqual(
     [...generate, 'tools/release/generate-releases-catalog.ts'].sort(),
   );
 });
 
-test('the root verify descriptor covers tracked checks before source checks', () => {
-  const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check'];
-  expect(resolveGateArgv(['--descriptor', 'verify'])!.slice(0, 4)).toEqual([
-    'check',
-    ...tracked,
-    'test',
-  ]);
+test('the root verify descriptor runs check and test before source checks', () => {
+  const steps = resolveGateArgv(['--descriptor', 'verify'])!;
+  expect(steps.slice(0, 2)).toEqual(['check', 'test']);
   expect(
     readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
   ).toContain('tools/repo/gate.ts --descriptor verify');

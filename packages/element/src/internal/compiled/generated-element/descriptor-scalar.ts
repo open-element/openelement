@@ -9,11 +9,11 @@
  */
 import {
   camelToKebab,
-  forbiddenSinkReason,
+  isForbiddenSink,
   isSafeAttributeName,
 } from '@openelement/protocol/forbidden-sinks';
 import {
-  AuthoringErrorCode,
+  AUTHORING_UNSAFE_ATTRIBUTE_NAME_CODE,
   RUNTIME_MESSAGES_ENABLED as verbose,
 } from '@openelement/protocol/errors';
 import {
@@ -64,9 +64,8 @@ export function validatePropertyIdentity(property: GeneratedElementProperty): vo
       verbose && `property name "${name}" collides with the element lifecycle surface`,
     );
   }
-  const sinkReason = forbiddenSinkReason('prop', name);
-  if (sinkReason !== null) {
-    descriptorError(verbose && `property name "${name}" is not admissible: ${sinkReason}`);
+  if (isForbiddenSink('prop', name)) {
+    descriptorError(verbose && `property name "${name}" is not admissible`);
   }
 }
 
@@ -90,7 +89,7 @@ export function normalizePrimitivePropertyFields(
   if (attribute !== null && !isSafeAttributeName(attribute)) {
     descriptorError(
       verbose && `property "${name}" attribute "${attribute}" is not a safe HTML attribute name`,
-      AuthoringErrorCode.UNSAFE_ATTRIBUTE_NAME,
+      AUTHORING_UNSAFE_ATTRIBUTE_NAME_CODE,
       'validation',
     );
   }

@@ -37,6 +37,16 @@ export interface Article {
   description?: string;
 }
 
+/** One classic script emitted at the end of the body. */
+export type SiteScript =
+  | string
+  | {
+      /** Root-relative .js URL from `assets`, including `base`. */
+      src: string;
+      /** Emit `<script defer src="...">` so parsing is not blocked. */
+      defer?: boolean;
+    };
+
 export type SiteOptions = ArticleOptions & {
   input?: string[];
   output?: string;
@@ -89,9 +99,11 @@ export type SiteOptions = ArticleOptions & {
   theme?: string | false;
   /** Additional stylesheet URL linked as-is. */
   stylesheet?: string;
-  /** Trusted classic scripts from assets, e.g. ['/preference.js']. Use root-relative .js URLs
-   * including the site base. Scripts run in order at the end of the body before DOMContentLoaded. */
-  scripts?: readonly string[];
+  /** Trusted classic scripts from assets, e.g. ['/library/theme.js'] or
+   * `[{ src: '/site-ui.js', defer: true }]`. Use root-relative .js URLs including the site base.
+   * Scripts run in order at the end of the body before DOMContentLoaded; `defer` adds the
+   * parser-deferred attribute while preserving classic-script execution order among deferred scripts. */
+  scripts?: readonly SiteScript[];
   /** Trusted classic scripts from assets emitted synchronously in <head> after the stylesheets,
    * e.g. ['/preference.js']. Use root-relative .js URLs including the site base. Intended for
    * first-paint bootstrapping such as restoring a stored color preference before the body paints.

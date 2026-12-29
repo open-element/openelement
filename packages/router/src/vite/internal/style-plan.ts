@@ -77,7 +77,7 @@ export interface ResolvedStylePlan {
   readonly provider: StyleProviderId;
   /**
    * The sources the entry carries after the provider's own baseline: package
-   * CSS specifiers (`@openelement/ui/theme.css`) or app-relative paths. Their
+   * CSS specifiers (`@acme/ui/theme.css`) or app-relative paths. Their
    * blocks, imports and `url()` references compile through the selected
    * provider like any other source.
    */

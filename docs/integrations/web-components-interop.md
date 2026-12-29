@@ -27,7 +27,7 @@ constructors. Declare each owner's `scopedElements` map using static imports
 that leave the global registry untouched. This also applies to transitive
 imports. The owner gets a native registry per instance and reuses it on
 reconnect. Defining a name twice in that registry remains an error.
-See the [owner example and browser evidence](../adr/ADR-0197-scoped-owners.md).
+See the [owner example and browser evidence](../../tests/fixtures/web-component-interop/README.md).
 
 The [interop corpus](../../tests/fixtures/web-component-interop/README.md)
 checks registry creation, scoped construction and initialization of a

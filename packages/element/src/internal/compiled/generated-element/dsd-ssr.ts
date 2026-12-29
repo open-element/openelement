@@ -8,8 +8,8 @@ import { serializeInlineStyles, serializeStyleLinks } from '../style-link-tags.t
 import {
   CompiledProgramValidationError,
   RUNTIME_MESSAGES_ENABLED as verbose,
+  SERVER_PROGRAM_INVALID_CODE,
   serializeHostAttribute,
-  ServerErrorCode,
 } from '../runtime/values.ts';
 import {
   serializeShadowTemplate,
@@ -81,14 +81,14 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
     if (!Array.isArray(pair) || pair.length !== 2) {
       throw new CompiledProgramValidationError(
         `attributes[${index}]`,
-        verbose ? 'host attributes must be [name, value] pairs' : ServerErrorCode.PROGRAM_INVALID,
+        verbose ? 'host attributes must be [name, value] pairs' : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const name: unknown = pair[0];
     if (typeof name !== 'string' || !isSafeAttributeName(name)) {
       throw new CompiledProgramValidationError(
         'attributes',
-        verbose ? `unsafe attribute name ${String(name)}` : ServerErrorCode.PROGRAM_INVALID,
+        verbose ? `unsafe attribute name ${String(name)}` : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const value: unknown = pair[1];
@@ -101,14 +101,14 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
         `attributes[${index}]`,
         verbose
           ? `host attribute value for ${JSON.stringify(name)} must be a string`
-          : ServerErrorCode.PROGRAM_INVALID,
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const key = name.toLowerCase();
     if (seen.has(key)) {
       throw new CompiledProgramValidationError(
         'attributes',
-        verbose ? `duplicate attribute ${JSON.stringify(name)}` : ServerErrorCode.PROGRAM_INVALID,
+        verbose ? `duplicate attribute ${JSON.stringify(name)}` : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     seen.add(key);
@@ -137,7 +137,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
   if (typeof tag !== 'string' || tag.length === 0) {
     throw new CompiledProgramValidationError(
       'tag',
-      verbose ? 'the host tag must be a non-empty string' : ServerErrorCode.PROGRAM_INVALID,
+      verbose ? 'the host tag must be a non-empty string' : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   if (root !== 'light' && root !== 'open' && root !== 'closed') {
@@ -145,20 +145,20 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
       'root',
       verbose
         ? `the host root must be "light", "open" or "closed", got ${JSON.stringify(root)}`
-        : ServerErrorCode.PROGRAM_INVALID,
+        : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   if (typeof content !== 'string') {
     throw new CompiledProgramValidationError(
       'content',
-      verbose ? 'generated content must be a string' : ServerErrorCode.PROGRAM_INVALID,
+      verbose ? 'generated content must be a string' : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   const lightChildren = input.lightChildren ?? '';
   if (typeof lightChildren !== 'string') {
     throw new CompiledProgramValidationError(
       'lightChildren',
-      verbose ? 'light children must be a string' : ServerErrorCode.PROGRAM_INVALID,
+      verbose ? 'light children must be a string' : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   const attributes = hostAttributes(input.attributes);
@@ -168,7 +168,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
       'styleLinks',
       verbose
         ? 'styleLinks must be an array of stylesheet URLs when present'
-        : ServerErrorCode.PROGRAM_INVALID,
+        : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   const inlineStyles = input.inlineStyles;
@@ -177,7 +177,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
       'inlineStyles',
       verbose
         ? 'inlineStyles must be an array of CSS strings when present'
-        : ServerErrorCode.PROGRAM_INVALID,
+        : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   if (root === 'light') {
@@ -187,7 +187,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
         verbose
           ? 'lightChildren is for shadow-root hosts: a light root consumes its children ' +
               'through projectedChildren'
-          : ServerErrorCode.PROGRAM_INVALID,
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     if (styleLinks !== undefined && styleLinks.length > 0) {
@@ -196,7 +196,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
         verbose
           ? 'styleLinks is for shadow-root hosts: a light root delivers its sheets through ' +
               'the document-level adoption channel, not its own subtree'
-          : ServerErrorCode.PROGRAM_INVALID,
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     if (inlineStyles !== undefined && inlineStyles.length > 0) {
@@ -205,7 +205,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
         verbose
           ? 'inlineStyles is for shadow-root hosts: a light root delivers its sheets through ' +
               'the document-level CSS pipeline, not its own subtree'
-          : ServerErrorCode.PROGRAM_INVALID,
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     // The marker is the light-root OWNERSHIP fact (its region is the host's

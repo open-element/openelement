@@ -17,7 +17,8 @@ summary: Historical Beta 2 six-package/two-product baseline; superseded by ADR-0
 > subpaths are removed and the Router CLI is guarded by `isMainModule` rather
 > than `import.meta.main`. For current package boundaries and public entries use
 > ADR-0205, [Beta 3 capability migration](./beta3-capability-migration.md), and
-> `docs/release/public-interface-snapshot.json`.
+> `docs/release/public-interface-snapshot.json` (author surface) /
+> `docs/release/internal-abi-snapshot.json` (internal ABI).
 >
 > The rest of this file describes Beta 2 as shipped. Names such as
 > `@openelement/compiler/package`, `@openelement/protocol`, `@openelement/ui`,
@@ -66,8 +67,8 @@ current TypeScript baseline.
 
 The six framework source manifests must share one version. Published
 dependency and peer ranges use inclusive minimums, including internal
-edges. Installed versions can differ. See [ADR-0199](../adr/ADR-0199-published-minimums.md)
-for mixed installation checks. Release tooling may publish a selected subset of that line
+edges. Installed versions can differ. The published-minimums policy governs mixed
+installation checks. Release tooling may publish a selected subset of that line
 (`publish:npm --packages`). "Per-package" therefore means selection inside the
 shared version line, never independent SemVer, and package count does not
 change the two-product model. From the 1.0 line onward the prerelease is the

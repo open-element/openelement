@@ -15,7 +15,7 @@ import { PageClassificationCode } from './internal/ssg/page-classification.ts';
 import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
 import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { basename, isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { beginServeDiagnosticsScope, reportRecoveryFailure } from './internal/build-diagnostics.ts';

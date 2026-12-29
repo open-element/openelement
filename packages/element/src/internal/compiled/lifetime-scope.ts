@@ -1,6 +1,6 @@
 import {
   frameworkError,
-  KernelErrorCode,
+  KERNEL_DISPOSED_CODE,
   RUNTIME_MESSAGES_ENABLED as verbose,
 } from '@openelement/protocol/errors';
 import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
@@ -33,8 +33,8 @@ export class LifetimeScope {
     if (parent) {
       if (parent.#detachOwnedNodes !== undefined) {
         throw frameworkError(
-          KernelErrorCode.DISPOSED,
-          verbose ? 'cannot attach to a disposed LifetimeScope' : KernelErrorCode.DISPOSED,
+          KERNEL_DISPOSED_CODE,
+          verbose ? 'cannot attach to a disposed LifetimeScope' : KERNEL_DISPOSED_CODE,
           { phase: 'csr' },
         );
       }

@@ -15,7 +15,7 @@
 import { build as viteBuild, type Plugin } from 'vite';
 import { resolve as resolvePath } from 'pathe';
 import { formatError } from '@openelement/protocol/errors';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';

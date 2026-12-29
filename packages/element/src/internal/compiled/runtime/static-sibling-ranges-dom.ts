@@ -11,7 +11,7 @@
 import {
   raiseFrameworkError,
   RUNTIME_MESSAGES_ENABLED,
-  RuntimeErrorCode,
+  RUNTIME_STATIC_RANGE_MISMATCH_CODE,
 } from '@openelement/protocol/errors';
 import { asciiLower, HTML_NAMESPACE } from './claim-invariants.ts';
 
@@ -52,10 +52,10 @@ export function fail(source: string, detail: string): never {
   const where = `[compiled-runtime] ${source}`;
   raiseFrameworkError(
     'csr',
-    RuntimeErrorCode.STATIC_RANGE_MISMATCH,
+    RUNTIME_STATIC_RANGE_MISMATCH_CODE,
     RUNTIME_MESSAGES_ENABLED
       ? `${where}: ${detail}`
-      : `${where}: ${RuntimeErrorCode.STATIC_RANGE_MISMATCH}`,
+      : `${where}: ${RUNTIME_STATIC_RANGE_MISMATCH_CODE}`,
   );
 }
 

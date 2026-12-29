@@ -97,6 +97,11 @@ export interface LeafEmissionContext {
    */
   readonly omitClaimOrigins?: boolean;
   /**
+   * Production client bundles (`clientBundle: true`) route repeated DOM writes
+   * through the shared compact helpers the leaf runtime exports.
+   */
+  readonly compactDom?: boolean;
+  /**
    * The host-resolved cross-module targets, or `undefined` when this module
    * composes no imported component (the emitters then keep their pre-B2 bytes).
    */

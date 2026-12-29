@@ -20,8 +20,8 @@ a generated project with the same toolchain.
   runtime-boundary gates before publication.
 - **The supported consumer surface is Node + pnpm.** The generated starter is
   a plain Node project. Dependencies moved from the import map to
-  `package.json` with exact release pins at adoption. ADR-0199 now
-  governs minimum versions. The starter manages its lifecycle
+  `package.json` with exact release pins at adoption. Published-minimum
+  policy now governs minimum versions. The starter manages its lifecycle
   through pnpm scripts and uses a generated `tsconfig.json` for types. A
   clean Node machine must `install` and `build` a generated project; the
   packed-starter consumer qualifications run dev, check, test, build, start,

@@ -26,14 +26,13 @@ export const RETAINED_PACKAGE_NAMES: readonly string[] = Object.freeze(
 
 /**
  * Workspace-private `packages/*` manifests that stay on the shared release
- * line with the public packages (ADR-0205: inlined compiler/protocol and the
- * no-longer-published UI). The stamp writer and the release-consistency
- * checker both cover all six `packages/<name>/package.json` manifests.
+ * line with the public packages (ADR-0205: inlined compiler/protocol). The
+ * stamp writer and the release-consistency checker both cover every
+ * `packages/<name>/package.json` manifest.
  */
 export const PRIVATE_PACKAGE_MANIFEST_PATHS = [
   'packages/compiler/package.json',
   'packages/protocol/package.json',
-  'packages/ui/package.json',
 ] as const;
 
 /** How many packages the retained release line carries. */

@@ -74,6 +74,14 @@ export function emitClaimTake(
   where: string,
   anchor?: SpanLike,
 ): void {
+  if (state.emission.compactDom === true) {
+    push(
+      state,
+      `const ${name} = ${state.helpers.use('claimTake')}(${cursor}, ${JSON.stringify(where)});`,
+      anchor,
+    );
+    return;
+  }
   push(state, `const ${name} = ${cursor}.node;`);
   emitClaimMismatch(state, `${name} == null`, `missing node at ${where}`, anchor);
   push(state, `${cursor}.node = ${name}.nextSibling;`);
@@ -85,6 +93,14 @@ export function emitClaimCursorEnd(
   where: string,
   anchor?: SpanLike,
 ): void {
+  if (state.emission.compactDom === true) {
+    push(
+      state,
+      `${state.helpers.use('assertCursorEnd')}(${cursor}, ${JSON.stringify(where)});`,
+      anchor,
+    );
+    return;
+  }
   emitClaimMismatch(state, `${cursor}.node !== null`, `extra node at ${where}`, anchor);
 }
 

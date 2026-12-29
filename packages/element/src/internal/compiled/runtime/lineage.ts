@@ -31,7 +31,8 @@
  */
 
 import {
-  KernelErrorCode,
+  KERNEL_DISPOSED_CODE,
+  KERNEL_ROOT_NOT_OWNED_CODE,
   raiseFrameworkError,
   RUNTIME_MESSAGES_ENABLED,
 } from '@openelement/protocol/errors';
@@ -54,13 +55,13 @@ function assertDefinitionOwnerLive(definitionOwner: LifetimeScope, source: Proje
   if (definitionOwner.disposed) {
     recordLineage(false);
     failProjection(
-      KernelErrorCode.DISPOSED,
+      KERNEL_DISPOSED_CODE,
       source,
       RUNTIME_MESSAGES_ENABLED
         ? 'cannot project a recipe whose definition owner was disposed; a projection may not ' +
             'outlive the state its getters read (deferred insertion after definition disposal is ' +
             'not supported)'
-        : KernelErrorCode.DISPOSED,
+        : KERNEL_DISPOSED_CODE,
     );
   }
 }
@@ -85,9 +86,9 @@ export function assertProjectionAllowed(
   if (projectionOwner.disposed) {
     recordLineage(false);
     failProjection(
-      KernelErrorCode.DISPOSED,
+      KERNEL_DISPOSED_CODE,
       source,
-      RUNTIME_MESSAGES_ENABLED ? 'cannot project into a disposed owner' : KernelErrorCode.DISPOSED,
+      RUNTIME_MESSAGES_ENABLED ? 'cannot project into a disposed owner' : KERNEL_DISPOSED_CODE,
     );
   }
   // The definition owner itself is a legal projection site: a component's own
@@ -101,11 +102,11 @@ export function assertProjectionAllowed(
   }
   recordLineage(false);
   failProjection(
-    KernelErrorCode.ROOT_NOT_OWNED,
+    KERNEL_ROOT_NOT_OWNED_CODE,
     source,
     RUNTIME_MESSAGES_ENABLED
       ? 'the projection owner is not inside the recipe definition owner subtree; cross-owner ' +
           'projection is not supported'
-      : KernelErrorCode.ROOT_NOT_OWNED,
+      : KERNEL_ROOT_NOT_OWNED_CODE,
   );
 }

@@ -220,7 +220,6 @@ test('guard: no published package declares vite-plus', () => {
     'packages/element/package.json',
     'packages/protocol/package.json',
     'packages/router/package.json',
-    'packages/ui/package.json',
   ]) {
     expect(paths, `the walk must include ${required}`).toContain(required);
   }
@@ -346,7 +345,6 @@ test('the showcase starter uses Beta 3 authoring conventions and no retired APIs
     'defineIslandConfig(',
     'openPipeline(',
     '@openelement/compiler',
-    '@openelement/ui',
     'app/islands',
   ]) {
     expect(source, `starter must not contain ${retired}`).not.toContain(retired);

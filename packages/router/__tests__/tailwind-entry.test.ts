@@ -56,7 +56,7 @@ test('package specifiers pass through untouched (they never resolve against the 
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
   try {
-    for (const source of ['@openelement/ui/theme.css', '#site-ui/tokens.css']) {
+    for (const source of ['@acme/ui/theme.css', '#site-ui/tokens.css']) {
       expect(resolveTailwindSource(root, source), source).toEqual(source);
       expect(isPackageStyleSource(root, source), source).toEqual(true);
     }
@@ -78,21 +78,21 @@ test('the entry is a plain @import list: Tailwind first, the sources in order', 
   writeFileSync(join(root, 'app/styles/theme.css'), '@theme { --color-x: red; }\n', 'utf8');
   try {
     const entry = renderTailwindEntry(root, {
-      theme: ['app/styles/theme.css', '@openelement/ui/theme.css'],
+      theme: ['app/styles/theme.css', '@acme/ui/theme.css'],
       documentReset: true,
     });
     // No layer statement, no `layer(components)` wrapping and no scope face:
     // the entry is ordinary CSS the official pipeline compiles.
     expect(entry).toEqual(expect.stringContaining("@import 'tailwindcss';"));
     expect(entry).toEqual(expect.stringContaining("@import '../app/styles/theme.css';"));
-    expect(entry).toEqual(expect.stringContaining("@import '@openelement/ui/theme.css';"));
+    expect(entry).toEqual(expect.stringContaining("@import '@acme/ui/theme.css';"));
     expect(entry).not.toMatch(/@layer/);
     expect(entry).not.toMatch(/layer\(/);
     // Tailwind itself is the first import, so a declared source's `@theme`
     // blocks compile against the theme scale Tailwind installs.
     const tailwindAt = entry.indexOf("@import 'tailwindcss';");
     expect(tailwindAt).toBeGreaterThan(-1);
-    expect(entry.indexOf('@openelement/ui/theme.css')).toBeGreaterThan(tailwindAt);
+    expect(entry.indexOf('@acme/ui/theme.css')).toBeGreaterThan(tailwindAt);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -110,18 +110,18 @@ test('automatic mode renders the REDUCED entry: no preflight, same theme and uti
   // the theme layer the declared roles come from and the utilities layer a
   // light-root component's classes are delivered through.
   const entry = renderTailwindEntry('/app', {
-    theme: ['@openelement/ui/theme.css'],
+    theme: ['@acme/ui/theme.css'],
     documentReset: false,
   });
   expect(entry).not.toContain("@import 'tailwindcss';");
   expect(entry).toEqual(expect.stringContaining("@import 'tailwindcss/theme.css';"));
-  expect(entry).toEqual(expect.stringContaining("@import '@openelement/ui/theme.css';"));
+  expect(entry).toEqual(expect.stringContaining("@import '@acme/ui/theme.css';"));
   expect(entry).toEqual(expect.stringContaining("@import 'tailwindcss/utilities.css';"));
   // Order is load-bearing: the theme layer (and the declared `@theme` seats)
   // must come before the utilities layer, exactly as in the shadow entry.
   const order = [
     entry.indexOf("@import 'tailwindcss/theme.css';"),
-    entry.indexOf('@openelement/ui/theme.css'),
+    entry.indexOf('@acme/ui/theme.css'),
     entry.indexOf("@import 'tailwindcss/utilities.css';"),
   ];
   expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -179,13 +179,13 @@ test('component sheet entry skips @fontsource imports and strips document-only r
   const entry = renderComponentUtilitiesEntry(
     '/app',
     {
-      theme: ['@fontsource-variable/inter/wght.css', '@openelement/ui/theme.css'],
+      theme: ['@fontsource-variable/inter/wght.css', '@acme/ui/theme.css'],
       documentReset: true,
     },
     ['flex'],
   );
   expect(entry).not.toContain('@fontsource-variable/inter/wght.css');
-  expect(entry).toContain("@import '@openelement/ui/theme.css';");
+  expect(entry).toContain("@import '@acme/ui/theme.css';");
 
   const stripped = stripShadowIgnoredCss(
     [

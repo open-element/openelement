@@ -35,8 +35,8 @@ const QUICKSTART_FILES: readonly string[] = [
   'README.zh.md',
   'packages/create/README.md',
   'packages/create/templates/README.tmpl',
-  'www/beta3/content/start/getting-started.md',
-  'www/beta3/content/start/getting-started.zh.md',
+  'www/content/start/getting-started.md',
+  'www/content/start/getting-started.zh.md',
 ];
 
 /** Fenced code blocks, language tag included in the discarded first line. */

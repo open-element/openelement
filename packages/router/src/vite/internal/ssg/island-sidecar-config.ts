@@ -4,7 +4,7 @@
  * legacy call is refused with migration guidance.
  */
 import ts from '@openelement/compiler/internal/typescript';
-import { isValidTagName } from '@openelement/element';
+import { isValidTagName } from '@openelement/protocol/island';
 import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
 import { islandMediaMismatch } from '../../../internal/island-media.ts';
 import type { IslandConfig } from '../../../authoring-island.ts';

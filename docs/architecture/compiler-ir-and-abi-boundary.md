@@ -6,7 +6,7 @@ summary: The M01 six-layer contract, IR, server/client backends, narrow ABI, bui
 
 # Compiler IR and ABI boundary (M01)
 
-Date: 2026-11-03. Milestone: **Alpha16a M01**. Status: **DESIGN record — the boundary it specifies is implemented** (see §2 and ADR-0184/0186/0187).
+Date: 2026-11-03. Milestone: **Alpha16a M01**. Status: **DESIGN record — the boundary it specifies is implemented** (see §2 and ADR-0177/0186/0187).
 Base: `11b58f13e73bc7ae539e5de554646b0fc1e4a0a4`.
 Revision 2026-11-05: §15 item 7 now records the owner's per-read props decision;
 TSX-28 verifies and records the counts/cost. This is a documentation sync, not
@@ -51,7 +51,7 @@ runtime JSX value, and sync string composition for server function components.
 Alpha17 has since retired the serialized Part Program, the executor and the
 validator; the compiler now uses typed lowering records for server JSX, and
 generated components import runtime helpers and carry their own mount and claim
-functions (ADR-0184, ADR-0186, ADR-0187).
+functions (ADR-0177, ADR-0186, ADR-0187).
 
 ## 3. Target architecture
 
@@ -454,7 +454,7 @@ but it may not be deferred to Alpha17 with a callback or API name.
 
 - Final ABI field set — blocked on packed-consumer evidence (Alpha17 freeze).
 - Cross-module recipe distribution — Alpha17.
-- Bounded defer requires a separate wire protocol decision (ADR-0158).
+- Bounded defer requires a separate wire protocol decision.
 - Rust/Oxc compiler frontend — post-Alpha18 evaluation.
 
 ## 17. Risks
@@ -485,7 +485,8 @@ claim):
 - `RuntimeErrorCode.LEAF_CLAIM_UNAVAILABLE` (PR #1745, squash `0a97602c4`) and
   `RuntimeErrorCode.STATIC_RANGE_MISMATCH` (PR #1747, squash `0df1621a5`) are
   additive members of the existing exported const. Both are recorded in
-  `docs/release/public-interface-snapshot.json` per ADR-0137.
+  `docs/release/public-interface-snapshot.json` and the per-subpath hashes and
+  symbols in `docs/release/internal-abi-snapshot.json`.
 - Published `renderFunctionPageAwaited` (PR #1748) is recorded by the ADR-0169
   amendment (2026-11-09); `renderFunctionPage` keeps its synchronous string
   contract.

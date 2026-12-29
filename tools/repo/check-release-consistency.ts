@@ -31,7 +31,6 @@ export { PRIVATE_PACKAGE_MANIFEST_PATHS };
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
-export const UI_MANIFEST_PATH = 'packages/ui/src/generated-manifest.json';
 export const CHANGELOG_PATH = 'CHANGELOG.md';
 export const README_PATHS = ['README.md', 'README.zh.md'] as const;
 
@@ -54,7 +53,6 @@ export const RELEASE_CONSISTENCY_FILES = [
   ...PRIVATE_PACKAGE_MANIFEST_PATHS,
   CREATE_VERSION_PATH,
   ...PRIVATE_MANIFEST_PATHS,
-  UI_MANIFEST_PATH,
   ...README_PATHS,
   CHANGELOG_PATH,
   RELEASES_CATALOG_PATH,
@@ -282,12 +280,6 @@ export function checkReleaseConsistency(files: ReleaseConsistencyFiles): Release
   ]) {
     checkVersionStamp(path, manifestVersion(files, path, violations), sourceVersion, violations);
   }
-  checkVersionStamp(
-    UI_MANIFEST_PATH,
-    manifestVersion(files, UI_MANIFEST_PATH, violations),
-    sourceVersion,
-    violations,
-  );
   checkCreateVersion(files, sourceVersion, violations);
   checkReadmePreview(files, 'README.md', 'en', sourceVersion, violations);
   checkReadmePreview(files, 'README.zh.md', 'zh', sourceVersion, violations);

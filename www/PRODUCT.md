@@ -30,11 +30,10 @@ JavaScript disabled.
 
 ## Operating Context
 
-The site builds through `www/beta3/build.mjs` and deploys the finalized
-`www/dist-public` tree (mirrored to the legacy `www/dist` upload root) to
-Cloudflare Pages at https://openelement.org. It is bilingual (English and
-Simplified Chinese), static-first, and carries no user accounts or runtime
-backend.
+The site builds through `www/build.mjs` into the raw `www/dist` workspace and
+deploys the finalized `www/dist-public` snapshot to Cloudflare Pages at
+https://openelement.org. It is bilingual (English and Simplified Chinese),
+static-first, and carries no user accounts or runtime backend.
 
 ## Brand Commitments
 
@@ -42,12 +41,12 @@ The pre-Beta-3 site world is restored faithfully: flat `#f7f7f7` light /
 `#0e0e0e` dark canvas, near-black ink, hairline rules, no decorative colour,
 the openElement aperture mark, Inter for reading and display (including the 404
 headline), and JetBrains Mono for labels and code. The brand assets live in
-`www/beta3/public/brand/`.
+`www/public/brand/`.
 
 ## Evidence on Hand
 
-`www/beta3/` source, `www/beta3/oe-site-metrics.json` and `oe-ledger.json` from
-the same production build, `www/beta3/tests/`, `www/beta3/e2e/`, and the
+`www/` source, `www/dist-public/oe-site-metrics.json` and `oe-ledger.json` from
+the same production build, `www/tests/`, `www/e2e/`, and the
 repository contracts under `docs/`. No customer claims or benchmark promises
 are made on the site.
 

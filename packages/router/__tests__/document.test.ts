@@ -11,7 +11,8 @@
 
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { OpenElementError, wrapInDocument } from '@openelement/element';
+import { OpenElementError } from '@openelement/element';
+import { wrapInDocument } from '@openelement/element/html';
 import { Hono } from 'hono';
 import { attachPageDescriptor } from '../src/internal/page.ts';
 import { createPageHandler, resolvePageDocument } from '../src/document.ts';

@@ -27,7 +27,7 @@ import { gzipSync } from 'node:zlib';
 import { basename, join, resolve } from 'pathe';
 import process from 'node:process';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { DEFAULT_OUT_DIR } from './internal/paths.ts';
 import { htmlOutputFiles } from './internal/html-files.ts';

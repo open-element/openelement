@@ -30,7 +30,8 @@
  */
 
 import type { ReadonlySignal } from '@openelement/protocol/signal';
-import { FacadeErrorCode, OpenElementError } from './errors.ts';
+import { FACADE_JSX_OUTSIDE_COMPILER_CODE } from '@openelement/protocol/errors';
+import { OpenElementError } from './errors.ts';
 import type { Context } from './signal-context.ts';
 
 /** Lifecycle callback environment: host element, abort signal, and custom states. */
@@ -44,7 +45,7 @@ export function jsxOutsideCompiler(): never {
   throw new OpenElementError(
     '[openElement] JSX executed outside the compiler pipeline. ' +
       'Compile this module with the OpenElement Vite plugin.',
-    { code: FacadeErrorCode.JSX_OUTSIDE_COMPILER, phase: 'build' },
+    { code: FACADE_JSX_OUTSIDE_COMPILER_CODE, phase: 'build' },
   );
 }
 
@@ -54,7 +55,7 @@ function outsideCompiler(intrinsic: string): never {
       'compiler pipeline. The generated-element lane erases it into the retained instance ' +
       'factory of a compiled root setup; run the OpenElement Vite adapter so the island is ' +
       'compiled instead of calling the standalone import at runtime.',
-    { code: FacadeErrorCode.JSX_OUTSIDE_COMPILER, phase: 'build' },
+    { code: FACADE_JSX_OUTSIDE_COMPILER_CODE, phase: 'build' },
   );
 }
 

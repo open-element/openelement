@@ -4,16 +4,13 @@
   "version": "1.0.0-beta.3",
   "type": "module",
   "scripts": {
-    "dev": "vite --config vite.beta3.config.ts",
-    "build": "node beta3/build.mjs",
-    "preview": "vite preview --config vite.beta3.config.ts",
+    "dev": "vite --config vite.config.ts",
+    "build": "node build.mjs",
+    "preview": "vite preview --config vite.config.ts",
     "test": "vitest run --root .. --project www",
-    "typecheck": "node beta3/ensure-ledger.ts && tsc -p beta3/tsconfig.json",
-    "e2e:chromium": "playwright test --config beta3/playwright.config.ts --project=chromium",
-    "e2e:browsers": "playwright test --config beta3/playwright.config.ts",
-    "beta3:dev": "vite --config vite.beta3.config.ts",
-    "beta3:build": "node beta3/build.mjs",
-    "beta3:preview": "vite preview --config vite.beta3.config.ts"
+    "typecheck": "node ensure-ledger.ts && tsc -p tsconfig.json",
+    "e2e:chromium": "playwright test --config playwright.config.ts --project=chromium",
+    "e2e:browsers": "playwright test --config playwright.config.ts"
   },
   "dependencies": {
     "@openelement/element": "workspace:*",

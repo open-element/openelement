@@ -22,6 +22,12 @@ import type {
   GeneratedElementFeatures,
 } from './shell-state.ts';
 
+export type RecoverClaimFunction = (
+  root: HTMLElement | ShadowRoot,
+  cause: unknown,
+  request: GeneratedClaimRecoveryRequest,
+) => Projection<Record<string, unknown>>;
+
 export interface GeneratedElementFeatureHooks {
   normalizeForm?(
     descriptor: GeneratedElementDescriptor,
@@ -40,6 +46,12 @@ export interface GeneratedElementFeatureHooks {
     cause: unknown,
     request: GeneratedClaimRecoveryRequest,
   ): Projection<Record<string, unknown>>;
+  /**
+   * Production-client seam: load the recovery implementation only when an
+   * initial connected claim actually throws a recoverable mismatch. Normal
+   * hydration pays zero bytes for the recovery chunk.
+   */
+  loadClaimRecovery?(): Promise<RecoverClaimFunction>;
 }
 
 /** Flatten one class's feature map into the hook records the shell invokes. */
@@ -77,6 +89,17 @@ export function featureHook<K extends keyof GeneratedElementFeatureHooks>(
   for (const hook of state.hooks) {
     const fn = hook[name];
     if (fn !== undefined) return fn;
+  }
+  return undefined;
+}
+
+/** Find the production asynchronous recovery loader, when one is injected. */
+export function claimRecoveryLoader(
+  state: ElementState,
+): (() => Promise<RecoverClaimFunction>) | undefined {
+  for (const hook of state.hooks) {
+    const load = hook.loadClaimRecovery;
+    if (load !== undefined) return () => load.call(hook);
   }
   return undefined;
 }

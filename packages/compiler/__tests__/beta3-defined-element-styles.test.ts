@@ -109,7 +109,7 @@ test('standalone light-root modules keep native CSS imports while shadow/closed 
       'import __oeInlineStyle1 from "./theme.css?mode=dark&inline#frag";',
     );
     expect(code, root).toContain(
-      'import { StyleSheet as __oeStyleSheetCtor } from "@openelement/element";',
+      'import { StyleSheet as __oeStyleSheetCtor } from "@openelement/element/internal/style-sheet";',
     );
     expect(code, root).toContain('const __oeInlineSheet0 = new __oeStyleSheetCtor();');
     expect(code, root).toContain('__oeInlineSheet0.replaceSync(__oeInlineStyle0);');

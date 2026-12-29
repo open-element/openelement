@@ -42,7 +42,7 @@ import type {
   SsgRenderEvidence,
   SsgRenderOptions,
 } from '@openelement/protocol/ssg';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { formatError } from '@openelement/protocol/errors';
 import { resolveDynamicRoutePath } from './ssg-helpers.ts';
 import { classifyPageArtifact, dispatchPageRender } from './page-artifact.ts';

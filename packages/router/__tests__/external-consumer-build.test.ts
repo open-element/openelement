@@ -17,10 +17,9 @@
  *     chunk the alias was imported from (the alias table travels from the
  *     outer resolved Vite config into the client build);
  *   - island chunks and the client asset manifest: the local island and the
- *     package island (@openelement/ui's open-button, via its package
- *     manifest — the same pattern the reference site uses) each attribute to
- *     exactly one emitted chunk, and the per-page island manifests carry the
- *     joined chunk URLs.
+ *     package island (@acme/ui's open-button, via its package manifest) each
+ *     attribute to exactly one emitted chunk, and the per-page island
+ *     manifests carry the joined chunk URLs.
  */
 
 import { islandChunks } from './browser-entry-graph-testlib.ts';
@@ -105,6 +104,77 @@ async function buildFixture(): Promise<Fixture> {
     "export const flavor = 'flavor-import-target';\n",
   );
 
+  // The linked package island: a generated component package with a published
+  // manifest, a declared stylesheet and a TSX module resolved through exports.
+  // The store package resolves its runtime dependency from the root
+  // node_modules ancestor, mirroring a pnpm workspace layout.
+  await mkdir(join(root, 'node_modules', '@openelement'), { recursive: true });
+  await symlink(
+    join(REPO_ROOT, 'packages', 'element'),
+    join(root, 'node_modules', '@openelement', 'element'),
+  );
+  const uiPkg = join(root, 'store', '@acme', 'ui');
+  await write(
+    join(uiPkg, 'package.json'),
+    JSON.stringify(
+      {
+        name: '@acme/ui',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          './open-button': './src/open-button.tsx',
+          './manifest': './manifest.js',
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  const uiManifest = {
+    schemaVersion: '1.0.0',
+    packageName: '@acme/ui',
+    version: '1.0.0',
+    declarations: [
+      {
+        tagName: 'open-button',
+        className: 'OpenButtonElement',
+        openElement: {
+          ssr: true,
+          dsd: true,
+          layer: 'dsd-interactive',
+          hydrate: 'load',
+          status: 'stable',
+          module: '@acme/ui/open-button',
+          export: 'OpenButtonElement',
+          root: 'shadow',
+          styles: ['./open-button.css'],
+          ssrHostExport: 'OpenButton__ssrHost',
+        },
+      },
+    ],
+  };
+  await write(
+    join(uiPkg, 'manifest.js'),
+    `export const manifest = ${JSON.stringify(uiManifest, null, 2)};\n`,
+  );
+  await write(
+    join(uiPkg, 'src', 'open-button.tsx'),
+    `import type { JSX } from '@openelement/element/jsx-runtime';
+
+export const openElement: { root: 'shadow'; styles: string[] } = {
+  root: 'shadow',
+  styles: ['./open-button.css'],
+};
+
+function OpenButton(): JSX.Element {
+  return <button>External consumer proof.</button>;
+}
+
+export default OpenButton;
+`,
+  );
+  await write(join(uiPkg, 'src', 'open-button.css'), '.control { color: rgb(1, 2, 3); }\n');
+
   // The consumer app.
   await write(
     join(appDir, 'package.json'),
@@ -115,10 +185,10 @@ async function buildFixture(): Promise<Fixture> {
     [
       "import type { OpenElementUserConfig } from '@openelement/router';",
       '',
-      '// Package islands come from the real workspace UI package — its manifest',
-      '// declares open-button exactly as the reference site consumes it.',
+      '// Package islands come from the linked fixture package — its manifest',
+      '// declares open-button.',
       'export default { packageIslands: [',
-      "  '@openelement/ui',",
+      "  '@acme/ui',",
       '] } satisfies OpenElementUserConfig;',
       '',
     ].join('\n'),
@@ -253,7 +323,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
       '  return (',
       "    <div class='proof'>",
       '      <oe-proof-counter></oe-proof-counter>',
-      "      <open-button variant='primary'>External consumer proof.</open-button>",
+      '      <open-button>External consumer proof.</open-button>',
       "      <a href='/proof-jsx/'>JSX proof page</a>",
       '    </div>',
       '  );',
@@ -403,10 +473,7 @@ export default function JsxPage() {
     join(REPO_ROOT, 'packages', 'element'),
     join(appDir, 'node_modules', '@openelement', 'element'),
   );
-  await symlink(
-    join(REPO_ROOT, 'packages', 'ui'),
-    join(appDir, 'node_modules', '@openelement', 'ui'),
-  );
+  await symlink(uiPkg, join(appDir, 'node_modules', '@acme', 'ui'));
   await symlink(
     '../../../store/@acme/conditions',
     join(appDir, 'node_modules', '@acme', 'conditions'),

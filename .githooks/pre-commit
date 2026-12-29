@@ -4,25 +4,34 @@
 
 set -e
 
-# --- Commit identity guard --------------------------------------------------
+# --- Commit identity guard (opt-in) -----------------------------------------
 # The commit's identity is whatever the effective git identity resolves to:
 # repo-local `user.name`/`user.email`, or GIT_AUTHOR_*/GIT_COMMITTER_*. A
 # teammate identity left in .git/config mis-credits every commit silently (22
 # went out that way); nothing else checks it. Reading `git var` (not the config
-# keys) is what makes this the identity the commit would actually carry. Cheap,
-# non-interactive, and it prints the fix. A deliberate foreign author (`git am`,
-# GIT_AUTHOR_* exported on purpose) is a reviewed act, not the default path.
-expected_identity='Zhi <146103794+SisyphusZheng@users.noreply.github.com>'
-actual_author=$(git var GIT_AUTHOR_IDENT | sed -E 's/ [0-9]+ [+-][0-9]{4}$//')
-actual_committer=$(git var GIT_COMMITTER_IDENT | sed -E 's/ [0-9]+ [+-][0-9]{4}$//')
-if [ "$actual_author" != "$expected_identity" ] || [ "$actual_committer" != "$expected_identity" ]; then
-  echo "pre-commit: refusing this commit — its identity is not the expected one." >&2
-  echo "  author    : $actual_author" >&2
-  echo "  committer : $actual_committer" >&2
-  echo "  expected  : $expected_identity" >&2
-  echo "  fix       : git config user.name 'Zhi'" >&2
-  echo "              git config user.email '146103794+SisyphusZheng@users.noreply.github.com'" >&2
-  exit 1
+# keys) is what makes this the identity the commit would actually carry.
+#
+# This guard is opt-in so external contributors are not blocked by a hardcoded
+# maintainer identity. Configure it with `OE_EXPECTED_GIT_IDENTITY` or the git
+# config key `openelement.expectedIdentity` (the environment variable wins).
+expected_identity="${OE_EXPECTED_GIT_IDENTITY:-}"
+if [ -z "$expected_identity" ]; then
+  expected_identity=$(git config --get openelement.expectedIdentity 2>/dev/null || true)
+fi
+if [ -n "$expected_identity" ]; then
+  actual_author=$(git var GIT_AUTHOR_IDENT | sed -E 's/ [0-9]+ [+-][0-9]{4}$//')
+  actual_committer=$(git var GIT_COMMITTER_IDENT | sed -E 's/ [0-9]+ [+-][0-9]{4}$//')
+  if [ "$actual_author" != "$expected_identity" ] || [ "$actual_committer" != "$expected_identity" ]; then
+    echo "pre-commit: refusing this commit — its identity is not the expected one." >&2
+    echo "  author    : $actual_author" >&2
+    echo "  committer : $actual_committer" >&2
+    echo "  expected  : $expected_identity" >&2
+    echo "  fix       : git config user.name '<name>'" >&2
+    echo "              git config user.email '<email>'" >&2
+    echo "              or set OE_EXPECTED_GIT_IDENTITY='<name> <email>'" >&2
+    echo "              or git config openelement.expectedIdentity '<name> <email>'" >&2
+    exit 1
+  fi
 fi
 
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter openelement fmt:check

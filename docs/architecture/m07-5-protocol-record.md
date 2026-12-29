@@ -8,7 +8,7 @@ summary: Private generated-leaf rules for marker emission, attribute seeds, mism
 
 ## D-2 marker suppression
 
-ADR-0175 D-2 is already ACCEPTED. The generator emits an `oe:r:` / `oe:/r:`
+The marker-suppression rule is accepted. The generator emits an `oe:r:` / `oe:/r:`
 pair only when it emits a claim function for that component. A pure-mount
 tree — a condition, a list, a property channel, or any other shape whose
 claim is omitted — does not carry those comments in the generated source or
@@ -51,7 +51,7 @@ The identity is deliberately **not** a member of the exported
 error-dialect invariant test enforces that for every table
 (`packages/element/__tests__/error-dialect.test.ts`). `OEIR_` is an internal
 generated-leaf identity, so it stays internal: no public runtime code, no
-`RuntimeErrorCode` member, and no `public-interface-snapshot` change. If a
+`RuntimeErrorCode` member, and no public-interface or internal ABI snapshot change. If a
 future slice wants this identity as public API, it must first record an owner
 decision and either rename it into the `OE_` namespace or extend the dialect
 invariant explicitly.

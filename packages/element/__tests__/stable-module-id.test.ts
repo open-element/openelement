@@ -58,15 +58,15 @@ test('stableModuleId: the explicit root wins; linked files fall back to the work
   await fixtureRepo(
     {
       'www/app/components/open-layout.tsx': '// island\n',
-      'packages/ui/src/open-button.tsx': '// linked package\n',
+      'packages/example/src/open-button.tsx': '// linked package\n',
     },
     (root) => {
       const wwwRoot = `${root}/www`;
       expect(stableModuleId(`${root}/www/app/components/open-layout.tsx`, wwwRoot, root)).toEqual(
         'app/components/open-layout.tsx',
       );
-      expect(stableModuleId(`${root}/packages/ui/src/open-button.tsx`, wwwRoot, root)).toEqual(
-        'packages/ui/src/open-button.tsx',
+      expect(stableModuleId(`${root}/packages/example/src/open-button.tsx`, wwwRoot, root)).toEqual(
+        'packages/example/src/open-button.tsx',
       );
     },
   );

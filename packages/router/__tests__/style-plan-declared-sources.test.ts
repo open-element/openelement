@@ -10,7 +10,7 @@
  *   2. declared sources resolve inside the same installed package as its manifest.
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -62,25 +62,34 @@ test('a declared package that is not installed is a coded failure naming it', as
   expect(message).toContain('@acme/widget');
 });
 
-test('an installed package admits its declared source, resolved inside its own directory', () => {
-  // The first-party package declares `./src/theme.css` (generated-manifest.json);
-  // the plan turns that into a real path inside the INSTALLED package — the
-  // walk past the workspace symlink is what makes a packed consumer and a
+test('an installed package admits its declared source, resolved inside its own directory', async () => {
+  // A component package declares `./src/theme.css`; the plan turns that into a
+  // real path inside the INSTALLED package, so a packed consumer and a
   // workspace consumer agree.
+  const root = await emptyRoot();
+  const packageRoot = join(root, 'node_modules', '@acme', 'ui');
+  await mkdir(join(packageRoot, 'src'), { recursive: true });
+  await writeFile(
+    join(packageRoot, 'package.json'),
+    JSON.stringify({ name: '@acme/ui', version: '1.0.0', type: 'module' }),
+  );
+  await writeFile(join(packageRoot, 'src', 'theme.css'), '.probe { color: red; }\n');
   const plan = resolveStylePlan({
-    root: REPO_ROOT,
+    root,
     tailwind: { theme: [] },
     declarations: [
       declaration({
-        packageName: '@openelement/ui',
+        packageName: '@acme/ui',
         tagName: 'open-button',
         sources: ['./src/theme.css'],
       }),
     ],
   });
-  expect(plan?.theme.some((source) => /packages[\\/]ui[\\/]src[\\/]theme\.css$/.test(source))).toBe(
-    true,
-  );
+  expect(
+    plan?.theme.some((source) =>
+      /node_modules[\\/]@acme[\\/]ui[\\/]src[\\/]theme\.css$/.test(source),
+    ),
+  ).toBe(true);
 });
 
 test('a required declaration with no sources still enables the default entry', () => {
@@ -89,7 +98,7 @@ test('a required declaration with no sources still enables the default entry', (
   const plan = resolveStylePlan({
     root: REPO_ROOT,
     tailwind: undefined,
-    declarations: [declaration({ packageName: '@openelement/ui', sources: [] })],
+    declarations: [declaration({ packageName: '@acme/ui', sources: [] })],
   });
   expect(plan?.provider).toBe('tailwind');
   expect(plan?.theme).toEqual([]);

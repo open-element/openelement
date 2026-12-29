@@ -7,7 +7,7 @@
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'pathe';
 import { build as viteBuild } from 'vite';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { readScannedSource } from '../vite/internal/scan-pass.ts';
 import { closedIslandSource } from '../vite/internal/ssg/document-island-source.ts';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
@@ -344,7 +344,7 @@ export async function finalizeClientBuild(
       // its `styles` may be empty (TSX-only Tailwind), so the class-candidate
       // registry is the only fact that says "this shadow tree's utilities live in
       // the shared component sheet". Without this row such a component ships an
-      // unstyled shadow root — measured on `router-ui-dogfood`'s tailwind probe.
+      // unstyled shadow root — measured on the TSX-only tailwind probe.
       ...(ctx.phase1.staticComponents ?? [])
         .filter(
           (component) =>

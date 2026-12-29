@@ -111,25 +111,23 @@ exported entries of the three public packages. If a future mechanism
 (bundling, vendored source, a shared internal chunk) preserves that
 closure, it does not need a new ADR; breaking the closure does.
 
-This supersedes the parts of
-[ADR-0202](./ADR-0202-beta1-http-entry-and-shared-protocol.md) that make
-Protocol a public package and of
-[ADR-0203](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)
-that make Compiler (and Element, for the Native path) optional peers
-of Router and a starter `devDependency`. The rest of those records —
-the WinterCG HTTP boundary, the explicit HTTP entry, the built-in dev
-listener and the Vite floor — stays in force.
+This supersedes the earlier Beta 1 decisions that made Protocol a public
+package and that made Compiler (and Element, for the Native path) optional peers
+of Router and a starter `devDependency`; those records are preserved in Git
+history. The WinterCG HTTP boundary, the explicit HTTP entry, the built-in dev
+listener and the Vite floor stay in force.
 
-## Decision — UI stops publishing
+## Decision — UI package removed
 
-`@openelement/ui` is marked `private: true` and publishes no new
-versions from the Beta 3 line. Already-published versions stay on npm
-untouched; nothing is unpublished. UI capabilities are migrated or
-retired case by case against real consumers (the capability table
-tracks each one); no replacement package and no design-system example
-is promised by this decision. [ADR-0195](./ADR-0195-ui-constructors.md)
-remains the record of the published UI contract for the versions that
-exist.
+`@openelement/ui` stops publishing on the Beta 3 line and, once it had
+no users left, the package was deleted from the repository (P5):
+its source, manifest generator, tests, qualification fixture and active
+references are gone. Already-published versions stay on npm untouched;
+nothing is unpublished, and the history remains in Git. UI capabilities
+were migrated or retired case by case against real consumers (the
+capability table tracks each one); no replacement package and no
+design-system example is promised by this decision. The former UI-constructors
+decision retired with the package and is preserved in Git history.
 
 ## Decision — two renderers: Element native and optional Lit
 
@@ -179,11 +177,11 @@ A plain WinterCG handler or any `.fetch` framework
 object remains acceptable where the explicit HTTP entry accepts one,
 so the internal engine stays replaceable before 1.0 without changing
 the public contract. This carries
-forward the internal-default-engine position of ADR-0152, ADR-0202
-and ADR-0203 (and the supersession of the optional-peer model in
-[ADR-0193](./ADR-0193-hono-peer.md)); it rejects the interim draft
-direction of deleting Hono and hand-rolling the internal middleware
-chain.
+forward the internal-default-engine position of
+[ADR-0152](./ADR-0152-product-router-and-alpha-convergence.md) and supersedes
+the earlier optional-peer model preserved in Git history; it rejects the
+interim draft direction of deleting Hono and hand-rolling the internal
+middleware chain.
 
 ## Consequences
 
@@ -192,11 +190,12 @@ chain.
   or Protocol version to align, and mixed-version guidance for those
   two packages stops applying because they are no longer installed.
 - Breaking change for direct importers: code importing
-  `@openelement/compiler`, `@openelement/protocol` or
-  `@openelement/ui` must move to the public entries that now carry the
-  capability, or stay on the Beta 2 line. The public-interface
-  snapshot for the three packages is the authority for what moved
-  where; the capability migration table records each disposition.
+  `@openelement/compiler` or `@openelement/protocol` must move to the
+  public entries that now carry the capability, or stay on the Beta 2
+  line; `@openelement/ui` is removed, so its consumers stay on the last
+  published version. The public-interface snapshot for the three
+  packages is the authority for what moved where; the capability
+  migration table records each disposition.
 - Release tooling qualifies three tarballs. Publish order, pack
   dry-runs, interface snapshots and release-state rosters cover
   Element, Router and Create only; private packages keep workspace
@@ -207,8 +206,8 @@ chain.
   helpers must still have one runtime instance per application.
   Packed-consumer checks, not source layout, are the evidence.
 - Router always installs Hono, including for pure-fetch consumers
-  (the tradeoff already accepted in
-  [ADR-0204](./ADR-0204-beta1-lean-release-and-qualification-trust.md)).
+  (the Beta 1 tradeoff preserved in Git history; current release trust is
+  described in [security and release engineering](../architecture/security-and-release-engineering.md)).
   Revisit an optional split only if install weight or pure-fetch
   demand becomes a measured problem.
 - Lit consumers keep a supported path, but Lit rendering guarantees
@@ -232,8 +231,9 @@ the default generated server entry serving through the absorbed Hono
 engine behind the WinterCG facade with no Hono type in its public
 signature; and the full test, browser and hosted-CI gates required by
 CONTRIBUTING. Publishing still needs the same-SHA full qualification
-and explicit maintainer approval of ADR-0204; nothing in this record
-is a release authorization.
+and explicit maintainer approval under the current release trust model
+([security and release engineering](../architecture/security-and-release-engineering.md));
+nothing in this record is a release authorization.
 
 ## References
 
@@ -241,8 +241,3 @@ is a release authorization.
 - [Beta 3 public API specification](../spec/05-public-api.md)
 - [Beta 3 capability migration and ownership](../architecture/beta3-capability-migration.md)
 - [ADR-0152: product router and alpha convergence](./ADR-0152-product-router-and-alpha-convergence.md)
-- [ADR-0193: Hono peer (superseded)](./ADR-0193-hono-peer.md)
-- [ADR-0195: UI constructors](./ADR-0195-ui-constructors.md)
-- [ADR-0202: Beta 1 HTTP entry and shared Protocol](./ADR-0202-beta1-http-entry-and-shared-protocol.md)
-- [ADR-0203: optional framework peers and Vite floor](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)
-- [ADR-0204: lean release and qualification trust](./ADR-0204-beta1-lean-release-and-qualification-trust.md)

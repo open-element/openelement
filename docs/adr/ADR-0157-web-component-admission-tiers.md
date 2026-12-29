@@ -5,7 +5,7 @@
 - Tracking: [#1446](https://github.com/open-element/openelement/issues/1446);
   admission harness and Lit-in-stream qualification:
   [#1451](https://github.com/open-element/openelement/issues/1451).
-- Preserves: ADR-0143's compiled native claim, ADR-0152's independently
+- Preserves: the compiled native claim, ADR-0152's independently
   qualified Lit Framework Mode, and the platform-first interop contract.
 
 ## Context
@@ -25,7 +25,7 @@ prove an adapter or snapshot survived rendering and upgrade.
 The first-party Lit renderer uses `@lit-labs/ssr` for explicitly registered
 Lit pages/islands and produces DSD. That qualification does not certify an
 arbitrary third-party Lit package. Native first-party components serialize
-and claim a compiled Part Program (ADR-0143).
+and claim compiled generated output ([ADR-0173](./ADR-0173-component-execution-and-composition.md), [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md)).
 
 ## Decision
 

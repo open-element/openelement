@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, test, afterAll } from 'vitest';
 import { compileServerComponentModule } from '../src/internal/compiler/semantic-core/server-component.ts';
 import { typeCheckEmittedModule } from '../src/compiler.ts';
-import { renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
 import {
   FILE,
   generatedHost,

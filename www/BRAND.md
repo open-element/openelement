@@ -32,11 +32,11 @@ artwork comes entirely from the grid, radii, and offsets specified above.
 
 | File / 文件 | Use / 用途 |
 | --- | --- |
-| [`mark.svg`](./beta3/public/brand/mark.svg) | One transparent, inherited-color mark. / 单路径图形，背景透明，继承前景色。 |
-| [`lockup.svg`](./beta3/public/brand/lockup.svg) | Mark with a live wordmark. / 图形配合可选中的字标。 |
-| [`/favicon.svg`](./beta3/public/favicon.svg) | Mark ink follows the browser’s light or dark preference. / 标记颜色随浏览器的明暗偏好切换。 |
-| [`apple-touch-icon.png`](./beta3/public/brand/apple-touch-icon.png) | 180 × 180. Center a 128 × 128 mark on the fixed dark export background. / 180 × 180，在导出资源的固定深色背景上居中放置 128 × 128 的图形。 |
-| [`og-default.png`](./beta3/public/brand/og-default.png) | 1200 × 630. Center a 144 × 144 mark and 92 px, weight-800 Inter Variable wordmark with a 28 px gap on the dark ground. / 1200 × 630，在深色背景上居中排列 144 × 144 的图形和 92 像素、800 字重的 Inter Variable 字标，间距 28 像素。 |
+| [`mark.svg`](./public/brand/mark.svg) | One transparent, inherited-color mark. / 单路径图形，背景透明，继承前景色。 |
+| [`lockup.svg`](./public/brand/lockup.svg) | Mark with a live wordmark. / 图形配合可选中的字标。 |
+| [`/favicon.svg`](./public/favicon.svg) | Mark ink follows the browser’s light or dark preference. / 标记颜色随浏览器的明暗偏好切换。 |
+| [`apple-touch-icon.png`](./public/brand/apple-touch-icon.png) | 180 × 180. Center a 128 × 128 mark on the fixed dark export background. / 180 × 180，在导出资源的固定深色背景上居中放置 128 × 128 的图形。 |
+| [`og-default.png`](./public/brand/og-default.png) | 1200 × 630. Center a 144 × 144 mark and 92 px, weight-800 Inter Variable wordmark with a 28 px gap on the dark ground. / 1200 × 630，在深色背景上居中排列 144 × 144 的图形和 92 像素、800 字重的 Inter Variable 字标，间距 28 像素。 |
 
 The header mark uses `currentColor` to follow the site's foreground, `#151515` in light
 mode and `#f2f2f2` in dark mode. The downloadable mark and lockup use

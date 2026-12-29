@@ -2,7 +2,7 @@ import { STYLE_SHEET_URL, type StyleSheetLike } from '@openelement/protocol/styl
 import type { CompiledStyleScope } from '../../../open-element-styles.ts';
 import type { ClaimRecoveryLedger, GeneratedClaimRecoveryRequest } from './claim-recovery.ts';
 import { getClaimMismatchInfo, LEAF_CLAIM_MISMATCH } from '../runtime/claim-invariants.ts';
-import { isNestedClaimRegionError } from '../runtime/recipe.ts';
+import { isNestedClaimRegionError } from '../runtime/claim-pass.ts';
 import { hasMarkedInlineStyleNode } from '../style-link-tags.ts';
 import { LifetimeScope } from '../lifetime-scope.ts';
 import { claimRecipe, insertRecipe, type Recipe, type Projection } from '../runtime/recipe.ts';
@@ -123,16 +123,40 @@ export function observeGeneratedRegion(
 
 const everProjectedStates = new WeakSet<object>();
 
+export type RecoveryFunction = (
+  root: HTMLElement | ShadowRoot,
+  cause: unknown,
+  request: GeneratedClaimRecoveryRequest,
+) => Projection<Record<string, unknown>>;
+
 export interface GeneratedRegionProjectionOptions {
   readonly allowRecovery?: boolean;
   readonly instance?: LifetimeScope | null;
   readonly ledger?: ClaimRecoveryLedger;
-  readonly recover?: (
-    root: HTMLElement | ShadowRoot,
-    cause: unknown,
-    request: GeneratedClaimRecoveryRequest,
-  ) => Projection<Record<string, unknown>>;
+  readonly recover?: RecoveryFunction;
+  /**
+   * Production client loader: the recovery chunk is fetched only after a
+   * recoverable initial mismatch has actually been observed.
+   */
+  readonly loadRecover?: () => Promise<RecoveryFunction>;
 }
+
+/**
+ * One deferred recovery ticket. `complete` runs the recovery implementation
+ * against the captured request and commits the region-state bookkeeping only
+ * after recovery succeeds; a rejection leaves the original fail-closed error.
+ */
+export interface ClaimRecoveryTicket {
+  readonly error: unknown;
+  readonly complete: (recover: RecoveryFunction) => Projection<Record<string, unknown>>;
+}
+
+export type RecoveringRegionOutcome =
+  | {
+      readonly projection: Projection<Record<string, unknown>>;
+      readonly recovery: null;
+    }
+  | { readonly projection: null; readonly recovery: ClaimRecoveryTicket };
 
 export interface RecoveringRegionAttempt {
   readonly canClaim: boolean;
@@ -172,24 +196,24 @@ function isRecoverableInitialClaimMismatch(error: unknown): boolean {
  * their own claim/mount attempts, so both recover a first-connect SSR mismatch
  * the same way and report the same telemetry.
  */
-export function projectRecoveringRegion(
+export function prepareRecoveringRegion(
   state: { regionState: RegionState },
   owner: LifetimeScope,
   parent: HTMLElement | ShadowRoot,
   attempt: RecoveringRegionAttempt,
   options?: GeneratedRegionProjectionOptions,
-): Projection<Record<string, unknown>> {
+): RecoveringRegionOutcome {
   if (state.regionState === 'present' || state.regionState === 'mounted-only') {
     try {
       const projection = attempt.claim(owner, parent);
       everProjectedStates.add(state);
-      return projection;
+      return { projection, recovery: null };
     } catch (error) {
       if (
         options?.allowRecovery !== true ||
         state.regionState !== 'present' ||
         !attempt.canClaim ||
-        options.recover === undefined ||
+        (options.recover === undefined && options.loadRecover === undefined) ||
         everProjectedStates.has(state) ||
         !parent.isConnected ||
         !isRecoverableInitialClaimMismatch(error)
@@ -197,33 +221,55 @@ export function projectRecoveringRegion(
         throw error;
       }
       const info = getClaimMismatchInfo(error);
-      const projection = options.recover(parent, error, {
+      const request: GeneratedClaimRecoveryRequest = {
         owner,
         instance: options.instance ?? null,
         ledger: options.ledger,
         expectedTag: info?.expectedTag ?? '',
         claim: (claimOwner, target) => attempt.claim(claimOwner, target),
         mount: (mountOwner, target) => attempt.mount(mountOwner, target),
-      });
-      everProjectedStates.add(state);
-      state.regionState = 'present';
-      return projection;
+      };
+      return {
+        projection: null,
+        recovery: {
+          error,
+          complete: (recover) => {
+            const projection = recover(parent, error, request);
+            everProjectedStates.add(state);
+            state.regionState = 'present';
+            return projection;
+          },
+        },
+      };
     }
   }
   const projection = attempt.mount(owner, parent);
   everProjectedStates.add(state);
   state.regionState = attempt.canClaim ? 'present' : 'mounted-only';
-  return projection;
+  return { projection, recovery: null };
 }
 
-export function projectGeneratedRegion(
+export function projectRecoveringRegion(
+  state: { regionState: RegionState },
+  owner: LifetimeScope,
+  parent: HTMLElement | ShadowRoot,
+  attempt: RecoveringRegionAttempt,
+  options?: GeneratedRegionProjectionOptions,
+): Projection<Record<string, unknown>> {
+  const outcome = prepareRecoveringRegion(state, owner, parent, attempt, options);
+  if (outcome.recovery === null) return outcome.projection;
+  if (options?.recover === undefined) throw outcome.recovery.error;
+  return outcome.recovery.complete(options.recover);
+}
+
+export function prepareGeneratedRegion(
   state: { regionState: RegionState },
   owner: LifetimeScope,
   recipe: Recipe<Record<string, unknown>>,
   parent: HTMLElement | ShadowRoot,
   options?: GeneratedRegionProjectionOptions,
-): Projection<Record<string, unknown>> {
-  return projectRecoveringRegion(
+): RecoveringRegionOutcome {
+  return prepareRecoveringRegion(
     state,
     owner,
     parent,
@@ -234,6 +280,19 @@ export function projectGeneratedRegion(
     },
     options,
   );
+}
+
+export function projectGeneratedRegion(
+  state: { regionState: RegionState },
+  owner: LifetimeScope,
+  recipe: Recipe<Record<string, unknown>>,
+  parent: HTMLElement | ShadowRoot,
+  options?: GeneratedRegionProjectionOptions,
+): Projection<Record<string, unknown>> {
+  const outcome = prepareGeneratedRegion(state, owner, recipe, parent, options);
+  if (outcome.recovery === null) return outcome.projection;
+  if (options?.recover === undefined) throw outcome.recovery.error;
+  return outcome.recovery.complete(options.recover);
 }
 
 /** A mounted recipe without a claim body must release its nodes before a remount. */

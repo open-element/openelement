@@ -68,7 +68,7 @@
 
 /* The persistent lazy pill is the only visible search trigger on this site.
    Pagefind's `<pagefind-modal-trigger>` stays in the DOM because Pagefind uses
-   it to open and dismiss the modal, but once preference.js has enhanced the
+   it to open and dismiss the modal, but once site-ui.js has enhanced the
    lazy control the native trigger is hidden from layout, pointer and keyboard
    focus. That prevents the focus/click target swap when Pagefind defines and
    leaves no hidden focusable duplicate in the tab order. */

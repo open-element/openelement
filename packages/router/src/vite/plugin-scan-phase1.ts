@@ -39,7 +39,7 @@ import {
   recordBuildDiagnostic,
   reportScanWarning,
 } from './internal/build-diagnostics.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { SOURCE_MODULE_EXTENSIONS } from './internal/source-extensions.ts';
 import { safeStat } from './internal/ssg/route-scanner-fs.ts';
 import { stableModuleId } from '@openelement/compiler';

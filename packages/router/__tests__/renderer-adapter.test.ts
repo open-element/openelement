@@ -27,7 +27,7 @@ test.each([false, true])('page imports follow the emitted handlers (ssg=%s)', (s
     if (input.includes(api)) expect(code).toContain('__apiRouteRecords.push(');
   }
   const mixed = renderEntry(buildEntryDescriptor([api, ...routes], { ssg }));
-  expect(mixed).toContain("from '@openelement/element'");
+  expect(mixed).toContain("from '@openelement/element/html'");
   expect(mixed).toContain("from '@openelement/router/internal/document'");
   expect(mixed).toContain('__pageHandlers["/"].GET');
   expect(mixed).toContain('__apiRouteRecords.push(');
@@ -54,7 +54,9 @@ test('native selection keeps the document and island wiring on their runtime bou
   expect(client).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
   expect(client).toContain('return import("/app/components/x.ts")');
   expect(client).not.toContain(process.cwd());
-  expect(descriptor.imports.some((entry) => entry.from === '@openelement/element')).toEqual(true);
+  expect(descriptor.imports.some((entry) => entry.from === '@openelement/element/html')).toEqual(
+    true,
+  );
   expect(server).toContain("mode: 'native',");
   expect(renderEntry(buildEntryDescriptor(routes, {}))).toBe(server);
 });

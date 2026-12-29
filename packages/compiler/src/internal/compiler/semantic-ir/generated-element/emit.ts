@@ -361,7 +361,13 @@ export function generateElementModule(
             ? [['properties', propertiesFeatureExport, '__oe_propertiesFeature'] as const]
             : []),
           ...(supports.rootClaim
-            ? [['recovery', 'generatedElementClaimRecovery', '__oe_recoveryFeature'] as const]
+            ? [
+                [
+                  'recovery',
+                  omitSsr ? 'generatedElementClientClaimRecovery' : 'generatedElementClaimRecovery',
+                  '__oe_recoveryFeature',
+                ] as const,
+              ]
             : []),
           ...(needsStyles
             ? [['styles', 'generatedElementStyles', '__oe_stylesFeature'] as const]
@@ -494,7 +500,9 @@ export function generateElementModule(
     ),
     ...(inlineStandaloneStyles.length === 0
       ? []
-      : [`import { StyleSheet as ${names.styleSheetCtor} } from "@openelement/element";`]),
+      : [
+          `import { StyleSheet as ${names.styleSheetCtor} } from "@openelement/element/internal/style-sheet";`,
+        ]),
     '',
     ...propertyEmission.factoryLines,
     ...(propertyEmission.factoryLines.length === 0 ? [] : ['']),
@@ -510,7 +518,11 @@ export function generateElementModule(
     ...(root === undefined || direct ? [] : [`  root: ${JSON.stringify(root)},`]),
     ...(delegatesFocus ? ['  delegatesFocus: true,'] : []),
     ...(formAssociated ? ['  formAssociated: true,'] : []),
-    ...(direct ? [] : propertyEmission.rowLines),
+    ...(direct === 'createDirectScalarShadowClient' ||
+    direct === 'createDirectScalarLightElementClass' ||
+    direct === null
+      ? propertyEmission.rowLines
+      : []),
     // A client-only island's sheets are carried to the shell as imported sheet
     // objects; every other lane keeps its pre-slice descriptor bytes (the SSR
     // lane's sheet is the marked `<link>` inside the DSD template).
@@ -522,7 +534,7 @@ export function generateElementModule(
             ...inlineStandaloneStyles.map((_, index) => names.standaloneStyleSheet(index)),
           ].join(', ')}],`,
         ]),
-    ...(direct && templateRoot !== null
+    ...(direct && (templateRoot !== null || direct === 'createDirectScalarLightElementClass')
       ? [
           `  source: ${JSON.stringify(`${module.file}#${rootName}`)},`,
           `  mount: ${rootName}${MOUNT_SUFFIX},`,

@@ -30,9 +30,6 @@ pnpm --dir tests/e2e/starter-smoke run gate        # setup + test
 `setup` runs the fresh starter's typecheck, lint, test and build scripts once.
 Playwright probes `/`, `/about` and `/api/ping` on the same server as the browser tests.
 Release qualification supplies its already-running server through `OE_PACKED_SERVER_PORT`.
-With `--with-ui`, the release runner sets `OE_PACKED_VARIANT=ui` for a second,
-isolated app. Only that app serves the route exercised by `ui-lab.packed.ts`.
-
 Guarded regression classes: unstyled page (missing `:root` baseline), dead
 island, jammed nav, clipped assets, duplicate H1 (#934); dev-mode island client
 serving and route-edit SSR invalidation (#951/#952); the starter lifecycle

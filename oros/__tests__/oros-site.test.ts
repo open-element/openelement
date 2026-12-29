@@ -59,7 +59,6 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
   expect(theme).toContain('@import "@openelement/oros/theme.css";');
   expect(theme).toContain('@import "./site.css";');
   expect(theme).not.toContain('@reference');
-  expect(theme).not.toContain('@openelement/ui');
   const orosTheme = await readFile(join(orosRoot, 'src/theme/theme.css'), 'utf8');
   expect(orosTheme).toMatch(/^@import "tailwindcss";/);
   expect(orosTheme).toContain('@import "basecoat-css/base/base.css";');
@@ -87,7 +86,6 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
   const deps = Object.keys(manifest.devDependencies);
   expect(deps).toContain('@openelement/oros');
   expect(deps).not.toContain('@openelement/compiler');
-  expect(deps).not.toContain('@openelement/ui');
   expect(deps).toContain('basecoat-css');
   expect(manifest.devDependencies['@openelement/oros']).toBe('workspace:*');
 
@@ -118,10 +116,12 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     const css = await readFile(join(output, 'oros-theme.css'), 'utf8');
     const early = await readFile(join(output, 'oros-early.js'), 'utf8');
     const preference = await readFile(join(output, 'preference.js'), 'utf8');
+    const siteUi = await readFile(join(output, 'site-ui.js'), 'utf8');
 
     // The default Oros theme plus site overrides compile into oros-theme.css.
     expect(files).toContain('oros-theme.css');
     expect(files).toContain('oros-early.js');
+    expect(files).toContain('site-ui.js');
     expect(files).not.toContain('oros.css');
     expect(index).toContain('href="/oros-theme.css"');
     expect(start).toContain('href="/oros-theme.css"');
@@ -229,6 +229,31 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/oros-early\.js">/);
     expect(index).not.toMatch(/<body>[\s\S]*<script src="\/preference\.js">/);
     expect(inlineScriptTags(index)).toEqual([]);
+    expect(inlineScriptTags(notFound)).toEqual([]);
+    // The first-frame theme sync stays in a tiny synchronous head script while
+    // interactions and search live in the deferred end-of-body script. Every
+    // generated page and the static 404 document carry both.
+    expect(Buffer.byteLength(preference)).toBeLessThan(1024);
+    const htmlPages = await Promise.all(
+      files
+        .filter((name: string) => name.endsWith('.html'))
+        .map(async (name: string) => ({
+          name,
+          html: await readFile(join(output, name), 'utf8'),
+        })),
+    );
+    expect(htmlPages.length).toBeGreaterThan(1);
+    for (const { name, html } of htmlPages) {
+      const head = html.slice(0, html.indexOf('</head>'));
+      const body = html.slice(html.indexOf('<body>'), html.indexOf('</body>'));
+      expect(head, name).toContain('<script src="/preference.js"></script>');
+      expect(head, name).not.toContain('site-ui.js');
+      expect(body, name).toContain('<script defer src="/site-ui.js"></script>');
+      expect(body, name).not.toContain('/preference.js');
+    }
+    expect(preference).not.toContain('DOMContentLoaded');
+    expect(preference).not.toContain('addEventListener');
+    expect(preference).not.toContain('search');
     expect(early).toContain("classList.add('oros-js')");
     expect(early).toContain("classList.remove('oros-js')");
     expect(early).toContain('.oros-pages.enhanced');
@@ -261,12 +286,15 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(files).toContain('pagefind/pagefind-entry.json');
     expect(files).toContain('pagefind/pagefind-component-ui.js');
     expect(files).toContain('pagefind/pagefind-component-ui.css');
-    expect(preference).toContain("import('/pagefind/pagefind-component-ui.js')");
-    expect(preference).toContain("link.dataset.pagefindUi = ''");
-    expect(preference).toContain("classList.add('enhanced')");
-    expect(preference).toContain('data-search-mod');
-    expect(preference).not.toContain('min-width: 801px');
-    expect(preference).toContain("label + ' ' + (mac ? '⌘ K' : 'Ctrl K')");
+    expect(siteUi).toContain("import('/pagefind/pagefind-component-ui.js')");
+    expect(siteUi).toContain("link.dataset.pagefindUi = ''");
+    expect(siteUi).toContain("classList.add('enhanced')");
+    expect(siteUi).toContain('data-search-mod');
+    expect(siteUi).not.toContain('min-width: 801px');
+    expect(siteUi).toContain("label + ' ' + (mac ? '⌘ K' : 'Ctrl K')");
+    expect(preference).not.toContain('/pagefind/');
+    expect(preference).not.toContain('searchEnhanced');
+    expect(preference).not.toContain('data-search');
 
     // Oros docs are static: no Lit, no DSD, no Basecoat JavaScript.
     expect(index).not.toContain('shadowrootmode');
@@ -286,9 +314,12 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(index).not.toMatch(/<script[^>]+lit/i);
     expect(start).not.toMatch(/<script[^>]+lit/i);
 
-    // The classic preference script keeps Basecoat's dark class and tokens in sync.
-    expect(preference).toContain("root.classList.toggle('dark', dark)");
-    expect(preference).toContain('root.dataset.theme = dark ?');
+    // The first-frame script and the deferred interaction script keep
+    // Basecoat's dark class and tokens in sync.
+    for (const script of [preference, siteUi]) {
+      expect(script).toContain("root.classList.toggle('dark', dark)");
+      expect(script).toContain('root.dataset.theme = dark ?');
+    }
   } finally {
     await rm(output, { recursive: true, force: true });
   }
@@ -355,7 +386,7 @@ test('oros-site layout sources keep the 600-799px gutter and first-paint rules a
   expect(site).toContain('max-height: calc(100dvh - 5rem);');
   expect(site).toContain('background-color: var(--background);');
 
-  // Theme toggle labels are static accessible names; preference.js and the
+  // Theme toggle labels are static accessible names; site-ui.js and the
   // markup agree in both languages.
   const header = await readFile(join(siteRoot, 'header.js'), 'utf8');
   expect(header).toContain("theme: zh ? '深色模式' : 'Dark mode'");
@@ -418,6 +449,8 @@ function runPreference({
       : { matches: !query.includes('max-width'), addEventListener() {} };
   const document = {
     documentElement: root,
+    readyState: 'loading' as 'loading' | 'interactive' | 'complete',
+    body: {},
     querySelector(selector: string) {
       if (selector === '[data-theme-toggle]') return toggle;
       if (selector === 'meta[name="color-scheme"]') return meta;
@@ -442,6 +475,13 @@ function runPreference({
   const window = { addEventListener: on(windowListeners) };
   const navigator = { platform: 'MacIntel' };
   const customElements = { get: () => undefined };
+  const sessionStorage = {
+    getItem() {
+      return null;
+    },
+    setItem() {},
+    removeItem() {},
+  };
   return {
     root,
     toggle,
@@ -451,6 +491,7 @@ function runPreference({
     window,
     navigator,
     customElements,
+    sessionStorage,
     storage,
     snapshot() {
       return {
@@ -464,7 +505,18 @@ function runPreference({
       };
     },
     ready() {
+      document.readyState = 'interactive';
       fire(documentListeners, 'DOMContentLoaded');
+    },
+    listenerCount() {
+      const count = (bucket: Record<string, Handler[]>) =>
+        Object.values(bucket).reduce((total, list) => total + list.length, 0);
+      return (
+        count(documentListeners) +
+        count(windowListeners) +
+        count(toggleListeners) +
+        systemListeners.length
+      );
     },
     click() {
       fire(toggleListeners, 'click');
@@ -481,20 +533,65 @@ function runPreference({
   };
 }
 
-test('preference.js mirrors the theme choice and can return to the system preference', async () => {
+test('preference.js performs only the synchronous first-frame theme sync', async () => {
   const source = await readFile(join(siteRoot, 'public/preference.js'), 'utf8');
+  expect(Buffer.byteLength(source)).toBeLessThan(1024);
+  for (const forbidden of [
+    'DOMContentLoaded',
+    'addEventListener',
+    'MutationObserver',
+    'search',
+    'theme-toggle',
+  ]) {
+    expect(source, forbidden).not.toContain(forbidden);
+  }
+
+  const scope = runPreference({ systemDark: true });
+  new Script(source, { filename: 'preference.js' }).runInNewContext(scope);
+  // The theme is correct immediately after the head script, before any
+  // DOMContentLoaded or deferred interaction script runs. The toggle label
+  // and ARIA state are not touched here.
+  expect(scope.snapshot()).toMatchObject({
+    theme: 'dark',
+    dark: true,
+    stored: null,
+    colorScheme: 'light dark',
+  });
+  expect(scope.snapshot().label).toBeUndefined();
+  expect(scope.listenerCount()).toBe(0);
+  scope.ready();
+  expect(scope.listenerCount()).toBe(0);
+
+  const explicitLight = runPreference({ systemDark: true, preference: 'light' });
+  new Script(source, { filename: 'preference.js' }).runInNewContext(explicitLight);
+  expect(explicitLight.snapshot()).toMatchObject({
+    theme: 'light',
+    dark: false,
+    stored: 'light',
+    colorScheme: 'light',
+  });
+});
+
+test('preference.js and site-ui.js mirror the theme choice and return to the system preference', async () => {
+  const [preferenceSource, siteUiSource] = await Promise.all([
+    readFile(join(siteRoot, 'public/preference.js'), 'utf8'),
+    readFile(join(siteRoot, 'public/site-ui.js'), 'utf8'),
+  ]);
   const run = (options: Parameters<typeof runPreference>[0]) => {
     const scope = runPreference(options);
-    new Script(source, { filename: 'preference.js' }).runInNewContext(scope);
+    new Script(preferenceSource, { filename: 'preference.js' }).runInNewContext(scope);
+    new Script(siteUiSource, { filename: 'site-ui.js' }).runInNewContext(scope);
     scope.ready();
     return scope;
   };
 
   const systemDark = run({ systemDark: true });
-  expect(source).not.toContain('Switch to light mode');
-  expect(source).not.toContain('Switch to dark mode');
-  expect(source).not.toContain('切换到浅色模式');
-  expect(source).not.toContain('切换到深色模式');
+  for (const source of [preferenceSource, siteUiSource]) {
+    expect(source).not.toContain('Switch to light mode');
+    expect(source).not.toContain('Switch to dark mode');
+    expect(source).not.toContain('切换到浅色模式');
+    expect(source).not.toContain('切换到深色模式');
+  }
 
   expect(systemDark.snapshot()).toMatchObject({
     theme: 'dark',

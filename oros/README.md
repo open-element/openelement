@@ -260,7 +260,9 @@ uses the front matter `lede`, then the first paragraph or the title.
 Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
 `scripts` lists classic same-origin scripts from `assets` that run at the end
-of the body before `DOMContentLoaded`. `headScripts` uses the same
+of the body before `DOMContentLoaded`. Entries are either URL strings such as
+`'/theme.js'` or objects like `{ src: '/site-ui.js', defer: true }` that emit
+`<script defer src="...">`. `headScripts` uses the same
 root-relative `.js` URL and asset validation but emits external
 `<script src>` tags synchronously in `<head>` after the stylesheets, for
 first-paint bootstrapping such as restoring a stored color preference before

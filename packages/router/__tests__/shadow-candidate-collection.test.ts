@@ -75,15 +75,24 @@ test('a package island resolves through the app root’s own resolution', async 
   // channel sees a linked package's component exactly as the build does.
   //
   // The RESOLUTION half is what this row owns, and it is asserted on the package
-  // specifier itself. The CANDIDATE half is asserted on a LOCAL class-authored
-  // component, because `@openelement/ui` no longer ships a class-authored
-  // shadow component: every ui component now rides the generated lane (open-
-  // button and open-input were the last two), and the generated lane has no
-  // class-candidate collector yet — its utilities travel through the sidecar
-  // `styles` declarations instead. Asserting `contributed > 0` on the package
-  // specifier would therefore pin the generated lane's missing collector as if
-  // it were the contract.
-  const fixtureRoot = join(import.meta.dirname!, '../../../tests/fixtures/router-ui-dogfood');
+  // specifier itself, with a generated-lane component that carries no utility
+  // candidates: its utilities travel through the sidecar `styles` declarations
+  // instead. The package entry is registered authoritatively with zero
+  // candidates.
+  const fixtureRoot = await scratchRoot({
+    'node_modules/@probe/ui/package.json': JSON.stringify({
+      name: '@probe/ui',
+      version: '1.0.0',
+      type: 'module',
+      exports: { './open-button': './src/open-button.tsx' },
+    }),
+    'node_modules/@probe/ui/src/open-button.tsx': `
+export const openElement = ({ tag: 'open-button', root: 'shadow' });
+export default function OpenButton() {
+  return <button>probe</button>;
+}
+`,
+  });
 
   // (1) The package specifier resolves from the app root and registers an
   // authoritative entry for the module it lands on — including the generated
@@ -92,7 +101,7 @@ test('a package island resolves through the app root’s own resolution', async 
   await collectShadowClassCandidates({
     root: fixtureRoot,
     candidates: packageCandidates,
-    modules: [{ path: '@openelement/ui/open-button', resolve: true }],
+    modules: [{ path: '@probe/ui/open-button', resolve: true }],
   });
   expect(
     packageCandidates.all().length,

@@ -4,11 +4,11 @@ import {
   attachContextProvider,
   batch,
   computed,
-  consumeContext,
   createContext,
   defineElement,
   effect,
   errorCodes,
+  formatError,
   onConnect,
   onDispose,
   onError,
@@ -16,7 +16,6 @@ import {
   OpenElementError,
   provideContext,
   ref,
-  releaseConsumedContext,
   reportError,
   setErrorTelemetryHook,
   signal,
@@ -28,10 +27,13 @@ import {
   type DefineElementOptions,
   type DefinedElementComponent,
   type ElementPropertyOption,
+  type ErrorTelemetryHook,
   type LifecycleEnv,
   type ReadonlySignal,
+  type RenderError,
   type RootMode,
   type RuntimeErrorEvent,
+  type Signal,
   type TrustedHtml,
   type WritableSignal,
 } from '../src/index.ts';
@@ -48,7 +50,11 @@ import {
   reportRuntimeErrorEvent,
   resetErrorTelemetryHookForTests,
 } from '../src/internal/core/errors.ts';
-import { CONTEXT_REQUEST_EVENT } from '../src/internal/core/signal-context.ts';
+import {
+  consumeContext,
+  CONTEXT_REQUEST_EVENT,
+  releaseConsumedContext,
+} from '../src/internal/core/signal-context.ts';
 import { TestDocument, type TestElement } from './compiled-runtime/test-dom.ts';
 
 function asElement(node: TestElement): HTMLElement {
@@ -119,16 +125,72 @@ describe('Beta 3 public API surface (spec 05)', () => {
     expect((thrown as OpenElementError).code).toMatch(/^OE_/);
   });
 
-  test('Element root does not own hydration scheduling vocabulary', async () => {
+  test('Element root exposes only the clean author API', async () => {
     const root = await import('../src/index.ts');
-    expect('HYDRATION_STRATEGIES' in root).toBe(false);
-    // `HydrationStrategy` is type-only and can never be a runtime export; the
-    // public-interface snapshot pins its absence from the root type surface.
+    expect(Object.keys(root).sort()).toEqual([
+      'OpenElementError',
+      'attachContextProvider',
+      'batch',
+      'computed',
+      'createContext',
+      'defineElement',
+      'effect',
+      'errorCodes',
+      'formatError',
+      'onConnect',
+      'onDispose',
+      'onError',
+      'onPropertyChange',
+      'provideContext',
+      'ref',
+      'reportError',
+      'setErrorTelemetryHook',
+      'signal',
+      'trustedHtml',
+      'untrack',
+      'useContext',
+      'useHost',
+    ]);
+    for (const removed of [
+      'HYDRATION_STRATEGIES',
+      'StyleSheet',
+      'StyleSheetLike',
+      'consumeContext',
+      'releaseConsumedContext',
+      'createLogger',
+      'warnOnce',
+      'DANGEROUS_KEYS',
+      'isSafeAttributeName',
+      'isValidTagName',
+      'assertValidTagName',
+      'deepGetElementById',
+      'ensurePreHydrationClickCapture',
+      '__setRequestTimeStyleSheetUrls',
+      'renderToString',
+      'wrapInDocument',
+      'escapeHtml',
+      'escapeAttr',
+      'documentStreamParts',
+      'createDocumentStyleResources',
+      'SsrRenderError',
+    ]) {
+      expect(removed in root, removed).toBe(false);
+    }
+    // Internal-only helpers remain reachable through their documented
+    // internal subpaths rather than the author root.
+    const logger = await import('@openelement/element/internal/logger');
+    const security = await import('@openelement/element/internal/security');
+    const styleSheet = await import('@openelement/element/internal/style-sheet');
+    expect(typeof logger.createLogger).toBe('function');
+    expect(typeof security.isSafeAttributeName).toBe('function');
+    expect(typeof security.unsafeUrlSchemeAttribute).toBe('function');
+    expect(typeof styleSheet.StyleSheet).toBe('function');
   });
 
   test('signal, computed, effect, batch and untrack match signatures, return values and behavior', () => {
     const s = signal(1);
     expectTypeOf(s).toEqualTypeOf<WritableSignal<number>>();
+    expectTypeOf<Signal<number>>().toEqualTypeOf<WritableSignal<number> | ReadonlySignal<number>>();
     const c = computed(() => s.value * 2);
     expectTypeOf(c).toEqualTypeOf<ReadonlySignal<number>>();
     expectTypeOf(c).toMatchTypeOf<{
@@ -305,6 +367,9 @@ describe('Beta 3 public API surface (spec 05)', () => {
     const signatureCheck: (hook: (error: RuntimeErrorEvent) => void) => () => void =
       setErrorTelemetryHook;
     expect(signatureCheck).toBe(setErrorTelemetryHook);
+    expectTypeOf<ErrorTelemetryHook>().toEqualTypeOf<(error: OpenElementError) => void>();
+    expect(formatError(new Error('boom'))).toContain('boom');
+    expectTypeOf<RenderError>().toMatchTypeOf<OpenElementError>();
 
     resetErrorTelemetryHookForTests();
     const seen: RuntimeErrorEvent[] = [];

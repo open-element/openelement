@@ -256,6 +256,7 @@ export function generateLeafModule(
   const emission: LeafEmissionContext = {
     inheritedNamespace,
     ...(options.omitClaimOrigins === true ? { omitClaimOrigins: true } : {}),
+    ...(options.omitSsr === true ? { compactDom: true } : {}),
     // An external component's mount body is opaque to the consuming module.
     registryField:
       usesRegistry || options.externalComponents?.size
@@ -350,6 +351,8 @@ export function generateLeafModule(
     placements.push(...shiftGeneratedLines(emitted.placements, lineOffset));
     chunks.push(...emitted.lines);
   }
+  const compactDom = options.omitSsr === true;
+  if (compactDom && helpers.needsPropWriteBinding) helpers.use('__oe_bindPropWrites');
   const runtimeImports = helpers.runtimeImports();
   // S4-02: the body's compiler-owned globals and the runtime import bindings are
   // ONE owned-name list checked by the ONE collision rule; a collision reports
@@ -497,7 +500,7 @@ export function generateLeafModule(
       '}',
     );
   }
-  if (helpers.needsPropWriteBinding) {
+  if (helpers.needsPropWriteBinding && !compactDom) {
     headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
   if (helpers.needsSpreadProps) headerLines.push(...CREATE_SPREAD_PROPS_HELPER);

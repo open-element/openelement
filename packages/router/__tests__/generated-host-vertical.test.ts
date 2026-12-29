@@ -34,7 +34,8 @@ import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
-import { __setRequestTimeStyleSheetUrls, renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
+import { __setRequestTimeStyleSheetUrls } from '@openelement/element/internal/server';
 import {
   SSR_REGISTRY_GENERATED_HOSTS,
   SSR_REGISTRY_STUB_MARKER,

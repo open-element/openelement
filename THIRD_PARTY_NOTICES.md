@@ -5,7 +5,7 @@ third-party components redistributed with the repository's distribution
 artifacts.
 
 First-party assets (OpenElement brand SVGs, the package-graph illustration and
-the site scripts in `www/beta3/public`) are OpenElement project content under
+the site scripts and assets under `www/`) are OpenElement project content under
 the repository LICENSE, not third-party works.
 
 The Beta 3 docs site adds no third-party highlighter code to its pages: its
@@ -44,34 +44,33 @@ THE SOFTWARE.
 
 Dependencies redistributed inside a published package carry their notices in
 that package (a tarball cannot reach repository-root files). No package
-currently redistributes third-party work inline: `@openelement/ui` retired its
-inline token redistribution in #1504, and its packed-artifact scan fails closed
-if those upstream markers reappear in the tarball.
+currently redistributes third-party work inline; the packed-artifact scan
+fails closed if upstream third-party markers appear in a tarball.
 
 ## Fonts
 
 The Beta 3 site self-hosts two variable fonts: Inter (wght 100-900), served
 from
-[`www/beta3/public/assets/inter.woff2`](./www/beta3/public/assets/inter.woff2),
+[`www/public/assets/inter.woff2`](./www/public/assets/inter.woff2),
 and JetBrains Mono (wght 100-800), served from
-[`www/beta3/public/assets/jetbrains-mono.woff2`](./www/beta3/public/assets/jetbrains-mono.woff2).
-Both are declared by `@font-face` in `www/beta3/app/styles/site.css`. No font
+[`www/public/assets/jetbrains-mono.woff2`](./www/public/assets/jetbrains-mono.woff2).
+Both are declared by `@font-face` in `www/app/styles/site.css`. No font
 request leaves the site's origin, and `www/package.json` carries no fontsource
 dependency. Each font's copyright and SIL OFL 1.1 license text ship beside its
 asset in
-[`www/beta3/public/assets/inter-LICENSE.txt`](./www/beta3/public/assets/inter-LICENSE.txt)
+[`www/public/assets/inter-LICENSE.txt`](./www/public/assets/inter-LICENSE.txt)
 and
-[`www/beta3/public/assets/jetbrains-mono-LICENSE.txt`](./www/beta3/public/assets/jetbrains-mono-LICENSE.txt).
+[`www/public/assets/jetbrains-mono-LICENSE.txt`](./www/public/assets/jetbrains-mono-LICENSE.txt).
 
 | Font | Source | Copyright |
 | --- | --- | --- |
-| Inter Variable (`wght` 100-900) | `www/beta3/public/assets/inter.woff2` | Copyright 2016 The Inter Project Authors |
-| JetBrains Mono (`wght` 100-800) | `www/beta3/public/assets/jetbrains-mono.woff2` | Copyright 2020 The JetBrains Mono Project Authors |
+| Inter Variable (`wght` 100-900) | `www/public/assets/inter.woff2` | Copyright 2016 The Inter Project Authors |
+| JetBrains Mono (`wght` 100-800) | `www/public/assets/jetbrains-mono.woff2` | Copyright 2020 The JetBrains Mono Project Authors |
 
 Both fonts are licensed under the SIL Open Font License 1.1. The copyright
 notices from the shipped license files follow, then the shared license text.
 
-**Inter** (`www/beta3/public/assets/inter-LICENSE.txt`):
+**Inter** (`www/public/assets/inter-LICENSE.txt`):
 
 ```text
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
@@ -81,7 +80,7 @@ This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL
 ```
 
-**JetBrains Mono** (`www/beta3/public/assets/jetbrains-mono-LICENSE.txt`):
+**JetBrains Mono** (`www/public/assets/jetbrains-mono-LICENSE.txt`):
 
 ```text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

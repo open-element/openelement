@@ -1,0 +1,487 @@
+/*
+ * The www entry stylesheet — Tailwind v4 + Basecoat (Nova) carrying the
+ * pre-Beta-3 openElement site world.
+ *
+ * Layout, spacing, type and colour live in the markup as Tailwind utilities;
+ * buttons, badges, cards, inputs, tabs and kbd keys are Basecoat
+ * components (the on-demand base layer, component structure and Nova visual
+ * subset below); `oe-tokens.css` maps Basecoat's semantic variables onto the
+ * flat #f7f7f7 / #0e0e0e, near-black ink, hairline world. This file keeps only
+ * the structures CSS cannot express in markup:
+ * self-hosted fonts, the document base, the theme icon fallback for no-JS
+ * readers, X-Ray visibility states, the source expand state, the search dialog
+ * and the small code-copy control.
+ */
+@import "tailwindcss";
+@import "basecoat-css/base/base.css";
+@import "basecoat-css/components/button.css";
+@import "basecoat-css/components/badge.css";
+@import "basecoat-css/components/card.css";
+@import "basecoat-css/components/kbd.css";
+@import "basecoat-css/components/input.css";
+@import "basecoat-css/components/tabs.css";
+@import "./basecoat-nova.css";
+@import "./docs-prose.css";
+@import "./oe-tokens.css";
+@import "@openelement/oros/highlight.css";
+
+/* Self-hosted Inter + JetBrains Mono (both preloaded in <head>).
+ * `font-display: optional` avoids a late swap/reflow when the preloaded face
+ * misses the first paint; the metric-matched fallback faces below keep the
+ * fallback line boxes in the same rhythm as the webfonts. */
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/inter.woff2") format("woff2");
+  font-display: optional;
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/assets/jetbrains-mono.woff2") format("woff2");
+  font-display: optional;
+  font-weight: 100 800;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+  /* Basic Latin only: arrows and symbols keep falling back to system-ui like
+     the old site instead of picking Arial from this metric face. */
+  unicode-range: U+0000-00FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Menlo");
+  ascent-override: 102%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  size-adjust: 100%;
+  unicode-range: U+0000-00FF;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    background: var(--site-ground);
+    scroll-behavior: smooth;
+    scrollbar-color: color-mix(in srgb, var(--site-muted) 45%, transparent) transparent;
+  }
+
+  /* Anchor targets clear the sticky header with their own scroll-margin.
+   * A global scroll-padding-top on <html> also offsets focus scrolling for
+   * sticky-header controls, which makes Chromium/WebKit jump the page when a
+   * header control (or the search trigger after closing search) is focused. */
+  :where(main [id]) {
+    scroll-margin-top: calc(var(--oe-header-h) + 1rem);
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    font-family: var(--font-sans);
+    background: var(--site-ground);
+    color: var(--site-ink);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    caret-color: var(--site-ink);
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--site-ink) 14%, transparent);
+    color: var(--site-ink);
+  }
+
+  .skip-link {
+    position: fixed;
+    inset-inline-start: 1rem;
+    top: 0.75rem;
+    z-index: 80;
+    transform: translateY(-200%);
+    border-radius: 0.5rem;
+    background: var(--site-ink);
+    color: var(--site-ground);
+    padding: 0.55rem 0.9rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+}
+
+@layer components {
+  /* Single responsive docs sidebar: a native <details open> disclosure that
+   * is always expanded on desktop (summary hidden, body forced visible) and
+   * collapsible on narrow screens without JavaScript. */
+  @media (min-width: 64rem) {
+    .oe-doc-sidebar > .oe-doc-sidebar-summary {
+      display: none !important;
+    }
+
+    .oe-doc-sidebar > .oe-doc-sidebar-body {
+      display: block !important;
+    }
+  }
+
+  /* The old header shortened the zh locale switch to EN on narrow screens:
+   * "English" + search + theme + menu overflowed at 320px. */
+  .oe-locale-short {
+    display: none;
+  }
+
+  @media (max-width: 480px) {
+    .oe-locale-full {
+      display: none;
+    }
+
+    .oe-locale-short {
+      display: inline;
+    }
+  }
+
+  /* The source block is capped by a utility; "View source" lifts the cap. */
+  .oe-source-view.is-expanded .oe-source-code {
+    max-height: none;
+  }
+
+  /* Code-block copy button added by the deferred site script (no-JS keeps the plain block). */
+  .oe-code-copy {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.55rem;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.75rem;
+    padding: 0 0.55rem;
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.35rem;
+    background: var(--site-panel);
+    color: var(--site-ink);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .oe-code-copy:hover {
+    border-color: var(--site-hairline-strong);
+    background: var(--site-panel-raised);
+  }
+
+  /* Oros emits fenced code as <figure class="sample"><figcaption>…</figcaption>
+   * <pre class="shiki">…</pre></figure>; the copy control sits in the caption
+   * bar, matching the Oros manual’s code sample. */
+  .sample .oe-code-copy {
+    position: static;
+    margin-inline-start: auto;
+    height: 2.25rem;
+    padding: 0 0.6rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--site-muted);
+    font-size: 0.75rem;
+  }
+
+  .sample .oe-code-copy:hover {
+    background: color-mix(in srgb, var(--site-ink) 8%, transparent);
+    color: var(--site-ink);
+  }
+
+/* ── Search dialog (native <dialog>; Basecoat tokens) ───────────────────── */
+
+.oe-search-dialog {
+  width: min(35rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100vh - 15vh - 1rem);
+  margin: 15vh auto auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--site-ink);
+}
+
+.oe-search-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.oe-search-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim-ink) 40%, transparent);
+  backdrop-filter: blur(18px);
+  /* ::backdrop is not a scroll container by default, so overscroll-behavior
+   * would be ignored without overflow: hidden. Keep scroll gestures over the
+   * backdrop inside the dialog instead of scrolling the page underneath. */
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+:root.dark .oe-search-dialog::backdrop,
+:root[data-theme="dark"] .oe-search-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim-ink) 84%, transparent);
+}
+
+.oe-search-panel {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--site-hairline);
+  border-radius: 0.6rem;
+  background: var(--site-panel);
+  color: var(--site-ink);
+  box-shadow: 0 28px 70px -36px rgb(0 0 0 / 0.55);
+}
+
+.oe-search-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.6rem 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--site-hairline);
+}
+
+.oe-search-head svg {
+  flex: none;
+  color: var(--site-muted);
+}
+
+.oe-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--site-ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  outline: none;
+}
+
+.oe-search-input::placeholder {
+  color: var(--site-muted);
+  opacity: 1;
+}
+
+.oe-search-input::-webkit-search-cancel-button,
+.oe-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.oe-search-input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+.oe-search-head:focus-within {
+  box-shadow: inset 0 -2px 0 var(--site-ink);
+}
+
+.oe-search-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--site-hairline);
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.oe-search-close:hover {
+  color: var(--site-ink);
+  background: color-mix(in srgb, var(--site-ink) 5%, transparent);
+}
+
+.oe-search-status {
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  color: var(--site-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
+}
+
+.oe-search-results {
+  display: grid;
+  max-height: min(22rem, 50vh);
+  margin: 0;
+  padding: 0 0 0.4rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.oe-search-results:empty {
+  display: none;
+}
+
+.oe-search-result a {
+  display: block;
+  padding: 0.6rem 0.9rem;
+  color: var(--site-ink);
+  text-decoration: none;
+}
+
+.oe-search-result a:hover,
+.oe-search-result a:focus-visible {
+  background: color-mix(in srgb, var(--site-ink) 5%, transparent);
+}
+
+.oe-search-result-title {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.oe-search-result-excerpt {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--site-muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.oe-search-result-excerpt mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--site-ink) 14%, transparent);
+  color: var(--site-ink);
+}
+
+.oe-search-empty {
+  padding: 0.5rem 0.9rem 0.9rem;
+  color: var(--site-muted);
+  font-size: 0.8125rem;
+}
+
+.oe-search-empty a {
+  color: var(--site-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* ── State rules outside layers so they win over utility display classes ── */
+.oe-moon {
+  display: inline-block;
+}
+
+.oe-sun {
+  display: none;
+}
+
+:root.dark .oe-moon,
+:root[data-theme="dark"] .oe-moon {
+  display: none;
+}
+
+:root.dark .oe-sun,
+:root[data-theme="dark"] .oe-sun {
+  display: block;
+}
+
+/* No-JS (or before the pre-paint theme script runs): follow the system scheme. With an
+ * explicit JS preference data-theme is light/dark, so these media rules do
+ * not override the user's choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark):not([data-theme="dark"]):not([data-theme="light"]) .oe-moon {
+    display: none;
+  }
+
+  :root:not(.dark):not([data-theme="dark"]):not([data-theme="light"]) .oe-sun {
+    display: block;
+  }
+}
+
+.oe-system-button[aria-pressed="true"] {
+  border-color: var(--site-hairline-strong);
+  background: color-mix(in srgb, var(--site-ink) 7%, transparent);
+}
+
+.oe-menu-close {
+  display: none;
+}
+
+.oe-site-menu[open] .oe-menu-open {
+  display: none;
+}
+
+.oe-site-menu[open] .oe-menu-close {
+  display: block;
+}
+
+/* X-Ray progressive enhancement: the pre-paint theme script writes html[data-js] in the
+ * head before first paint. With JS the interactive Basecoat tabs reserve
+ * their final layout from the first frame (no :not(:defined) -> defined
+ * reflow); without JS the static snapshot replaces the toolbar and tabs. */
+html:not([data-js]) .xray-toolbar,
+html:not([data-js]) .xray-tabs {
+  display: none;
+}
+
+html:not([data-js]) .xray-snapshot {
+  display: block;
+}
+
+html[data-js] oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
+  display: none;
+}
+
+oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
+  display: block;
+}
+
+oe-xray-tabs[data-snapshot="true"] .xray-tabs {
+  display: none;
+}
+
+/* No-JS: hide controls that only JavaScript can operate instead of rendering
+ * focusable dead buttons. the pre-paint theme script sets data-js before the body parses;
+ * the compiled/Lit islands hide their own controls under
+ * @media (scripting: none). */
+html:not([data-js]) .oe-theme-controls,
+html:not([data-js]) [data-theme-toggle],
+html:not([data-js]) [data-theme-system],
+html:not([data-js]) [data-theme-demo],
+html:not([data-js]) [data-ref-filter],
+html:not([data-js]) [data-copy-target],
+html:not([data-js]) [data-source-toggle],
+oe-quote-lane:not(:defined) .oe-lane-controls {
+  display: none !important;
+}

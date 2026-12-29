@@ -143,6 +143,49 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
   }
 });
 
+test('Oros emits deferred script descriptors and validates script entries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-scripts-'));
+  try {
+    const docs = join(root, 'docs');
+    const assets = join(root, 'assets');
+    const output = join(root, 'dist');
+    await mkdir(docs, { recursive: true });
+    await mkdir(assets, { recursive: true });
+    await writeFile(join(docs, 'index.md'), '# Scripts\n');
+    await writeFile(join(assets, 'sync.js'), 'window.__sync = true;\n');
+    await writeFile(join(assets, 'late.js'), 'window.__late = true;\n');
+    const { buildSite } = await import('../dist/generator.js');
+    const baseOptions = { input: [join(docs, '*.md')], output, assets, theme: false };
+
+    await buildSite({
+      ...baseOptions,
+      scripts: ['/sync.js', { src: '/late.js', defer: true }],
+    });
+    const html = await readFile(join(output, 'index.html'), 'utf8');
+    expect(html).toMatch(
+      /<script src="\/sync\.js"><\/script>\s*<script defer src="\/late\.js"><\/script>[\s\S]*<\/body>/,
+    );
+    expect(await readFile(join(output, 'late.js'), 'utf8')).toBe('window.__late = true;\n');
+
+    const malformed = 'Oros: expected root-relative .js asset paths under base';
+    await expect(
+      buildSite({ ...baseOptions, scripts: [{ src: '/late.js', defer: 'yes' }] }),
+    ).rejects.toThrow(malformed);
+    await expect(
+      buildSite({ ...baseOptions, scripts: [{ src: '/late.js', extra: true }] }),
+    ).rejects.toThrow(malformed);
+    await expect(buildSite({ ...baseOptions, scripts: [{ defer: true }] })).rejects.toThrow(
+      malformed,
+    );
+    await expect(buildSite({ ...baseOptions, scripts: ['../late.js'] })).rejects.toThrow(malformed);
+    await expect(
+      buildSite({ ...baseOptions, scripts: [{ src: '/missing.js', defer: true }] }),
+    ).rejects.toThrow('missing script assets');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('client navigation refreshes Open Graph and Twitter metadata', async () => {
   const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
   expect(source).toContain('meta[property^="og:"]');
@@ -151,10 +194,10 @@ test('client navigation refreshes Open Graph and Twitter metadata', async () => 
 
 test('client syncs Pagefind trigger labels and guards backdrop scrolling', async () => {
   const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
-  const preference = await readFile(
-    join(import.meta.dirname, '../../oros-site/public/preference.js'),
-    'utf8',
-  );
+  const [preference, siteUi] = await Promise.all([
+    readFile(join(import.meta.dirname, '../../oros-site/public/preference.js'), 'utf8'),
+    readFile(join(import.meta.dirname, '../../oros-site/public/site-ui.js'), 'utf8'),
+  ]);
   expect(source).toContain('syncSearchTriggerLabels');
   expect(source).toContain('customElements.whenDefined');
   expect(source).toContain('dialog.pf-modal');
@@ -162,10 +205,16 @@ test('client syncs Pagefind trigger labels and guards backdrop scrolling', async
   expect(source).toContain("dialog.addEventListener('touchmove'");
   expect(source).not.toContain("document.addEventListener('wheel'");
   expect(source).not.toContain("document.addEventListener('touchmove'");
-  // The dialog-scoped guard has one owner (the Oros client); the site
-  // preference script must not bind a duplicate document-wide listener.
-  expect(preference).not.toContain("addEventListener('wheel'");
-  expect(preference).not.toContain("addEventListener('touchmove'");
+  // The dialog-scoped guard has one owner (the Oros client); neither site
+  // script may bind a duplicate document-wide listener. The head preference
+  // script also stays tiny and synchronous-only.
+  for (const script of [preference, siteUi]) {
+    expect(script).not.toContain("addEventListener('wheel'");
+    expect(script).not.toContain("addEventListener('touchmove'");
+  }
+  expect(Buffer.byteLength(preference)).toBeLessThan(1024);
+  expect(preference).not.toContain('DOMContentLoaded');
+  expect(preference).not.toContain('/pagefind/');
 });
 
 test('Oros code copy keeps its live status outside the button', async () => {

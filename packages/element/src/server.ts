@@ -230,5 +230,6 @@ export function __ssr(
   );
 }
 
+export { __setRequestTimeStyleSheetUrls } from './internal/compiled/server/style-links.ts';
 export { composeFetchMiddleware, createRuntimeAdapter } from './internal/core/runtime.ts';
 export type { OpenElementRequestHandler, RuntimeContext } from './internal/core/runtime.ts';

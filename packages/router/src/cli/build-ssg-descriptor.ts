@@ -32,7 +32,7 @@ import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from '../vite/internal/build-diagnostics.ts';
 import { buildError, RouteScanErrorCode } from '../internal/error-codes.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 
 const log = createLogger('build-ssg');
 

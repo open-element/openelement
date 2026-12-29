@@ -553,7 +553,7 @@ Node.js 24.2 or newer.
 - The `@openelement/element` export subpaths `./client-only`, `./no-blocks`,
   `./base` and `./internal/compiled/runtime` are removed; generated code imports
   `./internal/compiled/generated-element/shell`, `./internal/compiled/leaf-runtime`
-  and the surviving public subpaths instead ([ADR-0184](./docs/adr/ADR-0184-alpha17-emitted-runtime-entry-retirement.md)).
+  and the surviving public subpaths instead ([ADR-0177](./docs/adr/ADR-0177-internal-artifact-resolution-subpaths.md)).
 - `validatePartProgram`, `PART_PROGRAM_VERSION` and the component exchange
   schema no longer exist. A consumer that imported them must move to the
   generated component API.

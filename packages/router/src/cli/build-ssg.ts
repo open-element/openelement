@@ -23,7 +23,8 @@ import { clientIslandStyleAssets } from '../vite/internal/island-style-build-ass
 import { islandStyleEntryLinks } from '../vite/internal/ssg/route-style-links.ts';
 import { ssgRender } from '../vite/internal/ssg/index.ts';
 import { SsrRenderError } from '@openelement/element/internal/build-utils';
-import { createLogger, formatError } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
+import { formatError } from '@openelement/element';
 import { createSsgRenderEvidence } from './ssg-render.ts';
 import { clientOnlyIslandStubSource } from '../vite/internal/ssg/client-only-island-stub.ts';
 import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';

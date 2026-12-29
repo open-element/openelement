@@ -81,5 +81,5 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
   and component radii cannot be applied to its internals; the palette is mapped
   through `--pf-*` tokens.
 - The social preview raster `public/og-default.png` (1200×630) is copied from
-  the existing `www/beta3/public/brand/og-default.png`; no new raster was
+  the existing `www/public/brand/og-default.png`; no new raster was
   produced. The handbook and mark remain authored vectors in `public/`.

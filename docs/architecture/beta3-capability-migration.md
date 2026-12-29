@@ -33,7 +33,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | `<oe-c is="...">` 统一宿主 | 无 | 放弃；活组件用自主 Custom Element 标签（D7） | CP2 原型① |
 | Tailwind / 样式扫描 | 应用侧官方 `@tailwindcss/vite`；Light DOM 显式 CSS import | 编译器零 PostCSS/候选扫描；DSD 共享样式 URL 方案待 CP2 定案 | CP2 原型③ |
 | `@openelement/compiler`、`@openelement/protocol` | workspace 私有包 | 停发、内嵌打包 | CP2 闭包 |
-| `@openelement/ui` | 无（fixture/退役） | 停发；核心能力迁测试 fixture 或退役，暂不出 `examples/design-system` | CP3 |
+| `@openelement/ui` | 无 | 已删除（P5）：停发且无历史用户，源码、构建任务、测试 fixture 与活跃引用全部清理，历史保留在 Git；核心能力已迁入测试或退役，不出 `examples/design-system` | CP3 |
 | `@openelement/create` | Create | 仅 `bin`，零库子路径导出 | 隔离安装 Starter |
 | Oros 内容引擎 | Phase 2 独立 `@openelement/oros` | 只准用 beta.3 公开 API，禁内部路径 | CP2 最小切片先行 |
 | 官网 `www/` | Phase 3 | 双语重建，指标读同版 `oe-ledger.json` | Phase 3 |
@@ -53,23 +53,32 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 
 ## 新轻门禁与候选快照 Diff（现状、差距、轻量补法）
 
-现状（2026-12-28 复核）：`tools/repo/gate.ts` 的 `source` 描述符含
+现状（2026-12-29 复核）：`tools/repo/gate.ts` 的 `source` 描述符含
 `snapshot` 阶段（`check-public-interface-snapshot.ts`）与 `lint-docs`
 阶段（markdownlint + `check-seams.ts`）；`release` 描述符 `boundaries`
-阶段同样跑 seams 与快照检查。快照
-`docs/release/public-interface-snapshot.json` 已只含三包
-（element/router/create）；当前字节数以每次生成后的
-`docs/release/public-interface-snapshot.json` 为准。作者公开入口已按 ADR-0205 及
+阶段同样跑 seams 与快照检查。快照按作者公开面与内部 ABI 分账为两个由同一脚本
+同源生成、同时校验的文件：
+
+- `docs/release/public-interface-snapshot.json`（schema 3）只含三包
+  （element/router/create）的作者公开入口；每个入口记录完整的
+  `publicShapeSha256` 与逐符号 shape 摘要（`publicSymbolDigests`），当前约 27 KB，
+  在 ≤ 60 KB 参考量级内。
+- `docs/release/internal-abi-snapshot.json`（schema 1）只含 `./internal/*`
+  内部 ABI 入口及其完整 `publicSymbols`，当前约 148 KB。
+
+当前字节数以每次运行检查脚本输出的分账统计为准。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
 `./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules`）、
 router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`、
 `./lit/hydrate`、`./vite/http`、显式 opt-in `./hono`）、create 仅 `bin`
 （零库 exports）。包清单仍保留生成代码/内部 ABI 入口
-（element 5 个：`./internal/server`、`./internal/document-services`、
-`./internal/build-utils`、`./internal/compiled/*`；router 4 个：
+（element 8 个：`./internal/server`、`./internal/document-services`、
+`./internal/build-utils`、`./internal/logger`、`./internal/security`、
+`./internal/style-sheet`、`./internal/compiled/*`；router 4 个：
 `./internal/server-runtime`、`./internal/document`、`./internal/nitro-mount`、
 `./internal/page`），
-它们不是作者 API，在快照中与作者面分账前仍会计入字节数。打包后的 Element 还会
+它们不是作者 API，已从 `public-interface-snapshot.json` 移到
+`internal-abi-snapshot.json` 分账。打包后的 Element 还会
 生成 `./internal/_protocol/*` 与 `./internal/_compiler/*` 两个通配入口承载内联的
 私有 Protocol/Compiler 实现（见 element README），同样不是作者 API，且不进入
 公开接口快照。
@@ -79,11 +88,12 @@ router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`
 （`definePage` 等、Hono 类型泄漏）、不报体积；锁稿 ≤60 KB 仅为审查
 参考量级，当前无任何门禁计量。seams 已在 Checkpoint 0 冻结并随 CP3 同步
 迁移/退役行（见 [seams.md](./seams.md)）；`check-seams.ts` 仍在 `source` 与
-`release` 门禁中执行，当前 186 行全部 guarded，不要从门禁移除。
+`release` 门禁中执行，当前 178 行全部 guarded，不要从门禁移除。
 
 轻量补法（文档流程，不做大工程）：每次候选快照更新必须附 Diff 说明——
 先 `node tools/repo/check-public-interface-snapshot.ts` 确认漂移，
-`--write` 后用 `git diff --stat docs/release/public-interface-snapshot.json`
-与 `git diff` 逐项列出新增/删除的包、子路径与符号，记录更新前后字节数
-并对照 ≤60 KB 参考量级说明差距；删除轮次（CP3）另查禁用名零残留。
+`--write` 后用
+`git diff --stat docs/release/public-interface-snapshot.json docs/release/internal-abi-snapshot.json`
+与 `git diff` 逐项列出新增/删除的包、子路径与符号，记录更新前后两文件各自的
+字节数并对照公开面 ≤60 KB 参考量级说明差距；删除轮次（CP3）另查禁用名零残留。
 语义 Diff 脚本与体积门禁待 CP1 跑绿后另行立项，不在 CP0 扩张。

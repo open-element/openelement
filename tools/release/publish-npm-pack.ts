@@ -299,7 +299,7 @@ export async function packPackage(
     applyPackedDependencyPolicy(pkgJson, dependencies, sourceManifest);
     // Declaration integrity proof: every public types target exists and the
     // relative declaration edges close inside the package root. Verbatim
-    // asset exports (e.g. @openelement/ui's ./theme.css — the C2 @theme
+    // asset exports (e.g. a package's ./theme.css — the C2 @theme
     // source) carry no types by nature; the proof checks the asset file
     // exists instead and keeps them out of the declaration graph.
     const packedExports = (pkgJson.exports ?? {}) as Record<string, unknown>;

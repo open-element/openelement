@@ -397,11 +397,11 @@ test('openPlugin: accepts multiple packageIslands', () => {
 // consumers masked it through the pnpm symlink layout.
 
 test('openPlugin: packageIslands reaches the config return as ssr.noExternal', async () => {
-  const plugins = createOpenPlugin({ packageIslands: ['@acme/components', '@openelement/ui'] });
+  const plugins = createOpenPlugin({ packageIslands: ['@acme/components', '@acme/ui'] });
   const corePlugin = plugins.find((p) => p.name === 'open:core')!;
   const result = await callConfig(corePlugin);
   const ssr = result.ssr as { noExternal?: string[] };
-  expect(ssr?.noExternal).toEqual(['@acme/components', '@openelement/ui']);
+  expect(ssr?.noExternal).toEqual(['@acme/components', '@acme/ui']);
 });
 
 test('openPlugin: no packageIslands leaves the config return without an ssr key', async () => {

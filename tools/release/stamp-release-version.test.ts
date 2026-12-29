@@ -25,11 +25,7 @@ import { renderReleasesCatalog } from './generate-releases-catalog.ts';
 
 const CURRENT = '1.0.0-beta.1';
 const TARGET = '1.0.0-beta.2';
-const UNTOUCHED = [
-  'CHANGELOG.md',
-  'www/content/releases.json',
-  'packages/ui/src/generated-manifest.json',
-];
+const UNTOUCHED = ['CHANGELOG.md', 'www/content/releases.json'];
 const repoRoot = resolve(import.meta.dirname, '../..');
 const roots: string[] = [];
 
@@ -66,7 +62,6 @@ function fixtureFiles(current = CURRENT): Record<string, string> {
       '# OpenElement\n\n## 预览当前源码\n\n' + `当前源码预览的是 \`${current}\`。保留这段文字。\n`,
     'CHANGELOG.md': `# Changelog\n\n## ${current}\n\nAuthored notes stay.\n`,
     'www/content/releases.json': `${JSON.stringify({ latest: '1.0.0-alpha.20', packages: {} }, null, 2)}\n`,
-    'packages/ui/src/generated-manifest.json': `${JSON.stringify({ version: current }, null, 2)}\n`,
   };
   for (const path of PACKAGE_MANIFEST_PATHS) {
     files[path] = `${JSON.stringify({ name: path, private: false, version: current }, null, 2)}\n`;
@@ -153,8 +148,8 @@ describe('dry-run and write', () => {
       maturity: 'beta',
       written: [],
     });
-    expect(result.changes).toHaveLength(14);
-    expect(new Set(result.changes.map((change) => change.path)).size).toBe(13);
+    expect(result.changes).toHaveLength(13);
+    expect(new Set(result.changes.map((change) => change.path)).size).toBe(12);
     expect(await snapshot(root)).toEqual(before);
   });
 
@@ -162,7 +157,7 @@ describe('dry-run and write', () => {
     const root = await makeRoot();
     const before = await snapshot(root);
     const result = await stampReleaseVersion(root, TARGET, { write: true });
-    expect(result.written).toHaveLength(13);
+    expect(result.written).toHaveLength(12);
 
     for (const path of [
       ...PACKAGE_MANIFEST_PATHS,
@@ -243,9 +238,9 @@ describe('fail closed', () => {
   });
 
   test('a missing private package manifest fails closed', async () => {
-    const root = await makeRoot({ 'packages/ui/package.json': undefined });
+    const root = await makeRoot({ 'packages/compiler/package.json': undefined });
     await expect(stampReleaseVersion(root, TARGET, { write: true })).rejects.toThrow(
-      /packages\/ui\/package\.json: missing required file/,
+      /packages\/compiler\/package\.json: missing required file/,
     );
     expect((await readJson(root, 'packages/router/package.json')).version).toBe(CURRENT);
   });
@@ -329,7 +324,7 @@ describe('fail closed', () => {
       [README_PATHS.en, CURRENT, TARGET],
       [README_PATHS.zh, CURRENT, TARGET],
     ]);
-    expect(result.changes).toHaveLength(14);
+    expect(result.changes).toHaveLength(13);
   });
 
   test('the real repository READMEs stamp cleanly in dry-run', async () => {
@@ -345,7 +340,7 @@ describe('fail closed', () => {
         (change) =>
           change.field === 'version' && /^packages\/[^/]+\/package\.json$/u.test(change.path),
       ),
-    ).toHaveLength(6);
+    ).toHaveLength(5);
   });
 });
 
@@ -359,12 +354,6 @@ describe('release stamp integration', () => {
     const changelog = await readFile(changelogPath, 'utf8');
     expect(changelog).toContain(`## ${CURRENT}`);
     await writeFile(changelogPath, changelog.replace(`## ${CURRENT}`, `## ${TARGET}`));
-
-    // generate:ui-manifest derives its version from packages/ui/package.json.
-    const uiManifestPath = join(root, 'packages/ui/src/generated-manifest.json');
-    const uiManifest = JSON.parse(await readFile(uiManifestPath, 'utf8')) as { version: string };
-    uiManifest.version = (await readJson(root, 'packages/ui/package.json')).version as string;
-    await writeFile(uiManifestPath, `${JSON.stringify(uiManifest, null, 2)}\n`);
 
     // generate:all projects the generated releases catalog from release-state.
     const state = JSON.parse(await readFile(join(root, RELEASE_STATE_PATH), 'utf8'));
@@ -403,9 +392,9 @@ describe('CLI', () => {
       encoding: 'utf8',
     });
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stdout).toContain('applied 14 change(s) in 13 file(s)');
+    expect(applied.stdout).toContain('applied 13 change(s) in 12 file(s)');
     expect((await readJson(root, 'www/package.json')).version).toBe(TARGET);
-    expect((await readJson(root, 'packages/ui/package.json')).version).toBe(TARGET);
+    expect((await readJson(root, 'packages/compiler/package.json')).version).toBe(TARGET);
     expect(await readFile(join(root, 'CHANGELOG.md'), 'utf8')).toBe(before['CHANGELOG.md']);
 
     const invalid = spawnSync(process.execPath, [script, 'v1.0.0-beta.2', `--root=${root}`], {

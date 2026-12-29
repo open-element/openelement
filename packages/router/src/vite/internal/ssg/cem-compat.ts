@@ -3,7 +3,8 @@ import type {
   CompatibilityTier,
   HydrationStrategy,
 } from '../../framework.ts';
-import { formatError, isValidTagName } from '@openelement/element';
+import { formatError } from '@openelement/element';
+import { isValidTagName } from '@openelement/protocol/island';
 
 /**
  * The `openElement` extension block as it arrives in THIRD-PARTY CEM JSON —

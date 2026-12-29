@@ -36,8 +36,7 @@ dependencies (Lit, FAST, Ionic) are consumed as pinned npm packages.
   input) and corpus/CEM tag parity. The regenerated manifest is typed by the
   upstream CEM schema package (`npm:custom-elements-manifest@2.1.0`), the
   generic metadata authority; runtime schema validation and analyzer-based
-  generation stay deferred (ADR-0154 and
-  `docs/architecture/compiler-and-element-runtime.md`);
+  generation stay deferred (`docs/architecture/compiler-and-element-runtime.md`);
 - SSR form: foreign probe tags present with authored light-DOM children, no
   DSD template, and explicit `client-only` admission in the Router's build
   output. The OpenElement fixture island renders with DSD. The evidence

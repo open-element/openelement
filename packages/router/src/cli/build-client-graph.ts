@@ -18,7 +18,7 @@ import {
   type ModuleWalkResolver,
 } from '../vite/internal/module-graph-walk.ts';
 import type { ModuleScanSources } from '../vite/internal/scan-module-sources.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
 import type { IslandDeliveryMeta } from '../vite/internal/ssg/delivery.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
@@ -95,7 +95,7 @@ export function packageIslandIdentity(
  *    SSR entry imports: the entry registers each admitted tag so any of them
  *    can appear in server-rendered markup, whether or not a page references it.
  *    A package island no page references (the packed consumer's installed
- *    `@openelement/ui/open-input`) is such a root — its `.css` edge is loaded by
+ *    `@acme/ui/open-input`) is such a root — its `.css` edge is loaded by
  *    the SSR build like any other, and the client build owns that emitted asset.
  *
  * Island modules are returned as SPECIFIERS: a package island is addressable

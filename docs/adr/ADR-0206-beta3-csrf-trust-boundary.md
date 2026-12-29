@@ -119,7 +119,7 @@ Policy and integration tests live in
 `packages/router/__tests__/server-runtime-action-runtime.test.ts`,
 `packages/router/__tests__/production-route-ownership.test.ts` and the HTTP
 app/middleware tests. The user-facing contract is
-`www/beta3/content/guides/security.md`; the control index is
+`www/content/guides/security.md`; the control index is
 `docs/architecture/security-baseline-matrix.md`.
 
 ## Residual risks and exclusions
@@ -188,4 +188,3 @@ app/middleware tests. The user-facing contract is
 - [Security and release engineering](../architecture/security-and-release-engineering.md)
 - [Security baseline matrix](../architecture/security-baseline-matrix.md)
 - [Beta 3 three-package topology](./ADR-0205-beta3-three-package-topology.md)
-- [Document seam and submission tuple](./ADR-0153-beta2-2-document-seam-and-submission-tuple.md)

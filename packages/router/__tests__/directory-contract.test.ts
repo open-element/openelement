@@ -176,10 +176,9 @@ test('the repository fixtures, templates and examples contain no app/islands dir
     'tests/fixtures/router-native-framework/app/islands',
     'tests/fixtures/router-request-time/app/islands',
     'tests/fixtures/router-static-only/app/base-path/islands',
-    'tests/fixtures/router-ui-dogfood/app/islands',
     'tests/fixtures/third-party-web-components/app/islands',
     'tests/fixtures/web-component-interop/app/islands',
-    'www/beta3/app/islands',
+    'www/app/islands',
   ];
   for (const path of legacyPaths) {
     expect(existsSync(join(REPO_ROOT, path)), `${path} must not exist`).toBe(false);
@@ -189,7 +188,7 @@ test('the repository fixtures, templates and examples contain no app/islands dir
     'examples/quote/app/components/quote-editor.tsx',
     'packages/create/templates/app/components/my-counter.tsx.tmpl',
     'tests/fixtures/router-request-time/app/components/live-counter.tsx',
-    'www/beta3/components/oe-hero-island.tsx',
+    'www/components/oe-hero-island.tsx',
   ]) {
     expect(existsSync(join(REPO_ROOT, path)), `${path} must exist`).toBe(true);
   }

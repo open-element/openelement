@@ -306,7 +306,9 @@ test('the dev plugin serves the resource-URL adapter, fail-closed', async () => 
   // The server half declares the same resource and never fetches it: its
   // delivery is the parser-visible link the DSD template / head carries.
   const serverAdapter = (await load.call({}, styleAssetGraphId(registryKey))) as string;
-  expect(serverAdapter).toContain("import { StyleSheet } from '@openelement/element';");
+  expect(serverAdapter).toContain(
+    "import { StyleSheet } from '@openelement/element/internal/style-sheet';",
+  );
   expect(serverAdapter).toMatch(
     /sheet\['__openElementStyleSheetUrl'\] = "\/\.openElement\/authored-css\.[0-9a-f]{16}\.css";/,
   );

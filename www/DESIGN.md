@@ -52,7 +52,8 @@ islands, Tailwind v4 + CSS-only Basecoat, and the same production build.
 The homepage is the old information architecture in the old visual world:
 release chip, two-line display title, install command, glossary and product
 window on the first screen; the evidence strip; “From source to browser”;
-the two-lane exhibit; proof links; the closing “Build your first app” band.
+the two-lane exhibit; the “Why openElement” and “Real examples, runnable
+locally” sections; the closing “Build your first app” band.
 Documentation uses the three-column reading shell with a grouped chapter
 navigation, 47.5rem reading column and “On this page” rail. The 404 is the
 outlined 4 / solid 0 / outlined 4 composition.
@@ -64,8 +65,9 @@ accent colour: the accent is the ink itself, with muted ink for secondary
 copy and hairlines for structure. Colour tokens map onto Basecoat semantic
 variables (`--background`, `--foreground`, `--muted-foreground`, `--border`,
 `--primary`, ...) so document chrome, Basecoat classes, DSD shadow trees and
-the Lit lane agree. `preference.js` runs synchronously in `<head>` and writes
-the saved choice before first paint; `color-scheme: light dark` and
+the Lit lane agree. The content-hashed `preference.<hash>.js` built from
+`www/scripts/preference.js` runs synchronously in `<head>` and writes the saved
+choice before first paint; `color-scheme: light dark` and
 `light-dark()`-equivalent media fallbacks cover no-JS system preference.
 
 Inter carries reading and display copy; JetBrains Mono carries labels,
@@ -89,8 +91,9 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
   intro. The evidence strip, “From source to browser”, the two-lane exhibit,
   proof links and the closing band follow.
 - Docs: sidebar `clamp(12.5rem, 18vw, 16.5rem)`, reading column up to 47.5rem,
-  outline rail `clamp(12rem, 15vw, 13.5rem)`; navigation and rail collapse to
-  native `<details>` below 1024px. Sidebar groups are Start / Core / Guides /
+  outline rail `clamp(12rem, 15vw, 13.5rem)`; the sidebar is one responsive
+  `<details open>` DOM (always expanded on desktop, collapsible below 1024px)
+  and the rail is a native `<details>` below 1024px. Sidebar groups are Start / Core / Guides /
   Reference / Project; Blog lives in the header and footer, not the docs
   sidebar.
 - Header nav has only **Docs** (`/docs/`) and **Blog** (`/blog/`), with active
@@ -145,6 +148,6 @@ global `0.01ms` kill is not restored.
 - Old source: base commit `5cd7dfe06` — `www/app/routes/index/index.tsx`,
   `www/app/layout.tsx`, `www/app/routes/404.tsx`,
   `www/assets/site-chrome*.css`, `www/site-css.css`.
-- Current source of truth: `www/beta3/app/styles/{site,docs-prose,oe-tokens}.css`,
-  `www/beta3/site-html.ts`, `www/beta3/site-pages.ts`, `www/beta3/head.ts`,
-  `www/beta3/components/`, Basecoat `node_modules/basecoat-css/dist/styles/nova.css`.
+- Current source of truth: `www/app/styles/{site,docs-prose,oe-tokens}.css`,
+  `www/site-html.ts`, `www/site-pages.ts`, `www/head.ts`,
+  `www/components/`, Basecoat `node_modules/basecoat-css/dist/styles/nova.css`.

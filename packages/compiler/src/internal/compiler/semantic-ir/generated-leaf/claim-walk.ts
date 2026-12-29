@@ -96,7 +96,17 @@ export function emitClaimInto(
   const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : flattenFragments(nodes);
   list.forEach((node, index) => {
     if (state.diagnostics.length > 0) return;
-    const here = `${path}/${index}`;
+    // Production client bundles only need `/0` for the root element (the
+    // fail-closed recovery rule) and short non-root paths for everything
+    // else; the full authored path is retained in dev/SSR builds.
+    const here =
+      state.emission.compactDom === true
+        ? path === ''
+          ? index === 0
+            ? '/0'
+            : '/1'
+          : '/1'
+        : `${path}/${index}`;
     if (node.kind === 'condition') {
       handlers.condition(state, node, cursor, here, records, phase2, adopt, context);
       return;
@@ -119,13 +129,21 @@ export function emitClaimInto(
     }
     if (node.kind === 'text') {
       const name = nextName(state, 'text');
-      emitClaimTake(state, cursor, name, here, node.span);
-      emitClaimMismatch(
-        state,
-        `${name}.nodeType !== 3 || ${name}.nodeValue !== ${JSON.stringify(node.value)}`,
-        `static text at ${here}`,
-        node.span,
-      );
+      if (state.emission.compactDom === true) {
+        push(
+          state,
+          `const ${name} = ${state.helpers.use('claimStaticText')}(${cursor}, ${JSON.stringify(node.value)}, ${JSON.stringify(here)});`,
+          node.span,
+        );
+      } else {
+        emitClaimTake(state, cursor, name, here, node.span);
+        emitClaimMismatch(
+          state,
+          `${name}.nodeType !== 3 || ${name}.nodeValue !== ${JSON.stringify(node.value)}`,
+          `static text at ${here}`,
+          node.span,
+        );
+      }
       adopt(name);
       return;
     }
@@ -135,25 +153,33 @@ export function emitClaimInto(
       const ordinal = textOrdinal(state, node);
       if (ordinal === null) return;
       const start = nextName(state, 'textStart');
-      // The marker assertion also rejects missing nodes. Advance the cursor
-      // once, after validating the complete optional-text span.
-      push(state, `const ${start} = ${cursor}.node;`);
-      push(
-        state,
-        `${state.helpers.use('assertTextSlotMarker')}(${start}, ${ordinal}, false, ${JSON.stringify(`${here}/text-start`)}${originArgs(node.span, state)});`,
-        node.span,
-      );
       const slotText = nextName(state, 'slotText');
       const end = nextName(state, 'textEnd');
-      push(state, `let ${end} = ${start}.nextSibling;`);
-      push(state, `let ${slotText} = ${end}?.nodeType === 3 ? ${end} : null;`);
-      push(state, `if (${slotText} !== null) ${end} = ${slotText}.nextSibling;`);
-      push(
-        state,
-        `${state.helpers.use('assertTextSlotMarker')}(${end}, ${ordinal}, true, ${JSON.stringify(`${here}/text-end`)}${originArgs(node.span, state)});`,
-        node.span,
-      );
-      push(state, `${cursor}.node = ${end}.nextSibling;`);
+      if (state.emission.compactDom === true) {
+        push(
+          state,
+          `let [${start}, ${slotText}, ${end}] = ${state.helpers.use('claimTextSlot')}(${cursor}, ${ordinal}, ${JSON.stringify(here)});`,
+          node.span,
+        );
+      } else {
+        // The marker assertion also rejects missing nodes. Advance the cursor
+        // once, after validating the complete optional-text span.
+        push(state, `const ${start} = ${cursor}.node;`);
+        push(
+          state,
+          `${state.helpers.use('assertTextSlotMarker')}(${start}, ${ordinal}, false, ${JSON.stringify(`${here}/text-start`)}${originArgs(node.span, state)});`,
+          node.span,
+        );
+        push(state, `let ${end} = ${start}.nextSibling;`);
+        push(state, `let ${slotText} = ${end}?.nodeType === 3 ? ${end} : null;`);
+        push(state, `if (${slotText} !== null) ${end} = ${slotText}.nextSibling;`);
+        push(
+          state,
+          `${state.helpers.use('assertTextSlotMarker')}(${end}, ${ordinal}, true, ${JSON.stringify(`${here}/text-end`)}${originArgs(node.span, state)});`,
+          node.span,
+        );
+        push(state, `${cursor}.node = ${end}.nextSibling;`);
+      }
       adopt(start);
       adoptIf(slotText, `${slotText} !== null`);
       adopt(end);

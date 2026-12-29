@@ -404,7 +404,7 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   expect(code, 'no authored selector text in the adapter').not.toContain('.card-extra');
   expect(code, 'no replaceSync of embedded CSS').not.toContain('replaceSync');
   expect(code, 'no import of the stylesheet constructor for text filling').not.toContain(
-    "import { StyleSheet } from '@openelement/element'",
+    "import { StyleSheet } from '@openelement/element/internal/style-sheet'",
   );
 });
 

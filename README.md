@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./www/beta3/public/favicon.svg" alt="openElement logo" width="64" height="64" />
+  <img src="./www/public/favicon.svg" alt="openElement logo" width="64" height="64" />
 </p>
 
 <h1 align="center">openElement</h1>
@@ -98,14 +98,13 @@ Adopt the full stack or pick individual packages:
 
 Beta 3 publishes exactly `@openelement/element`, `@openelement/router`, and
 `@openelement/create`; the compiler and protocol packages are workspace-private
-and inlined into those packages. `@openelement/ui` no longer publishes new
-versions from this line.
+and inlined into those packages.
 
 ## Measured on `openelement.org`
 
-The [official documentation site](./www) is built by the Beta 3 site implementation in [`www/beta3`](./www/beta3): Router + Oros content, Tailwind v4 and CSS-only Basecoat, compiled Element islands, and an opt-in Lit DSD SSR lane.
+The [official documentation site](./www) is built by the site implementation in [`www`](./www): Router + Oros content, Tailwind v4 and CSS-only Basecoat, compiled Element islands, and an opt-in Lit DSD SSR lane. `pnpm exec vp run site:build` writes the raw workspace to `www/dist` and the finalized deployment snapshot to `www/dist-public`.
 
-Every production build measures the homepage's shipped JavaScript, island chunks and lane closures into `oe-site-metrics.json`, then fails closed if the two build passes disagree. Reproduce it with `pnpm exec vp run site:build`; the measurement lives in [`www/beta3/site-metrics.ts`](./www/beta3/site-metrics.ts) and the build driver in [`www/beta3/build.mjs`](./www/beta3/build.mjs).
+Every production build measures the homepage's shipped JavaScript, island chunks and lane closures into `oe-site-metrics.json`, then fails closed if the two build passes disagree. Reproduce it with `pnpm exec vp run site:build`; the measurement lives in [`www/site-metrics.ts`](./www/site-metrics.ts) and the build driver in [`www/build.mjs`](./www/build.mjs).
 
 - For micro-benchmarking reactive DOM updates on your own machine, run the [1,000-row keyed Chromium benchmark](./benchmarks/keyed/README.md).
 
@@ -133,7 +132,7 @@ npm start
 - **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit and compiled Element components nested together with streaming SSR.
 - **[Lit Quote](./examples/lit-quote/README.md)** — server-rendered Lit form that works with JavaScript disabled.
 - **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — native forms with Cloudflare Workers / Node containers.
-- Browse all walkthroughs in [`examples/README.md`](./examples/README.md), follow the [Tutorial](https://openelement.org/start/tutorial/), or read the getting-started source in [`www/beta3/content/start/getting-started.md`](./www/beta3/content/start/getting-started.md).
+- Browse all walkthroughs in [`examples/README.md`](./examples/README.md), follow the [Tutorial](https://openelement.org/start/tutorial/), or read the getting-started source in [`www/content/start/getting-started.md`](./www/content/start/getting-started.md).
 - Routing is indexed by [URLPatternList](https://github.com/open-element/url-pattern-list), shared across server and browser in [`url-pattern-router.ts`](./packages/router/src/internal/router/url-pattern-router.ts).
 
 ## Contribute

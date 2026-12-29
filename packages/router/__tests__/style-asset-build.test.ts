@@ -329,7 +329,7 @@ test('the emitted .css assets carry the authored rules at content-addressed name
 
 /**
  * The RED consumer for the discovery gap S-C1.4 shipped with (#1609, packed
- * `@openelement/ui` consumer): an island module the generated SSR entry imports
+ * a legacy consumer): an island module the generated SSR entry imports
  * but no page references. Its `.css` edge is in the SSR build's graph, so the
  * asset must exist — and it must NOT be declared in the rendered page, because
  * nothing rendered the tag: admission is resource-level, the declarative

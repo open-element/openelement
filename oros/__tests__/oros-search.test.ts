@@ -6,9 +6,10 @@ const orosRoot = join(import.meta.dirname, '..');
 const siteRoot = join(orosRoot, '..', 'oros-site');
 
 test('lazy search keeps one visible trigger and restores focus to it', async () => {
-  const [header, preference, site] = await Promise.all([
+  const [header, preference, siteUi, site] = await Promise.all([
     readFile(join(siteRoot, 'header.js'), 'utf8'),
     readFile(join(siteRoot, 'public/preference.js'), 'utf8'),
+    readFile(join(siteRoot, 'public/site-ui.js'), 'utf8'),
     readFile(join(siteRoot, 'site.css'), 'utf8'),
   ]);
 
@@ -24,31 +25,37 @@ test('lazy search keeps one visible trigger and restores focus to it', async () 
   expect(site).toContain('.oe-search-lazy[data-search-failed]');
   expect(site).toContain('border-color: var(--destructive);');
   expect(site).not.toContain('header:has(pagefind-modal-trigger:defined) .oe-search-lazy');
-  expect(preference).toContain("root.dataset.searchEnhanced = ''");
   expect(preference).toContain("meta.content = preference ?? 'light dark'");
-  expect(preference).toContain("lazy.setAttribute('aria-expanded', 'false')");
-  expect(preference).toContain('delete lazy.dataset.searchFailed');
-  expect(preference).toContain("lazy.dataset.searchFailed = ''");
-  expect(preference).toContain('[data-search-alert]');
-  expect(preference).toContain('new MutationObserver');
-  expect(preference).toContain('injectHelp();');
-  expect(preference).toContain('syncExpanded(dialog?.open ?? false)');
-  expect(preference).toContain('event.stopImmediatePropagation()');
-  expect(preference).toContain('event.isComposing || event.keyCode === 229');
-  expect(preference).toContain("event.key === 'Escape' || event.code === 'Escape'");
-  expect(preference).toMatch(/modal\.addEventListener\(\s*'cancel'/);
-  expect(preference).toContain("document.addEventListener('keydown', cancel, true)");
-  expect(preference).toContain("document.addEventListener('pointerdown', cancel, true)");
-  expect(preference).toContain("document.addEventListener('click', cancel, true)");
+  // Search wiring belongs to the deferred interaction script; the synchronous
+  // head preference script only performs the first-frame theme sync.
+  expect(preference).not.toContain('DOMContentLoaded');
+  expect(preference).not.toContain('addEventListener');
+  expect(preference).not.toContain('search');
+  expect(siteUi).toContain("root.dataset.searchEnhanced = ''");
+  expect(siteUi).toContain("meta.content = preference ?? 'light dark'");
+  expect(siteUi).toContain("lazy.setAttribute('aria-expanded', 'false')");
+  expect(siteUi).toContain('delete lazy.dataset.searchFailed');
+  expect(siteUi).toContain("lazy.dataset.searchFailed = ''");
+  expect(siteUi).toContain('[data-search-alert]');
+  expect(siteUi).toContain('new MutationObserver');
+  expect(siteUi).toContain('injectHelp();');
+  expect(siteUi).toContain('syncExpanded(dialog?.open ?? false)');
+  expect(siteUi).toContain('event.stopImmediatePropagation()');
+  expect(siteUi).toContain('event.isComposing || event.keyCode === 229');
+  expect(siteUi).toContain("event.key === 'Escape' || event.code === 'Escape'");
+  expect(siteUi).toMatch(/modal\.addEventListener\(\s*'cancel'/);
+  expect(siteUi).toContain("document.addEventListener('keydown', cancel, true)");
+  expect(siteUi).toContain("document.addEventListener('pointerdown', cancel, true)");
+  expect(siteUi).toContain("document.addEventListener('click', cancel, true)");
 
   // Open/close state and the modal relationship are mirrored on the visible
   // pill; Pagefind only sees the hidden native trigger.
-  expect(preference).toContain("lazy.setAttribute('aria-expanded', String(open))");
-  expect(preference).toContain("lazy.setAttribute('aria-controls', dialog.id)");
-  expect(preference).toContain('focusInvoker');
-  expect(preference).toContain("modal.addEventListener('close', onDialogClose, true)");
-  expect(preference).toContain('event.stopImmediatePropagation()');
-  expect(preference).toContain("import('/pagefind/pagefind-component-ui.js')");
+  expect(siteUi).toContain("lazy.setAttribute('aria-expanded', String(open))");
+  expect(siteUi).toContain("lazy.setAttribute('aria-controls', dialog.id)");
+  expect(siteUi).toContain('focusInvoker');
+  expect(siteUi).toContain("modal.addEventListener('close', onDialogClose, true)");
+  expect(siteUi).toContain('event.stopImmediatePropagation()');
+  expect(siteUi).toContain("import('/pagefind/pagefind-component-ui.js')");
 });
 
 test('Oros theme keeps the Pagefind modal close button visible at every viewport', async () => {

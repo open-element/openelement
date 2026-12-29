@@ -14,6 +14,7 @@ import { REGISTER_ISLAND_RUNTIME_SPECIFIER } from '../vite/internal/ssg/entry-cl
 import {
   elementRuntimeSingleCopyPlugin,
   isDocumentServiceModule,
+  isElementRuntimeModule,
 } from '../vite/internal/element-runtime-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
@@ -178,8 +179,25 @@ export function createClientBuildConfig(
           codeSplitting: {
             groups: [
               {
+                // Small helpers shared by the entry, lazy island chunks and the
+                // direct element runtime: capability registration, the capture
+                // replay hook and Vite's dynamic-import preload helper. Keeping
+                // them in one bootstrap chunk means lazy island closures never
+                // pull the scheduler or document services.
+                name(id) {
+                  if (
+                    id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER ||
+                    id.includes('vite/preload-helper') ||
+                    /\/internal\/compiled\/runtime\/pre-upgrade-replay-hook\./.test(id)
+                  ) {
+                    return 'element-bootstrap';
+                  }
+                  return null;
+                },
+                priority: 110,
+              },
+              {
                 name(id, graph) {
-                  if (id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER) return 'document-shared';
                   const importers = graph.getModuleInfo(id)?.importers;
                   if (
                     importers &&
@@ -193,6 +211,20 @@ export function createClientBuildConfig(
                   return null;
                 },
                 priority: 100,
+              },
+              {
+                // Keep every shared Element runtime module in ONE chunk (the
+                // lazy claim-recovery entry stays its own dynamic chunk). One
+                // stream shares compression context across the class/property
+                // runtime, claim helpers and delivery guards, and lazy island
+                // closures depend on one small runtime file.
+                name(id: string) {
+                  if (id.includes('/generated-element/claim-recovery.')) return null;
+                  return isElementRuntimeModule(id, runtimeState.identity)
+                    ? 'element-runtime'
+                    : null;
+                },
+                priority: 41,
               },
               {
                 // Keep Lit T2 hydration support separate from the T0 `lit`
@@ -254,7 +286,7 @@ export function createClientBuildConfig(
                     return null;
                   }
                   if (
-                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island)\./.test(
+                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island|part-program)\./.test(
                       id,
                     ) ||
                     /\/(?:packages|@openelement)\/router\/src\/(?:index|authoring|config|internal\/(?:error-codes|island-|control-characters))/.test(

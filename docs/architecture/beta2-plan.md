@@ -44,6 +44,8 @@ and finish the evidence required for `B1-03` contract freeze.
 1. `B2-01` through `B2-06` are verified on a clean candidate SHA with full
    qualification (`9/9` jobs green).
 2. `B1-03` public API boundaries are reviewed and frozen in
-   [public-interface-snapshot.json](../release/public-interface-snapshot.json).
+   [public-interface-snapshot.json](../release/public-interface-snapshot.json)
+   (author surface) and
+   [internal-abi-snapshot.json](../release/internal-abi-snapshot.json) (internal ABI).
 3. An independent project built from published `1.0.0-beta.1` tarballs upgrades
    cleanly to `1.0.0-beta.2` and rolls back without data or behavior loss.

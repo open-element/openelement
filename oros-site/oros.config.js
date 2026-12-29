@@ -22,6 +22,7 @@ export default {
   assetFiles,
   theme: 'theme.css',
   headScripts: ['/preference.js'],
+  scripts: [{ src: '/site-ui.js', defer: true }],
   fontPreloads: ['/inter.woff2', '/jetbrains-mono.woff2'],
   decorateHtml,
   header,

@@ -13,7 +13,7 @@ import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { StyleAssetRecord } from '../vite/internal/style-assets-identity.ts';
 import { clientStyleAssetPlugin } from '../vite/internal/style-assets-edge.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { clientEntryHasClientJs, generateClientEntry } from '../vite/internal/ssg/index.ts';
 import { buildClientIslandEntries } from '../vite/internal/ssg/client-island-entries.ts';

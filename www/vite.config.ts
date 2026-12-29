@@ -1,0 +1,154 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+import { openElement } from '@openelement/router/vite';
+import { siteDocs } from './site-docs.ts';
+import { siteReference } from './reference.ts';
+import { sitePages } from './site-pages.ts';
+import { measureSite, ledgerModuleSource } from './site-metrics.ts';
+import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
+import { publicPath, SITE_ORIGIN } from './head.ts';
+import { buildSiteScripts, type SiteScriptAsset } from './site-scripts.ts';
+
+const root = fileURLToPath(new URL('./', import.meta.url));
+const siteScripts = buildSiteScripts();
+const scriptUrl = (name: SiteScriptAsset['name']): string =>
+  siteScripts.find((script) => script.name === name)!.url;
+
+/** Emit the hashed site scripts and serve them from memory in dev. */
+function siteScriptsPlugin(assets: readonly SiteScriptAsset[]): Plugin {
+  const byUrl = new Map(assets.map((asset) => [asset.url, asset]));
+  return {
+    name: 'site-scripts',
+    generateBundle(_options, bundle) {
+      // The document build is the one that owns site.css.
+      if (!Object.keys(bundle).some((key) => key.endsWith('site.css'))) return;
+      for (const asset of assets) {
+        if (bundle[asset.file]) continue;
+        this.emitFile({ type: 'asset', fileName: asset.file, source: asset.code });
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const pathname = request.url?.split('?')[0] ?? '';
+        const asset = byUrl.get(pathname);
+        if (!asset) return next();
+        response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        response.end(asset.code);
+      });
+    },
+  };
+}
+
+/** Serve the Tailwind document entry in dev at the same /site.css URL the build emits. */
+function siteCssDev(): Plugin {
+  return {
+    name: 'site-css-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.split('?')[0] === '/site.css') request.url = '/app/styles/site.css?direct';
+        next();
+      });
+    },
+  };
+}
+mkdirSync(join(root, '.openElement'), { recursive: true });
+if (!existsSync(join(root, '.openElement/site-ledger.ts')))
+  writeFileSync(join(root, '.openElement/site-ledger.ts'), ledgerModuleSource(EMPTY_SITE_METRICS), {
+    flag: 'wx',
+  });
+
+export default defineConfig({
+  root,
+  build: {
+    rollupOptions: {
+      input: [join(root, 'app/styles/site.css')],
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith('site.css'))
+            ? 'site.css'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
+  plugins: [
+    siteScriptsPlugin(siteScripts),
+    siteCssDev(),
+    tailwindcss(),
+    openElement({
+      routesDir: 'routes',
+      islandsDir: 'components',
+      layout: false,
+      tailwind: false,
+      // Font preloads live in app/head.tsx (the structured head convention)
+      // so they emit before the document stylesheet and head scripts.
+      head: {
+        title: 'OpenElement',
+        description:
+          'openElement — build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
+        ogImage: 'https://openelement.org/brand/og-default.png',
+        stylesheets: ['/site.css'],
+        scripts: [
+          // Static chrome: they never insert island hosts, so zero-island
+          // documents keep the zero-JS client contract.
+          { src: scriptUrl('preference'), injectsIslands: false },
+          { src: scriptUrl('search'), defer: true, injectsIslands: false },
+        ],
+        favicon: '/favicon.svg',
+      },
+      adapters: [
+        siteDocs(),
+        siteReference(),
+        sitePages(),
+        {
+          name: 'site-ledger',
+          async onBuildComplete(ledger, outDir) {
+            const home = ledger.pages.find((page) => page.path === '/');
+            if (
+              !home ||
+              home.unresolvedScripts.some((script) => !script.startsWith('/pagefind/'))
+            ) {
+              throw Error(
+                'Homepage scripts could not be measured: ' +
+                  JSON.stringify(home?.unresolvedScripts),
+              );
+            }
+            const metrics = {
+              pages: ledger.pages.length,
+              javascriptBytes: home.javascriptBytes,
+              gzipBytes: home.javascriptGzipBytes,
+            };
+            const siteMetrics = await measureSite(outDir, { ...ledger, homepage: metrics });
+            await writeFile(
+              join(outDir, 'oe-site-metrics.json'),
+              JSON.stringify(siteMetrics, null, 2) + '\n',
+            );
+            const urls = ledger.pages
+              .filter(({ path }) => path !== '/404')
+              .map(
+                ({ path }) =>
+                  '<url><loc>' +
+                  SITE_ORIGIN +
+                  publicPath(path).replaceAll('&', '&amp;') +
+                  '</loc></url>',
+              );
+            await writeFile(
+              join(outDir, 'sitemap.xml'),
+              '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+                urls.join('') +
+                '</urlset>',
+            );
+            await writeFile(
+              join(outDir, 'oe-ledger.json'),
+              JSON.stringify({ ...ledger, homepage: metrics }, null, 2) + '\n',
+            );
+          },
+        },
+      ],
+    }),
+  ],
+});

@@ -56,7 +56,7 @@ DOM、CSS `@scope`、Speculation Rules API、View Transitions 这些特性
 
 人类开发者和 Agent 遵循同一份[开发指南](../../DEVELOPER.md)，提交同样的验证证据。
 先看变更涉及哪些问题，再按上面的选民优先级应用 P1–P8。以下是设计目标，
-兼容性声明以实际验证的行为为准。[决策记录](../adr/ADR-0192-design-review.md)
+兼容性声明以实际验证的行为为准。
 
 - **Runtime Agnostic，运行时无关（P3、P8）。** 变更需要哪些宿主能力？
   用适配器隔离它们。在该功能声称支持的每种宿主上验证同一个公共契约。
@@ -167,7 +167,7 @@ HTTP 语义绝不静默降级。表单无 JavaScript 可用；GET 缓存语义�
 [Remix 文档][remix]。
 
 本仓实践：导出 action 的页面可以保持静态 GET——预渲染并保留静态缓存
-语义——其 POST 在请求期运行（ADR-0120 修订）；action POST 以 303 PRG
+语义——其 POST 在请求期运行；action POST 以 303 PRG
 重定向、422 校验重渲染、RFC 9457 problem JSON（fetch 调用方）应答；
 框架生成的 script 携带请求级 CSP nonce，使浏览器自身的安全边界能够
 接纳；SSG 按设计拒绝 nonce，而不是输出错误的静态产物。

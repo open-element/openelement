@@ -26,6 +26,16 @@ let claimPassDepth = 0;
 let verifiedHtmlElements: Set<Element> | null = null;
 let lastVerifiedHtmlElement: Element | null = null;
 
+const nestedClaimRegionErrors = new WeakSet<object>();
+
+export function markNestedClaimRegionError(error: unknown): void {
+  if (typeof error === 'object' && error !== null) nestedClaimRegionErrors.add(error);
+}
+
+export function isNestedClaimRegionError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && nestedClaimRegionErrors.has(error);
+}
+
 export function beginClaimNamespacePass(): void {
   claimPassDepth += 1;
 }

@@ -24,7 +24,7 @@ Choose a package subpath for the work your build performs. Use `@openelement/oro
 | `theme` | Local CSS entry compiled by Vite and Tailwind into `oros-theme.css`. Omit it for the built-in Basecoat theme; set `false` to omit theme styling. |
 | `stylesheet` | URL of the stylesheet to load. |
 | `colorScheme` | Value for `<meta name="color-scheme">`. Defaults to `'light dark'` while a theme is active. |
-| `scripts` | Ordered local scripts such as `['/library/theme.js']`. Put the files in the assets directory and include `base` in each URL. |
+| `scripts` | Ordered local scripts such as `['/library/theme.js']` or `[{ src: '/site-ui.js', defer: true }]` for a deferred script. Put the files in the assets directory and include `base` in each URL. |
 | `header` | Trusted function receiving `lang`, `title` and `href` and returning HTML. |
 | `alignedSections` | Set to `true` for translations with matching section order. Language links match IDs first, then use position if the outlines have equal length. |
 | `search` | Set to `true` to index the output with Pagefind. |

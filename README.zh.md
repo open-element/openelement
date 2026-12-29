@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./www/beta3/public/favicon.svg" alt="openElement 标志" width="64" height="64" />
+  <img src="./www/public/favicon.svg" alt="openElement 标志" width="64" height="64" />
 </p>
 
 <h1 align="center">openElement</h1>
@@ -98,13 +98,13 @@ export const head = { title: 'Scoreboard' };
 
 Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
 `@openelement/create`；compiler 与 protocol 是 workspace 私有包并内联进这些
-发布包；`@openelement/ui` 从该版本线起不再发布新版本。
+发布包。
 
 ## 官网实测数据（`openelement.org`）
 
-[官方站点源码](./www)由 [`www/beta3`](./www/beta3) 中的 Beta 3 站点实现构建：Router + Oros 内容、Tailwind v4 与纯 CSS 的 Basecoat、编译态 Element 交互岛，以及可选的 Lit DSD SSR 通道。
+[官方站点源码](./www)由 [`www`](./www) 中的站点实现构建：Router + Oros 内容、Tailwind v4 与纯 CSS 的 Basecoat、编译态 Element 交互岛，以及可选的 Lit DSD SSR 通道。`pnpm exec vp run site:build` 将原始工作区写到 `www/dist`，并将最终部署快照写到 `www/dist-public`。
 
-每次生产构建都会测量首页实际交付的 JavaScript、交互岛分块与两条通道的闭包字节数，写入 `oe-site-metrics.json`；若两轮构建结果不一致则直接失败。可通过 `pnpm exec vp run site:build` 复现；测量逻辑见 [`www/beta3/site-metrics.ts`](./www/beta3/site-metrics.ts)，构建驱动见 [`www/beta3/build.mjs`](./www/beta3/build.mjs)。
+每次生产构建都会测量首页实际交付的 JavaScript、交互岛分块与两条通道的闭包字节数，写入 `oe-site-metrics.json`；若两轮构建结果不一致则直接失败。可通过 `pnpm exec vp run site:build` 复现；测量逻辑见 [`www/site-metrics.ts`](./www/site-metrics.ts)，构建驱动见 [`www/build.mjs`](./www/build.mjs)。
 
 - 如需在本机对比响应式 DOM 更新耗时，可运行 [1,000 行 Keyed Chromium 基准测试](./benchmarks/keyed/README.md)。
 
@@ -132,7 +132,7 @@ npm start
 - **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit 与编译态 Element 双向嵌套 + 流式 SSR。
 - **[Lit Quote](./examples/lit-quote/README.md)** — 服务端渲染的 Lit 表单，禁用 JS 仍可提交。
 - **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — 基于 Cloudflare Workers / Node 容器的原生表单应用。
-- 更多示例见 [`examples/README.md`](./examples/README.md)，跟着[教程](https://openelement.org/zh/start/tutorial/)从零写一个表单，或阅读仓库内的[快速开始源码](./www/beta3/content/start/getting-started.zh.md)。
+- 更多示例见 [`examples/README.md`](./examples/README.md)，跟着[教程](https://openelement.org/zh/start/tutorial/)从零写一个表单，或阅读仓库内的[快速开始源码](./www/content/start/getting-started.zh.md)。
 - 服务端与浏览器共用的[路由实现](./packages/router/src/internal/router/url-pattern-router.ts)由 [URLPatternList](https://github.com/open-element/url-pattern-list) 提供 URL 规则索引。
 
 ## 参与开发

@@ -1,18 +1,37 @@
-import { RUNTIME_MESSAGES_ENABLED, RuntimeErrorCode } from '@openelement/protocol/errors';
-import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
+import {
+  RUNTIME_CLAIM_RECOVERED_CODE,
+  RUNTIME_CLAIM_RECOVERY_FAILED_CODE,
+  RUNTIME_MESSAGES_ENABLED,
+} from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY, STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import { reportRuntimeErrorEvent } from '../../core/errors.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
-import { isMarkedStyleDeliveryNode } from '../style-link-tags.ts';
-import { asciiLower } from '../runtime/claim-invariants.ts';
 import type { Projection } from '../runtime/recipe.ts';
 import type { GeneratedElementRecoveryFeature } from './shell-state.ts';
-import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
+function asciiLower(value: string): string {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 65 && code <= 90) return value.replace(/[A-Z]+/g, (part) => part.toLowerCase());
+  }
+  return value;
+}
+
+function isMarkedStyleDeliveryNode(node: Node | null): boolean {
+  if (node === null || node.nodeType !== 1) return false;
+  const element = node as Element;
+  if (!element.hasAttribute(STATIC_STYLES_MARKER)) return false;
+  return (
+    element.nodeName === 'STYLE' ||
+    (element.nodeName === 'LINK' && element.getAttribute('rel') === 'stylesheet')
+  );
+}
+
 export const CLAIM_RECOVERY_CODES: Readonly<Record<'RECOVERED' | 'RECOVERY_FAILED', string>> = {
-  RECOVERED: RuntimeErrorCode.CLAIM_RECOVERED,
-  RECOVERY_FAILED: RuntimeErrorCode.CLAIM_RECOVERY_FAILED,
+  RECOVERED: RUNTIME_CLAIM_RECOVERED_CODE,
+  RECOVERY_FAILED: RUNTIME_CLAIM_RECOVERY_FAILED_CODE,
 };
 
 export interface ClaimRecoveryLedger {
@@ -367,11 +386,6 @@ export function recoverGeneratedClaim(
 }
 
 /** Runtime feature token for generated elements whose recipe carries a claim. */
-export const generatedElementClaimRecovery: GeneratedElementRecoveryFeature =
-  recoverGeneratedClaim as unknown as GeneratedElementRecoveryFeature;
-
-(generatedElementClaimRecovery as unknown as GeneratedElementFeatureHooks).recoverClaim = (
-  root,
-  cause,
-  request,
-) => recoverGeneratedClaim(root, cause, request);
+export const generatedElementClaimRecovery = {
+  recoverClaim: recoverGeneratedClaim,
+} as unknown as GeneratedElementRecoveryFeature;

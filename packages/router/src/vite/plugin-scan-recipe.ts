@@ -14,7 +14,7 @@ import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts'
 import { deriveRecipeModuleGraphScan } from './dev-recipe-scan.ts';
 import { registerPackageComponentCandidates } from './internal/package-class-candidates.ts';
 import { reportScanWarning } from './internal/build-diagnostics.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 
 const log = createLogger('router-vite');
 

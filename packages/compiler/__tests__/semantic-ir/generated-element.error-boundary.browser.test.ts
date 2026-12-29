@@ -230,7 +230,7 @@ declare global {
     __oeEbNoHandlerEvent: PageRuntime;
     __oeEbNested: PageRuntime;
     __oeEbFallback: PageRuntime & {
-      renderToString: typeof import('../../../element/src/index.ts').renderToString;
+      renderToString: typeof import('../../../element/src/html.ts').renderToString;
     };
     __oeEbTick: () => Promise<void>;
     __oeEbErrors: string[];
@@ -278,7 +278,7 @@ async function buildBundle(
     `export { __oeElementTag } from './${name}-island.js';`,
     ...(ssrExport === null ? [] : [`export { ${ssrExport[1]} } from './${name}-island.js';`]),
     ...(includeServerRenderer
-      ? [`export { renderToString } from ${JSON.stringify(join(element, '../index.ts'))};`]
+      ? [`export { renderToString } from ${JSON.stringify(join(element, '../html.ts'))};`]
       : []),
     '',
   ];

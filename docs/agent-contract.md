@@ -78,13 +78,13 @@ coordinator accepts both forms and stops on the first failure.
 | One package's tests (canonical form) | `vp run --no-cache --fail-if-no-match --filter @openelement/element test` |
 | Router tests | `vp run --no-cache --fail-if-no-match --filter @openelement/router test` |
 | Compiler tests | `vp run --no-cache --fail-if-no-match --filter @openelement/compiler test` |
-| UI / create / site tests | `vp run --no-cache --fail-if-no-match --filter @openelement/ui test` / `vp run --no-cache --fail-if-no-match --filter @openelement/create test` / `vp run --no-cache --fail-if-no-match --filter @openelement/www test` |
+| Create / site tests | `vp run --no-cache --fail-if-no-match --filter @openelement/create test` / `vp run --no-cache --fail-if-no-match --filter @openelement/www test` |
 | Local full verification (check + test + gates) | `vp run verify` |
 | Build the docs site into `www/dist-public` (mirrored to `www/dist`) | `vp run site:build` |
 | Site verify build | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
 | Site app and Playwright typecheck | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
-| Interface snapshot (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
+| Interface snapshots (check / write) | `node tools/repo/check-public-interface-snapshot.ts` / `node tools/repo/check-public-interface-snapshot.ts --write` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 
 For focused feedback, pass one or more exact repository-relative paths such as
@@ -100,8 +100,7 @@ See [Development](../CONTRIBUTING.md#development) for test selection.
 
 `release:check` runs the release checks and stages the packed gate's tarballs
 once with the npm publish dry run.
-The release gate checks the tracked UI outputs before the site build, then
-checks the release ledger, Site display and boundary guards.
+The release gate checks the release ledger, Site display and boundary guards.
 The command writes local artifacts and uses the network. Publication requires
 separate authorization.
 
@@ -109,14 +108,12 @@ separate authorization.
 
 | Generated surface | Repository state | Written only by | Checked by |
 | --- | --- | --- | --- |
-| `www/beta3/.openElement/beta3-ledger.ts` | **Git-ignored** (`.openElement/`); a local build input, never committed | `www/beta3/build.mjs` writes the measured ledger; `www/beta3/ensure-ledger.ts` seeds the empty ledger before `typecheck` and keeps any existing file | `www/beta3/tests/site.test.ts` compares the Home metrics against the emitted chunks, and the build requires the two measurement passes to agree |
-| `www/beta3/.openElement/site-docs/**` and `www/beta3/.openElement/site-reference/**` | **Git-ignored** | `www/beta3/site-docs.ts` (Oros content adapter) and `www/beta3/reference.ts` generate article and reference route modules during dev and build | `www/beta3/tests/site.test.ts` checks generated pages, the reference index and internal links |
-| `www/beta3/.openElement/site-metrics.json` | **Git-ignored** | `www/beta3/build.mjs` stores the first pass measurement for the second pass | the build driver fails when the two measurement passes differ |
+| `www/.openElement/site-ledger.ts` | **Git-ignored** (`.openElement/`); a local build input, never committed | `www/build.mjs` writes the measured ledger; `www/ensure-ledger.ts` seeds the empty ledger before `typecheck` and keeps any existing file | `www/tests/site.test.ts` compares the Home metrics against the emitted chunks, and the build requires the two measurement passes to agree |
+| `www/.openElement/site-docs/**` and `www/.openElement/site-reference/**` | **Git-ignored** | `www/site-docs.ts` (Oros content adapter) and `www/reference.ts` generate article and reference route modules during dev and build | `www/tests/site.test.ts` checks generated pages, the reference index and internal links |
+| `www/.openElement/site-metrics.json` | **Git-ignored** | `www/build.mjs` stores the first pass measurement for the second pass | the build driver fails when the two measurement passes differ |
 | `www/content/releases.json` | **Tracked** | `node tools/release/generate-releases-catalog.ts` projects `docs/release/release-state.json` (also through registry sync) | `node tools/repo/check-release-consistency.ts` (in `pnpm run check` and the release gate) |
-| `docs/release/public-interface-snapshot.json` | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI) |
-| `packages/ui/src/generated-manifest.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-manifest` | `@openelement/ui#ui-manifest:check` (in `gate:release`) |
-| `packages/ui/custom-elements.json` | **Tracked** (committed) | `vp run --no-cache --fail-if-no-match --filter @openelement/ui generate:ui-cem` | `@openelement/ui#ui-cem:check` (in `gate:release`) |
-| `www/dist/**` and `www/dist-public/**` | **Git-ignored** (build output; `.gitignore`: `dist/`, `dist-public/`) | `vp run site:build` builds into `www/beta3/dist*`, finalizes `dist-public`, and copies the finalized public tree to `www/dist-public` (the deployment tree) and its compatibility mirror `www/dist` | the site build (two-pass measurement assertion), `www` tests and the Playwright E2E gates |
+| `docs/release/public-interface-snapshot.json` (author surface) and `docs/release/internal-abi-snapshot.json` (`./internal/*` ABI) | **Tracked** (committed) | `node tools/repo/check-public-interface-snapshot.ts --write` | `node tools/repo/check-public-interface-snapshot.ts` (in `gate:source` and CI); the check prints separate author/internal byte and symbol counts |
+| `www/dist/**` and `www/dist-public/**` | **Git-ignored** (build output; `.gitignore`: `dist/`, `dist-public/`) | `vp run site:build` runs Vite/Router into the raw `www/dist` workspace and finalizes the verified deployment snapshot `www/dist-public` (inlined DSD styles, hashed site scripts, 404, ledger, sitemap, Pagefind assets) | the site build (two-pass measurement assertion), `www` tests and the Playwright E2E gates |
 
 Trackedness changes what a bad edit looks like, not whether the file is
 generated. Editing a **tracked** surface either makes a paired `--check` fail
@@ -125,9 +122,7 @@ check runs, leaves a reviewable repository diff. Editing a **Git-ignored**
 surface is overwritten by the next generator run and leaves no repository diff
 at all. Never hand-edit either class.
 
-List new generators in the root `generate:all` script. The UI manifest must
-precede CEM generation. The source and release gates compare the committed UI
-manifest and CEM before anything can regenerate them.
+List new generators in the root `generate:all` script.
 
 ## Gate semantics
 
@@ -161,15 +156,15 @@ the typecheck, Vite build, HTTP, Router CLI build and Create scaffold checks;
 it installs no browser and does not run Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.
 
-The Beta 3 site builds through `node www/beta3/build.mjs`. Vite and Router
-invoke the Oros content adapter (`www/beta3/site-docs.ts`) and the reference
-adapter (`www/beta3/reference.ts`); the site head adapter adds the font
+The site builds through `node www/build.mjs`. Vite and Router
+invoke the Oros content adapter (`www/site-docs.ts`) and the reference
+adapter (`www/reference.ts`); the site head adapter adds the font
 preload, and the adapters write the Pagefind index, sitemap and ledger. The
 build measures its output in two passes and finalizes `dist-public` (inlined
 DSD styles, measured ledger, sitemap, Pagefind assets). **`www/dist-public` is
-the deployment tree for the official site.** `www/dist` is retained only as a
-compatibility mirror of the finalized public tree; the raw pre-post-pass
-`beta3/dist` tree is not a deployment artifact. Set the Cloudflare Pages
+the deployment tree for the official site.** `www/dist` is the raw Vite/Router
+workspace (private manifests, build metadata) and is not a deployment artifact.
+Set the Cloudflare Pages
 destination directory to `www/dist-public`; the discovery workflow accepts
 `www/dist-public`, `www/dist` and `dist` while the setting moves. The root
 `site:build` and `pages:build` tasks delegate to the www `build` task.
@@ -229,17 +224,19 @@ destination directory to `www/dist-public`; the discovery workflow accepts
   the product itself must load scaffolded TypeScript configs on bare Node
   22.12.0 (the scaffold's own `test` script keeps its explicit
   `--experimental-strip-types` flag).
-- **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit checks
-  the effective Git author and committer identities before running `fmt:check`
-  and lint. Pre-push runs `fmt:check`, lint, Markdown lint, typecheck, pack
+- **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit runs
+  `fmt:check` and lint. An optional identity guard checks the effective Git
+  author and committer only when `openelement.expectedIdentity` or
+  `OE_EXPECTED_GIT_IDENTITY` is configured (the environment variable wins);
+  contributors are not blocked by a hardcoded maintainer identity. Pre-push runs `fmt:check`, lint, Markdown lint, typecheck, pack
   dry-run and the pack surface check.
 
 ## Packed starter JavaScript budget
 
 The packed starter budget checker and its one-off release measurements were
 removed in the 2026-12-22 tooling reduction. The Site's own JavaScript and
-island measurements remain in `www/beta3/site-metrics.ts` and are asserted in
-`www/beta3/tests/site.test.ts`.
+island measurements remain in `www/site-metrics.ts` and are asserted in
+`www/tests/site.test.ts`.
 
 ## Tracing why a page ships JavaScript
 
@@ -320,7 +317,7 @@ is not published or installable in Beta 3.
   coded warnings, `errorToEnvelope` for the `OpenElementError` dialect); the
   codes stay owned by their producers. The `/reference/errors` page on the
   Beta 3 docs site is generated from the public error-code exports of Element
-  and Router by `www/beta3/reference.ts`; the old source-scanning catalog was
+  and Router by `www/reference.ts`; the old source-scanning catalog was
   retired with the Beta 2 site.
 
 Use a fresh file path per CLI invocation. Consume the report when the file
@@ -377,7 +374,7 @@ export function printDiagnostics(text: string): boolean {
 
 | Ritual | Command | Rule |
 | --- | --- | --- |
-| Interface snapshot | `node tools/repo/check-public-interface-snapshot.ts --write` | Run whenever public exports change; the check rides every PR. |
+| Interface snapshots | `node tools/repo/check-public-interface-snapshot.ts --write` | Run whenever public exports or `./internal/*` ABI entries change; the check rides every PR and reports both surfaces separately. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |

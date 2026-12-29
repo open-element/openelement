@@ -188,7 +188,7 @@ function __resolvePageDocument(head, context) {
 
 const REQUEST_SCOPE = `
 import { createRequestScope as __requestScope } from '@openelement/router/internal/server-runtime';
-import { documentStreamParts } from '@openelement/element';
+import { documentStreamParts } from '@openelement/element/html';
 function __mergeChannelHeaders(promise) { return promise; }
 `;
 

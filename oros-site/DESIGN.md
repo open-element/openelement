@@ -205,7 +205,7 @@ Pagefind component UI off the critical path: the index and the native
 stylesheet and module load on first intent (click, focus, pointer hover, or
 Ctrl/Cmd+K). A persistent, same-size, keyboard-focusable
 `button.oe-search-lazy` is the only visible search trigger from the first
-paint: `preference.js` marks the root `data-search-enhanced` before Pagefind
+paint: `site-ui.js` marks the root `data-search-enhanced` before Pagefind
 can define, and `site.css` hides the native `<pagefind-modal-trigger>` from
 layout, pointer and keyboard focus while it stays in the DOM for Pagefind's
 modal utility and shortcut. The button element is never removed or repainted
@@ -239,11 +239,13 @@ no numbering: a 20px/28px ink heading, a muted paragraph, and accent links.
 
 Theme preference is captured by `/preference.js`, emitted synchronously in
 `<head>` via Oros `headScripts` so a stored light/dark choice paints on the
-first frame instead of flashing the system theme; the script mirrors the
-choice onto `html.dark` and updates the theme button's `aria-pressed` state,
-while its accessible name and title stay constant (`Dark mode` / `深色模式`)
-so screen readers announce the state of a toggle instead of a contradictory
-action label. Oros `colorScheme: 'light dark'` emits `<meta
+first frame instead of flashing the system theme. `/site-ui.js`, emitted as a
+deferred end-of-body script via Oros `scripts`, owns the theme toggle,
+system/storage listeners and lazy search wiring; it mirrors the choice onto
+`html.dark` and updates the theme button's `aria-pressed` state, while its
+accessible name and title stay constant (`Dark mode` / `深色模式`) so screen
+readers announce the state of a toggle instead of a contradictory action
+label. Oros `colorScheme: 'light dark'` emits `<meta
 name="color-scheme">` before the stylesheets. With no JavaScript,
 `:root { color-scheme: light dark }` plus `light-dark()` tokens still give
 readers their system theme, and both navigation disclosures work natively.
@@ -252,8 +254,8 @@ classic head script, which marks `<html>` with `.oros-js` before first paint;
 `.oros-js .oros-pages:not(.enhanced) > nav` collapses the chapter list from
 the first frame without an inline script. If the client never marks the list
 enhanced, the helper removes `.oros-js` after 4 seconds, leaving the native
-`<details>` list visible when scripts are blocked or fail; `/preference.js`
-also marks `.oros-pages` enhanced at `DOMContentLoaded` as its own fallback.
+`<details>` list visible when scripts are blocked or fail; `/site-ui.js`
+also marks `.oros-pages` enhanced when it initializes as its own fallback.
 This keeps the ~400px article jump that caused the old CLS 0.429 at zero,
 including when `oros.js` is delayed 1.5s, and preserves the strict
 `script-src 'self'` CSP.

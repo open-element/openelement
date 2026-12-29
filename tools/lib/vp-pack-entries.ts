@@ -68,7 +68,7 @@ function binEntries(pkg: PackageInfo): string[] {
 /**
  * Non-TypeScript export targets the pack ships as verbatim assets (copied
  * through `assembleVpPackageTree`'s publish-scoped payload pass, no compile
- * step). The first consumer is `@openelement/ui`'s `./theme.css`.
+ * step). A package's `./theme.css` is one consumer.
  */
 export function isAssetExportTarget(pkg: PackageInfo, subpath: string, target: string): boolean {
   const relative = target.replace(/^\.\//, '');

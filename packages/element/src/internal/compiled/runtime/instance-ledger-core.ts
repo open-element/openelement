@@ -4,7 +4,7 @@
  * shapes, the internal error identity and the ledger lookup/index helpers.
  */
 import {
-  KernelErrorCode,
+  KERNEL_DISPOSED_CODE,
   raiseFrameworkError,
   RUNTIME_MESSAGES_ENABLED,
 } from '@openelement/protocol/errors';
@@ -137,7 +137,7 @@ export function failRollingBack(siteKey: string): never {
 }
 
 export function failDisposed(prose: string): never {
-  fail(KernelErrorCode.DISPOSED, prose);
+  fail(KERNEL_DISPOSED_CODE, prose);
 }
 
 export function ledgerFor(owner: LifetimeScope): Ledger {
