@@ -117,8 +117,6 @@ import { signal } from '@openelement/element';
 
 export const openElement = {
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   root: 'shadow',
   styles: ['./my-counter.css'],
 };
@@ -170,7 +168,7 @@ export default function MyCounter() {
 
 - `root: 'shadow'` 使用开放的 Shadow Root；省略或写 `light` 则渲染进文档树并直接使用文档样式，写 `closed` 则向脚本隐藏 `element.shadowRoot`。
 - `hydrate: 'idle'` 在浏览器空闲时激活；还可以写 `load`、`visible`、`media`、`only`、`none`，省略时回退到构建配置的 `island.upgradeStrategy`（默认 `idle`）。
-- `ssr: true` 与 `dsd: true` 让服务端先输出带初始计数的声明式 Shadow DOM 模板，脚本加载前内容就可见。
+- `root: 'shadow'` 默认使用服务端渲染与声明式 Shadow DOM，因此服务端会先输出带初始计数的模板，脚本加载前内容就可见；示例省略了冗余的 `ssr: true` 与 `dsd: true`。
 - `styles` 声明相对组件模块的 CSS 文件，服务端渲染的 shadow 组件会随模板一起提供。
 
 组件文件名 `my-counter.tsx` 推导出标签 `<my-counter>`，在 Router 应用里不需要手动注册。作为仅客户端的对照，`live-timer.tsx` 设置了 `hydrate: 'only'`、`ssr: false`、`dsd: false`，只在浏览器创建并在客户端导入 `styles`；它的 `onConnect` 回调启动定时器并返回清理函数。

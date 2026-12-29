@@ -10,8 +10,9 @@ Use `@openelement/element` to compile TSX function components into standard Cust
 
 Key primitives included:
 
-- **Signals**: `signal`, `computed`, `effect`, and the `Signal` type
-- **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in the `openElement` sidecar (default: light DOM)
+- **Signals**: `signal`, `computed`, `effect`, and the `Signal` type. A direct top-level `effect(fn)` in a compiled component is connection-scoped automatically: it skips SSR, starts on connect, disposes on disconnect and restarts on reconnect.
+- **Shadow & Light DOM**: declare `root: 'shadow'` or `'closed'` in the `openElement` sidecar or standalone `defineElement` options (default: light DOM). Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes; declare `properties` / `props` only to override a default, set `reflect: true`, disable an attribute with `attribute: false`, use a custom attribute name, or declare a non-primitive prop.
+- **Native events**: `emit(name, detail?, options?)` dispatches a native `CustomEvent` on the compiled host (defaults: `bubbles: true`, `composed: true`), returns the `dispatchEvent` boolean, and accepts `EmitOptions` (`bubbles`, `composed`, `cancelable`) to override those defaults. The compiler erases it to `host.dispatchEvent(new CustomEvent(...))` with no shared runtime helper.
 - **Context & HTML safety**: `createContext` / `provideContext` / `useContext` / `attachContextProvider`, the explicit `trustedHtml` boundary, and server HTML escaping on `@openelement/element/html`
 - **Error boundaries & telemetry**: `onError(cb)` (compiler-erased intrinsic that catches connect/claim, update, and event-dispatch failures inside compiled elements), plus `setErrorTelemetryHook`, `reportError`, `formatError`, `OpenElementError` and `errorCodes`
 
@@ -47,10 +48,26 @@ export default function MyCard(props: { title: string }) {
 }
 ```
 
-The sidecar's `properties` table is the reactive state contract; the compiler
-wires each row to the signal engine so server output, fresh DOM, and claimed DOM
-share one identity model. Styles ship via a declared `.css` sheet in the
-sidecar; raw-text `<style>`/`<script>` tags are rejected from templates.
+The sidecar's `openElement.properties` table (or `props` on standalone
+`defineElement`) is an override surface for the reactive state contract, not a
+required declaration: primitive TypeScript props (`string`, `number`,
+`boolean`) are inferred automatically as reactive kebab-case attributes with
+type-zero defaults (or parameter defaults). Add an entry only to override a
+default, set `reflect: true`, disable an attribute channel with
+`attribute: false`, or choose a custom attribute name. In the Router sidecar,
+arrays, objects and `trustedHtml` also require an explicit entry with
+`attribute: false` and an explicit default. The compiler wires each row to the
+signal engine so server output, fresh DOM, and claimed DOM share one identity
+model. Styles ship via a declared `.css` sheet in the sidecar; raw-text
+`<style>`/`<script>` tags are rejected from templates.
+
+For browser effects, a direct top-level `effect(fn)` statement in a compiled
+component is automatically scoped to the element connection: it is skipped
+during SSR, starts on connect, disposes its subscriptions and returned cleanup
+on disconnect, and restarts on reconnect. Keep `onConnect` for imperative host
+setup and DOM listeners; `emit(...)` calls inside event handlers, `onConnect`
+or top-level effects compile to direct native `CustomEvent` dispatches on the
+host element.
 
 ## Subpath exports
 
@@ -62,7 +79,7 @@ import; internal entries are not public author API.
 
 | Subpath | Import it for |
 | --- | --- |
-| `@openelement/element` | Clean author API: `signal`, `computed`, `effect`, `batch`, `untrack`, the compiler-erased lifecycle/context/error intrinsics (`onConnect`, `onDispose`, `onPropertyChange`, `onError`, `emit`, `createContext`, `provideContext`, `ref`, `useContext`, `useHost`), `attachContextProvider`, `defineElement`, `trustedHtml`, and the error/telemetry surface (`setErrorTelemetryHook`, `OpenElementError`, `formatError`, `reportError`, `errorCodes`). Lifecycle intrinsics are imported from this root entry; there is no separate lifecycle subpath. |
+| `@openelement/element` | Clean author API: `signal`, `computed`, `effect`, `batch`, `untrack`, the compiler-erased lifecycle/context/error intrinsics (`onConnect`, `onDispose`, `onPropertyChange`, `onError`, `emit`, `EmitOptions`, `createContext`, `provideContext`, `ref`, `useContext`, `useHost`), `attachContextProvider`, `defineElement`, `trustedHtml`, and the error/telemetry surface (`setErrorTelemetryHook`, `OpenElementError`, `formatError`, `reportError`, `errorCodes`). Lifecycle intrinsics are imported from this root entry; there is no separate lifecycle subpath. |
 | `@openelement/element/jsx-runtime` | Automatic JSX runtime target (`jsxImportSource`); typecheck-only — compiled output never calls the factories, they fail closed. |
 | `@openelement/element/jsx-dev-runtime` | Development JSX runtime target; same typecheck-only, fail-closed contract. |
 | `@openelement/element/html` | Server HTML entry: `renderToString`, `wrapInDocument`, `escapeHtml`/`escapeAttr`, `documentStreamParts`, `createDocumentStyleResources`, `trustedHtml`, plus the compiled-template ABI `__h`/`__t` retained for build pipelines (not author API; `__t` escapes text, `__h` takes serialized children and a `trustedHtml`-branded `innerHTML` sink). It reaches the compiled server renderer, not the browser kernel, compiler or client entry. |

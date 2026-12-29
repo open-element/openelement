@@ -175,17 +175,17 @@ CSS 自定义属性加上一个原生 `CustomEvent`，就足以让 Element 组�
 
 Element 组件的 shadow CSS 与 Lit 的 `static styles` 都读取 `var(--quote-card)` 和 `var(--quote-foreground)`。切换 `data-theme` 或系统配色方案时，两个组件会一起更新，因为自定义属性会跨 shadow 边界继承，`light-dark()` 跟随计算后的 `color-scheme`。
 
-交互方面，每个组件派发冒泡且 composed 的事件，并在 `document` 上监听：
+交互方面，每个组件派发冒泡且 composed 的事件，并在 `document` 上监听。在编译态 Element 组件里，`emit` 就是一行完成原生派发的 intrinsic：
 
 ```ts
-// Element 组件（放在 onConnect 或事件处理器中）
-host.dispatchEvent(
-  new CustomEvent('quote-change', {
-    detail: { quantity, total: quantity * price, source: 'element' },
-    bubbles: true,
-    composed: true,
-  }),
-);
+// Element 组件（放在事件处理器或顶层 effect 中）
+import { emit } from '@openelement/element';
+
+emit('quote-change', {
+  quantity: quantity.value,
+  total: quantity.value * price,
+  source: 'element',
+});
 
 // 双方监听对方的变更，并忽略自己的回声：
 document.addEventListener('quote-change', (event) => {
@@ -194,6 +194,8 @@ document.addEventListener('quote-change', (event) => {
   quantity.value = detail.quantity;
 });
 ```
+
+`emit(name, detail?, options?)` 是编译器擦除的 intrinsic：它会降级为 `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`，返回 `dispatchEvent` 的布尔结果，并且不引入共享运行时辅助代码。只有需要覆盖默认的 `bubbles: true` 与 `composed: true` 时，才传 `EmitOptions`（`bubbles`、`composed`、`cancelable`）。
 
 在 Lit 中，于 `connectedCallback` 挂上同样的 document 监听，在 `disconnectedCallback` 移除，并用 `this.dispatchEvent(new CustomEvent('quote-change', { detail: { ..., source: 'lit' }, bubbles: true, composed: true }))` 派发。Element 侧则在 `onConnect` 返回的清理函数里调用 `document.removeEventListener('quote-change', onQuoteChange)`（或者只在连接期间挂监听）。`bubbles: true` 让事件到达 `document`，`composed: true` 让它离开 shadow root 向外传播。`source` 字段避免回声循环：每一侧都忽略自己发出的事件。跨边界只传可序列化的普通 `detail` 数据，不要传函数或框架对象。
 
@@ -242,11 +244,11 @@ function Counter(props: { label: string }) {
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
   root: 'shadow',
-  props: { label: { attribute: 'label', reflect: true } },
+  props: { label: { reflect: true } },
 });
 ```
 
-模块求值时编译器会注册 `proof-counter`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`root`（`'light' | 'shadow' | 'closed'`，默认 `'light'`）、`formAssociated`、`island` 与 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
+模块求值时编译器会注册 `proof-counter`。TypeScript 基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性；独立 `defineElement` 的 `props` 只在需要 `reflect: true`、`attribute: false` 或自定义 `attribute` 名时覆盖属性。Router 组件使用同一套推导，只有这些覆盖情形以及非基础类型 props 的显式条目才需要写 `openElement.properties`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`root`（`'light' | 'shadow' | 'closed'`，默认 `'light'`）、`formAssociated`、`island` 与可选 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
 
 在普通静态 HTML 中，从浏览器入口脚本导入一次模块，然后使用标签：
 
@@ -287,7 +289,7 @@ createApp(App).mount('#app');
 <proof-counter label="Count"></proof-counter>
 ```
 
-基础类型通过 `props` 映射到属性；数组、对象或函数请在元素连接后通过 DOM 引用设置 property，并用 `addEventListener` 监听 `CustomEvent`。非基础类型不要写进 attribute。
+基础类型 props 会自动推导为响应式 kebab-case 属性（Router 组件用 `openElement.properties`，独立 `defineElement` 用 `props`；只在覆盖声明或非基础类型时才需要写）；数组、对象或函数请在元素连接后通过 DOM 引用设置 property，并用 `addEventListener` 监听 `CustomEvent`。非基础类型不要写进 attribute。
 
 ## 部署提示
 

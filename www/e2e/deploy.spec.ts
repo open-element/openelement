@@ -68,6 +68,8 @@ test('legacy Beta 2 paths are gone and the published redirects file stays empty'
     const response = await request.get(legacy, { maxRedirects: 0 });
     expect(response.status(), legacy).toBe(404);
   }
-  const blog = await request.get('/blog/a-clearer-open-element-site/', { maxRedirects: 0 });
+  const blog = await request.get('/blog/why-build-a-new-web-components-framework/', {
+    maxRedirects: 0,
+  });
   expect(blog.status()).toBe(200);
 });

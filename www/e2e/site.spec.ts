@@ -448,7 +448,7 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
   await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Docs');
   await page.goto('/blog/');
   await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Blog');
-  await page.goto('/blog/a-clearer-open-element-site/');
+  await page.goto('/blog/why-build-a-new-web-components-framework/');
   await expect(header.locator('.oe-header-nav a[aria-current="page"]')).toHaveText('Blog');
 
   const footer = page.locator('footer.oe-footer');
@@ -473,7 +473,7 @@ test('the old IA pages render and the docs sidebar has Project but no Blog group
   for (const route of [
     '/docs/',
     '/blog/',
-    '/blog/a-clearer-open-element-site/',
+    '/blog/why-build-a-new-web-components-framework/',
     '/changelog/',
     '/contributing/',
     '/roadmap/',
@@ -498,7 +498,7 @@ test('the old IA pages render and the docs sidebar has Project but no Blog group
   await expect(page.locator('.oe-doc-sidebar .oe-nav-group-label')).not.toContainText(['Blog']);
   await expect(page.locator('.oe-doc-sidebar a[href="/roadmap/"]')).toBeVisible();
   await expect(
-    page.locator('.oe-doc-sidebar a[href="/blog/a-clearer-open-element-site/"]'),
+    page.locator('.oe-doc-sidebar a[href="/blog/why-build-a-new-web-components-framework/"]'),
   ).toHaveCount(0);
   await expect(page.locator('.oe-doc-sidebar .oe-nav-archive')).toHaveCount(0);
   await expect(page.locator('.oe-doc-sidebar a[href*="/guides/migration/"]')).toHaveCount(0);

@@ -54,7 +54,7 @@ test('representative page templates and interactive states have zero axe violati
     '/reference/errors/',
     '/errors/',
     '/blog/',
-    '/blog/a-clearer-open-element-site/',
+    '/blog/why-build-a-new-web-components-framework/',
     '/changelog/',
     '/contributing/',
     '/roadmap/',

@@ -222,8 +222,6 @@ import { computed, signal } from '@openelement/element';
 export const openElement = {
   root: 'shadow',
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   styles: ['./quote-estimator.css'],
   properties: { price: { default: 25 } },
 };
@@ -291,9 +289,9 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
 
 How the island works:
 
-- The filename `quote-estimator.tsx` derives `<quote-estimator>`, so the page uses the tag without importing or registering it. `properties.price` declares the `price` property and its default; the page passes `price={data.price}`.
+- The filename `quote-estimator.tsx` derives `<quote-estimator>`, so the page uses the tag without importing or registering it. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes, so `props: { price: number }` already exposes `price`; `properties.price` only overrides its default to `25`. Keep `openElement.properties` for default overrides, `reflect: true`, `attribute: false`, custom attribute names or non-primitive props. The page passes `price={data.price}`.
 - `signal(1)` stores the selected quantity. `computed(() => quantity.value * props.price)` derives the total. Template reads compile to individual update points, so a button click updates the output instead of rebuilding the component.
-- `styles: ['./quote-estimator.css']` is resolved relative to the module. Because `root: 'shadow'`, `ssr: true` and `dsd: true`, the server emits the CSS and initial markup inside `<template shadowrootmode="open">`. The browser paints the initial `1 × 25 = $25` before the island script loads; `hydrate: 'idle'` waits for browser idle time, then claims the existing DOM and enables the buttons.
+- `styles: ['./quote-estimator.css']` is resolved relative to the module. Because `root: 'shadow'` uses server rendering and Declarative Shadow DOM by default, the server emits the CSS and initial markup inside `<template shadowrootmode="open">` without needing `ssr: true` or `dsd: true`. The browser paints the initial `1 × 25 = $25` before the island script loads; `hydrate: 'idle'` waits for browser idle time, then claims the existing DOM and enables the buttons.
 - With JavaScript disabled, the initial output and styles remain readable but the buttons are hidden by `:host(:not(:defined))`.
 
 ## Step 5: verify with JavaScript disabled and in production

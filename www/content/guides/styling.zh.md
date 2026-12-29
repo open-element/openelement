@@ -78,8 +78,6 @@ Shadow Root 内的样式不会自动继承文档样式表，而是通过 sidecar
 export const openElement = {
   root: 'shadow',
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   styles: ['./my-counter.css'],
 };
 
@@ -105,7 +103,7 @@ export default function MyCounter() {
 
 ## DSD 首绘内联
 
-在 `root: 'shadow'`（开放）上同时声明 `ssr: true` 和 `dsd: true`，服务端会把组件标记和样式放进 `<template shadowrootmode="open">`；`root: 'closed'` 输出同样结构，只是 `shadowrootmode="closed"`。浏览器解析 HTML 时就建立 shadow 树，因此首屏在交互岛脚本加载前就能绘制。对于服务端渲染的 shadow 组件，Router 会在模板里输出带标记的外部样式链接：
+在 `root: 'shadow'`（开放）上，服务端渲染默认就使用声明式 Shadow DOM，因此服务端会把组件标记和样式放进 `<template shadowrootmode="open">`；`root: 'closed'` 输出同样结构，只是 `shadowrootmode="closed"`。对 shadow 根来说 `ssr: true` 和 `dsd: true` 是冗余的；仅客户端组件写 `ssr: false`（或 `hydrate: 'only'`），需要关闭 DSD 时写 `dsd: false`。浏览器解析 HTML 时就建立 shadow 树，因此首屏在交互岛脚本加载前就能绘制。对于服务端渲染的 shadow 组件，Router 会在模板里输出带标记的外部样式链接：
 
 ```html
 <template shadowrootmode="open">
@@ -209,7 +207,7 @@ openElement({
 
 ## DSD、SSR 与表单边界
 
-在 `root: 'shadow'` 的组件上同时声明 `ssr: true` 和 `dsd: true`，服务端会把内容和样式放进声明式 Shadow DOM。浏览器解析 HTML 时就能建立 shadow 树并显示首屏内容；脚本到达后，组件原地接管已有 DOM，而不是清空重建。`hydrate` 只决定脚本何时加载：`idle` 等空闲，`visible` 等进入视口，`load` 随页面加载，`media` 等媒体查询匹配，`none` 不发送客户端分块。如果写成 `ssr: false` 或 `hydrate: 'only'`，服务端不会输出组件内容，`styles` 由客户端模块导入。`dsd` 只对 shadow 根有意义，Light DOM 输出就是普通 HTML。封闭 shadow root 同样会收到 DSD 标记并支持 `::part()` 样式，只是 `shadowRoot` 属性对脚本隐藏。
+在 `root: 'shadow'` 的组件上，服务端渲染与声明式 Shadow DOM 都是默认值，服务端会把内容和样式放进声明式 Shadow DOM。浏览器解析 HTML 时就能建立 shadow 树并显示首屏内容；脚本到达后，组件原地接管已有 DOM，而不是清空重建。`hydrate` 只决定脚本何时加载：`idle` 等空闲，`visible` 等进入视口，`load` 随页面加载，`media` 等媒体查询匹配，`none` 不发送客户端分块。如果写成 `ssr: false` 或 `hydrate: 'only'`，服务端不会输出组件内容，`styles` 由客户端模块导入。`dsd` 只对 shadow 根有意义，开启 SSR 时默认即为 true；Light DOM 输出就是普通 HTML。封闭 shadow root 同样会收到 DSD 标记并支持 `::part()` 样式，只是 `shadowRoot` 属性对脚本隐藏。
 
 表单要单独看。整个 `<form>` 和原生控件都在同一个 Shadow Root 内时，声明式 shadow 里的表单在无 JavaScript 时仍可原生提交。但如果外层 Light DOM 里有 `<form>`，而控件藏在自定义元素内部，那么值不会自动进入该表单：组件需要声明 `formAssociated: true`，并在升级后通过 `ElementInternals` 实现取值。sidecar 里的 `formAssociated: true` 会让生成宿主关联表单；表单值是名为 `value` 的字符串声明属性，可选的布尔属性 `required` 和 `disabled` 会镜像校验与 fieldset 禁用状态。依赖 ElementInternals 的控件在脚本未加载时无法完成关联；若表单必须在无 JavaScript 环境下可靠提交，最稳妥的是把 `<form>` 和原生输入留在 Light DOM。补充一点：`<Form>` 增强层会扫描开放 shadow root，因此开放 shadow 组件里的表单也能得到增强，同时原生提交始终是回退路径。
 

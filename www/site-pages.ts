@@ -56,7 +56,9 @@ function card(title: string, body: string, links: string): string {
 
 function blogHtml(lang: string): string {
   const zh = isZhLang(lang);
-  const href = zh ? '/zh/blog/a-clearer-open-element-site/' : '/blog/a-clearer-open-element-site/';
+  const href = zh
+    ? '/zh/blog/why-build-a-new-web-components-framework/'
+    : '/blog/why-build-a-new-web-components-framework/';
   return (
     '<article class="' +
     CARD +
@@ -65,11 +67,13 @@ function blogHtml(lang: string): string {
     '</p><h2 class="m-0 text-2xl leading-tight font-semibold tracking-[-0.02em]"><a class="text-foreground no-underline hover:underline hover:decoration-1 hover:underline-offset-4" href="' +
     href +
     '">' +
-    (zh ? '更清晰的 openElement 网站' : 'A clearer openElement site') +
+    (zh
+      ? '为什么构建一个新的 Web Components 框架：openElement'
+      : 'Why build a new Web Components framework: openElement') +
     '</a></h2><p class="m-0 max-w-[65ch] text-[15px] leading-relaxed text-muted-foreground">' +
     (zh
-      ? '五个手册分区、统一错误代码索引，以及更顺手的语言与外观切换。'
-      : 'Five manual groups, one error-code index and easier language and appearance controls.') +
+      ? 'Web Components 为什么缺少全栈层，以及 openElement 如何做到首屏 0 B 框架 JS、交互岛比 Lit 更轻。'
+      : 'Why Web Components lack a full-stack layer, and how openElement ships 0 B first-paint framework JS and islands lighter than Lit.') +
     '</p><p class="m-0 text-sm"><a class="' +
     LINK +
     '" href="' +

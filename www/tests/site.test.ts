@@ -138,11 +138,15 @@ test('the migration guide and retired Beta 2 archive are gone while the blog sta
   expect(existsSync(join(repo, 'www/content/guides/migration.md'))).toBe(false);
   expect(existsSync(join(repo, 'www/content/guides/migration.zh.md'))).toBe(false);
   expect(existsSync(join(repo, 'www/content/docs'))).toBe(false);
-  expect(existsSync(join(repo, 'www/content/blog/a-clearer-open-element-site.md'))).toBe(true);
-  expect(ledger.pages.some((page) => page.path === '/blog/a-clearer-open-element-site')).toBe(true);
-  expect(ledger.pages.some((page) => page.path === '/zh/blog/a-clearer-open-element-site')).toBe(
-    true,
-  );
+  expect(
+    existsSync(join(repo, 'www/content/blog/why-build-a-new-web-components-framework.md')),
+  ).toBe(true);
+  expect(
+    ledger.pages.some((page) => page.path === '/blog/why-build-a-new-web-components-framework'),
+  ).toBe(true);
+  expect(
+    ledger.pages.some((page) => page.path === '/zh/blog/why-build-a-new-web-components-framework'),
+  ).toBe(true);
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
     expect(html, page.path).not.toContain('/guides/migration/');
@@ -371,6 +375,20 @@ test('homepage metrics come from the same production build and the measured chun
   }
   expect(en).toContain(`data-element-bytes="${metrics.lanes.element.closureRawBytes}"`);
   expect(en).toContain(`data-lit-bytes="${metrics.lanes.lit.closureRawBytes}"`);
+  const laneCost = en.slice(en.indexOf('data-lane-cost'), en.indexOf('data-lane-cost') + 2000);
+  const elementBar = /data-lane="element"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
+  const litBar = /data-lane="lit"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
+  expect(Number(elementBar)).toBeGreaterThan(0);
+  expect(Number(litBar)).toBe(100);
+  expect(Number(elementBar)).toBeLessThan(Number(litBar));
+  expect(Number(elementBar)).toBe(
+    Math.max(
+      4,
+      Math.round(
+        (metrics.lanes.element.closureGzipBytes / metrics.lanes.lit.closureGzipBytes) * 100,
+      ),
+    ),
+  );
   expect(metrics.lanes.lit.closureFiles.some((file) => /\/lit-[^/]+\.js$/.test(file))).toBe(true);
   expect(metrics.lanes.lit.closureFiles.some((file) => /\/lit-hydrate-[^/]+\.js$/.test(file))).toBe(
     true,
@@ -628,7 +646,7 @@ test('homepage and first-layer docs contain no retired layer vocabulary', () => 
       'guides/styling',
       'guides/forms',
       'guides/security',
-      'blog/a-clearer-open-element-site',
+      'blog/why-build-a-new-web-components-framework',
     ].flatMap((path) => [path + '/index.html', 'zh/' + path + '/index.html']),
   ];
   for (const page of pages) {
@@ -848,7 +866,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(doc).not.toContain('oe-nav-archive');
   expect(doc).not.toContain('/guides/migration/beta2/');
   // The blog article is not a docs sidebar entry.
-  expect(doc).not.toContain('href="/blog/a-clearer-open-element-site/"');
+  expect(doc).not.toContain('href="/blog/why-build-a-new-web-components-framework/"');
   const zhDoc = read('zh/core/components/index.html');
   expect(zhDoc).toContain('本页目录');
   expect(zhDoc).toContain('浏览文档');
@@ -896,6 +914,9 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(reference).toContain('class="oe-ref-entry');
   expect(reference).toContain('id="api-element"');
   expect(reference).toContain('data-symbol="defineelement"');
+  expect(reference).toContain('data-symbol="emit"');
+  expect(reference).toContain('data-symbol="emitoptions"');
+  expect(reference).toContain('>EmitOptions<');
   expect(reference).toContain('class="oe-reference-list');
   expect(reference).toContain('href="#api-element"');
   // The seven previously missing public entries are listed.
@@ -932,7 +953,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
     expect(routerReference, symbol).toContain('>' + symbol + '<');
   }
   const llms = read('llms.txt');
-  for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead']) {
+  for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead', 'EmitOptions']) {
     expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
   }
   const errors = read('reference/errors/index.html');
@@ -947,7 +968,7 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   for (const route of [
     'docs',
     'blog',
-    'blog/a-clearer-open-element-site',
+    'blog/why-build-a-new-web-components-framework',
     'changelog',
     'contributing',
     'roadmap',
@@ -963,12 +984,16 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     }
   }
   expect(
-    ledger.pages.some((page) => page.path === '/guides/updates/a-clearer-open-element-site'),
+    ledger.pages.some(
+      (page) => page.path === '/guides/updates/why-build-a-new-web-components-framework',
+    ),
   ).toBe(false);
-  expect(existsSync(join(output, 'guides/updates/a-clearer-open-element-site/index.html'))).toBe(
-    false,
+  expect(
+    existsSync(join(output, 'guides/updates/why-build-a-new-web-components-framework/index.html')),
+  ).toBe(false);
+  expect(read('blog/index.html')).toContain(
+    'href="/blog/why-build-a-new-web-components-framework/"',
   );
-  expect(read('blog/index.html')).toContain('href="/blog/a-clearer-open-element-site/"');
   const docs = read('docs/index.html');
   for (const href of [
     '/start/getting-started/',
@@ -1005,8 +1030,8 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   expect(read('zh/errors/index.html')).not.toContain('带类型签名');
   expect(read('zh/errors/index.html')).not.toContain('带签名');
   expect(read('zh/docs/index.html')).not.toContain('处理建议');
-  expect(read('blog/index.html')).toContain('Five manual groups, one error-code index');
-  expect(read('zh/blog/index.html')).toContain('五个手册分区');
+  expect(read('blog/index.html')).toContain('0 B first-paint framework JS');
+  expect(read('zh/blog/index.html')).toContain('首屏 0 B 框架 JS');
   const changelog = read('changelog/index.html');
   expect(changelog).toContain('1.0.0-beta.3');
   expect(changelog).toContain('CHANGELOG.md');
@@ -1037,13 +1062,13 @@ test('every page carries page-specific Open Graph, Twitter, canonical, hreflang 
     ['reference/errors/index.html', 'https://openelement.org/reference/errors/', 'en'],
     ['docs/index.html', 'https://openelement.org/docs/', 'en'],
     [
-      'blog/a-clearer-open-element-site/index.html',
-      'https://openelement.org/blog/a-clearer-open-element-site/',
+      'blog/why-build-a-new-web-components-framework/index.html',
+      'https://openelement.org/blog/why-build-a-new-web-components-framework/',
       'en',
     ],
     [
-      'zh/blog/a-clearer-open-element-site/index.html',
-      'https://openelement.org/zh/blog/a-clearer-open-element-site/',
+      'zh/blog/why-build-a-new-web-components-framework/index.html',
+      'https://openelement.org/zh/blog/why-build-a-new-web-components-framework/',
       'zh-CN',
     ],
     ['reference/index.html', 'https://openelement.org/reference/', 'en'],

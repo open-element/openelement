@@ -221,8 +221,6 @@ import { computed, signal } from '@openelement/element';
 export const openElement = {
   root: 'shadow',
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   styles: ['./quote-estimator.css'],
   properties: { price: { default: 25 } },
 };
@@ -289,9 +287,9 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
 
 这个岛的工作方式：
 
-- 文件名 `quote-estimator.tsx` 推导出标签 `<quote-estimator>`，页面里直接写标签即可，不需要导入或注册。`properties.price` 声明 `price` 属性及其默认值，页面传入 `price={data.price}`。
+- 文件名 `quote-estimator.tsx` 推导出标签 `<quote-estimator>`，页面里直接写标签即可，不需要导入或注册。TypeScript 的基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性，因此 `props: { price: number }` 已经暴露了 `price`；`properties.price` 只是把默认值覆盖为 `25`。`openElement.properties` 仅用于默认值覆盖、`reflect: true`、`attribute: false`、自定义属性名或非基础类型 props。页面传入 `price={data.price}`。
 - `signal(1)` 保存当前数量，`computed(() => quantity.value * props.price)` 派生总价。模板中的读取会被编译成独立更新点，点击按钮只更新输出，不会重建整个组件。
-- `styles: ['./quote-estimator.css']` 相对组件模块解析。因为同时声明 `root: 'shadow'`、`ssr: true` 和 `dsd: true`，服务端会把样式和初始标记放进 `<template shadowrootmode="open">`。浏览器在脚本加载前就能画出 `1 × 25 = $25`；`hydrate: 'idle'` 等浏览器空闲时再接管已有 DOM 并启用按钮。
+- `styles: ['./quote-estimator.css']` 相对组件模块解析。因为 `root: 'shadow'` 默认使用服务端渲染与声明式 Shadow DOM，服务端会把样式和初始标记放进 `<template shadowrootmode="open">`，无需再写 `ssr: true` 或 `dsd: true`。浏览器在脚本加载前就能画出 `1 × 25 = $25`；`hydrate: 'idle'` 等浏览器空闲时再接管已有 DOM 并启用按钮。
 - 禁用 JavaScript 时，初始输出和样式仍然可读，按钮由 `:host(:not(:defined))` 隐藏。
 
 ## 第五步：禁用 JavaScript 验证与生产构建

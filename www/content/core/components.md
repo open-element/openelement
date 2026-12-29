@@ -32,8 +32,6 @@ import { computed, signal } from '@openelement/element';
 export const openElement = {
   root: 'shadow',
   hydrate: 'load',
-  ssr: true,
-  dsd: true,
   styles: ['./quote-editor.css'],
   properties: { price: { default: 25 } },
 };
@@ -51,7 +49,7 @@ export default function QuoteEditor(props: { price: number }) {
 }
 ```
 
-The filename derives the `<quote-editor>` tag, so a page can use `<quote-editor price={25}></quote-editor>` without importing or registering it.
+The filename derives the `<quote-editor>` tag, so a page can use `<quote-editor price={25}></quote-editor>` without importing or registering it. Here `properties.price` exists only to set a non-zero default. Primitive TypeScript props (`string`, `number` and `boolean`) are inferred automatically as reactive kebab-case attributes with type-zero defaults (or parameter defaults), so a component typed `props: { price?: number; max?: number }` exposes `price` and `max` without a `properties` table. Declare `openElement.properties` only to override a default, set `reflect: true`, disable the attribute channel with `attribute: false`, choose a custom attribute name, or declare a non-primitive prop (arrays, objects and `trustedHtml` require `attribute: false` and an explicit default).
 
 ### Sidecar options
 
@@ -64,9 +62,9 @@ The sidecar object must be a static literal so the build can read it without exe
 | `hydrate` | When the browser loads the module: `load`, `idle`, `visible`, `media`, `only` or `none`. Omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`. `media` requires `media` in the sidecar. `only` is browser-only and forces `ssr` and `dsd` off; `none` emits no client chunk (server-rendered markup only). |
 | `media` | Media query required by the `media` delivery strategy. |
 | `ssr` | Whether the server renders the island's content. Local islands render on the server by default; `ssr: false` renders only in the browser. |
-| `dsd` | Whether a shadow root is emitted as Declarative Shadow DOM when server-rendered. `root: 'shadow'` or `'closed'` with SSR uses DSD; `dsd` has no effect on a light root. |
+| `dsd` | Whether a shadow root is emitted as Declarative Shadow DOM when server-rendered. With SSR active, `root: 'shadow'` and `root: 'closed'` use DSD by default, so `dsd: true` is redundant; set `dsd: false` to opt out. `dsd` has no effect on a light root. |
 | `styles` | A static array of `.css` paths resolved relative to the component module. Server-rendered shadow components deliver the sheet inside the DSD template; client-only shadow components import it when the module loads. A light-root component may also declare `styles`; its sheet reaches the document wrapped in `@scope (<tag>)`. Concatenated strings and spread expressions are rejected. |
-| `properties` | One entry per reactive prop: `default` initial value, `attribute` name or `false`, and `reflect` for writing property changes back to an attribute. Primitives have an attribute channel by default (omitted `attribute` derives the kebab-case name); arrays, objects and `trustedHtml` require `attribute: false` and an explicit default. `reflect: true` requires an attribute channel. |
+| `properties` | Optional `openElement.properties` per-prop overrides: `default` initial value, `attribute` name or `false`, and `reflect` for writing property changes back to an attribute. Primitive TypeScript props are inferred automatically as reactive kebab-case attributes; declare an entry only to override a default, set `reflect: true`, disable the channel with `attribute: false`, choose a custom attribute name, or declare non-primitive props (arrays, objects and `trustedHtml` require `attribute: false` and an explicit default). `reflect: true` requires an attribute channel. |
 | `formAssociated` | Associate the host with its surrounding native form (`static formAssociated = true` and `ElementInternals`). The form value is the declared string property named `value`; optional boolean `required` and `disabled` properties enable validation and fieldset-disabled mirroring. |
 | `delegatesFocus` | Delegate focus to the shadow root (`shadowrootdelegatesfocus` in DSD and `attachShadow({ delegatesFocus: true })` for a client-created root). Requires `root: 'shadow'`. |
 | `scopedElements` | Imported, registration-free constructors local to this shadow island (a per-shadow custom element registry). |
@@ -80,23 +78,24 @@ The sidecar object must be a static literal so the build can read it without exe
 | --- | --- |
 | `signal<T>(initialValue)` | Creates a `WritableSignal<T>`. Read and write `.value`; `.subscribe(fn)` calls `fn` on later changes and returns an unsubscribe function. The public types are `WritableSignal`, `ReadonlySignal` and the `Signal` union. |
 | `computed<T>(fn)` | Creates a `ReadonlySignal<T>` that derives its `.value` from the signals read inside `fn`. |
-| `effect(fn)` | Runs a tracking side effect and reruns it when signals read inside change; returns a stop function (`Unsubscribe`). In a compiled component, start browser effects inside `onConnect` or a client-only island so server rendering skips them. |
+| `effect(fn)` | Runs a tracking side effect and reruns it when signals read inside change; returns a stop function (`Unsubscribe`). A direct top-level `effect(fn)` statement in a compiled component is automatically connection-scoped: it skips SSR, starts on connect, disposes on disconnect and restarts on reconnect. Nested uses inside `onConnect` or plain modules keep their ordinary behavior. |
 | `batch(fn)` | Runs `fn` and publishes all signal writes inside as one reactive transaction. Returns the value returned by `fn`. |
 | `untrack(fn)` | Runs `fn` without recording the signal reads inside as dependencies of the surrounding effect or computed. Returns the value returned by `fn`. |
 
 ### Lifecycle and host hooks
 
-The lifecycle, error and DOM hooks are compiler intrinsics imported from `@openelement/element`. They are erased into the compiled element; calling the runtime placeholder outside the compiler pipeline fails closed.
+The lifecycle, error, event and DOM hooks are compiler intrinsics imported from `@openelement/element`. They are erased into the compiled element; calling the runtime placeholder outside the compiler pipeline fails closed. A direct top-level `effect(fn)` statement is also connection-scoped automatically; keep `onConnect` for imperative host setup and DOM listeners.
 
 - `onConnect(callback)` runs on every connection of the element (initial mount and each reconnect). `callback` receives an optional `env` argument `{ host, signal, states }` and may return a cleanup function; the cleanup runs when that connection ends, and `env.signal` aborts at the start of disconnection before cleanups run. A reconnect receives a fresh signal.
 - `onDispose(callback)` runs exactly once when the element instance is torn down, after that connection's cleanup. Its `env.signal` is the instance-lifetime teardown signal and is already aborted inside the callback.
 - `onPropertyChange(callback)` runs after a **declared** property of the component commits a new value from an attribute write or a property write, never during setup. The event carries `{ host, signal, name, value }`.
 - `onError(callback)` is the per-element error boundary. It catches values escaping from the element's own work — the connect/claim pass and update-phase writes or DOM event handlers — and receives `{ host, signal, states, error }`, with `error` exactly as thrown. Handling the error prevents it from escaping, but does not undo partial DOM state; a handler that throws replaces the original error. It is client-owned and never runs during server rendering.
+- `emit(name, detail?, options?)` dispatches a native `CustomEvent` on the host element and returns the `dispatchEvent` boolean. It defaults to `bubbles: true` and `composed: true`; `options` accepts `EmitOptions` (`bubbles`, `composed`, `cancelable`) and overrides those defaults. The compiler erases the call into `host.dispatchEvent(new CustomEvent(...))` with no shared runtime helper, so calling it outside compiled code fails closed.
 - `ref<T>(callback?)` creates a stable handle for one native element in the template. Pass the handle to JSX as `ref={input}`; its `.current` points at the element while attached and is cleared on detach. The optional callback runs with the element on attach and `null` on detach (after the cleanup it returned). The handle is not reactive: reading `.current` does not track updates, and the handle must be used only as a template `ref`.
 - `useHost()` returns the owning `HTMLElement` of the component instance. The read is not reactive and needs no cleanup; use it when an expression needs the host instead of a callback parameter.
 
 ```tsx
-import { effect, onConnect, onDispose, onPropertyChange, ref, signal, useHost } from '@openelement/element';
+import { effect, emit, onConnect, onDispose, onPropertyChange, ref, signal, useHost } from '@openelement/element';
 
 export const openElement = {
   root: 'shadow', hydrate: 'load', ssr: false,
@@ -108,12 +107,15 @@ export default function DraftRecorder(props: { step: number }) {
   const input = ref<HTMLInputElement>((element) => element?.focus());
   const host = useHost();
 
+  effect(() => {
+    globalThis.localStorage.setItem('quote:quantity', String(quantity.value));
+    emit('quantity-change', { quantity: quantity.value });
+    return () => globalThis.localStorage.removeItem('quote:quantity');
+  });
+
   onConnect(() => {
     host.dataset.ready = 'true';
-    const stop = effect(() =>
-      globalThis.localStorage.setItem('quote:quantity', String(quantity.value)));
     return () => {
-      stop();
       delete host.dataset.ready;
     };
   });
@@ -156,7 +158,7 @@ import { provideContext } from '@openelement/element';
 import { ThemeContext } from '../theme-context.ts';
 
 export const openElement = {
-  root: 'shadow', hydrate: 'idle', ssr: true, dsd: true,
+  root: 'shadow', hydrate: 'idle',
   properties: { theme: { default: 'light' } },
 };
 
@@ -171,7 +173,7 @@ export default function ThemeProvider(props: { theme: string }) {
 import { useContext } from '@openelement/element';
 import { ThemeContext } from '../theme-context.ts';
 
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function ThemePill() {
   const theme = useContext(ThemeContext);
@@ -221,7 +223,7 @@ A native `<slot>` projects light-DOM children supplied by the caller; a named `<
 
 ```tsx
 // app/components/info-card.tsx
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function InfoCard() {
   return <article part="card"><slot></slot><slot name="footer"></slot></article>;
@@ -260,7 +262,7 @@ export const CounterElement = defineElement(Counter, {
 });
 ```
 
-Import `CounterElement` from the browser entry; the compiled module registers the element under its `tag` and reflects `label` as an attribute. The second argument is a static literal object and accepts:
+Import `CounterElement` from the browser entry; the compiled module registers the element under its `tag` and reflects `label` as an attribute. The typed `label: string` prop is inferred automatically as a reactive `label` attribute; `props.label` only adds `reflect: true`. The second argument is a static literal object and accepts:
 
 | Option | Meaning |
 | --- | --- |
@@ -268,7 +270,7 @@ Import `CounterElement` from the browser entry; the compiled module registers th
 | `root` | `'light' \| 'shadow' \| 'closed'`. Defaults to `'light'`; `'shadow'` creates an open Shadow Root and `'closed'` a closed one. |
 | `formAssociated` | Associate the host with a surrounding form via `ElementInternals`. |
 | `island` | Explicit liveness marker accepted as a static boolean. A standalone `defineElement` module already emits a live custom element, so it does not change delivery policy. |
-| `props` | Per-property `{ attribute?: string \| false; reflect?: boolean }` declarations. Only strings, numbers and booleans map to attributes; the component's props type must be a local interface or type literal, and defaults are derived from its declarations. |
+| `props` | Optional per-property overrides `{ attribute?: string \| false; reflect?: boolean }`. Primitive TypeScript props are inferred automatically as reactive kebab-case attributes; only strings, numbers and booleans map to attributes, the component's props type must be a local interface or type literal, and defaults are derived from its declarations. Use this table only to set `reflect: true`, `attribute: false`, or a custom attribute name. |
 
 The component must be a local named function declaration and the options must be static literals; the compiler reports a located diagnostic for dynamic options, namespace/bridge imports or multiple declarations in one module. The standalone `defineElement` public options do not include `styles`: any explicit `styles` literal — including an empty array — fails the build with `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` instead of being ignored or silently dropping CSS. `styles` belongs only to the Router `openElement` sidecar. For standalone elements, import the stylesheet explicitly in that module (`import './counter.css'`): the compiler inlines the module's CSS imports and adopts the resulting stylesheets into the element root (the document for a light root, or the open/closed shadow root otherwise), preserving non-CSS side-effect imports. You can also style through platform CSS such as `::part()` and CSS custom properties; [Styling and DSD](/guides/styling/) covers the type-only `@openelement/element/css-modules` entry.
 

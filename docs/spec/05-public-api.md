@@ -6,7 +6,7 @@
 
 ## Element
 
-目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口只提供干净的作者 API：信号（`signal`、`computed`、`effect`、`batch`、`untrack` 与 `Signal`/`ReadonlySignal`/`WritableSignal`）、生命周期与 DOM（`onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost` 与 `LifecycleEnv`）、Context（`createContext`、`provideContext`、`useContext`、`attachContextProvider` 与 `Context`）、组件逃生舱与安全 HTML（`defineElement` 及相关类型、`trustedHtml` 与 `TrustedHtml`）、错误与遥测（`setErrorTelemetryHook`、`OpenElementError`、`formatError`、`reportError`、`errorCodes` 与 `RuntimeErrorEvent`/`ErrorTelemetryHook`/`RenderError`）。`html` 提供服务端 HTML 工具（`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr` 等）。`StyleSheet`/`StyleSheetLike`、logger、tag/安全谓词以及协议常量、Router/SSG 类型属于内部 ABI，不再从根入口导出；生成代码与 Router 构建需要的能力统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/logger`、`./internal/security`、`./internal/style-sheet`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
+目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口只提供干净的作者 API：信号（`signal`、`computed`、`effect`、`batch`、`untrack` 与 `Signal`/`ReadonlySignal`/`WritableSignal`）、生命周期与 DOM（`onConnect`、`onDispose`、`onError`、`onPropertyChange`、`emit`、`EmitOptions`、`ref`、`useHost` 与 `LifecycleEnv`）、Context（`createContext`、`provideContext`、`useContext`、`attachContextProvider` 与 `Context`）、组件逃生舱与安全 HTML（`defineElement` 及相关类型、`trustedHtml` 与 `TrustedHtml`）、错误与遥测（`setErrorTelemetryHook`、`OpenElementError`、`formatError`、`reportError`、`errorCodes` 与 `RuntimeErrorEvent`/`ErrorTelemetryHook`/`RenderError`）。`html` 提供服务端 HTML 工具（`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr` 等）。`StyleSheet`/`StyleSheetLike`、logger、tag/安全谓词以及协议常量、Router/SSG 类型属于内部 ABI，不再从根入口导出；生成代码与 Router 构建需要的能力统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/logger`、`./internal/security`、`./internal/style-sheet`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
 
 ```ts
 export type RootMode = 'light' | 'shadow' | 'closed';
@@ -32,11 +32,22 @@ export function defineElement<P extends Record<string, unknown>>(
 
 组件身份使用内部品牌。注册时机、缺省标签生成、冲突处理、属性转换、反射、默认值与 slot 投影须由原型确定。
 
+TypeScript 基础类型 props（`string`、`number`、`boolean`）自动推导为响应式 kebab-case 属性，缺省值取类型零值（除非函数参数默认值覆盖）；`defineElement` 的 `props` 与 Router sidecar 的 `openElement.properties` 都是可选覆盖面，只在需要 `reflect: true`、`attribute: false`、自定义属性名或覆盖默认值时填写。Router sidecar 声明数组、对象与 `trustedHtml` 等非基础类型 props 时，还必须设 `attribute: false` 并给显式默认值。
+
 独立 `defineElement` 的公开类型**不包含 `styles` 字段**：`styles` 仅属于 Router `openElement` sidecar（按样式表资源解析）。未类型化的 JS 若仍显式传入 `styles`——包括空数组 `[]`——构建期一律以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是静默忽略。独立项目请在组件模块中显式 `import './component.css'`，或使用平台 CSS（`::part()`、CSS custom properties）；需要样式表资源管线时改用 Router sidecar 的 `styles`。
 
 `island` 在独立 `defineElement` 模块中作为显式存活标记被接受；独立 `defineElement` 产物本来就是活的 custom element，因此该字段不改变产物策略。Router 场景请使用 `openElement` sidecar 的 `hydrate` 等字段。
 
-`signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`；`emit(name, detail?, options?)` 是编译器擦除的原生 `CustomEvent` 派发 intrinsic，默认 `bubbles: true, composed: true`。编译组件顶层的 `effect(fn)` 会自动收窄为连接期注册（SSR 不运行，断开清理，重连重启）。
+`signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`；`emit(name, detail?, options?)` 是编译器擦除的原生 `CustomEvent` 派发 intrinsic，默认 `bubbles: true, composed: true`，返回 `dispatchEvent` 的布尔结果，`options` 接受 `EmitOptions`（`bubbles`、`composed`、`cancelable`）覆盖默认值，编译器直接降级为宿主上的 `host.dispatchEvent(new CustomEvent(...))` 且不引入共享运行时 helper。编译组件顶层的 `effect(fn)`（直接作为根 setup 顶层语句）会自动收窄为连接期注册：SSR 不运行，连接时启动，断开时清理订阅与返回的清理函数，重连时重启；`onConnect` 仍用于命令式宿主设置和 DOM 监听器，写在 `onConnect` 内或普通模块中的 `effect` 保持原有行为。
+
+```ts
+export interface EmitOptions {
+  readonly bubbles?: boolean;
+  readonly composed?: boolean;
+  readonly cancelable?: boolean;
+}
+export function emit<T = undefined>(name: string, detail?: T, options?: EmitOptions): boolean;
+```
 
 ```ts
 export function createContext<T>(key: symbol, defaultValue: T): Context<T>;
@@ -68,7 +79,7 @@ export type ActionData<A> = A extends (...args: any[]) => any
 
 `openElement(options)` 是唯一框架配置入口。锁定选项覆盖 head、i18n、speculation、viewTransition、csrf、ssg、budgets、ledger 和 adapters。安全默认值见[路由规范](./01-directory-and-routing.md)。
 
-组件的 `export const openElement` sidecar 是交付策略的唯一声明处：`hydrate` 取 `load`、`idle`、`visible`、`only`、`none`；Router 的 `IslandDeliveryStrategy` 在其上增加 `media`，并要求 sidecar 的 `media` 字段/查询。Element 根入口不导出 `HydrationStrategy` 或 `HYDRATION_STRATEGIES`，JSX 类型与独立 `defineElement` 也不承载 `hydrate`。
+组件的 `export const openElement` sidecar 是交付策略的唯一声明处：`hydrate` 取 `load`、`idle`、`visible`、`only`、`none`；Router 的 `IslandDeliveryStrategy` 在其上增加 `media`，并要求 sidecar 的 `media` 字段/查询。Element 根入口不导出 `HydrationStrategy` 或 `HYDRATION_STRATEGIES`，JSX 类型与独立 `defineElement` 也不承载 `hydrate`。基础类型 props 同样从组件类型自动推导为响应式 kebab-case 属性；`openElement.properties` 只用于覆盖默认值、`reflect: true`、`attribute: false`、自定义属性名或非基础类型 props。
 
 ## 渲染器
 
@@ -129,6 +140,12 @@ export function onError(cb: (env: LifecycleEnv & { readonly error: unknown }) =>
 export function onPropertyChange(cb: (env: LifecycleEnv & {
   readonly name: string; readonly value: unknown;
 }) => void): void;
+export interface EmitOptions {
+  readonly bubbles?: boolean;
+  readonly composed?: boolean;
+  readonly cancelable?: boolean;
+}
+export function emit<T = undefined>(name: string, detail?: T, options?: EmitOptions): boolean;
 export function useHost(): HTMLElement;
 export function ref<T extends Element = Element>(
   cb?: (el: T | null) => void | (() => void)

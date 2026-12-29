@@ -117,8 +117,6 @@ import { signal } from '@openelement/element';
 
 export const openElement = {
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   root: 'shadow',
   styles: ['./my-counter.css'],
 };
@@ -170,7 +168,7 @@ Save the file and change the button text or the derived `label` expression. The 
 
 - `root: 'shadow'` uses an open Shadow Root; omit it or use `'light'` to render into the document tree with document styles, or `'closed'` to hide `element.shadowRoot` from script.
 - `hydrate: 'idle'` activates the component when the browser is idle. Other values are `load`, `visible`, `media`, `only` and `none`; omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`.
-- `ssr: true` and `dsd: true` make the server emit a Declarative Shadow DOM template with the initial count, so the content is visible before scripts load.
+- `root: 'shadow'` uses server rendering and Declarative Shadow DOM by default, so the server emits the template with the initial count and the content is visible before scripts load. The redundant `ssr: true` and `dsd: true` flags are omitted.
 - `styles` lists CSS files relative to the component module; server-rendered shadow components deliver them with the template.
 
 The filename `my-counter.tsx` derives the `<my-counter>` tag; no manual registration is needed in a Router app. For a client-only contrast, `live-timer.tsx` sets `hydrate: 'only'`, `ssr: false` and `dsd: false`, so it exists only in the browser and imports `styles` on the client; its `onConnect` callback starts an interval and returns a cleanup.

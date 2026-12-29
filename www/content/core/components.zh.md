@@ -32,8 +32,6 @@ import { computed, signal } from '@openelement/element';
 export const openElement = {
   root: 'shadow',
   hydrate: 'load',
-  ssr: true,
-  dsd: true,
   styles: ['./quote-editor.css'],
   properties: { price: { default: 25 } },
 };
@@ -51,7 +49,7 @@ export default function QuoteEditor(props: { price: number }) {
 }
 ```
 
-组件文件名推导出 `<quote-editor>` 标签；页面里写 `<quote-editor price={25}></quote-editor>` 即可，不需要手动导入或注册。
+组件文件名推导出 `<quote-editor>` 标签；页面里写 `<quote-editor price={25}></quote-editor>` 即可，不需要手动导入或注册。这里的 `properties.price` 只用来设置非零默认值。TypeScript 的基础类型 props（`string`、`number` 与 `boolean`）会自动推导为响应式 kebab-case 属性，默认值取类型零值或函数参数默认值，因此类型为 `props: { price?: number; max?: number }` 的组件无需 `properties` 表也会暴露 `price` 与 `max`。只有在覆盖默认值、设置 `reflect: true`、用 `attribute: false` 关闭属性通道、自定义属性名，或声明非基础类型 props 时才需要写 `openElement.properties`（数组、对象和 `trustedHtml` 必须设 `attribute: false` 并给显式默认值）。
 
 ### sidecar 选项
 
@@ -64,9 +62,9 @@ sidecar 必须是静态字面量对象，构建器无需执行模块就能读取
 | `hydrate` | 浏览器加载模块的时机：`load`、`idle`、`visible`、`media`、`only` 或 `none`。省略时回退到构建配置的 `island.upgradeStrategy`，默认 `idle`。`media` 必须在 sidecar 里同时写 `media`；`only` 表示仅浏览器渲染，会强制关闭 `ssr` 与 `dsd`；`none` 不发送客户端分块，只保留服务端输出。 |
 | `media` | `media` 交付策略所需的媒体查询。 |
 | `ssr` | 服务端是否渲染组件内容。本地岛默认在服务端渲染；`ssr: false` 表示只在浏览器渲染。 |
-| `dsd` | 服务端渲染 shadow root 时是否输出声明式 Shadow DOM。`root: 'shadow'` 或 `'closed'` 配合 SSR 使用 DSD；Light 根上 `dsd` 不起作用。 |
+| `dsd` | 服务端渲染 shadow root 时是否输出声明式 Shadow DOM。开启 SSR 时，`root: 'shadow'` 与 `root: 'closed'` 默认就使用 DSD，因此 `dsd: true` 是冗余的；需要关闭时写 `dsd: false`。Light 根上 `dsd` 不起作用。 |
 | `styles` | 相对组件模块解析的静态 `.css` 路径数组。服务端渲染的 shadow 组件把样式随 DSD 模板提供；仅客户端的 shadow 组件在模块加载时导入；Light 根组件也可以声明 `styles`，样式会以 `@scope (<tag>)` 包裹后进入文档。拼接字符串或展开表达式会被拒绝。 |
-| `properties` | 每个响应式 prop 的声明：`default` 初始值、`attribute` 属性名或 `false`、`reflect` 是否把属性写回 attribute。基础类型默认有属性通道（省略 `attribute` 时按 kebab-case 推导）；数组、对象和 `trustedHtml` 必须设 `attribute: false` 并给显式默认值。`reflect: true` 要求存在属性通道。 |
+| `properties` | 可选的 `openElement.properties` 逐 prop 覆盖声明：`default` 初始值、`attribute` 属性名或 `false`、`reflect` 是否把属性写回 attribute。TypeScript 基础类型 props 会自动推导为响应式 kebab-case 属性；只有覆盖默认值、设置 `reflect: true`、用 `attribute: false` 关闭属性通道、自定义属性名，或声明非基础类型 props 时才需要条目（数组、对象和 `trustedHtml` 必须设 `attribute: false` 并给显式默认值）。`reflect: true` 要求存在属性通道。 |
 | `formAssociated` | 把宿主关联到外层原生表单（`static formAssociated = true` 与 `ElementInternals`）。表单值是名为 `value` 的字符串声明属性；可选的布尔属性 `required` 和 `disabled` 支持校验与 fieldset 禁用状态镜像。 |
 | `delegatesFocus` | 把焦点委托给 shadow root（DSD 上输出 `shadowrootdelegatesfocus`，客户端创建根时调用 `attachShadow({ delegatesFocus: true })`）。要求 `root: 'shadow'`。 |
 | `scopedElements` | 仅在本 shadow island 内使用的构造函数映射，无需全局注册（局部自定义元素注册表）。 |
@@ -80,23 +78,24 @@ sidecar 必须是静态字面量对象，构建器无需执行模块就能读取
 | --- | --- |
 | `signal<T>(initialValue)` | 创建 `WritableSignal<T>`：读写 `.value`，`.subscribe(fn)` 在后续变化时调用 `fn` 并返回取消订阅函数。公开类型有 `WritableSignal`、`ReadonlySignal` 和联合类型 `Signal`。 |
 | `computed<T>(fn)` | 创建 `ReadonlySignal<T>`，其 `.value` 从 `fn` 内读取的信号派生。 |
-| `effect(fn)` | 运行会追踪依赖的副作用，并在依赖变化时重新执行，返回停止函数（`Unsubscribe`）。在编译组件中把浏览器副作用放在 `onConnect` 或仅客户端岛里，这样服务端渲染会跳过它们。 |
+| `effect(fn)` | 运行会追踪依赖的副作用，并在依赖变化时重新执行，返回停止函数（`Unsubscribe`）。编译组件内顶层的 `effect(fn)` 语句会自动限定在连接期：SSR 不运行，连接时启动，断开时清理，重连时重启。写在 `onConnect` 内部或普通模块中的用法保持原有行为。 |
 | `batch(fn)` | 执行 `fn`，把它内部的所有信号写入作为一次响应式事务发布，并返回 `fn` 的返回值。 |
 | `untrack(fn)` | 执行 `fn`，且不把内部读取到的信号记录为外层 effect 或 computed 的依赖，返回 `fn` 的返回值。 |
 
 ### 生命周期与宿主钩子
 
-生命周期、错误与 DOM 钩子都是从 `@openelement/element` 导入的编译器 intrinsic。编译器会把它们擦除进生成元素；在编译管线之外调用运行时占位实现会 fail closed。
+生命周期、错误、事件与 DOM 钩子都是从 `@openelement/element` 导入的编译器 intrinsic。编译器会把它们擦除进生成元素；在编译管线之外调用运行时占位实现会 fail closed。组件顶层的 `effect(fn)` 语句也会自动限定在连接期；`onConnect` 仍用于命令式宿主设置和 DOM 监听器。
 
 - `onConnect(callback)` 在元素每次连接时运行（首次挂载与每次重新连接）。`callback` 可接收可选的 `env` 参数 `{ host, signal, states }`，并可返回清理函数；清理函数在该次连接断开时执行，`env.signal` 在断开开始时、清理函数运行前中止。重新连接会得到新的信号。
 - `onDispose(callback)` 在元素实例真正销毁时恰好运行一次，晚于该次连接的清理函数；它的 `env.signal` 是实例生命周期的销毁信号，进入回调时已经中止。
 - `onPropertyChange(callback)` 在组件的某个**已声明**属性通过 attribute 写入或 property 写入提交新值后运行，初始化阶段不会运行。回调事件包含 `{ host, signal, name, value }`。
 - `onError(callback)` 是单个元素的错误边界，捕获从该元素自身工作逃逸的值——连接/接管阶段，以及更新阶段的写入或 DOM 事件处理器——收到 `{ host, signal, states, error }`，其中 `error` 就是原样抛出的值。处理错误只阻止它继续向外逃逸，不会回滚已经写出的部分 DOM；如果处理函数自己抛错，新抛出的错误会替换原错误。它仅在客户端运行，服务端渲染时不会触发。
+- `emit(name, detail?, options?)` 在宿主元素上派发原生 `CustomEvent`，并返回 `dispatchEvent` 的布尔结果。默认 `bubbles: true`、`composed: true`；`options` 接受 `EmitOptions`（`bubbles`、`composed`、`cancelable`）并可覆盖这些默认值。编译器会把调用擦除成 `host.dispatchEvent(new CustomEvent(...))`，不引入共享运行时辅助代码；在编译代码之外调用会 fail closed。
 - `ref<T>(callback?)` 为模板里的一个原生元素创建稳定句柄，作为 `ref={input}` 传给 JSX。挂载时 `.current` 指向元素，脱离时清空；可选回调在挂载时收到元素，在脱离时（返回的清理函数执行后）收到 `null`。句柄不是响应式的：读取 `.current` 不会建立追踪，只能作为模板 `ref` 使用。
 - `useHost()` 返回组件实例的宿主 `HTMLElement`。读取不是响应式的，也不需要清理；当表达式需要直接访问宿主而不是通过回调参数时使用。
 
 ```tsx
-import { effect, onConnect, onDispose, onPropertyChange, ref, signal, useHost } from '@openelement/element';
+import { effect, emit, onConnect, onDispose, onPropertyChange, ref, signal, useHost } from '@openelement/element';
 
 export const openElement = {
   root: 'shadow', hydrate: 'load', ssr: false,
@@ -108,12 +107,15 @@ export default function DraftRecorder(props: { step: number }) {
   const input = ref<HTMLInputElement>((element) => element?.focus());
   const host = useHost();
 
+  effect(() => {
+    globalThis.localStorage.setItem('quote:quantity', String(quantity.value));
+    emit('quantity-change', { quantity: quantity.value });
+    return () => globalThis.localStorage.removeItem('quote:quantity');
+  });
+
   onConnect(() => {
     host.dataset.ready = 'true';
-    const stop = effect(() =>
-      globalThis.localStorage.setItem('quote:quantity', String(quantity.value)));
     return () => {
-      stop();
       delete host.dataset.ready;
     };
   });
@@ -156,7 +158,7 @@ import { provideContext } from '@openelement/element';
 import { ThemeContext } from '../theme-context.ts';
 
 export const openElement = {
-  root: 'shadow', hydrate: 'idle', ssr: true, dsd: true,
+  root: 'shadow', hydrate: 'idle',
   properties: { theme: { default: 'light' } },
 };
 
@@ -171,7 +173,7 @@ export default function ThemeProvider(props: { theme: string }) {
 import { useContext } from '@openelement/element';
 import { ThemeContext } from '../theme-context.ts';
 
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function ThemePill() {
   const theme = useContext(ThemeContext);
@@ -221,7 +223,7 @@ export default function ReviewedNote() {
 
 ```tsx
 // app/components/info-card.tsx
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function InfoCard() {
   return <article part="card"><slot></slot><slot name="footer"></slot></article>;
@@ -257,7 +259,7 @@ export const CounterElement = defineElement(Counter, {
 });
 ```
 
-在浏览器入口导入 `CounterElement`；编译后的模块会按 `tag` 注册元素，并把 `label` 反射为属性。第二个参数必须是静态字面量对象，支持：
+在浏览器入口导入 `CounterElement`；编译后的模块会按 `tag` 注册元素，并把 `label` 反射为属性。带类型的 `label: string` prop 会自动推导为响应式 `label` 属性；`props.label` 只是额外加上 `reflect: true`。第二个参数必须是静态字面量对象，支持：
 
 | 选项 | 作用 |
 | --- | --- |
@@ -265,7 +267,7 @@ export const CounterElement = defineElement(Counter, {
 | `root` | `'light' \| 'shadow' \| 'closed'`。默认 `'light'`；`'shadow'` 创建开放 Shadow Root，`'closed'` 创建封闭 Shadow Root。 |
 | `formAssociated` | 通过 `ElementInternals` 把宿主关联到外层表单。 |
 | `island` | 显式存活标记，只接受静态布尔值。独立 `defineElement` 模块本来就会生成活的 custom element，因此它不会改变交付策略。 |
-| `props` | 每个属性的 `{ attribute?: string \| false; reflect?: boolean }` 声明。只有字符串、数字和布尔值映射到 attribute；组件的 props 类型必须是本地 interface 或 type literal，默认值从声明推导。 |
+| `props` | 可选的逐属性覆盖 `{ attribute?: string \| false; reflect?: boolean }`。TypeScript 基础类型 props 会自动推导为响应式 kebab-case 属性；只有字符串、数字和布尔值映射到 attribute，组件的 props 类型必须是本地 interface 或 type literal，默认值从声明推导。只有需要 `reflect: true`、`attribute: false` 或自定义属性名时才写这个表。 |
 
 组件必须是本地具名函数声明，选项必须是静态字面量；动态选项、命名空间/桥接导入或单模块里多次声明都会得到带位置的编译诊断。独立 `defineElement` 的公开选项不包含 `styles`：任何显式 `styles` 字面量（包括空数组 `[]`）都会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是被忽略或静默丢弃 CSS。`styles` 只属于 Router `openElement` sidecar。独立项目请在组件模块中显式导入样式表（`import './counter.css'`）：编译器会内联模块中的 CSS 导入，并把样式表应用到元素根（Light 根进入文档，Shadow/closed 根进入对应的 Shadow Root），同时保留非 CSS 的副作用导入；也可以使用 `::part()`、CSS custom properties 等平台 CSS。[样式与 DSD](/zh/guides/styling/) 介绍了仅类型的 `@openelement/element/css-modules` 入口。
 

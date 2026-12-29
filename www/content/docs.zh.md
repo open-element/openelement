@@ -67,7 +67,7 @@ export default function HomePage() {
 // app/components/site-counter.tsx
 import { signal } from '@openelement/element';
 
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function SiteCounter() {
   const count = signal(0);
@@ -75,7 +75,7 @@ export default function SiteCounter() {
 }
 ```
 
-在页面里写 `<site-counter></site-counter>` 即可。组件文件名决定标签名；`signal` 只更新依赖它的那段 DOM，不重建整棵组件树。需要自己的样式时，在 sidecar 的 `styles` 中声明相对的 CSS 文件；需要响应式宿主属性时，在 `properties` 中声明。
+在页面里写 `<site-counter></site-counter>` 即可。组件文件名决定标签名；`signal` 只更新依赖它的那段 DOM，不重建整棵组件树。需要自己的样式时，在 sidecar 的 `styles` 中声明相对的 CSS 文件。TypeScript 的基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性，默认值取类型零值或函数参数默认值，因此类型为 `props: { price?: number }` 的组件不需要写 `properties`；只有覆盖默认值、设置 `reflect: true`、用 `attribute: false` 关闭属性、改属性名，或声明非基础类型 props 时才需要 `openElement.properties`。`root: 'shadow'` 默认就使用 SSR 与声明式 Shadow DOM，因此 `ssr: true` 和 `dsd: true` 都是多余的。
 
 ## 添加一个原生表单
 

@@ -78,8 +78,6 @@ A Shadow Root does not inherit document stylesheets. Declare its CSS in the side
 export const openElement = {
   root: 'shadow',
   hydrate: 'idle',
-  ssr: true,
-  dsd: true,
   styles: ['./my-counter.css'],
 };
 
@@ -105,7 +103,7 @@ For standalone `defineElement` modules (outside Router), `styles` is not an opti
 
 ## DSD first-paint inlining
 
-With `root: 'shadow'` (open), `ssr: true` and `dsd: true`, the server places the component markup and styles in a `<template shadowrootmode="open">`; `root: 'closed'` emits the same structure with `shadowrootmode="closed"`. The browser builds the shadow tree while parsing the HTML, so the first screen paints before the island script loads. For a server-rendered shadow component, Router emits its declared sheets inside the template as marked external links:
+With `root: 'shadow'` (open), server rendering uses Declarative Shadow DOM by default, so the server places the component markup and styles in a `<template shadowrootmode="open">`; `root: 'closed'` emits the same structure with `shadowrootmode="closed"`. `ssr: true` and `dsd: true` are redundant for a shadow root; set `ssr: false` (or `hydrate: 'only'`) for a client-only component, or `dsd: false` to opt out of DSD. The browser builds the shadow tree while parsing the HTML, so the first screen paints before the island script loads. For a server-rendered shadow component, Router emits its declared sheets inside the template as marked external links:
 
 ```html
 <template shadowrootmode="open">
@@ -209,7 +207,7 @@ Place `theme-init.js` in `public/`; it reads stored preference and sets `data-th
 
 ## DSD, SSR and form boundaries
 
-With `root: 'shadow'`, `ssr: true` and `dsd: true`, the server places content and styles in a Declarative Shadow DOM template. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. `hydrate` only decides when the script loads: `idle` waits for browser idle time, `visible` waits for the viewport, `load` loads with the page, `media` waits for a media query, and `none` emits no client chunk. With `ssr: false` or `hydrate: 'only'`, the server emits no component content and `styles` arrives from the client module; `dsd` only applies to shadow roots. A closed shadow root still receives DSD markup and `::part()` styling; only its `shadowRoot` property is hidden from script.
+With `root: 'shadow'`, server rendering and Declarative Shadow DOM are the defaults, so the server places content and styles in a Declarative Shadow DOM template. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. `hydrate` only decides when the script loads: `idle` waits for browser idle time, `visible` waits for the viewport, `load` loads with the page, `media` waits for a media query, and `none` emits no client chunk. With `ssr: false` or `hydrate: 'only'`, the server emits no component content and `styles` arrives from the client module; `dsd` only applies to shadow roots and already defaults to true when SSR is active. A closed shadow root still receives DSD markup and `::part()` styling; only its `shadowRoot` property is hidden from script.
 
 Forms need separate attention. When a complete `<form>` and its native controls live inside the same Shadow Root, the declarative template still submits natively without JavaScript. But if a Light DOM `<form>` surrounds a custom element whose control is inside its shadow root, the value will not join that form automatically: the component must declare `formAssociated: true` and implement value participation through `ElementInternals` after upgrade. In the sidecar, `formAssociated: true` makes the generated host form-associated; the form value is the declared string property named `value`, and optional boolean `required` and `disabled` properties mirror validation and the fieldset disabled state. An `ElementInternals` control cannot associate before its script loads. When a form must submit reliably without JavaScript, keep the `<form>` and native inputs in the Light DOM. `<Form>` note: the enhancement layer scans open shadow roots, so forms inside open shadow components are enhanced too, while native submission remains the fallback.
 

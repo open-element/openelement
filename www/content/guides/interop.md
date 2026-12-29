@@ -175,17 +175,17 @@ CSS custom properties and a single native `CustomEvent` are enough for an Elemen
 
 Both the Element component's shadow CSS and Lit's `static styles` read `var(--quote-card)` and `var(--quote-foreground)`. Flipping `data-theme` or the OS color scheme updates both components together, because custom properties inherit across shadow boundaries and `light-dark()` follows the computed `color-scheme`.
 
-For interaction, dispatch a bubbling, composed event from each component and listen at `document`:
+For interaction, dispatch a bubbling, composed event from each component and listen at `document`. In a compiled Element component, `emit` is the one-line native dispatch intrinsic:
 
 ```ts
-// Element component (inside onConnect or an event handler)
-host.dispatchEvent(
-  new CustomEvent('quote-change', {
-    detail: { quantity, total: quantity * price, source: 'element' },
-    bubbles: true,
-    composed: true,
-  }),
-);
+// Element component (inside an event handler or a top-level effect)
+import { emit } from '@openelement/element';
+
+emit('quote-change', {
+  quantity: quantity.value,
+  total: quantity.value * price,
+  source: 'element',
+});
 
 // Both components listen for the other side and ignore their own echo:
 document.addEventListener('quote-change', (event) => {
@@ -194,6 +194,8 @@ document.addEventListener('quote-change', (event) => {
   quantity.value = detail.quantity;
 });
 ```
+
+`emit(name, detail?, options?)` is a compiler-erased intrinsic: it lowers to `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`, returns the `dispatchEvent` boolean, and adds no shared runtime helper. Pass `EmitOptions` (`bubbles`, `composed`, `cancelable`) only when you need to override the `bubbles: true` and `composed: true` defaults.
 
 In Lit, attach the same document listener in `connectedCallback`, remove it in `disconnectedCallback`, and dispatch with `this.dispatchEvent(new CustomEvent('quote-change', { detail: { ..., source: 'lit' }, bubbles: true, composed: true }))`. On the Element side, return a cleanup from `onConnect` that calls `document.removeEventListener('quote-change', onQuoteChange)` (or attach the listener only while connected). `bubbles: true` lets the event reach `document`; `composed: true` lets it leave the shadow root on the way out. The `source` field prevents an echo loop: each side ignores events it originated. Prefer plain serializable `detail` data and do not pass functions or framework-specific objects across the boundary.
 
@@ -242,11 +244,11 @@ function Counter(props: { label: string }) {
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
   root: 'shadow',
-  props: { label: { attribute: 'label', reflect: true } },
+  props: { label: { reflect: true } },
 });
 ```
 
-The compiler registers `proof-counter` when the module is evaluated. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `root` (`'light' | 'shadow' | 'closed'`, default `'light'`), `formAssociated`, `island` and `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
+The compiler registers `proof-counter` when the module is evaluated. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes; standalone `props` only overrides a property with `reflect: true`, `attribute: false`, or a custom `attribute` name. Router components use the same inference and need `openElement.properties` only for those overrides, plus explicit entries for non-primitive props. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `root` (`'light' | 'shadow' | 'closed'`, default `'light'`), `formAssociated`, `island` and optional `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
 
 In plain static HTML, import the module from a browser entry script once and then use the tag:
 
@@ -287,7 +289,7 @@ createApp(App).mount('#app');
 <proof-counter label="Count"></proof-counter>
 ```
 
-Primitives map to attributes through `props`; for arrays, objects or functions set DOM properties on the element reference after it connects, and listen for `CustomEvent`s with `addEventListener`. Non-primitive values stay out of attributes.
+Primitive props are inferred automatically as reactive kebab-case attributes (`openElement.properties` in Router components, `props` in standalone `defineElement`, needed only for overrides or non-primitive values); for arrays, objects or functions set DOM properties on the element reference after it connects, and listen for `CustomEvent`s with `addEventListener`. Non-primitive values stay out of attributes.
 
 ## Deployment note
 

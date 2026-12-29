@@ -65,7 +65,7 @@ Put a component in `app/components` when part of the page needs browser state. G
 // app/components/site-counter.tsx
 import { signal } from '@openelement/element';
 
-export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+export const openElement = { root: 'shadow', hydrate: 'idle' };
 
 export default function SiteCounter() {
   const count = signal(0);
@@ -73,7 +73,7 @@ export default function SiteCounter() {
 }
 ```
 
-Use `<site-counter></site-counter>` in a page. The filename supplies the tag; `signal` updates only the DOM that reads it. Declare component stylesheets in the sidecar's `styles` array, and declare reactive host props in `properties`.
+Use `<site-counter></site-counter>` in a page. The filename supplies the tag; `signal` updates only the DOM that reads it. Declare component stylesheets in the sidecar's `styles` array. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes with type-zero defaults (or parameter defaults), so a component typed `props: { price?: number }` needs no `properties` entry; add `openElement.properties` only to override a default, set `reflect: true`, disable an attribute with `attribute: false`, rename it, or declare a non-primitive prop. Because `root: 'shadow'` uses SSR and Declarative Shadow DOM by default, `ssr: true` and `dsd: true` are unnecessary.
 
 ## Add a native form
 
