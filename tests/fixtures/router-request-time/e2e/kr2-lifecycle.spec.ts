@@ -295,9 +295,11 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
  * Finding B1 (generated lane): an activated instance whose program-owned root
  * content was removed externally must not silently restart as a first CSR
  * activation. The reconnect resumes against the program's own DOM and fails
- * closed with the generated identity
- * `OEIR_LEAF_CLAIM_MISMATCH: missing node at /0`; the root must not be rebuilt
- * behind the caller's back, and the failed connect must not leave a
+ * closed with the generated identity `OEIR_LEAF_CLAIM_MISMATCH: missing node`
+ * (production client bundles strip the DOM path through the #1546
+ * `OE_RUNTIME_MESSAGES=false` seam, so dev keeps `missing node at /0` while the
+ * built fixture keeps the code and the non-recovery detail); the root must not
+ * be rebuilt behind the caller's back, and the failed connect must not leave a
  * half-activated kernel or a style node.
  *
  * A CLEAN fail-closed surface is this row's subject: the whole page error
@@ -310,6 +312,7 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
 test('Q1-B/B1: an externally cleared activated root fails closed instead of restarting fresh', async ({
   page,
 }) => {
+  const failClosedIdentity = 'OEIR_LEAF_CLAIM_MISMATCH: missing node';
   // The fail-closed diagnostic reaches the page as a page error or as the
   // framework's console channel depending on the engine; either proves it was
   // raised, and the assertions below keep checking it is that diagnostic.
@@ -340,10 +343,7 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
   // Bounded observation for the generated fail-closed identity: the connect
   // reaction runs at the end of the task the reconnect happened in.
   const deadline = Date.now() + 3_000;
-  while (
-    Date.now() < deadline &&
-    !errors.some((line) => line.includes('OEIR_LEAF_CLAIM_MISMATCH: missing node at /0'))
-  ) {
+  while (Date.now() < deadline && !errors.some((line) => line.includes(failClosedIdentity))) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
@@ -359,9 +359,7 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
     };
   });
 
-  const failClosed = errors.filter((line) =>
-    line.includes('OEIR_LEAF_CLAIM_MISMATCH: missing node at /0'),
-  );
+  const failClosed = errors.filter((line) => line.includes(failClosedIdentity));
   expect(
     failClosed.length,
     `a cleared activated root must fail closed with the generated identity ` +
