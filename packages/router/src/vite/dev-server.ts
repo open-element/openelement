@@ -1,7 +1,12 @@
 import { basename } from 'pathe';
 import type { Plugin, Rolldown, ViteDevServer } from 'vite';
 import { escapeHtml } from '@openelement/protocol/framework';
-import { fetchListener, type FetchHandler } from '../internal/node-http.ts';
+import {
+  fetchListener,
+  type FetchHandler,
+  type FetchListenerOptions,
+} from '../internal/node-http.ts';
+import { deploymentBasePath } from '../internal/deployment-base.ts';
 import { normalizeModuleId } from './internal/module-id.ts';
 
 export interface DevPageDiagnostic {
@@ -30,6 +35,17 @@ function moduleLocation({ loc, id }: Rolldown.RolldownError): string {
 }
 
 // Vite handles its own assets and base before the application sees the request.
+export interface DevListenerOptions {
+  /**
+   * The configured Vite base (for example `/sub/`). Vite's base middleware
+   * strips it from `req.url` before this listener runs; native framework mode
+   * restores the public URL from `req.originalUrl` so loaders, middleware and
+   * API contexts observe the deployed URL. Explicit HTTP mode omits this and
+   * keeps Vite's stripped target.
+   */
+  readonly publicBase?: string;
+}
+
 export function devListener<T>(
   dev: ViteDevServer,
   entry: string,
@@ -37,9 +53,25 @@ export function devListener<T>(
   dispatch: (mod: T, request: Request) => Response | Promise<Response>,
   errorClient?: () => string,
   pageError?: (req: Request) => DevPageDiagnostic | string | undefined,
+  options: DevListenerOptions = {},
 ): ReturnType<typeof fetchListener> {
   const { config } = dev;
-  return fetchListener(async (req) => {
+  const publicBase = deploymentBasePath(options.publicBase);
+  const listenerOptions: FetchListenerOptions | undefined =
+    publicBase === ''
+      ? undefined
+      : {
+          targetUrl: (req) => {
+            const originalUrl = (req as { originalUrl?: unknown }).originalUrl;
+            if (typeof originalUrl !== 'string') return undefined;
+            return originalUrl === publicBase ||
+              originalUrl.startsWith(`${publicBase}/`) ||
+              originalUrl.startsWith(`${publicBase}?`)
+              ? originalUrl
+              : undefined;
+          },
+        };
+  const listener = async (req: Request): Promise<Response> => {
     const rawPageError = pageError?.(req);
     const pageDiagnostic: DevPageDiagnostic | undefined =
       typeof rawPageError === 'string' ? { code: rawPageError } : rawPageError;
@@ -98,7 +130,8 @@ export function devListener<T>(
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
       });
     }
-  }, 'localhost');
+  };
+  return fetchListener(listener, 'localhost', {}, listenerOptions);
 }
 
 export function nativeDevServer(
@@ -125,6 +158,7 @@ export function nativeDevServer(
           return errorClient;
         },
         pageError,
+        { publicBase: dev.config.base },
       );
       return () => {
         dev.middlewares.use(serve);

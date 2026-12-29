@@ -274,6 +274,7 @@ export function finalizeBuildOutput(
     complete: !publishesPartialRecord(),
     invokingProject: invokingProject ?? phase1.config.root,
     rememberOutput: invokingProject !== undefined,
+    base: ctx.phase3.base,
   });
 }
 

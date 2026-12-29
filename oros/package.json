@@ -3,7 +3,7 @@
   "version": "0.2.2",
   "homepage": "https://oros.openelement.org/",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "description": "Oros by openElement — Doc Kit HTML and offline package manual targets",
   "repository": {

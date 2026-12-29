@@ -12,14 +12,7 @@
 import { resetBuildStyles } from './internal/build-styles.ts';
 import process from 'node:process';
 import { resolveProjectRoot } from './internal/project-root.ts';
-import {
-  type Alias,
-  type ConfigEnv,
-  defaultClientConditions,
-  loadConfigFromFile,
-  type Plugin,
-  type ResolvedConfig,
-} from 'vite';
+import { type Alias, defaultClientConditions, type Plugin, type ResolvedConfig } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementAdapter } from './adapter.ts';
 import { orderAdapters } from './adapter.ts';
@@ -37,10 +30,9 @@ import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
 import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
-import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
+import { detectAppConfigFile, loadAppConfigFromFile, resolveAppConfig } from './app-config.ts';
 import { resolveHeadConvention } from './head-convention.ts';
 import { serializeHeadExtras, type HeadAssets } from './head-injection.ts';
-import { defaultViteConfigLoader } from '../internal/vite-config-loader.ts';
 import {
   buildCriticalHeadExtras,
   minifyCriticalCss,
@@ -209,9 +201,10 @@ export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly 
 
 /**
  * #1411: `openelement.config.ts` is the framework options' single home. The
- * file is loaded through Vite's own config loader with the runtime-appropriate
- * loader: native TypeScript import when Node supports it, Vite's standard
- * bundle loader on Node 22.12 (which has no default TypeScript stripping). Dev,
+ * file is loaded through the shared `loadAppConfigFromFile` helper: Vite's
+ * runtime-appropriate loader first (native TypeScript import when Node
+ * supports it, bundle on Node 22.12), retrying with Vite's bundle loader when
+ * Node's strip-only mode rejects non-erasable syntax such as an enum. Dev,
  * `cli/build` and the SSG phases therefore read one options object, and an
  * edit to it re-resolves the build.
  */
@@ -232,20 +225,10 @@ async function resolveAndApplyAppConfig(
   state.resolvedConfigFile = appConfigPath(root);
   let importedConfig: unknown;
   if (state.resolvedConfigFile !== null) {
-    const loaded = await loadConfigFromFile(
-      {
-        mode: env.mode,
-        command: env.command,
-        isSsrBuild: false,
-        isPreview: false,
-      } as ConfigEnv,
-      state.resolvedConfigFile,
-      root,
-      'silent',
-      undefined,
-      defaultViteConfigLoader(),
-    );
-    importedConfig = loaded?.config;
+    importedConfig = await loadAppConfigFromFile(state.resolvedConfigFile, {
+      mode: env.mode,
+      command: env.command,
+    });
   }
   const resolved = resolveAppConfig({
     root,

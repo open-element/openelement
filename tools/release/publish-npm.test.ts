@@ -579,7 +579,7 @@ test('deriveDependencies materializes external packages imported via bare subpat
   });
 });
 
-test('packed Router keeps @openelement/element as a hard dependency (ADR-0205)', () => {
+test('packed Router keeps @openelement/element and Vite as hard dependencies', () => {
   const router = pkg('router', '1.0.0-beta.3');
   const element = pkg('element', '1.0.0-beta.3');
   const dependencies = deriveDependencies(router, [element, router], {
@@ -606,6 +606,9 @@ test('packed Router keeps @openelement/element as a hard dependency (ADR-0205)',
   const sourceManifest = readPackageSourceManifest(
     fileURLToPath(new URL('../../packages/router', import.meta.url)),
   );
+  // Vite is an explicit runtime dependency of Router: `oe start`/`preview`
+  // load `openelement.config.ts` through Vite's bundle loader on Node 22.12.
+  expect(sourceManifest.dependencies?.vite).toEqual('8.1.7');
   const packed: Record<string, unknown> = { name: '@openelement/router' };
   applyPackedDependencyPolicy(packed, dependencies, sourceManifest);
   const manifest = packed as {
@@ -622,11 +625,35 @@ test('packed Router keeps @openelement/element as a hard dependency (ADR-0205)',
   expect(manifest.dependencies['@openelement/compiler']).toBeUndefined();
   expect(manifest.dependencies['@openelement/protocol']).toBeUndefined();
 
-  // Source-declared optional peers are still pruned from hard dependencies
-  // and remain optional peer metadata.
-  expect(manifest.peerDependencies?.vite).toEqual('>=8.1.7');
-  expect(manifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
-  expect(manifest.dependencies.vite).toBeUndefined();
+  // Vite is a required runtime dependency (not an optional peer): the packed
+  // manifest installs it with Router so a production-only `npm install
+  // --omit=dev` can start a project with a TypeScript app config on Node 22.
+  expect(manifest.dependencies.vite).toEqual('>=8.1.7');
+  expect(manifest.peerDependencies?.vite).toBeUndefined();
+  expect(manifest.peerDependenciesMeta?.vite).toBeUndefined();
+  // Source-declared optional peers that are not explicit runtime dependencies
+  // are still pruned from hard dependencies and remain optional peer metadata.
   expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
   expect(manifest.dependencies.lit).toBeUndefined();
+});
+
+test('packed dependency policy keeps an explicit source dependency over optional-peer metadata', () => {
+  const packed: Record<string, unknown> = {};
+  applyPackedDependencyPolicy(
+    packed,
+    { vite: '>=8.1.7', lit: '>=3.2.0', srvx: '>=1.0.11' },
+    {
+      dependencies: { vite: '8.1.7' },
+      peerDependencies: { vite: '>=8.1.7', lit: '>=3.2.0' },
+      peerDependenciesMeta: { vite: { optional: true }, lit: { optional: true } },
+    },
+  );
+  const manifest = packed as {
+    dependencies: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+  // An explicit runtime dependency is never pruned by optional-peer metadata;
+  // a peer-only optional dependency still is.
+  expect(manifest.dependencies).toEqual({ vite: '>=8.1.7', srvx: '>=1.0.11' });
+  expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
 });

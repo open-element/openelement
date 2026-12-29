@@ -121,7 +121,7 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 | 数量合法 | `redirect(...)`，POST 被统一为 303 | 跳到 `/edit?total=50` 等 GET 地址，刷新不会重复提交 |
 | 直接打开 `/edit` 或刷新结果页 | `loader` 返回 200 | 显示当前报价结果，不触发 action |
 
-`redirect()` 可以 `return` 也可以 `throw`；在 POST action 中，任何允许的 3xx 状态都会按 PRG 语义转成 303。目标必须是安全的站内或 http(s) 地址，不能以 `//` 开头或使用危险协议。
+`redirect()` 可以 `return` 也可以 `throw`；在 POST action 中，任何允许的 3xx 状态都会按 PRG 语义转成 303。目标必须是以单个 `/` 开头的根相对路径或绝对的 http(s) URL；控制字符、以 `//` 开头的协议相对地址和其他协议一律拒绝。
 
 ### 不用 JavaScript 也能提交
 

@@ -3,6 +3,16 @@
 > **PARTIALLY SUPERSEDED（Beta 3，2026-12-27）**：Compiler/Element 可选 peer
 > 部分已被 [ADR-0205](./ADR-0205-beta3-three-package-topology.md) 取代；
 > 内置 dev listener 与 Vite floor 继续有效。
+>
+> **Vite runtime dependency amendment（2026-12-29）**：Router 的 Vite floor
+> `>=8.1.7` 继续有效，但 `@openelement/router` 现在把 Vite 声明为**显式运行时
+> dependency**（并移除其 optional peer 元数据）：`oe start`/`preview` 在
+> Node 22.12（没有默认 TypeScript stripping）和 Node 24 遇到非可擦除 TS 语法
+> （例如 `enum`）时，通过 Vite 的 bundle loader 读取 `openelement.config.ts`。
+> 打包策略因此只在包没有显式 runtime dependency 时才把 optional peer 从
+> `dependencies` 中移除；Router 的 Vite 不会再被静默裁掉。Compiler 的 Vite
+> 仍按构建期 peer 处理。下方 "Vite floor" 的历史措辞（把 Router 与 Compiler
+> 一并称为 optional peer）由本修正取代。
 
 - Status: ACCEPTED
 - Date: 2026-12-22

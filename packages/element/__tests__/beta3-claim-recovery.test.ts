@@ -474,6 +474,120 @@ describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
       }
     });
 
+    test('root-leading same-tag extra nodes fail closed at the root region while mid-position missing nodes still recover', async () => {
+      for (const scenario of [
+        'leading-same-tag',
+        'leading-empty-attr',
+        'leading-empty-no-attr',
+        'missing-mid-node',
+      ] as const) {
+        const page = await openPage(browser, devCode);
+        try {
+          const result = await page.evaluate(
+            async ({ tag, scenario }) => {
+              const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+              const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+              const errors: Array<{ code?: string; message?: string }> = [];
+              const events: Array<Record<string, unknown>> = [];
+              const onError = (event: ErrorEvent) => {
+                event.preventDefault();
+                const value = event.error as { code?: string; message?: string } | null;
+                errors.push({ code: value?.code, message: value?.message?.slice(0, 240) });
+              };
+              window.addEventListener('error', onError);
+              const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+                events.push({
+                  code: event.code,
+                  phase: event.phase,
+                  recoverable: event.recoverable,
+                });
+              });
+              const frame = document.createElement('div');
+              frame.setHTMLUnsafe(mod.panelSsrHost(undefined));
+              const host = frame.firstElementChild as HTMLElement;
+              const shadow = host.shadowRoot!;
+              const oldSection = shadow.querySelector('section')!;
+              const oldInput = shadow.querySelector('input')!;
+              const oldButton = shadow.querySelector('button')!;
+              if (scenario === 'leading-same-tag') {
+                const extra = document.createElement('section');
+                extra.innerHTML = '<span data-extra="a">foreign</span>';
+                shadow.prepend(extra);
+              } else if (scenario === 'leading-empty-attr') {
+                const extra = document.createElement('section');
+                extra.setAttribute('data-extra', 'b');
+                shadow.prepend(extra);
+              } else if (scenario === 'leading-empty-no-attr') {
+                shadow.prepend(document.createElement('section'));
+              } else {
+                oldButton.remove();
+              }
+              document.body.append(frame);
+              customElements.define(tag, mod.PanelElement);
+              await tick();
+              window.removeEventListener('error', onError);
+              unhook();
+              return {
+                sectionKept: shadow.contains(oldSection),
+                sameInput: shadow.querySelector('input') === oldInput,
+                sameButton: shadow.querySelector('button') === oldButton,
+                inputCount: shadow.querySelectorAll('input').length,
+                buttonCount: shadow.querySelectorAll('button').length,
+                outputCount: shadow.querySelectorAll('output').length,
+                sectionCount: shadow.querySelectorAll('section').length,
+                extraCount: shadow.querySelectorAll('[data-extra]').length,
+                foreignSpanCount: shadow.querySelectorAll('span[data-extra="a"]').length,
+                errors,
+                events,
+              };
+            },
+            { tag: PANEL_TAG, scenario },
+          );
+          if (scenario === 'missing-mid-node') {
+            expect(result.errors, scenario).toEqual([]);
+            expect(result.events, scenario).toHaveLength(1);
+            expect(result.events[0], scenario).toMatchObject({
+              code: expect.stringMatching(/^OE_[A-Z0-9_]+$/),
+              phase: 'claim',
+              recoverable: true,
+            });
+            expect(result).toMatchObject({
+              inputCount: 1,
+              buttonCount: 1,
+              outputCount: 1,
+              sectionCount: 1,
+              extraCount: 0,
+            });
+            continue;
+          }
+          // Fail closed: no recovery, no remount, borrowed DOM untouched.
+          expect(result.errors, scenario).toHaveLength(1);
+          expect(result.errors[0], scenario).toMatchObject({
+            code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          });
+          if (scenario === 'leading-same-tag' || scenario === 'leading-empty-no-attr') {
+            expect(result.errors[0]!.message, scenario).toContain('extra node at /');
+          }
+          expect(result.events, scenario).toEqual([]);
+          expect(result).toMatchObject({
+            sectionKept: true,
+            sameInput: true,
+            sameButton: true,
+            inputCount: 1,
+            buttonCount: 1,
+            outputCount: 1,
+            sectionCount: 2,
+          });
+          expect(result.extraCount, scenario).toBe(scenario === 'leading-empty-no-attr' ? 0 : 1);
+          if (scenario === 'leading-same-tag') {
+            expect(result.foreignSpanCount).toBe(1);
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    });
+
     test('closed ShadowRoot recovers through the shell internal root reference while host.shadowRoot stays null', async () => {
       const page = await openPage(browser, devCode);
       try {

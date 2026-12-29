@@ -68,7 +68,7 @@ The caller marks the value explicitly with `trustedHtml()` and passes it through
 
 Oros MDX is trusted content too: `.mdx` modules execute at build time with the privileges of the Node process, so enable MDX only when every author and imported module is trusted. Do not execute user submissions as MDX or Markdown modules. Page `head` accepts structured `title`, `meta`, `link` and related fields; `structuredData` must be plain JSON data. `dangerouslyHeadFragments` still allows only `<meta>`, `<link>` and `<style>` and rejects scripts, event attributes and `meta refresh`.
 
-URLs also have two checks. Literal `javascript:` and `vbscript:` URLs are rejected at compile time; dynamically built `href`, `src` or `action` values are checked at the render boundary (`OE_UNSAFE_URL_SINK`). `redirect()` additionally rejects protocol-relative targets such as `//host`, control characters and dangerous schemes, but it does not decide whether a business redirect is appropriate. Validate `?next=` parameters and stored targets against an allowlist, or an open redirect remains.
+URLs also have two checks. Literal `javascript:` and `vbscript:` URLs are rejected at compile time; dynamically built `href`, `src` or `action` values are checked at the render boundary (`OE_UNSAFE_URL_SINK`). `redirect()` and 3xx redirect `Response`s allow only a root-relative path starting with a single `/` (not `//host` or `/\host`) or an absolute `http:`/`https:` URL; control characters and all other schemes (`javascript:`, `data:`, `file:`, `mailto:`, ...) are rejected. That still does not decide whether a business redirect is appropriate: validate `?next=` parameters and stored targets against an allowlist, or an open redirect remains.
 
 ## CSP and security headers
 

@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 const USAGE =
   'Usage: node tools/release/smoke-oros-tarball.mjs <oros-tarball.tgz> [--element-tarball <tgz>]';
 
-// import.meta.main is undefined on the Node 22.12 floor. Mirror the
-// tools/lib/is-main-module.ts fallback, including a false result when argv[1]
-// is missing or cannot be resolved.
+// Keep the import.meta.main fallback for Node releases that lack it. Mirror
+// the tools/lib/is-main-module.ts fallback, including a false result when
+// argv[1] is missing or cannot be resolved.
 function isMainModule(meta) {
   if (typeof meta.main === 'boolean') return meta.main;
   if (!process.argv[1]) return false;
@@ -87,7 +87,7 @@ function missingElementMessage(range) {
   return [
     `@openelement/oros requires @openelement/element${requirement}, but the registry has no matching published version.`,
     `Fix: publish ${target} first, then rerun the Oros staged-tarball smoke.`,
-    'For a local offline check, pass --element-tarball <openelement-element-<version>.tgz> with a candidate build.',
+    'For a local element candidate, pass --element-tarball <openelement-element-<version>.tgz> with a candidate build; the other dependencies still resolve from the registry.',
   ].join('\n');
 }
 
@@ -114,7 +114,16 @@ async function assertTarball(path, label) {
 function runNpmInstall(app, tarballs) {
   const result = spawnSync(
     'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs],
+    [
+      'install',
+      // Fail closed when a dependency's engine range excludes the running Node
+      // (for example cosmiconfig below Node 22.18) instead of only warning.
+      '--engine-strict',
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+      ...tarballs,
+    ],
     {
       cwd: app,
       encoding: 'utf8',

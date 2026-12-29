@@ -21,10 +21,13 @@ default theme) needs a newer floor. The create tests compare the two.
 > triggers it. `oros/scripts/stage.js` owns the staged candidate: it
 > materializes `workspace:*` dependencies from the workspace manifests before
 > `npm pack`, so the archive never carries the workspace protocol. The workflow
-> owns OIDC trusted publishing. The older helper scripts (`oros-dry-run.ts`,
-> `consumer-packaged-oros*`, `consumer-packaged-site.ts`, `version-bump`)
-> remain retired. Publishing `@openelement/oros` is still an explicit
-> maintainer action after the local checks below.
+> owns OIDC trusted publishing; its `publish` job installs the pinned
+> `npm@12.2.0` because the repository's Node pin (22.23.4) bundles npm 10.9.9,
+> which is older than the npm 11.5 trusted-publishing floor. The older helper
+> scripts (`oros-dry-run.ts`, `consumer-packaged-oros*`,
+> `consumer-packaged-site.ts`, `version-bump`) remain retired. Publishing
+> `@openelement/oros` is still an explicit maintainer action after the local
+> checks below.
 
 ## Release order
 
@@ -77,38 +80,44 @@ node oros/scripts/stage.js /tmp/oros-stage
 ```
 
 This writes `openelement-oros-<version>.tgz` with concrete framework
-dependencies. Run the installation smoke on the Node 22.12 compatibility floor
-explicitly:
+dependencies. Oros declares `engines.node >=22.18`: its transitive
+`cosmiconfig@10.0.1` (through `@doc-kit/core`) requires `^22.18 || >=24`.
+Run the installation smoke on the Node 22.18 compatibility floor explicitly:
 
 ```sh
-npm exec --yes --package=node@22.12.0 -- \
+npm exec --yes --package=node@22.18.0 -- \
   node tools/release/smoke-oros-tarball.mjs \
   /tmp/oros-stage/openelement-oros-0.2.2.tgz
 ```
 
 The smoke writes a minimal `package.json` in a fresh temporary directory and
-runs `npm install --ignore-scripts --no-audit --no-fund <archive>`. Without
-`--element-tarball` it resolves `@openelement/element` from the registry; if
-the framework release is not published it exits nonzero with `publish
-@openelement/element 1.0.0-beta.3 first`. For an offline check against local
-framework artifacts, pass the element archive explicitly:
+runs `npm install --engine-strict --ignore-scripts --no-audit --no-fund
+<archive>`. The strict engine check makes an unsupported Node or dependency
+engine range fail the smoke instead of printing an `EBADENGINE` warning.
+Without `--element-tarball` it resolves `@openelement/element` from the
+registry; if the framework release is not published it exits nonzero with
+`publish @openelement/element 1.0.0-beta.3 first`. To substitute a local
+element candidate build for the published framework package, pass the element
+archive explicitly; this replaces only `@openelement/element`, and Oros's other
+dependencies (including `@doc-kit/core`) still resolve from the registry:
 
 ```sh
-npm exec --yes --package=node@22.12.0 -- \
+npm exec --yes --package=node@22.18.0 -- \
   node tools/release/smoke-oros-tarball.mjs \
   /tmp/oros-stage/openelement-oros-0.2.2.tgz \
   --element-tarball /tmp/candidate/openelement-element-1.0.0-beta.3.tgz
 ```
 
 The script runs `init` and `build` through the installed `dist/cli.js` with
-`process.execPath`, so the CLI and its children stay on the same Node 22.12
+`process.execPath`, so the CLI and its children stay on the same Node 22.18
 binary instead of a PATH shim. It asserts `dist/index.html`, the default-theme
 `dist/oros-theme.css`, the starter pages, `dist/articles.json`, Pagefind output
 and importable package exports, then removes the temporary project.
 
-The `qualify` job runs this smoke on Node 22.12.0 after `stage.js` and before
-uploading the artifact. It runs for both `dry-run` and `publish`; the `publish`
-job still verifies the qualified bytes and publishes with OIDC unchanged.
+The `qualify` job runs this smoke on Node 22.18.0 with strict engine checks
+after `stage.js` and before uploading the artifact. It runs for both `dry-run`
+and `publish`; the `publish` job still verifies the qualified bytes and
+publishes them with the pinned OIDC-capable npm described under Publication.
 
 ## Publication
 
@@ -117,6 +126,16 @@ package's [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/)
 before the first upload. The trusted-publisher configuration must name the
 repository's existing `oros-release.yml` workflow, which is the only automation
 permitted to publish Oros. Never add a fallback npm token.
+
+The `publish` job runs on the repository's Node pin (`.node-version`, currently
+22.23.4), whose bundled npm is 10.9.9 and cannot authenticate with npm trusted
+publishing (npm 11.5.0 or newer is required). The workflow therefore installs
+the pinned `npm@12.2.0` (the same `RELEASE_NPM` pin as the framework
+[release workflow](../../.github/workflows/autoflow-release.yml); npm 12.2.0
+supports Node 22.23.4) with `--ignore-scripts` before publishing, and the
+publish step refuses to run unless `npm --version` matches that pin. The
+`verify` job has no OIDC permission and only runs public install and
+`npm audit signatures` checks with the Node-bundled npm.
 
 Publishing is an explicit, owner-authorized manual action with the matching
 prerelease channel or `latest`; no push, merge or CI success publishes Oros.
@@ -130,9 +149,10 @@ SHA, digest and Oros notes under a separate Git release such as
 
 Before dispatch, the repository's development Node in
 [`.node-version`](../../.node-version) is newer than the Oros engine floor; the
-release smoke (and the packed Beta 3 verifier's `--node22` mode) explicitly
-exercise the Node 22.12.0 compatibility floor rather than assuming the local
-toolchain covers it.
+release smoke explicitly exercises the Oros Node 22.18.0 compatibility floor
+with strict engine checks rather than assuming the local toolchain covers it.
+The framework's packed Beta 3 verifier (`--node22` mode) separately exercises
+the framework packages' Node 22.12.0 floor.
 
 ## Architecture and consumer checks
 

@@ -288,7 +288,10 @@ export async function ssgRender(
   // and the seam row "SSG page render ownership split").
   const eligibleStaticPaths = routeInfo
     .filter(
-      (r) => r.rendering !== 'dynamic' && !r.isDynamic && ownsPageUrl(matchRouteId, r, r.path),
+      (r) =>
+        r.rendering !== 'dynamic' &&
+        !r.isDynamic &&
+        ownsPageUrl(matchRouteId, r, r.path, { base: options.base }),
     )
     .map((r) => r.path);
   // Host fn-form API mounts coexisting on the app suppress the canonical GET

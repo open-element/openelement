@@ -44,6 +44,8 @@ A parameter route is static by default and must export `staticPaths()` returning
 
 The server route context contains `request`, `url`, `params`, `searchParams`, `env`, `platform`, `locale` and a writable `responseHeaders`; an action also receives `formData`. Import the common types from the Router root:
 
+`url` and `request.url` are the public request URLs, including a configured Vite `base`; route matching and `params` stay route-relative. For example, under `base: '/shop/'`, `/shop/items/42` matches `/items/:id` and the loader sees `url.pathname === '/shop/items/42'`.
+
 ```tsx
 import type { LoaderContext } from '@openelement/router';
 export function loader({ params, searchParams }: LoaderContext) {
@@ -88,7 +90,7 @@ export default function ping() {
 }
 ```
 
-The default function receives `{ request, params, env, platform }`. To handle methods separately, export uppercase HTTP methods (for example `export function GET(request)`) or default-export a method map `{ GET, POST }`; each method receives `(request, { params, searchParams, url })`:
+The default function receives `{ request, params, env, platform }`. To handle methods separately, export uppercase HTTP methods (for example `export function GET(request)`) or default-export a method map `{ GET, POST }`; each method receives `(request, { params, searchParams, url })`. `url` is the public request URL (including a configured Vite `base`), consistent with `request.url`, while matching keeps route-relative paths:
 
 ```ts
 // app/routes/api/items/[id].ts
@@ -146,6 +148,6 @@ export default function NotFoundPage() {
 }
 ```
 
-`notFound(message)` ends a request from a loader or action with a plain 404 status page showing the message; it does not enter `_error.tsx` and does not use a custom `404.tsx`. `redirect(location, status)` can be returned or thrown, and only statuses 301, 302, 303, 307 and 308 are allowed; any 3xx from a POST action becomes 303. The target cannot be protocol-relative like `//host`, contain control characters or use a dangerous scheme. When the target comes from user input, validate it in your own code to avoid an open redirect.
+`notFound(message)` ends a request from a loader or action with a plain 404 status page showing the message; it does not enter `_error.tsx` and does not use a custom `404.tsx`. `redirect(location, status)` can be returned or thrown, and only statuses 301, 302, 303, 307 and 308 are allowed; any 3xx from a POST action becomes 303. The target must be a root-relative path starting with a single `/` (not `//host` or `/\host`) or an absolute `http`/`https` URL; control characters and other URL schemes are rejected. When the target comes from user input, validate it in your own code to avoid an open redirect.
 
 For option signatures, see [Router API](/reference/router/); for forms and CSRF background, see [Forms](/guides/forms/) and [Security](/guides/security/).

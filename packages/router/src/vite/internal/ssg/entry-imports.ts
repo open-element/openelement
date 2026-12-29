@@ -78,11 +78,6 @@ export function buildEntryImports(
       names: ['actionErrorResponse'],
       alias: '__actionErrorResponse',
     });
-    imports.push({
-      from: '@openelement/router/internal/server-runtime',
-      names: ['redirectLocationFromResponse'],
-      alias: '__redirectLocationFromResponse',
-    });
     // The generated app binds the renderer. Page handlers import only the
     // page-definition, route-meta and locale helpers.
     imports.push(...nativePageImports());

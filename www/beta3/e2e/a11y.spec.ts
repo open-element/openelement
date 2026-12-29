@@ -224,19 +224,21 @@ test('IME-confirming Enter does not submit or navigate the search', async ({ pag
   await input.fill('routing');
   await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
   const before = page.url();
-  await input.evaluate((element) => {
-    element.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Enter',
-        bubbles: true,
-        cancelable: true,
-        isComposing: true,
-      }),
-    );
+  const prevented = await input.evaluate((element) => {
+    const composing = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    element.dispatchEvent(composing);
     const legacy = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     Object.defineProperty(legacy, 'keyCode', { value: 229 });
     element.dispatchEvent(legacy);
+    return { composing: composing.defaultPrevented, legacy: legacy.defaultPrevented };
   });
+  expect(prevented.composing, 'composing Enter must reach the IME').toBe(false);
+  expect(prevented.legacy, 'keyCode 229 Enter must reach the IME').toBe(false);
   await page.waitForTimeout(200);
   await expect(page.locator('dialog.oe-search-dialog')).toBeVisible();
   expect(page.url()).toBe(before);
@@ -245,7 +247,10 @@ test('IME-confirming Enter does not submit or navigate the search', async ({ pag
   await expect(page).toHaveURL(/\/reference\/router\/$/);
 });
 
-test('IME-composing Escape does not dismiss the search dialog or navigate', async ({ page }) => {
+test('IME-composing Escape does not dismiss the search dialog or navigate', async ({
+  page,
+  browserName,
+}) => {
   await page.goto('/core/components/');
   const dialog = page.locator('dialog.oe-search-dialog');
   const openSearch = async () => {
@@ -254,16 +259,46 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
     await expect(page.getByRole('searchbox')).toBeFocused();
   };
   const sendImeEscape = (legacyKeyCode: boolean) =>
-    page.getByRole('searchbox').evaluate((element, useLegacyKeyCode) => {
-      const event = new KeyboardEvent('keydown', {
-        key: 'Escape',
-        bubbles: true,
-        cancelable: true,
-        isComposing: !useLegacyKeyCode,
-      });
-      if (useLegacyKeyCode) Object.defineProperty(event, 'keyCode', { value: 229 });
-      element.dispatchEvent(event);
-    }, legacyKeyCode);
+    page.getByRole('searchbox').evaluate(
+      (element, useLegacyKeyCode) =>
+        new Promise<{ defaultPrevented: boolean; cancels: boolean[] }>((resolve) => {
+          const owner = element.closest('dialog');
+          const cancels: boolean[] = [];
+          const onCancel = (event: Event) => {
+            cancels.push(event.defaultPrevented);
+          };
+          owner?.addEventListener('cancel', onCancel);
+          const event = new KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+            isComposing: !useLegacyKeyCode,
+          });
+          if (useLegacyKeyCode) Object.defineProperty(event, 'keyCode', { value: 229 });
+          element.dispatchEvent(event);
+          const defaultPrevented = event.defaultPrevented;
+          // WebKit dispatches its native close request after the keydown
+          // dispatch; wait one task so the shield's preventDefault is visible.
+          window.setTimeout(() => {
+            owner?.removeEventListener('cancel', onCancel);
+            resolve({ defaultPrevented, cancels });
+          }, 100);
+        }),
+      legacyKeyCode,
+    );
+  const expectComposingEscape = (result: { defaultPrevented: boolean; cancels: boolean[] }) => {
+    // The composing Escape belongs to the IME: the keydown must stay
+    // unprevented so the input method can cancel its composition.
+    expect(result.defaultPrevented, 'composing Escape must reach the IME').toBe(false);
+    if (browserName === 'webkit') {
+      // WebKit turns it into a native close request; the dialog's cancel
+      // shield must prevent that dismissal while keeping the dialog open.
+      expect(result.cancels.length, 'WebKit native close request').toBeGreaterThan(0);
+      expect(result.cancels.every(Boolean), 'composing close request prevented').toBe(true);
+    } else {
+      expect(result.cancels, 'no native close request outside WebKit').toEqual([]);
+    }
+  };
 
   await openSearch();
   await page.getByRole('searchbox').fill('routing');
@@ -273,13 +308,13 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
   // WebKit turns a synthetic composing Escape into a native dialog close
   // request after the keydown handler returns; the IME must be allowed to
   // cancel its composition without dismissing the dialog or navigating.
-  await sendImeEscape(false);
+  expectComposingEscape(await sendImeEscape(false));
   await page.waitForTimeout(200);
   await expect(dialog).toBeVisible();
   expect(page.url()).toBe(before);
 
   // Safari can report the composing keydown only through keyCode 229.
-  await sendImeEscape(true);
+  expectComposingEscape(await sendImeEscape(true));
   await page.waitForTimeout(200);
   await expect(dialog).toBeVisible();
   expect(page.url()).toBe(before);
@@ -321,6 +356,38 @@ test('native dialog keeps IME composition Escape/Enter inside the search field',
   await page.goto('/core/components/');
   await page.getByRole('button', { name: /^Search docs/ }).click();
   await page.getByRole('searchbox').click();
+  await page.getByRole('searchbox').evaluate((element) => {
+    const keydowns: {
+      key: string;
+      isComposing: boolean;
+      keyCode: number;
+      defaultPrevented: boolean;
+    }[] = [];
+    (globalThis as { __imeKeydowns?: typeof keydowns }).__imeKeydowns = keydowns;
+    element.addEventListener('keydown', (event) => {
+      const keyboard = event as KeyboardEvent;
+      keydowns.push({
+        key: keyboard.key,
+        isComposing: keyboard.isComposing,
+        keyCode: keyboard.keyCode,
+        defaultPrevented: keyboard.defaultPrevented,
+      });
+    });
+  });
+  const keydowns = () =>
+    page.evaluate(
+      () =>
+        (
+          globalThis as {
+            __imeKeydowns?: {
+              key: string;
+              isComposing: boolean;
+              keyCode: number;
+              defaultPrevented: boolean;
+            }[];
+          }
+        ).__imeKeydowns ?? [],
+    );
 
   await client.send('Input.imeSetComposition', {
     text: 'routing',
@@ -329,7 +396,13 @@ test('native dialog keeps IME composition Escape/Enter inside the search field',
   });
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog.oe-search-dialog')).toBeVisible();
+  // The composition is cancelled (the search field clears) while the dialog
+  // stays open, and the composing keydown is left unprevented for the IME.
   await expect(page.getByRole('searchbox')).toHaveValue('');
+  const escape = (await keydowns()).findLast((event) => event.key === 'Escape');
+  expect(escape, 'composing Escape reaches the input').toBeTruthy();
+  expect(escape!.isComposing || escape!.keyCode === 229, 'Escape is an IME event').toBe(true);
+  expect(escape!.defaultPrevented, 'composing Escape must stay unprevented').toBe(false);
 
   await client.send('Input.imeSetComposition', {
     text: 'routing',
@@ -340,6 +413,10 @@ test('native dialog keeps IME composition Escape/Enter inside the search field',
   await page.waitForTimeout(250);
   await expect(page.locator('dialog.oe-search-dialog')).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/core/components/');
+  const enter = (await keydowns()).findLast((event) => event.key === 'Enter');
+  expect(enter, 'composing Enter reaches the input').toBeTruthy();
+  expect(enter!.isComposing || enter!.keyCode === 229, 'Enter is an IME event').toBe(true);
+  expect(enter!.defaultPrevented, 'composing Enter must stay unprevented').toBe(false);
 
   await page.getByRole('searchbox').fill('routing');
   await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });

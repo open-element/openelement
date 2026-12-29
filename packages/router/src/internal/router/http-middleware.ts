@@ -42,8 +42,10 @@ export type HttpRouteMiddlewareOptions = RouteOptions & {
   /**
    * Optional deployment base (for example `/sub/`). When the incoming Request
    * carries this prefix, it is stripped for route matching only; matched
-   * handlers and middleware still receive the original public Request.
-   * Requests without the prefix keep matching route-relative paths.
+   * handlers and middleware still receive the original public Request, and
+   * {@linkcode HttpRouteContext.url} is that public URL too (never the
+   * stripped match URL). Requests without the prefix keep matching
+   * route-relative paths.
    */
   deploymentBase?: string;
 };
@@ -124,7 +126,8 @@ export function createHttpRouteMiddleware(
     return matchUrl;
   };
   const dispatch = async (request: Request, next: () => Promise<Response>): Promise<Response> => {
-    const url = matchUrlFor(new URL(request.url));
+    const publicUrl = new URL(request.url);
+    const url = matchUrlFor(publicUrl);
     const match = table.match(url);
     // Unmatched URLs belong to the host, never to this route layer's CSRF/method policy.
     if (!match) return next();
@@ -162,8 +165,8 @@ export function createHttpRouteMiddleware(
     if (csrf !== false && !isCsrfAllowed(request, csrf)) return finish(csrfResponse());
     const context: HttpRouteContext = {
       params: match.params,
-      searchParams: match.searchParams,
-      url,
+      searchParams: publicUrl.searchParams,
+      url: publicUrl,
     };
     return finish(await runHandlers(handlers, request, context, next));
   };

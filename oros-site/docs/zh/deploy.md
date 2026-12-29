@@ -36,7 +36,7 @@ npx oros preview
 | --- | --- |
 | 构建命令 | `npm run build` |
 | 发布目录 | `dist` |
-| 构建环境 | Node.js 22.12 或更高版本 |
+| 构建环境 | Node.js 22.18 或更高版本 |
 
 已有项目可以使用 `npx oros build` 和 `output` 指定的目录。把目录里的内容上传到公开路径。在这个例子中，`dist/index.html` 应当能通过 `/library/index.html` 访问。
 

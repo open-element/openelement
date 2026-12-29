@@ -122,7 +122,7 @@ Three pieces have separate jobs:
 | Quantity is valid | `redirect(...)` turns the POST into a 303 | The browser lands on a GET such as `/edit?total=50`; refreshing does not resubmit |
 | Open `/edit` or refresh the result URL | `loader` returns 200 | The current result is shown; no action runs |
 
-`redirect()` can be returned or thrown. In a POST action every allowed 3xx status becomes 303 (post/redirect/get), including on a hybrid page whose GET is static, so refresh is safe. The target must be a safe same-site path or an `http`/`https` URL; protocol-relative targets such as `//host` and dangerous schemes are rejected.
+`redirect()` can be returned or thrown. In a POST action every allowed 3xx status becomes 303 (post/redirect/get), including on a hybrid page whose GET is static, so refresh is safe. The target must be a root-relative path starting with a single `/` or an absolute `http`/`https` URL; control characters, protocol-relative targets such as `//host` and other schemes are rejected.
 
 ### Submit without JavaScript
 

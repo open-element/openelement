@@ -1,6 +1,5 @@
 /** Redirect and not-found signals, action failure results, and their classification predicates. */
 import { ERROR_PREFIX, OpenElementError } from '@openelement/protocol/errors';
-import { unsafeUrlSchemeAttribute } from '@openelement/protocol/stream-frame-policy';
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
@@ -21,26 +20,33 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-function isProtocolRelativeTarget(target: string): boolean {
-  const trimmed = target.trimStart();
-  return trimmed.startsWith('\\') || /^[/\\]{2}/.test(trimmed);
-}
-
 /** True when `status` is one of the supported redirect statuses (301/302/303/307/308). */
 export function isRedirectStatus(status: number): status is RedirectStatus {
   return REDIRECT_STATUSES.has(status);
 }
 
 /**
- * True when `location` is a safe HTTP `Location` target: no control characters,
- * no dangerous URL scheme (e.g. `javascript:`), and not protocol-relative
- * (`//host`, `/\host`, `\\host`) so it cannot become an open redirect to another
- * origin. Root-relative paths and absolute http(s) URLs are allowed.
+ * True when `location` is an allowlisted HTTP `Location` target: either a
+ * root-relative path starting with exactly one `/` (not protocol-relative
+ * `//host` and not backslash-escaped `/\host`) or an absolute `http(s)` URL.
+ * Control characters, relative paths without a leading `/`, protocol-relative
+ * targets and every other URL scheme (`javascript:`, `data:`, `file:`, `ftp:`,
+ * `mailto:`, `tel:`, `blob:`, ...) are rejected. This validates the target
+ * shape only; a business destination such as `?next=` still needs its own
+ * allowlist.
  */
 export function isSafeRedirectTarget(location: string): boolean {
   if (!location || hasControlChar(location)) return false;
-  if (isProtocolRelativeTarget(location)) return false;
-  return !unsafeUrlSchemeAttribute('href', location);
+  if (location.startsWith('/')) {
+    return !location.startsWith('//') && !location.startsWith('/\\');
+  }
+  if (!/^https?:\/\//i.test(location)) return false;
+  try {
+    const url = new URL(location);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function assertRedirectStatus(status: number): void {
@@ -56,35 +62,131 @@ function assertRedirectStatus(status: number): void {
 function assertRedirectLocation(target: string): void {
   if (!isSafeRedirectTarget(target)) {
     throw new OpenElementError(
-      `${ERROR_PREFIX} redirect() location must not be empty, protocol-relative (//host), ` +
-        'or contain control characters or dangerous URL schemes.',
+      `${ERROR_PREFIX} redirect() location must be a root-relative path starting with a single "/" ` +
+        'or an absolute http(s) URL; protocol-relative targets (//host, /\\host), control characters ' +
+        'and other URL schemes are not allowed.',
       { code: 'INVALID_REDIRECT_LOCATION', phase: 'validation' },
     );
   }
 }
 
+/** Validated redirect `Response` snapshot: every consumed field is read once. */
+export interface OpenElementRedirectResponseSnapshot extends OpenElementRedirectSnapshot {
+  /** Fresh headers clone with the validated `Location` forced in (cookies/other headers kept). */
+  readonly headers: Headers;
+  /** Status text captured on the same read (empty when absent or unreadable). */
+  readonly statusText: string;
+  /** Body captured on the same read (a stream or null) so rebuilding never re-reads the source. */
+  readonly body: BodyInit | null;
+}
+
+/** Classification of a value read as a possible redirect `Response`. */
+export type OpenElementRedirectResponseRead =
+  | { readonly kind: 'redirect'; readonly redirect: OpenElementRedirectResponseSnapshot }
+  | { readonly kind: 'invalid-redirect' }
+  | { readonly kind: 'not-redirect' };
+
+function snapshotRedirectHeaders(rawHeaders: unknown, location: string): Headers {
+  let headers: Headers;
+  try {
+    headers = new Headers(rawHeaders as HeadersInit);
+  } catch {
+    // A duck-typed `{ get }` headers bag cannot be copied; keep only the one
+    // validated Location header instead of re-reading the source response.
+    headers = new Headers();
+  }
+  headers.set('Location', location);
+  return headers;
+}
+
 /**
- * Extract the validated `Location` of a redirect `Response` (3xx whitelist plus
- * a safe, non-protocol-relative `Location` header). Returns `undefined` when the
- * value is not a Response carrying a valid safe redirect target.
+ * Read a possible redirect `Response` into one validated snapshot without
+ * re-reading its fields.
+ *
+ * `status`, `headers`, `headers.get`, `statusText` and `body` are each read at
+ * most once inside a guard that catches accessor/Proxy throws. A 3xx response
+ * whose `Location` is missing or fails {@linkcode isSafeRedirectTarget} is
+ * classified `invalid-redirect` so callers fail closed; a non-3xx value is
+ * `not-redirect`. Unreadable `statusText`/`body` fields degrade to `''`/`null`
+ * on the snapshot instead of re-reading the source. Consumers that build or
+ * return a redirect must use the snapshot fields and never touch the original
+ * response again.
+ */
+export function readOpenElementRedirectResponse(
+  response: unknown,
+): OpenElementRedirectResponseRead {
+  if (response === null || typeof response !== 'object') return { kind: 'not-redirect' };
+  try {
+    const status = (response as { status?: unknown }).status;
+    if (typeof status !== 'number') return { kind: 'not-redirect' };
+    if (!REDIRECT_STATUSES.has(status)) return { kind: 'not-redirect' };
+    const rawHeaders = (response as { headers?: unknown }).headers;
+    if (rawHeaders === null || typeof rawHeaders !== 'object') {
+      return { kind: 'invalid-redirect' };
+    }
+    const get = (rawHeaders as { get?: unknown }).get;
+    if (typeof get !== 'function') return { kind: 'invalid-redirect' };
+    const location = (get as (this: unknown, name: string) => unknown).call(rawHeaders, 'location');
+    if (typeof location !== 'string' || !isSafeRedirectTarget(location)) {
+      return { kind: 'invalid-redirect' };
+    }
+    let statusText = '';
+    try {
+      const rawStatusText = (response as { statusText?: unknown }).statusText;
+      if (typeof rawStatusText === 'string') statusText = rawStatusText;
+    } catch {
+      statusText = '';
+    }
+    let body: BodyInit | null = null;
+    try {
+      const rawBody = (response as { body?: unknown }).body;
+      if (rawBody !== undefined) body = rawBody as BodyInit | null;
+    } catch {
+      body = null;
+    }
+    return {
+      kind: 'redirect',
+      redirect: {
+        location,
+        status: status as RedirectStatus,
+        statusText,
+        headers: snapshotRedirectHeaders(rawHeaders, location),
+        body,
+      },
+    };
+  } catch {
+    return { kind: 'invalid-redirect' };
+  }
+}
+
+/**
+ * Convenience wrapper returning only the validated `Location` from
+ * {@linkcode readOpenElementRedirectResponse}. New consumers that emit a
+ * redirect should use the full snapshot so status/headers are never re-read.
  */
 export function redirectLocationFromResponse(response: unknown): string | undefined {
-  if (
-    response === null ||
-    typeof response !== 'object' ||
-    typeof (response as { status?: unknown }).status !== 'number' ||
-    typeof (response as { headers?: { get?: unknown } }).headers?.get !== 'function'
-  ) {
+  const read = readOpenElementRedirectResponse(response);
+  return read.kind === 'redirect' ? read.redirect.location : undefined;
+}
+
+/** Constructed local redirect instances, so a Proxy around one cannot impersonate it. */
+const INTRINSIC_REDIRECTS = new WeakSet<object>();
+
+/** Best-effort host Proxy detection: Node exposes it, web runtimes do not. */
+const HOST_IS_PROXY: ((value: object) => boolean) | undefined = (() => {
+  try {
+    const host = globalThis as {
+      process?: { getBuiltinModule?: (specifier: string) => unknown };
+    };
+    const util = host.process?.getBuiltinModule?.('node:util') as
+      | { types?: { isProxy?: (value: object) => boolean } }
+      | undefined;
+    const isProxy = util?.types?.isProxy;
+    return typeof isProxy === 'function' ? (value: object) => isProxy(value) : undefined;
+  } catch {
     return undefined;
   }
-  const status = (response as { status: number }).status;
-  if (!REDIRECT_STATUSES.has(status)) return undefined;
-  const location = (response as { headers: { get(name: string): string | null } }).headers.get(
-    'location',
-  );
-  if (location === null || !isSafeRedirectTarget(location)) return undefined;
-  return location;
-}
+})();
 
 /** Redirect signal thrown from a loader/action to short-circuit rendering with an HTTP redirect. */
 export class OpenElementRedirect extends OpenElementError {
@@ -107,6 +209,7 @@ export class OpenElementRedirect extends OpenElementError {
     this.name = 'OpenElementRedirect';
     this.location = target;
     this.status = status;
+    INTRINSIC_REDIRECTS.add(this);
   }
 }
 
@@ -131,6 +234,8 @@ export class OpenElementNotFound extends OpenElementError {
  * the given status; POST actions coerce every redirect to 303 (PRG). Both
  * `return redirect(...)` and `throw redirect(...)` are supported by loaders and
  * actions. Status must be a real 3xx and `location` must be safe.
+ * `location` must be a root-relative path starting with a single `/` or an
+ * absolute `http(s)` URL (see {@linkcode isSafeRedirectTarget}).
  */
 export function redirect(
   location: string | URL,
@@ -149,32 +254,51 @@ export function notFound(message = 'Not Found'): never {
 
 /** Own data property read: accessors/prototypes are not trusted redirect shapes. */
 function ownDataProperty(object: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(object, key);
-  return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+    return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-/** Type guard for {@linkcode OpenElementRedirect}, including its duck-typed cross-realm shape. */
+/**
+ * Type guard for {@linkcode OpenElementRedirect}, including its duck-typed
+ * cross-realm shape.
+ *
+ * Only own data descriptors are trusted on every branch (including
+ * `instanceof`): an accessor-backed instance, a prototype-held field, a
+ * Proxy-wrapped instance or an `instanceof` prototype spoof fails closed
+ * without invoking getters. Constructed local instances are additionally
+ * branded so a Proxy around a real instance cannot pass as its target, and
+ * hosts that expose Proxy detection (Node) reject any Proxy outright. In hosts
+ * without that detection, a Proxy that faithfully presents the same own data
+ * descriptors as a plain object is indistinguishable from that data by
+ * descriptor inspection alone, so consumers that must not observe drift between
+ * validation and use should consume {@linkcode readOpenElementRedirect}'s
+ * single-read snapshot rather than re-reading the guarded object's mutable
+ * properties.
+ */
 export function isOpenElementRedirect(error: unknown): error is OpenElementRedirect {
   if (typeof error !== 'object' || error === null) return false;
-  const isInstance = error instanceof OpenElementRedirect;
-  const name = isInstance ? (error as OpenElementRedirect).name : ownDataProperty(error, 'name');
-  const location = isInstance
-    ? (error as OpenElementRedirect).location
-    : ownDataProperty(error, 'location');
-  const status = isInstance
-    ? (error as OpenElementRedirect).status
-    : ownDataProperty(error, 'status');
-  // Revalidate the current fields even for an instanceof match: the object's
-  // writable `location` can be changed after construction. A duck-typed
-  // cross-realm signal must be plain own data (no getter/proxy shape can
-  // pass the guard and then hand the catch site a different Location).
-  return (
-    name === 'OpenElementRedirect' &&
-    typeof location === 'string' &&
-    isSafeRedirectTarget(location) &&
-    typeof status === 'number' &&
-    REDIRECT_STATUSES.has(status)
-  );
+  try {
+    if (HOST_IS_PROXY?.(error) === true) return false;
+    if (error instanceof OpenElementRedirect && !INTRINSIC_REDIRECTS.has(error)) return false;
+    const name = ownDataProperty(error, 'name');
+    const location = ownDataProperty(error, 'location');
+    const status = ownDataProperty(error, 'status');
+    // Revalidate the current own data fields even for an instanceof match: the
+    // object's writable `location` can be changed after construction.
+    return (
+      name === 'OpenElementRedirect' &&
+      typeof location === 'string' &&
+      isSafeRedirectTarget(location) &&
+      typeof status === 'number' &&
+      REDIRECT_STATUSES.has(status)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -290,15 +414,19 @@ export type ActionOutcome<Data = unknown> =
  */
 export function classifyActionResult<Data>(result: Data): ActionOutcome<Data> {
   if (result instanceof Response) {
-    if (REDIRECT_STATUSES.has(result.status)) {
-      const location = redirectLocationFromResponse(result);
-      if (location === undefined) {
-        throw new OpenElementError(
-          `${ERROR_PREFIX} redirect Response must carry a safe Location header (no protocol-relative //host or dangerous scheme).`,
-          { code: 'INVALID_REDIRECT_LOCATION', phase: 'validation' },
-        );
-      }
-      return { kind: 'redirect', status: result.status, location };
+    const redirect = readOpenElementRedirectResponse(result);
+    if (redirect.kind === 'redirect') {
+      return {
+        kind: 'redirect',
+        status: redirect.redirect.status,
+        location: redirect.redirect.location,
+      };
+    }
+    if (redirect.kind === 'invalid-redirect') {
+      throw new OpenElementError(
+        `${ERROR_PREFIX} redirect Response must carry a safe Location header (root-relative path or absolute http(s) URL).`,
+        { code: 'INVALID_REDIRECT_LOCATION', phase: 'validation' },
+      );
     }
     throw new OpenElementError(
       `${ERROR_PREFIX} Actions must not return a Response object other than redirect(); return data, ` +

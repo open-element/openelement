@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { inlineScriptTags, scriptTags } from '../../../oros/__tests__/html-script-tags.ts';
 
 /**
  * Deployment-tree invariants. The site build mirrors the finalized
@@ -62,8 +63,12 @@ test('404, robots and _headers ship in the public tree', () => {
   expect(notFound).toContain('<meta name="robots" content="noindex"');
   expect(notFound).not.toContain('rel="canonical"');
   expect(notFound).toContain('Page not found');
-  expect(notFound).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i);
-  expect(notFound).toMatch(/<script src="\/preference\.js"><\/script>/);
+  expect(inlineScriptTags(notFound)).toEqual([]);
+  expect(
+    scriptTags(notFound).some(
+      (script) => script.src === '/preference.js' && script.text.trim() === '',
+    ),
+  ).toBe(true);
   expect(notFound).toContain('<a class="skip-link" href="#main-content">Skip to content</a>');
 
   const robots = read('robots.txt');

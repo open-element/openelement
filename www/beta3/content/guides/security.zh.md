@@ -68,7 +68,7 @@ export default function ReviewedNote(props: { body: TrustedHtml }) {
 
 Oros 的 MDX 同样属于受信内容：`.mdx` 模块会在构建期以当前 Node 进程权限执行，只有信任作者和全部导入模块时才启用。不要把用户投稿直接当 MDX 或 Markdown 模块执行。页面 `head` 只接受结构化的 `title`、`description`、`meta`、`canonical` 等字段；`structuredData` 必须是纯 JSON 数据，`dangerouslyHeadFragments` 虽然允许原始片段，但只放行 `<meta>`、`<link>`、`<style>`，并拒绝脚本、事件属性与 `meta refresh`。
 
-URL 也有两层检查：编译期会拒绝写死的 `javascript:`、`vbscript:` 等危险协议；动态拼接的、来自请求值的 `href`/`src`/`action` 会在渲染边界检查（`OE_UNSAFE_URL_SINK`）。`redirect()` 另外拒绝 `//host` 这种协议相对地址、控制字符和危险协议，但它不会替你判断业务上是否该跳转；`?next=` 或数据库里的目标地址必须先做白名单校验，否则仍是开放重定向。
+URL 也有两层检查：编译期会拒绝写死的 `javascript:`、`vbscript:` 等危险协议；动态拼接的、来自请求值的 `href`/`src`/`action` 会在渲染边界检查（`OE_UNSAFE_URL_SINK`）。`redirect()` 与 3xx 重定向 `Response` 只允许以单个 `/` 开头的站内根相对路径（不能是 `//host` 或 `/\host`），或绝对的 `http:`/`https:` URL；控制字符和其他协议（`javascript:`、`data:`、`file:`、`mailto:` 等）一律拒绝。这仍不会替你判断业务上是否该跳转：`?next=` 或数据库里的目标地址必须先做白名单校验，否则仍是开放重定向。
 
 ## CSP 与安全响应头
 

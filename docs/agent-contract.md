@@ -199,21 +199,26 @@ destination directory to `www/dist-public`; the discovery workflow accepts
   `qualify` job builds, typechecks and tests Oros, stages the publishable
   archive with `oros/scripts/stage.js` (materializing `workspace:*`
   dependencies from the workspace manifests), then smoke-installs that tarball
-  in a clean temporary project under Node 22.12.0:
-  `npm exec --yes --package=node@22.12.0 -- node tools/release/smoke-oros-tarball.mjs "$archive"`.
+  in a clean temporary project under Node 22.18.0 with `--engine-strict`:
+  `npm exec --yes --package=node@22.18.0 -- node tools/release/smoke-oros-tarball.mjs "$archive"`.
   The smoke resolves `@openelement/element` from the registry, runs `oros init`
   and `oros build` through the installed CLI with `process.execPath`, asserts
   the generated pages, default-theme `oros-theme.css` and package exports, and
   fails clearly when the framework package is unpublished. Both `dry-run` and
   `publish` run `qualify`; `publish` still verifies the qualified bytes and
-  publishes with OIDC. Publish the framework dependency first;
-  `--element-tarball` supports local offline runs.
-- **Node 22.12 coverage** at release qualification: the repository's
-  development Node comes from `.node-version`; release qualification explicitly
-  exercises the Node 22.12.0 compatibility floor. The Oros smoke above runs on
-  22.12.0, and `tools/release/verify-beta3-candidate.mjs --node22` runs the HTTP
-  probe, Vite build, Router CLI build, Create scaffold and installed HTTP
-  scaffolds' `typecheck`/`build`/`test` through
+  publishes with OIDC after installing the pinned `npm@12.2.0` (the repository
+  Node pin, 22.23.4, bundles npm 10.9.9, older than the npm 11.5
+  trusted-publishing floor). Publish the framework dependency first;
+  `--element-tarball` substitutes a local element candidate while the other
+  dependencies still resolve from the registry.
+- **Node compatibility floors** at release qualification: the repository's
+  development Node comes from `.node-version`; qualification explicitly
+  exercises each declared consumer floor. Oros declares `>=22.18` (its
+  transitive `cosmiconfig` requires `^22.18 || >=24`), so the Oros smoke above
+  runs on 22.18.0. The framework packages declare `>=22.12.0`, and
+  `tools/release/verify-beta3-candidate.mjs --node22` runs the HTTP probe, Vite
+  build, Router CLI build, Create scaffold and installed HTTP scaffolds'
+  `typecheck`/`build`/`test` through
   `npm exec --yes --package=node@22.12.0`. The scaffold command asserts `node -v` is
   `v22.12.0` before running `npm run`; the verifier injects no Node options, so
   the product itself must load scaffolded TypeScript configs on bare Node

@@ -36,7 +36,7 @@ Open the preview at the configured path. Follow a link from the sidebar and refr
 | --- | --- |
 | Build command | `npm run build` |
 | Publish directory | `dist` |
-| Build runtime | Node.js 22.12 or later |
+| Build runtime | Node.js 22.18 or later |
 
 For an existing project use `npx oros build` and the directory named by `output`. Upload its contents to the public path. For example, `dist/index.html` should be served at `/library/index.html`.
 

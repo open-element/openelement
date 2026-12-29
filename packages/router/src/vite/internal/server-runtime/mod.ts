@@ -49,9 +49,15 @@ export {
 } from './action-runtime.ts';
 export {
   readOpenElementRedirect,
+  readOpenElementRedirectResponse,
   redirectLocationFromResponse,
 } from '../../../authoring-signals.ts';
-export type { OpenElementRedirectSnapshot, RedirectStatus } from '../../../authoring-signals.ts';
+export type {
+  OpenElementRedirectResponseRead,
+  OpenElementRedirectResponseSnapshot,
+  OpenElementRedirectSnapshot,
+  RedirectStatus,
+} from '../../../authoring-signals.ts';
 export type {
   ActionExecution,
   ActionLoadContext,

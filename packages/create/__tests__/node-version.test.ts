@@ -8,7 +8,9 @@ import { expect, test } from 'vitest';
 import {
   MINIMUM_NODE_VERSION,
   NODE_FLOOR_DOCS_URL,
+  OROS_MINIMUM_NODE_VERSION,
   nodeFloorProblem,
+  templateNodeFloorProblem,
 } from '../src/node-version.ts';
 import { nodeFloorProblem as routerProblem } from '../../router/src/cli/node-version.ts';
 
@@ -84,6 +86,23 @@ test('node floor: the failure is one actionable block, never a stack trace', () 
   ).toBeTruthy();
   // An unreadable host version still names what it saw, and still fails.
   expect(nodeFloorProblem('wat')).toContain('wat');
+});
+
+test('node floor: the Oros template requires 22.18 without raising the framework template floor', () => {
+  expect(OROS_MINIMUM_NODE_VERSION).toBe('22.18.0');
+  for (const version of ['22.18.0', 'v22.18.0', '22.23.4', '23.0.0', '24.18.0']) {
+    expect(templateNodeFloorProblem('oros', version), version).toBeNull();
+  }
+  for (const version of ['22.12.0', '22.17.9', '22.11.0', '18.20.4', 'wat', '']) {
+    const problem = templateNodeFloorProblem('oros', version);
+    expect(problem, version).toContain(`Node.js ${OROS_MINIMUM_NODE_VERSION} or newer`);
+    expect(problem, version).toContain(version);
+    expect(problem, version).toContain(NODE_FLOOR_DOCS_URL);
+  }
+  // The framework templates keep Create's 22.12 floor.
+  for (const template of ['showcase', 'http']) {
+    expect(templateNodeFloorProblem(template, '22.12.0')).toBeNull();
+  }
 });
 
 test('node floor: a simulated Node 22.11 host fails the Router bin closed', () => {
@@ -183,6 +202,42 @@ test('node floor: create refuses a simulated old host and writes nothing', () =>
     });
     expect(real.status, real.stderr).toEqual(0);
     expect(existsSync(join(dir, 'ok-app', 'package.json'))).toBeTruthy();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test('node floor: create refuses the Oros template on Node 22.12 and writes nothing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oe-oros-floor-'));
+  try {
+    const seam = writeHostVersionSeam(dir, '22.12.0');
+    const faked = spawnSync(
+      process.execPath,
+      ['--import', seam, createCli, 'my-docs', '--template', 'oros', '--no-install', '--no-git'],
+      { cwd: dir, encoding: 'utf8' },
+    );
+    expect(faked.status, `${faked.stdout}${faked.stderr}`).toEqual(1);
+    expect(faked.stderr).toContain(`Node.js ${OROS_MINIMUM_NODE_VERSION} or newer`);
+    expect(faked.stderr).toContain('22.12.0');
+    expect(faked.stderr).toContain('Install Node.js');
+    expect(faked.stderr.includes('\n    at '), faked.stderr).toBeFalsy();
+    expect(existsSync(join(dir, 'my-docs')), faked.stderr).toBeFalsy();
+
+    // The same Oros scaffold succeeds on the real (supported) host, writes the
+    // Oros floor's .node-version and declares the matching package engines.
+    const real = spawnSync(
+      process.execPath,
+      [createCli, 'my-docs', '--template', 'oros', '--no-install', '--no-git'],
+      { cwd: dir, encoding: 'utf8' },
+    );
+    expect(real.status, `${real.stdout}${real.stderr}`).toEqual(0);
+    expect(readFileSync(join(dir, 'my-docs', '.node-version'), 'utf8').trim()).toBe(
+      OROS_MINIMUM_NODE_VERSION,
+    );
+    const manifest = JSON.parse(readFileSync(join(dir, 'my-docs', 'package.json'), 'utf8')) as {
+      engines?: { node?: string };
+    };
+    expect(manifest.engines?.node).toBe('>=22.18');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

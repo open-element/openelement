@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
 import { hasControlCharacter } from '../../internal/control-characters.ts';
+import { deploymentBasePath } from '../../internal/deployment-base.ts';
 import {
   DEFAULT_OUT_DIR,
   publicOutputDir,
@@ -69,6 +70,12 @@ interface PublishManifestRecord {
   version: number;
   complete: boolean;
   owner: string;
+  /**
+   * Normalized deployment base (`/sub`, never `/sub/` or `/`), present only
+   * when the build was configured under a non-root base. `oe start`/preview
+   * use it to map public request paths onto the base-less public output tree.
+   */
+  base?: string;
   files: PublishFile[];
 }
 
@@ -161,11 +168,17 @@ function inventory(root: string, stable: ReadonlySet<string>): PublishFile[] {
   return paths.map((path) => readPublishFile(canonicalRoot, path, stable).entry);
 }
 
-function serialize(complete: boolean, files: readonly PublishFile[], owner: string): string {
+function serialize(
+  complete: boolean,
+  files: readonly PublishFile[],
+  owner: string,
+  base?: string,
+): string {
   const record: PublishManifestRecord = {
     version: PUBLISH_MANIFEST_VERSION,
     complete,
     owner,
+    ...(base ? { base } : {}),
     files: [...files],
   };
   return `${JSON.stringify(record, null, 2)}\n`;
@@ -215,6 +228,14 @@ function parsePublishManifest(text: string, manifestPath: string): PublishManife
   if (typeof manifest.owner !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.owner)) {
     throw new Error('Invalid publish manifest owner stamp');
   }
+  if (
+    manifest.base !== undefined &&
+    (typeof manifest.base !== 'string' ||
+      !manifest.base.startsWith('/') ||
+      deploymentBasePath(manifest.base) !== manifest.base)
+  ) {
+    throw new Error('Invalid publish manifest deployment base');
+  }
   return manifest;
 }
 
@@ -259,9 +280,12 @@ export function writePublishOutput(
     complete?: boolean;
     invokingProject?: string;
     rememberOutput?: boolean;
+    /** Build-time Vite base; normalized and recorded only when non-root. */
+    base?: string;
   } = {},
 ): void {
   const complete = options.complete ?? true;
+  const base = deploymentBasePath(options.base);
   const sourcePath = resolve(outDir);
   if (!lstatSync(sourcePath).isDirectory()) throw new Error(`Expected a directory at ${outDir}`);
   const source = normalize(realpathSync(sourcePath));
@@ -288,8 +312,8 @@ export function writePublishOutput(
       writeFileSync(target, bytes, { flag: 'wx', mode });
       return entry;
     });
-    const expected = serialize(complete, files, owner);
-    if (serialize(complete, inventory(stage, revalidated(files)), owner) !== expected) {
+    const expected = serialize(complete, files, owner, base);
+    if (serialize(complete, inventory(stage, revalidated(files)), owner, base) !== expected) {
       throw new Error('The public files changed while staging the build output');
     }
     rmSync(publicDir, { recursive: true, force: true });
@@ -400,7 +424,7 @@ export function invalidatePublishOutput(outDir: string): boolean {
 export function checkPublishOutput(
   outDir: string,
   options: { allowIncomplete?: boolean | 'only' } = {},
-): { root: string; files: PublicFiles } {
+): { root: string; files: PublicFiles; base?: string } {
   const root = publicOutputDir(outDir);
   const manifest = join(outDir, MANIFEST_FILE);
   try {
@@ -426,10 +450,14 @@ export function checkPublishOutput(
       );
     }
     const files = inventory(root, revalidated(record.files));
-    if (serialize(record.complete, files, record.owner) !== text) {
+    if (serialize(record.complete, files, record.owner, record.base) !== text) {
       throw new Error('Manifest differs from public output');
     }
-    return { root, files: new Map(files.map((file) => [file.path, file])) };
+    return {
+      root,
+      files: new Map(files.map((file) => [file.path, file])),
+      ...(record.base ? { base: record.base } : {}),
+    };
   } catch (cause) {
     throw new Error(`Cannot verify ${manifest} against ${root}. Run \x60oe build\x60 first.`, {
       cause,
@@ -459,7 +487,7 @@ export function finalizeStaticOutput(
   outDir: string,
   produce: (files: ReadonlyMap<string, { readonly cacheControl: string }>) => readonly string[],
 ): string {
-  const { files } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
+  const { files, base } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
   const paths = [...files.keys()];
   // A second producer can replace the host file with its cache policy.
   // Compose only the exact Router fragment verified in the partial snapshot.
@@ -491,6 +519,7 @@ export function finalizeStaticOutput(
   }
   writePublishOutput(outDir, [...paths, ...additions], {
     stable: new Set([...revalidated(files.values()), ...additions]),
+    ...(base ? { base } : {}),
   });
   return checkPublishOutput(outDir).root;
 }

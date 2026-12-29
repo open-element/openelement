@@ -77,6 +77,33 @@ export interface GeneratedElementSite {
    * this fact is ignored when it could only duplicate a delivery.
    */
   readonly styles?: readonly string[];
+  /**
+   * Standalone `defineElement` module marker: the site fact came from a
+   * `defineElement` declaration rather than a Router island scan.
+   */
+  readonly standalone?: true;
+  /**
+   * Authored side-effect CSS specifiers of a standalone `defineElement`
+   * module, in source order (`import './counter.css'`).
+   *
+   * These are DIFFERENT from `styles`: a Router client-only island's `styles`
+   * are host-resolved specifiers whose build intercept already answers each
+   * import with a sheet object. A standalone `defineElement` module's CSS
+   * import is authored syntax with no host intercept, so the emitter imports
+   * each specifier with Vite's `?inline` query, wraps the returned text in a
+   * `StyleSheet`, and passes the sheet on the descriptor's `styles` row. The
+   * shell's `CompiledStyleScope` then adopts it into the light document, the
+   * open shadow root, or the closed shadow root.
+   */
+  readonly standaloneStyles?: readonly string[];
+  /**
+   * Authored non-CSS side-effect import statements of a standalone
+   * `defineElement` module. The generated leaf emits them verbatim before the
+   * runtime import (standalone modules have no authored base to keep them);
+   * mixed modules keep them through their base instead, so the site omits this
+   * list when the module is merged.
+   */
+  readonly standaloneScripts?: readonly string[];
 }
 
 /** The three primitive property types the generated-element shell admits. */

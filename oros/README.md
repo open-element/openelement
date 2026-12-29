@@ -2,7 +2,7 @@
 
 **Zero-JS-first static documentation site generator and offline/Agent npm package manual builder.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.18+](https://img.shields.io/badge/node-%3E%3D22.18-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 [Documentation](https://openelement.org/start/getting-started/) · [Changelog](./CHANGELOG.md)
 
@@ -60,7 +60,7 @@ The starter uses Oros's built-in Basecoat documentation theme, so the generated 
 
 ## For an existing package
 
-Use Node.js 22.12 or later. In a package with Markdown under `docs/`,
+Use Node.js 22.18 or later. In a package with Markdown under `docs/`,
 start with an empty `dist` directory. You can build the site and manual
 independently. Before generating a manual, [prepare the package manifest](#offline-task--generate-a-package-manual-without-a-site).
 

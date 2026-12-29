@@ -169,18 +169,16 @@ async function main(argv: string[]): Promise<void> {
   const options = parseDevArgs(argv);
   cliDebug = options.debug;
 
-  // Vite is an OPTIONAL peer of @openelement/router (the same contract the
-  // build has): a consumer that never runs
-  // `dev` must not need it, and a consumer that does gets one line naming
-  // what to install instead of ERR_MODULE_NOT_FOUND.
+  // Vite is a runtime dependency of @openelement/router; keep the dynamic
+  // import's failure actionable if a package-manager install is incomplete
+  // instead of surfacing a bare ERR_MODULE_NOT_FOUND.
   let createServer: typeof import('vite').createServer;
   try {
     ({ createServer } = await import('vite'));
   } catch (cause) {
     throw new Error(
-      'openElement dev mode requires vite (an optional peer of @openelement/router). ' +
-        'Install it into your app to use `oe dev`: add "vite" to the devDependencies of ' +
-        'your package.json (`npm install --save-dev vite` does the same).',
+      'openElement dev mode requires vite, a runtime dependency of @openelement/router. ' +
+        'The installation is incomplete: reinstall @openelement/router (or run `npm install` in the app).',
       { cause },
     );
   }

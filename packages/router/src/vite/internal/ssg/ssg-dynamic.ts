@@ -266,7 +266,7 @@ export async function expandDynamicRoutes(
           );
           continue;
         }
-        if (!ownsPageUrl(matchRouteId, route, resolvedPath)) continue;
+        if (!ownsPageUrl(matchRouteId, route, resolvedPath, { base: options.base })) continue;
 
         let outcome: 'written' | 'skipped';
         try {
@@ -381,7 +381,10 @@ export async function expandI18nLocales(
         }
 
         const targetPath = localePagePath(resolvedPath, locale, locales);
-        if (targetPath === undefined || !ownsPageUrl(matchRouteId, route, targetPath, locale)) {
+        if (
+          targetPath === undefined ||
+          !ownsPageUrl(matchRouteId, route, targetPath, { base: options.base, locale })
+        ) {
           continue;
         }
 

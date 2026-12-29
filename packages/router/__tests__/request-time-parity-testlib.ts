@@ -84,7 +84,7 @@ export async function bootDevServer(appRoot: string): Promise<ServerHandle> {
   return listenDevServer(server);
 }
 
-async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
+export async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
   const httpServer = createNodeServer((request, response) => {
     server.middlewares(request, response, (error: unknown) => {
       response.statusCode = error ? 500 : 404;

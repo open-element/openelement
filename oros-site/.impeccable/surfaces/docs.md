@@ -50,7 +50,7 @@ and semantic tokens carry these values; `.btn`, `.kbd`, `.card`, `.alert`,
 `.table`/`.table-container` are used where markup allows, with Tailwind
 utilities for the Oros-generated shell.
 
-STORY: The reader recognises Oros immediately, sees the Node.js 22.12
+STORY: The reader recognises Oros immediately, sees the Node.js 22.18
 requirement and the two ways to start on the first viewport, then reads or
 searches the manual with the same header, rail, outline, code captions and copy
 affordances the old site used. Search is still reachable from the pill and
@@ -61,7 +61,7 @@ FIRST VIEWPORT: 64px cool-grey header with the indigo aperture mark, bold
 "Oros", "by openElement", round theme and GitHub controls, a white 368px
 rounded search pill with ⌘K, and 中文; below it a 5fr/4fr hero with the oversized
 display "Oros" at left, the 24px mission sentence, the blue pill "Get started →"
-plus the indigo "Existing project" text link, the muted Node.js 22.12 note, and
+plus the indigo "Existing project" text link, the muted Node.js 22.18 note, and
 the handbook illustration balancing the right column; a hairline then opens the
 three-column feature row.
 

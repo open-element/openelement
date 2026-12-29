@@ -137,7 +137,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       `import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
     );
     lines.push(
-      `import { readOpenElementRedirect as __readOpenElementRedirect } from '@openelement/router/internal/server-runtime';`,
+      `import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';`,
     );
   }
   // Component stylesheet URLs for DSD link emission.

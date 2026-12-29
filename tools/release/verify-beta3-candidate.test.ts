@@ -1,35 +1,27 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { afterEach, expect, test } from 'vitest';
 import { npmTarballName } from '../lib/package-graph.ts';
+import {
+  CANDIDATE_PACKAGES,
+  candidateTarballs,
+  node22NodeArgs,
+  node22ScriptsShell,
+  node22ShellArgs,
+  readConsumerDependencySpecs,
+  readProductVersion,
+} from './verify-beta3-candidate-lib.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
-const helperUrl = pathToFileURL(
-  resolve(import.meta.dirname, 'verify-beta3-candidate-lib.mjs'),
-).href;
 const roots: string[] = [];
 
 afterEach(async () => {
   await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
   roots.length = 0;
 });
-
-function runHelper(root: string, expression: string) {
-  const script = [
-    `import { CANDIDATE_PACKAGES, candidateTarballName, candidateTarballs, node22NodeArgs, node22ScriptsShell, node22ShellArgs, readConsumerDependencySpecs, readProductVersion } from ${JSON.stringify(helperUrl)};`,
-    `const root = ${JSON.stringify(root)};`,
-    `const result = await (async () => (${expression}))();`,
-    `console.log(JSON.stringify(result));`,
-  ].join('\n');
-  return spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    encoding: 'utf8',
-  });
-}
 
 async function writePackageManifests(root: string, versions: Record<string, string>) {
   for (const name of ['element', 'router', 'create']) {
@@ -49,21 +41,17 @@ test('candidate tarball names follow the package versions and npm archive naming
     router: '1.0.0-beta.4',
     create: '1.0.0-beta.4',
   });
-  const result = runHelper(
-    root,
-    `({ version: await readProductVersion(root), tarballs: candidateTarballs('/tmp/candidate', await readProductVersion(root)), names: CANDIDATE_PACKAGES })`,
-  );
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual({
-    version: '1.0.0-beta.4',
-    tarballs: ['element', 'router', 'create'].map((name) =>
+  const version = await readProductVersion(root);
+  expect(version).toBe('1.0.0-beta.4');
+  expect(candidateTarballs('/tmp/candidate', version)).toEqual(
+    ['element', 'router', 'create'].map((name) =>
       join(
         '/tmp/candidate',
         npmTarballName({ name: `@openelement/${name}`, version: '1.0.0-beta.4' }),
       ),
     ),
-    names: ['element', 'router', 'create'],
-  });
+  );
+  expect(CANDIDATE_PACKAGES).toEqual(['element', 'router', 'create']);
 });
 
 test('the real workspace yields its current product version', async () => {
@@ -76,9 +64,7 @@ test('the real workspace yields its current product version', async () => {
     ),
   );
   expect(new Set(manifests.map((manifest) => manifest.version)).size).toBe(1);
-  const result = runHelper(repoRoot, 'readProductVersion(root)');
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toBe(manifests[0]!.version);
+  await expect(readProductVersion(repoRoot)).resolves.toBe(manifests[0]!.version);
 });
 
 test('mismatched package versions fail closed', async () => {
@@ -89,18 +75,14 @@ test('mismatched package versions fail closed', async () => {
     router: '1.0.0-beta.5',
     create: '1.0.0-beta.4',
   });
-  const result = runHelper(root, 'readProductVersion(root)');
-  expect(result.status).not.toBe(0);
-  expect(result.stderr).toMatch(/package versions differ|version/i);
+  await expect(readProductVersion(root)).rejects.toThrow(/package versions differ|version/i);
 });
 
 test('consumer toolchain pins come from the root manifest', async () => {
   const rootManifest = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as {
     devDependencies: Record<string, string>;
   };
-  const result = runHelper(repoRoot, 'readConsumerDependencySpecs(root)');
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual(
+  await expect(readConsumerDependencySpecs(repoRoot)).resolves.toEqual(
     ['vite', 'typescript', '@types/node'].map(
       (name) => `${name}@${rootManifest.devDependencies[name]}`,
     ),
@@ -144,44 +126,20 @@ test('the --node22 packed verifier runs scaffold and HTTP package scripts on Nod
   expect(source).toContain('node22ShellArgs');
   expect(source).toContain("'--http=' + mode");
   expect(source).not.toMatch(/execFileSync\('npm', \['run', script\]/);
-  const result = runHelper(
-    repoRoot,
-    `({
-      node: node22NodeArgs(['http.mjs']),
-      args: node22ShellArgs(node22ScriptsShell(['typecheck', 'build', 'test'])),
-      shell: node22ScriptsShell(['typecheck', 'build', 'test']),
-    })`,
-  );
-  expect(result.status, result.stderr).toBe(0);
-  const probed = JSON.parse(result.stdout) as {
-    node: string[];
-    args: string[];
-    shell: string;
-  };
-  expect(probed.node).toEqual([
-    'exec',
-    '--yes',
-    '--package=node@22.12.0',
-    '--',
-    'node',
-    'http.mjs',
-  ]);
-  expect(probed.args.slice(0, 6)).toEqual([
-    'exec',
-    '--yes',
-    '--package=node@22.12.0',
-    '--',
-    'sh',
-    '-c',
-  ]);
-  expect(probed.shell).toContain('node -v');
-  expect(probed.shell).toContain('test "$(node -v)" = "v22.12.0"');
+
+  const node = node22NodeArgs(['http.mjs']);
+  const shell = node22ScriptsShell(['typecheck', 'build', 'test']);
+  const args = node22ShellArgs(shell);
+  expect(node).toEqual(['exec', '--yes', '--package=node@22.12.0', '--', 'node', 'http.mjs']);
+  expect(args.slice(0, 6)).toEqual(['exec', '--yes', '--package=node@22.12.0', '--', 'sh', '-c']);
+  expect(shell).toContain('node -v');
+  expect(shell).toContain('test "$(node -v)" = "v22.12.0"');
   // Bare Node 22.12.0 is the contract; the verifier must not mask a missing
   // router config-loader compatibility path with Node options.
-  expect(probed.shell).not.toContain('NODE_OPTIONS');
-  expect(probed.shell).not.toContain('--experimental-strip-types');
+  expect(shell).not.toContain('NODE_OPTIONS');
+  expect(shell).not.toContain('--experimental-strip-types');
   for (const script of ['typecheck', 'build', 'test']) {
-    expect(probed.shell).toContain(`npm run ${script}`);
+    expect(shell).toContain(`npm run ${script}`);
   }
   expect(source).not.toContain('NODE_OPTIONS');
   expect(source).not.toContain('--experimental-strip-types');

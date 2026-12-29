@@ -71,6 +71,7 @@ import { IDENTIFIER, emptyResult, hostTemplateRoot, moduleDiagnostic } from './e
 import { collidingGeneratedNames } from '../generated-names.ts';
 import { buildPropertyEmission } from './emit-property.ts';
 import { NESTED_HOST_RECORD_ARG, directElementFactory } from './emit-shadow-driver.ts';
+import { inlineStyleSpecifier } from './standalone-styles.ts';
 
 export function generateElementModule(
   module: FunctionModelModule,
@@ -127,6 +128,11 @@ export function generateElementModule(
   // second delivery that the link-delivery guard then has to undo.
   const clientOnly = options.clientOnly === true;
   const clientStyles = clientOnly ? (options.styles ?? []) : [];
+  // A standalone `defineElement` module's authored CSS imports have no host
+  // intercept: the emitter inlines each stylesheet and wraps it in a
+  // StyleSheet object the shell adopts into the root it owns.
+  const standaloneStyles = options.standaloneStyles ?? [];
+  const standaloneScripts = options.standaloneScripts ?? [];
   const names = {
     descriptor: '__oeElementDescriptor',
     element: `__oe${rootCandidate}Element`,
@@ -150,6 +156,12 @@ export function generateElementModule(
     // declared sheet. The name is compiler-owned and collision-checked against
     // the leaf text like every other tail identifier.
     styleImport: (index: number): string => `__oeStyle${index}`,
+    // Standalone inline-sheet bindings use their own compiler-owned prefix so
+    // they can never collide with the client-only `__oeStyle${index}` imports
+    // when both channels are present.
+    standaloneStyleImport: (index: number): string => `__oeInlineStyle${index}`,
+    standaloneStyleSheet: (index: number): string => `__oeInlineSheet${index}`,
+    styleSheetCtor: '__oeStyleSheetCtor',
   };
   const propertyEmission = buildPropertyEmission(options.properties ?? []);
   // A CLIENT-ONLY island with NO declared sheet has no server render, so it must
@@ -198,6 +210,7 @@ export function generateElementModule(
       : { externalComponents: options.externalComponents }),
     ...(directPropsSource === null ? {} : { ssrPropsSource: directPropsSource }),
     ...(omitSsr ? { omitSsr: true } : {}),
+    ...(standaloneScripts.length === 0 ? {} : { sideEffectImports: standaloneScripts }),
     ...(site === null ? {} : { deferArtifactParseCheck: true }),
   });
   const leafText = leaf.module;
@@ -276,7 +289,12 @@ export function generateElementModule(
   const delegatesFocus = options.delegatesFocus === true;
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
-  const direct = directElementFactory(module, leaf, options, clientStyles.length !== 0);
+  const direct = directElementFactory(
+    module,
+    leaf,
+    options,
+    clientStyles.length !== 0 || standaloneStyles.length !== 0,
+  );
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
   const rowless = supports !== null && !hasDeclaredProperties;
   const hostPropsSeedImport = rowless
@@ -356,6 +374,11 @@ export function generateElementModule(
     names.shellImport,
     ...hostFeatures.map(([, , local]) => local),
     ...clientStyles.map((_, index) => names.styleImport(index)),
+    ...standaloneStyles.flatMap((_, index) => [
+      names.standaloneStyleImport(index),
+      names.standaloneStyleSheet(index),
+    ]),
+    ...(standaloneStyles.length === 0 ? [] : [names.styleSheetCtor]),
     ...propertyEmission.identifiers,
     ...(propertyEmission.usesPropsResolver && (hostWrapper !== null || directPropsSource !== null)
       ? [names.propsResolver]
@@ -414,9 +437,25 @@ export function generateElementModule(
     ...clientStyles.map(
       (specifier, index) => `import ${names.styleImport(index)} from ${JSON.stringify(specifier)};`,
     ),
+    // Standalone `defineElement` module CSS: the authored `import './x.css'`
+    // is inlined by Vite and wrapped in a StyleSheet the shell adopts into the
+    // root it owns (light, open shadow or closed shadow). The generated module
+    // is the element's only delivery, so the sheet must ride consumer JS.
+    ...standaloneStyles.map(
+      (specifier, index) =>
+        `import ${names.standaloneStyleImport(index)} from ${JSON.stringify(inlineStyleSpecifier(specifier))};`,
+    ),
+    ...(standaloneStyles.length === 0
+      ? []
+      : [`import { StyleSheet as ${names.styleSheetCtor} } from "@openelement/element";`]),
     '',
     ...propertyEmission.factoryLines,
     ...(propertyEmission.factoryLines.length === 0 ? [] : ['']),
+    ...standaloneStyles.flatMap((_, index) => [
+      `const ${names.standaloneStyleSheet(index)} = new ${names.styleSheetCtor}();`,
+      `${names.standaloneStyleSheet(index)}.replaceSync(${names.standaloneStyleImport(index)});`,
+    ]),
+    ...(standaloneStyles.length === 0 ? [] : ['']),
     `const ${names.descriptor} = {`,
     `  tag: ${JSON.stringify(site.tag)},`,
     // No authored root → no descriptor property: the shell's own
@@ -428,9 +467,14 @@ export function generateElementModule(
     // A client-only island's sheets are carried to the shell as imported sheet
     // objects; every other lane keeps its pre-slice descriptor bytes (the SSR
     // lane's sheet is the marked `<link>` inside the DSD template).
-    ...(clientStyles.length === 0
+    ...(clientStyles.length === 0 && standaloneStyles.length === 0
       ? []
-      : [`  styles: [${clientStyles.map((_, index) => names.styleImport(index)).join(', ')}],`]),
+      : [
+          `  styles: [${[
+            ...clientStyles.map((_, index) => names.styleImport(index)),
+            ...standaloneStyles.map((_, index) => names.standaloneStyleSheet(index)),
+          ].join(', ')}],`,
+        ]),
     ...(direct && templateRoot !== null
       ? [
           `  source: ${JSON.stringify(`${module.file}#${rootName}`)},`,

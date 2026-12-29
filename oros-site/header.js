@@ -45,13 +45,14 @@ export function Actions({ theme, source }) {
 </div>`;
 }
 
-// The search pill stays in the header while Pagefind's component UI loads on
-// first intent (click, focus, hover or Ctrl/Cmd+K). It uses Basecoat's button
-// + kbd components with Tailwind utilities; `site.css` only toggles its
-// display against the native `<pagefind-modal-trigger>`.
+// The lazy search pill stays in the header, focused and clickable, while
+// Pagefind's component UI loads on first intent (click, focus, hover or
+// Ctrl/Cmd+K). It uses Basecoat's button + kbd components with Tailwind
+// utilities; `site.css` hides the native `<pagefind-modal-trigger>` when the
+// lazy control is enhanced so this button remains the sole invoker.
 export function Search({ label }) {
   return `
-<button type="button" class="oe-search-lazy btn h-11 w-[min(32vw,23rem)] shrink-0 justify-start gap-2 rounded-lg border border-input bg-background px-3.5 text-sm leading-5 font-normal text-muted-foreground hover:border-ring hover:bg-background hover:text-foreground focus-visible:ring-2 max-[800px]:w-11 max-[800px]:justify-center max-[800px]:border-transparent max-[800px]:bg-transparent max-[800px]:px-0" data-variant="ghost" data-search-lazy aria-haspopup="dialog" aria-label="${label} ⌘ K">
+<button type="button" class="oe-search-lazy btn h-11 w-[min(32vw,23rem)] shrink-0 justify-start gap-2 rounded-lg border border-input bg-background px-3.5 text-sm leading-5 font-normal text-muted-foreground hover:border-ring hover:bg-background hover:text-foreground focus-visible:ring-2 max-[800px]:w-11 max-[800px]:justify-center max-[800px]:border-transparent max-[800px]:bg-transparent max-[800px]:px-0" data-variant="ghost" data-search-lazy aria-haspopup="dialog" aria-label="${label} ⌘ K" aria-expanded="false">
   <span class="oe-search-lazy-icon inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">${searchIcon}</span>
   <span class="oe-search-lazy-text flex-1 truncate text-start max-[800px]:hidden">${label}</span>
   <span class="oe-search-lazy-shortcut ms-2 inline-flex items-center gap-0.5 max-[800px]:hidden">

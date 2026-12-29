@@ -107,7 +107,7 @@ export function assertUnifiedProductVersions(versions: ProductVersions): Product
 // Store manifests as .tmpl to avoid introducing nested package roots.
 const OROS_FILES = [
   ['gitignore.tmpl', '.gitignore'],
-  ['.node-version', '.node-version'],
+  ['oros/.node-version', '.node-version'],
   ['oros/package.json.tmpl', 'package.json'],
 ] as const;
 

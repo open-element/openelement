@@ -54,6 +54,8 @@ export const head = { title: '文章' };
 
 服务端路由上下文包含 `request`、`url`、`params`、`searchParams`、`env`、`platform`、`locale` 和可写的 `responseHeaders`；action 额外拿到 `formData`。类型从 Router 根入口导入：
 
+`url` 与 `request.url` 都是公开请求 URL（包含配置的 Vite `base`）；路由匹配和 `params` 仍保持路由相对路径。例如在 `base: '/shop/'` 下，`/shop/items/42` 匹配 `/items/:id`，loader 看到的 `url.pathname === '/shop/items/42'`。
+
 ```tsx
 import type { LoaderContext } from '@openelement/router';
 
@@ -100,7 +102,7 @@ export default function ping() {
 }
 ```
 
-默认函数接收 `{ request, params, env, platform }`。需要按方法区分时，可以导出大写的 HTTP 方法（如 `export function GET(request)`），或默认导出 `{ GET, POST }` 方法映射；每个方法收到 `(request, { params, searchParams, url })`。
+默认函数接收 `{ request, params, env, platform }`。需要按方法区分时，可以导出大写的 HTTP 方法（如 `export function GET(request)`），或默认导出 `{ GET, POST }` 方法映射；每个方法收到 `(request, { params, searchParams, url })`。其中 `url` 是公开请求 URL（包含配置的 Vite `base`），与 `request.url` 一致，而匹配仍使用路由相对路径：
 
 未声明的方法返回 405 并在 `Allow` 中列出可用方法；`HEAD` 复用 `GET` 后剥离响应体，`OPTIONS` 返回允许列表。API 写请求与非 GET/HEAD 的页面 action 一样受 CSRF 同源策略保护，详见[安全](/zh/guides/security/)。
 
@@ -151,4 +153,4 @@ export default function NotFoundPage() {
 }
 ```
 
-`notFound(message)` 用于在 loader 或 action 中主动结束请求，返回普通 404 状态页并显示消息，不进入 `_error.tsx`，也不会套用自定义的 `404.tsx`。`redirect(location, status)` 可以返回也可以抛出，状态只允许 301、302、303、307、308；POST action 中的 3xx 一律按 303 处理。目标不能是 `//host` 之类的协议相对地址，也不能含控制字符或危险协议；目标来自用户输入时，先在业务代码里做白名单校验，避免开放重定向。
+`notFound(message)` 用于在 loader 或 action 中主动结束请求，返回普通 404 状态页并显示消息，不进入 `_error.tsx`，也不会套用自定义的 `404.tsx`。`redirect(location, status)` 可以返回也可以抛出，状态只允许 301、302、303、307、308；POST action 中的 3xx 一律按 303 处理。目标必须是以单个 `/` 开头的根相对路径（不能是 `//host` 或 `/\host`），或绝对的 `http`/`https` URL；控制字符和其他 URL 协议一律拒绝。目标来自用户输入时，先在业务代码里做白名单校验，避免开放重定向。

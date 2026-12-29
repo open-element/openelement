@@ -98,7 +98,7 @@ token base**: `oros/src/theme/theme.css` imports `tailwindcss`,
 `basecoat-css/nova`, `tokens.css` (the Oros palette, reading dimensions and
 code surface), `shell.css` (layout, header, navigation, mobile and print),
 `prose.css` (Markdown, tables, code samples/copy, Pagefind `--pf-*` variables)
-and `highlight.css`. Oros-site's `site.css` (~243 lines) keeps only
+and `highlight.css`. Oros-site's `site.css` (~255 lines) keeps only
 oros.openelement.org-specific rules: local font faces, the brand mark and
 theme control, the home handbook pseudo-element, lazy-search and enhanced
 outline refinements, and the 404/footer composition. `decorateHtml` (trusted
@@ -200,9 +200,25 @@ Search is Pagefind's native modal with the Oros palette mapped onto its
 Pagefind component UI off the critical path: the index and the native
 `<pagefind-modal-trigger>`/`<pagefind-modal>` markup are built, but the UI
 stylesheet and module load on first intent (click, focus, pointer hover, or
-Ctrl/Cmd+K). Until then a same-size, keyboard-focusable `button.oe-search-lazy`
-occupies the pill slot; once the custom element is defined it hides itself and
-Pagefind owns focus, type-ahead, Enter, Escape and focus return.
+Ctrl/Cmd+K). A persistent, same-size, keyboard-focusable
+`button.oe-search-lazy` is the only visible search trigger from the first
+paint: `preference.js` marks the root `data-search-enhanced` before Pagefind
+can define, and `site.css` hides the native `<pagefind-modal-trigger>` from
+layout, pointer and keyboard focus while it stays in the DOM for Pagefind's
+modal utility and shortcut. The button element is never removed or repainted
+over, so focus and a press held across the load stay on it; once loaded,
+`aria-expanded` and `aria-controls` mirror the Pagefind dialog.
+
+Opening from the pill (click, tap, Enter, or Ctrl/Cmd+K) focuses the pill
+before calling Pagefind's `trigger.openModal()`, so the native dialog records
+it as the invoker and Pagefind moves focus into the search input. Closing by
+Escape, the visible close button, backdrop click or a result link restores
+focus to that pill; Pagefind's default close handler would focus its first
+native trigger, which is hidden here. Pagefind hides `.pf-modal-close` above
+640px, so the Oros default theme (`oros/src/theme/shell.css`) forces the close
+button visible at every viewport as the pointer/touch and assistive-technology
+alternative to Escape and backdrop dismissal. Pagefind itself owns type-ahead,
+Enter, Escape, scroll containment and the focus trap inside the modal.
 
 Chapter links are 8px × 12px padded, 6px radius, 14px; hover is `--wash` with
 `--accent` text, and the current page is a solid `--key` pill with `--on-key`
@@ -259,6 +275,12 @@ the `@openelement/oros-site` build emits 16 pages + `404.html`, `_headers`,
 `oros/__tests__/oros-site.test.ts` locks the Basecoat Nova chain, the
 Basecoat-decorated markup, preloads, color-scheme/OG/Twitter meta, the 404 and
 headers contract, lazy search, head-script bootstrap and the CSS budget.
+`oros/__tests__/oros-search.test.ts` checks the persistent-trigger and
+visible-close contracts, and `oros/__tests__/oros-lazy-search.test.ts` drives
+the built site in real Chromium, Firefox and WebKit at 390 and 1280px through
+focus retention while Pagefind loads, first click/tap, a press held across the
+load, Ctrl/Cmd+K, Escape/close-button/backdrop focus restoration, the hidden
+native trigger and zero layout shift.
 Lighthouse 13.9.1 (mobile & desktop, 3 runs each, simulated, gzip) on home /
 guide / reference is recorded in `findings/oros-final.md`; the article CLS is
 0 and Agentic Browsing is 100.

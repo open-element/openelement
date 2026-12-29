@@ -724,29 +724,102 @@ function namedExportReferenceExpression(
 
 /**
  * F-2: `render` is a build-time page control export and must be declared in
- * the route module itself. A named re-export from another module
- * (`export { render } from './mode'`, including `render as render` and alias
- * spellings) is not resolvable by the static route checks, so reject it with
- * its own located diagnostic instead of misreporting it as static middleware
- * (OE-ROUTE-009) or a missing staticPaths (OE-ROUTE-007). `export *` re-exports
- * are not resolved by this syntax-only check and keep their existing behavior.
+ * the route module itself. A re-export from another module — a named
+ * re-export (`export { render } from './mode'`, including `render as render`
+ * and alias spellings), a namespace re-export (`export * as render`), or
+ * exporting an imported binding (`import { render } from './mode'; export
+ * { render }`) — is not a local declaration and is not resolvable by the
+ * static route checks, so reject it with its own located diagnostic instead
+ * of misreporting it as static middleware (OE-ROUTE-009) or a missing
+ * staticPaths (OE-ROUTE-007). `export *` re-exports are not resolved by this
+ * syntax-only check and keep their existing behavior.
  */
 function assertRenderDeclaredLocally(file: ts.SourceFile, id: string): void {
+  const reject = (node: ts.Node): never => {
+    const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
+    throw buildError(
+      RouteAuthoringErrorCode.RENDER_NOT_LOCAL,
+      `${RouteAuthoringErrorCode.RENDER_NOT_LOCAL} ${id}:${line + 1}:${character + 1}: ` +
+        'render must be declared locally in this route module; a re-export from another module is not supported. ' +
+        "Declare `export const render = 'dynamic'` (or `'static'`) in this file instead of `export { render } from ...`, `export * as render from ...`, or exporting an imported binding.",
+    );
+  };
+  const importedBindings = new Set<string>();
+  const localBindings = new Set<string>();
+  const recordBindingName = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) {
+      localBindings.add(name.text);
+      return;
+    }
+    for (const element of name.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      recordBindingName(element.name);
+    }
+  };
   for (const statement of file.statements) {
-    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
-    if (!statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      if (!clause || clause.isTypeOnly) continue;
+      if (clause.name) importedBindings.add(clause.name.text);
+      const bindings = clause.namedBindings;
+      if (!bindings) continue;
+      if (ts.isNamespaceImport(bindings)) {
+        importedBindings.add(bindings.name.text);
+      } else {
+        for (const element of bindings.elements) {
+          if (!element.isTypeOnly) importedBindings.add(element.name.text);
+        }
+      }
       continue;
     }
-    if (!statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        recordBindingName(declaration.name);
+      }
+      continue;
+    }
+    if (
+      (ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)) &&
+      statement.name
+    ) {
+      localBindings.add(statement.name.text);
+      continue;
+    }
+    if (ts.isModuleDeclaration(statement) && ts.isIdentifier(statement.name)) {
+      localBindings.add(statement.name.text);
+    }
+  }
+  for (const statement of file.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
+    const fromAnotherModule =
+      statement.moduleSpecifier !== undefined && ts.isStringLiteralLike(statement.moduleSpecifier);
+    if (!statement.exportClause) continue;
+    if (ts.isNamespaceExport(statement.exportClause)) {
+      // `export * as render from './mode'` exports a namespace object under
+      // the render control name; it is a re-export, not a local declaration.
+      if (fromAnotherModule && statement.exportClause.name.text === 'render') {
+        reject(statement.exportClause.name);
+      }
+      continue;
+    }
+    if (!ts.isNamedExports(statement.exportClause)) continue;
     for (const element of statement.exportClause.elements) {
       if (element.isTypeOnly || element.name.text !== 'render') continue;
-      const { line, character } = file.getLineAndCharacterOfPosition(element.name.getStart(file));
-      throw buildError(
-        RouteAuthoringErrorCode.RENDER_NOT_LOCAL,
-        `${RouteAuthoringErrorCode.RENDER_NOT_LOCAL} ${id}:${line + 1}:${character + 1}: ` +
-          'render must be declared locally in this route module; a named re-export from another module is not supported. ' +
-          "Declare `export const render = 'dynamic'` (or `'static'`) in this file instead of `export { render } from ...`.",
-      );
+      if (fromAnotherModule) {
+        reject(element.name);
+      }
+      // A specifier without a module clause re-exports a local binding. An
+      // imported binding is not declared locally, and a name with no local
+      // declaration at all cannot satisfy the contract either.
+      const localName =
+        element.propertyName && ts.isIdentifier(element.propertyName)
+          ? element.propertyName.text
+          : element.name.text;
+      if (importedBindings.has(localName) || !localBindings.has(localName)) {
+        reject(element.name);
+      }
     }
   }
 }

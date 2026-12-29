@@ -61,18 +61,18 @@ export function renderNotFoundRoute(
     `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
   );
   // A loader redirect short-circuits the styled 404 with the same contract as
-  // a normal GET page: keep the author's 3xx status only when the Location
-  // passes the shared safety check (no protocol-relative/backslash/hostile
-  // scheme), else fail closed instead of emitting an unsafe Location.
+  // a normal GET page: one snapshot read supplies the rebuilt response's
+  // status/headers/body, else fail closed instead of emitting an unsafe
+  // Location.
+  lines.push(`    if (__data instanceof Response) {`);
+  lines.push(`      const __loaderRedirect = __readOpenElementRedirectResponse(__data);`);
+  lines.push(`      if (__loaderRedirect.kind === "redirect") {`);
   lines.push(
-    `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status)) {`,
+    `        return new Response(__loaderRedirect.redirect.body, { status: __loaderRedirect.redirect.status, statusText: __loaderRedirect.redirect.statusText, headers: __loaderRedirect.redirect.headers });`,
   );
-  lines.push(`      const __loaderRedirectLocation = __redirectLocationFromResponse(__data);`);
+  lines.push(`      }`);
   lines.push(
-    `      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header");`,
-  );
-  lines.push(
-    `      return new Response(__data.body, { status: __data.status, headers: __data.headers });`,
+    `      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header");`,
   );
   lines.push(`    }`);
   // #1326: the styled-404 page's head resolves through the same Document seam
@@ -127,8 +127,12 @@ export function renderNotFoundRoute(
   lines.push(`    const __redirect = __readOpenElementRedirect(err);`);
   lines.push(`    if (__redirect) return c.redirect(__redirect.location, __redirect.status);`);
   lines.push(`    if (err instanceof Response) {`);
-  lines.push(`      const __thrownRedirectLocation = __redirectLocationFromResponse(err);`);
-  lines.push(`      if (__thrownRedirectLocation !== undefined) return err;`);
+  lines.push(`      const __thrownRedirect = __readOpenElementRedirectResponse(err);`);
+  lines.push(`      if (__thrownRedirect.kind === "redirect") {`);
+  lines.push(
+    `        return new Response(__thrownRedirect.redirect.body, { status: __thrownRedirect.redirect.status, statusText: __thrownRedirect.redirect.statusText, headers: __thrownRedirect.redirect.headers });`,
+  );
+  lines.push(`      }`);
   lines.push(`    }`);
   lines.push(`    console.error('[openElement] 404 page render failed:', err);`);
   lines.push(

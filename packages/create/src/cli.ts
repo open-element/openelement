@@ -47,7 +47,7 @@ import {
   type TemplateName,
 } from './template-builder.ts';
 import { createInstallCommand } from './install-command.ts';
-import { nodeFloorProblem } from './node-version.ts';
+import { nodeFloorProblem, templateNodeFloorProblem } from './node-version.ts';
 import {
   devCommand,
   installDependenciesCommand,
@@ -476,6 +476,12 @@ async function main(): Promise<void> {
   }
 
   const selection = resolveSelection(flags);
+  // Create itself supports Node 22.12 for the framework templates, but the
+  // Oros template installs @openelement/oros (>=22.18). Refuse before any
+  // filesystem write so an unsupported host cannot leave a half-scaffolded
+  // Oros project that its own dependency floor would reject.
+  const templateProblem = templateNodeFloorProblem(selection.template, process.versions.node);
+  if (templateProblem) throw new Error(templateProblem);
   const name = flags.name ?? (selection.template === 'oros' ? 'my-docs' : undefined);
   if (!name) {
     console.error('error: a project name is required.');

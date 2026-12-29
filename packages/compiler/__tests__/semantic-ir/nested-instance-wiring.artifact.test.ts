@@ -424,8 +424,12 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     // Both pins retain the ADR-0183 host literals. Beta1 checks text-slot
     // boundaries before advancing the cursor and drops one temporary.
     expect(module).not.toContain('assertSafeUrlAttribute');
+    // PR #1948 cleanup O3: every single-root claim now emits its root-region
+    // "extra node at /" completeness check before descending into children
+    // (root-leading same-tag extra nodes fail closed). The pin includes that
+    // one added line per single-root component; nothing else changed.
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '34809f517c4d5b3326887a3a0d5033e18cfe46d2c07fbaead611a128f32d0f6c',
+      '976d9060d0e41af1924ad4f8fcb8b70d321d07bc149271d8cfc9df2fdd9e7bb5',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -449,8 +453,10 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(module).not.toContain('instance: __oe_host.instance');
     expect(module).not.toContain('generatedElementLedger');
     expect(module).not.toContain('assertSafeUrlAttribute');
+    // PR #1948 cleanup O3: root-region completeness check line added per
+    // single-root claim; the surrounding legacy factory bytes are unchanged.
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '6d4fb6bbb21e5cc3df01506f1d9a52ffd24182f8e34d61feb5423bd5d257c205',
+      '9bd7cf727c9dd3868929d6e1d4f85803d83c49dee09fb3321ad3ed41a888cfb8',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.

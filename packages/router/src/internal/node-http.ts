@@ -94,10 +94,21 @@ export function serveFetch(
 }
 
 /** Use the same streaming and abort handling on existing Node servers, including Vite. */
+export interface FetchListenerOptions {
+  /**
+   * Override the request target used to construct the fetch Request. Vite's
+   * base middleware strips the configured base from `req.url` before
+   * application middleware; the native dev listener restores the public URL
+   * through this hook, while explicit HTTP mode keeps Vite's stripped target.
+   */
+  readonly targetUrl?: (req: IncomingMessage) => string | undefined;
+}
+
 export function fetchListener(
   handler: FetchHandler,
   fallbackHost: string,
   policy: RequestOriginPolicy = {},
+  options: FetchListenerOptions = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
@@ -105,7 +116,7 @@ export function fetchListener(
       try {
         const origin = requestOrigin(req, fallbackHost, policy);
         // RFC 9110 §7.1: `OPTIONS *` uses asterisk-form request-target.
-        const target = req.url === '*' ? '/' : (req.url ?? '/');
+        const target = req.url === '*' ? '/' : (options.targetUrl?.(req) ?? req.url ?? '/');
         resolvedUrl = new URL(`${origin}${target}`);
       } catch {
         res.statusCode = 400;

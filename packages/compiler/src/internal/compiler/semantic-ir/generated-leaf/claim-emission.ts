@@ -21,7 +21,10 @@ import { createEmitState } from './component-state.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { emitChildrenRecipeGuard } from './children-channel.ts';
-import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
+import {
+  type FunctionModelComponent,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import {
@@ -103,6 +106,24 @@ function claimWalk(...args: Parameters<ClaimNodeWalk>): void {
   emitClaimInto(claimHandlers, ...args);
 }
 
+/**
+ * True when a component's root set is exactly one element after flattening
+ * fragments. Such a claim must consume the whole root region; the element
+ * claim's early tail check then distinguishes a root-leading extra node from
+ * a recoverable mid-position mismatch inside the real root.
+ */
+function hasSingleRootElement(nodes: readonly FunctionModelNode[]): boolean {
+  const flat: FunctionModelNode[] = [];
+  const visit = (list: readonly FunctionModelNode[]): void => {
+    for (const node of list) {
+      if (node.kind === 'fragment') visit(node.children);
+      else flat.push(node);
+    }
+  };
+  visit(nodes);
+  return flat.length === 1 && flat[0]!.kind === 'element';
+}
+
 interface ClaimEmission {
   readonly lines: string[];
   readonly diagnostics: readonly IrDiagnostic[];
@@ -174,6 +195,7 @@ export function emitClaimFunction(
   const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
   const context = inherited ? 'inherited' : 'html';
   const rootDirectory = inherited ? null : staticElementDirectory(component.roots);
+  const rootOnlyElement = hasSingleRootElement(component.roots);
   const useShared = sharedClaimCursor && rootDirectory === null;
   const propsName = component.propsParam;
   const state = createEmitState(component, file, componentByName, emission, helpers, {
@@ -287,6 +309,8 @@ export function emitClaimFunction(
       CLAIM_PARENT,
       true,
       context,
+      undefined,
+      rootOnlyElement,
     );
     emitClaimCursorEnd(state, rootCursor, '/', component.span);
   } else {
@@ -322,6 +346,8 @@ export function emitClaimFunction(
       CLAIM_PARENT,
       true,
       context,
+      undefined,
+      rootOnlyElement,
     );
     push(
       state,

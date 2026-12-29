@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from 'vitest';
+import { inlineScriptTags, scriptTags } from '../../../oros/__tests__/html-script-tags.ts';
 
 const output = fileURLToPath(new URL('../../dist-public/', import.meta.url));
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -73,7 +74,7 @@ const metrics = readJson<SiteMetrics>('oe-site-metrics.json');
 function initialScriptGraph(html: string): { urls: string[]; code: string } {
   const urls = new Set<string>();
   const initial: string[] = [];
-  for (const match of html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)) initial.push(match[1]!);
+  for (const script of scriptTags(html)) if (script.src) initial.push(script.src);
   for (const match of html.matchAll(/<link[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g)) {
     initial.push(match[1]!);
   }
@@ -331,7 +332,11 @@ test('first-screen and docs never load Lit; docs have no islands and no Lit chun
   expect(enGraph.code).not.toContain('LitElement');
   expect(enGraph.code).not.toContain('lit-html');
   expect(en).not.toMatch(/modulepreload[^>]*href="[^"]*lit/);
-  expect(en).not.toMatch(/<script[^>]*src="[^"]*lit/);
+  expect(
+    scriptTags(en)
+      .map((script) => script.src ?? '')
+      .filter((src) => /lit/i.test(src)),
+  ).toEqual([]);
 
   for (const path of [
     'core/components',
@@ -386,7 +391,11 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
     expect(source, file).not.toContain('@openelement/compiler');
   }
   for (const html of [read('index.html'), read('core/components/index.html')]) {
-    expect(html).not.toMatch(/<script[^>]*src="[^"]*basecoat/i);
+    expect(
+      scriptTags(html)
+        .map((script) => script.src ?? '')
+        .filter((src) => /basecoat/i.test(src)),
+    ).toEqual([]);
     expect(html).not.toMatch(/<link[^>]*href="[^"]*basecoat/i);
   }
   const css = read('site.css');
@@ -401,14 +410,16 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
 test('no page ships inline executable scripts and every page preloads the font', () => {
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
-    for (const match of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)) {
-      expect(match[1], page.path + ' inline script').toMatch(/\bsrc=/);
-      expect(match[2], page.path + ' inline script body').toBe('');
-    }
+    expect(inlineScriptTags(html), page.path + ' inline script').toEqual([]);
+    expect(
+      scriptTags(html).some(
+        (script) => script.src === '/preference.js' && script.text.trim() === '',
+      ),
+      page.path + ' preference script',
+    ).toBe(true);
     expect(html, page.path).toContain(
       '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
     );
-    expect(html, page.path).toMatch(/<script src="\/preference\.js"><\/script>/);
   }
 });
 

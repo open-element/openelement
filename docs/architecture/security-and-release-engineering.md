@@ -151,10 +151,13 @@ at the boundary: literal `javascript:`/`vbscript:` URLs are rejected at
 compile time and dynamic `href`/`src`/`action` values are checked at render
 time (`OE_UNSAFE_URL_SINK`, owned by the shared URL policy in
 `packages/element/src/internal/compiled/runtime/values.ts`). Redirect targets
-use the same safe-target rules: `redirect()` and 3xx redirect `Response`s reject
-protocol-relative `//host`, control characters and dangerous schemes
-(`packages/router/src/authoring-signals.ts`, `redirectLocationFromResponse`),
-and PRG `Location` construction rejects protocol-relative pathnames
+use an explicit allowlist: `redirect()` and 3xx redirect `Response`s accept only
+a root-relative path starting with a single `/` (not `//host` or `/\host`) or
+an absolute `http:`/`https:` URL, and reject control characters and every other
+scheme (`packages/router/src/authoring-signals.ts`,
+`isSafeRedirectTarget` / `readOpenElementRedirectResponse`). Generated route
+handlers consume one validated single-read redirect `Response` snapshot, and
+PRG `Location` construction rejects protocol-relative pathnames
 (`safeRedirectLocation` in `packages/router/src/vite/internal/server-runtime/action-runtime.ts`). The framework does not decide
 whether a business redirect target is authorized; applications validate
 `?next=` and stored targets against an allowlist.

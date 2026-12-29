@@ -153,15 +153,15 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(
     '    const data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
   );
+  lines.push('    if (data instanceof Response) {');
+  lines.push('      const __loaderRedirect = __readOpenElementRedirectResponse(data);');
+  lines.push('      if (__loaderRedirect.kind === "redirect") {');
   lines.push(
-    '    if (data instanceof Response && [301, 302, 303, 307, 308].includes(data.status)) {',
+    '        return { html: "", status: __loaderRedirect.redirect.status, redirect: { location: __loaderRedirect.redirect.location, status: __loaderRedirect.redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
-  lines.push('      const __loaderRedirectLocation = __redirectLocationFromResponse(data);');
+  lines.push('      }');
   lines.push(
-    '      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header");',
-  );
-  lines.push(
-    '      return { html: "", status: data.status, redirect: { location: __loaderRedirectLocation, status: data.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header");',
   );
   lines.push('    }');
   // #1326: one render-scoped context object feeds both the props projector
@@ -277,13 +277,11 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('      renderTimeMs,');
   lines.push('    };');
   lines.push('  } catch (error) {');
+  lines.push('    if (error instanceof Response) {');
+  lines.push('      const __thrownRedirect = __readOpenElementRedirectResponse(error);');
+  lines.push('      if (__thrownRedirect.kind === "redirect") {');
   lines.push(
-    '    if (error instanceof Response && [301, 302, 303, 307, 308].includes(error.status)) {',
-  );
-  lines.push('      const __thrownRedirectLocation = __redirectLocationFromResponse(error);');
-  lines.push('      if (__thrownRedirectLocation !== undefined) {');
-  lines.push(
-    '        return { html: "", status: error.status, redirect: { location: __thrownRedirectLocation, status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '        return { html: "", status: __thrownRedirect.redirect.status, redirect: { location: __thrownRedirect.redirect.location, status: __thrownRedirect.redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
   lines.push('      }');
   lines.push('    }');

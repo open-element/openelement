@@ -66,9 +66,10 @@ API + `hash` 模式，无 History API 回退）；MPA 对 Navigation API 做特�
 ## HTTP 层（D6）
 
 Beta 3 保留内部 Hono 封装：Hono 在 `wintercg.ts` 内部、默认开，由 OE
-封装一层。对外严格暴露纯 WinterCG 门面——中间件
+封装一层。默认对外严格暴露纯 WinterCG 门面——中间件
 `(request, next) => Promise<Response>`、处理器 `Request`/`Response`；
-零 Hono 类型泄漏，不污染用户 `package.json` 依赖，无
-`@openelement/router/hono` 公开子路径。未来 1.0 前可在不破坏公开 API
-的前提下随时内部替换引擎。中间件位置与静态页护栏见
-[01 目录与路由](./01-directory-and-routing.md)（D3/D4）。
+零 Hono 类型泄漏，默认模板与应用不依赖 Hono。`@openelement/router/hono`
+仅作为应用自有 Hono app 的显式 opt-in adapter 保留（`--http=hono` 是唯一
+声明 Hono 的显式模式），是唯一命名 Hono 类型的公开子路径，生成入口与默认
+模板不引用它。未来 1.0 前可在不破坏公开 API 的前提下随时内部替换引擎。
+中间件位置与静态页护栏见 [01 目录与路由](./01-directory-and-routing.md)（D3/D4）。

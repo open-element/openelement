@@ -80,6 +80,8 @@ test('an unpublished element dependency fails with an actionable publish-first m
   );
   expect(message).toContain('publish @openelement/element 1.0.0-beta.3 first');
   expect(message).toContain('--element-tarball');
+  expect(message).toContain('local element candidate');
+  expect(message).not.toMatch(/offline/i);
 
   expect(missingElementDiagnosis('npm error code EACCES\nnpm error permission denied')).toBeNull();
 });
@@ -103,6 +105,7 @@ test('the smoke script installs the staged tarball and runs the CLI with process
   expect(source).toContain("join(app, 'node_modules/@openelement/oros/dist/cli.js')");
   expect(source).toContain('process.execPath');
   expect(source).toContain("'--ignore-scripts'");
+  expect(source).toContain("'--engine-strict'");
   expect(source).toContain("'--no-audit'");
   expect(source).toContain("'--no-fund'");
   expect(source).toContain('--element-tarball');
@@ -111,7 +114,7 @@ test('the smoke script installs the staged tarball and runs the CLI with process
   expect(source).toContain('dist/oros-theme.css');
 });
 
-test('the Oros release qualify job smoke-installs the staged tarball on Node 22.12 before upload', () => {
+test('the Oros release qualify job smoke-installs the staged tarball on Node 22.18 before upload', () => {
   const workflow = readFileSync(
     new URL('../../.github/workflows/oros-release.yml', import.meta.url),
     'utf8',
@@ -142,7 +145,7 @@ test('the Oros release qualify job smoke-installs the staged tarball on Node 22.
   expect(uploadIndex).toBeGreaterThan(smokeIndex);
   const smoke = steps[smokeIndex]!;
   expect(smoke.run).toContain(
-    'npm exec --yes --package=node@22.12.0 -- node tools/release/smoke-oros-tarball.mjs "$OROS_TARBALL"',
+    'npm exec --yes --package=node@22.18.0 -- node tools/release/smoke-oros-tarball.mjs "$OROS_TARBALL"',
   );
   expect(smoke.env?.OROS_TARBALL).toBe('${{ steps.stage.outputs.archive }}');
   expect(smoke.if).toBeUndefined();

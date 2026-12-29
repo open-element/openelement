@@ -20,7 +20,7 @@ Oros turns Doc Kit Core sections into static HTML and offline package records. A
 
 ## Operating Context
 
-The build runs in Node.js 22.12 or later from a library root. The website is static and targets https://oros.openelement.org. Examples name the package version a reader should install. Test candidate archives in isolation and verify registry availability separately.
+The build runs in Node.js 22.18 or later from a library root. The website is static and targets https://oros.openelement.org. Examples name the package version a reader should install. Test candidate archives in isolation and verify registry availability separately.
 
 ## Brand Commitments
 

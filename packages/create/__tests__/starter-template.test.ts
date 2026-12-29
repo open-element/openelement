@@ -724,8 +724,11 @@ test('the Oros template uses the default theme, real Markdown templates and the 
   expect(templates['theme.css']).toBeUndefined();
   const manifest = JSON.parse(templates['package.json']!) as {
     devDependencies: Record<string, string>;
+    engines?: { node?: string };
   };
   expect(manifest.devDependencies['@openelement/oros']).toEqual('>=' + orosManifest.version);
+  expect(manifest.engines?.node).toBe('>=22.18');
+  expect(templates['.node-version']?.trim()).toBe('22.18.0');
 });
 
 test('Create rejects mixed product versions instead of silently generating', () => {

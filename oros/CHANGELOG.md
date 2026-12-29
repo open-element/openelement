@@ -32,6 +32,10 @@
   `@openelement/element/vite`'s public `compileServerComponentIfAdmitted`
   compiler bridge instead of importing the private `@openelement/compiler`
   package. Oros now builds against the Beta 3 `@openelement/element` line.
+- **Node.js `>=22.18` floor**: `engines.node` is raised to `>=22.18` to align
+  with the transitive `@doc-kit/core` → `cosmiconfig@10.0.1` engine range
+  (`^22.18 || >=24`), and the release smoke now runs on Node 22.18.0 with
+  `--engine-strict`. The framework packages remain on Node `>=22.12`.
 
 ## 0.2.1
 

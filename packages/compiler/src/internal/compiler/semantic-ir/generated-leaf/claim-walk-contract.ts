@@ -57,6 +57,14 @@ export type ClaimNodeWalk = (
   collect: boolean,
   context?: ElementContext,
   controlledSelect?: boolean,
+  /**
+   * True only for the top-level call while the component's whole root set is
+   * one element (fragments flattened). The element claim then verifies the
+   * root region has no sibling after the root before descending, so a
+   * root-leading extra node that shares the root tag fails closed at `/`
+   * instead of surfacing as a recoverable `/0/...` mismatch.
+   */
+  rootOnlyElement?: boolean,
 ) => void;
 
 /**

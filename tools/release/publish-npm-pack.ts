@@ -95,15 +95,19 @@ export function findAbsoluteFileUrlPayload(
 
 /**
  * The publish-relevant slice of a package's package.json: `peerDependencies`
- * (plain ranges, passed through verbatim) and the npm `files` allowlist
- * (with its `!` exclusions) as the publish include/exclude glob pair.
+ * (plain ranges, passed through verbatim), `dependencies` (explicit runtime
+ * dependencies, which take precedence over optional-peer metadata) and the
+ * npm `files` allowlist (with its `!` exclusions) as the publish
+ * include/exclude glob pair.
  */
 export function readPackageSourceManifest(dir: string): {
+  dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   publish: { include: string[]; exclude: string[] };
 } {
   const manifest = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) as {
+    dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
     peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     files?: string[];
@@ -115,6 +119,7 @@ export function readPackageSourceManifest(dir: string): {
     else include.push(entry);
   }
   return {
+    ...(manifest.dependencies ? { dependencies: manifest.dependencies } : {}),
     ...(manifest.peerDependencies ? { peerDependencies: manifest.peerDependencies } : {}),
     ...(manifest.peerDependenciesMeta
       ? { peerDependenciesMeta: manifest.peerDependenciesMeta }
@@ -127,9 +132,14 @@ export function readPackageSourceManifest(dir: string): {
  * Materialize the packed `dependencies` from the source-derived map.
  *
  * Only peers the SOURCE manifest explicitly declares optional are pruned from
- * dependencies. A workspace runtime dependency is never downgraded to an
- * optional peer here: ADR-0205 keeps Router's runtime import of
- * `@openelement/element` as a hard dependency, so a standalone
+ * dependencies, and only when the source manifest does not ALSO declare that
+ * package as an explicit runtime dependency. An explicit dependency is the
+ * stronger statement: it means the package is required at runtime (Router's
+ * `oe start`/`preview` load `openelement.config.ts` through Vite's bundle
+ * loader on Node 22.12), so optional-peer metadata must not silently remove
+ * it from the installed graph. A workspace runtime dependency is never
+ * downgraded to an optional peer here either: ADR-0205 keeps Router's runtime
+ * import of `@openelement/element` as a hard dependency, so a standalone
  * `npm install @openelement/router` installs Element instead of failing on
  * its first `@openelement/element` import.
  */
@@ -137,6 +147,7 @@ export function applyPackedDependencyPolicy(
   pkgJson: Record<string, unknown>,
   dependencies: Record<string, string>,
   sourceManifest: {
+    dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
     peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   },
@@ -153,10 +164,13 @@ export function applyPackedDependencyPolicy(
     ...dependencies,
     ...((pkgJson.dependencies ?? {}) as Record<string, string>),
   };
+  const explicitRuntimeDependencies = new Set(Object.keys(sourceManifest.dependencies ?? {}));
   for (const [name, metadata] of Object.entries(
     pkgJson.peerDependenciesMeta as Record<string, { optional?: boolean }>,
   )) {
-    if (metadata.optional) delete packedDependencies[name];
+    if (metadata.optional && !explicitRuntimeDependencies.has(name)) {
+      delete packedDependencies[name];
+    }
   }
   pkgJson.dependencies = packedDependencies;
 }

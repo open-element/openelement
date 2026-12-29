@@ -119,12 +119,28 @@ function readReference(): EntryRecord[] {
   return records;
 }
 
+/**
+ * Trim every leading and trailing occurrence of one character in a single
+ * linear scan. A regex such as `/^-+|-+$/g` backtracks quadratically on long
+ * runs followed by another character; slug inputs come from public symbol names.
+ */
+export function trimEdges(value: string, char: string): string {
+  const code = char.charCodeAt(0);
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === code) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === code) end -= 1;
+  return value.slice(start, end);
+}
+
 function slug(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/^@openelement\//, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  return trimEdges(
+    value
+      .toLowerCase()
+      .replace(/^@openelement\//, '')
+      .replace(/[^a-z0-9]+/g, '-'),
+    '-',
+  );
 }
 
 interface ReferenceView {

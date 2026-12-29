@@ -40,15 +40,15 @@ export function renderActionProtocol(lines: string[], ctx: RouteHandlerEmitConte
   lines.push(
     `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined;`,
   );
+  lines.push(`    if (__data instanceof Response) {`);
+  lines.push(`      const __loaderRedirect = __readOpenElementRedirectResponse(__data);`);
+  lines.push(`      if (__loaderRedirect.kind === "redirect") {`);
   lines.push(
-    `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status)) {`,
+    `        return __actionRedirectResponse(c, __loaderRedirect.redirect.location, __actionState.isFetch);`,
   );
-  lines.push(`      const __loaderRedirectLocation = __redirectLocationFromResponse(__data);`);
+  lines.push(`      }`);
   lines.push(
-    `      if (__loaderRedirectLocation === undefined) throw new Error("loader redirect Response must carry a safe Location header");`,
-  );
-  lines.push(
-    `      return __actionRedirectResponse(c, __loaderRedirectLocation, __actionState.isFetch);`,
+    `      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("loader redirect Response must carry a safe Location header");`,
   );
   lines.push(`    }`);
   lines.push(`    const __actionData = __actionResult.data;`);

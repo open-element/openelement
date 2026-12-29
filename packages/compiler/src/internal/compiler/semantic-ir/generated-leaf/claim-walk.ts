@@ -42,6 +42,7 @@ import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emis
 import {
   emitClaimCursorEnd,
   emitClaimMismatch,
+  emitClaimRootCursorEnd,
   emitClaimSlot,
   emitClaimRuntimeSignalSlot,
   emitClaimTake,
@@ -73,6 +74,7 @@ export function emitClaimInto(
   collect: boolean,
   context: ElementContext = 'html',
   controlledSelect = false,
+  rootOnlyElement = false,
 ): void {
   const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : nodes;
   list.forEach((node, index) => {
@@ -101,6 +103,7 @@ export function emitClaimInto(
         collect,
         context,
         controlledSelect,
+        rootOnlyElement,
       );
       return;
     }
@@ -239,6 +242,14 @@ export function emitClaimInto(
           controlledOption,
         );
       }
+      // The component's one root element must consume the whole root region
+      // before we descend into its children. A root-leading extra node that
+      // shares the root tag/seed would otherwise pass `/0` and only fail later
+      // at `/0/...`, which the recovery gate treats as a recoverable
+      // mid-position mismatch. Checking the root tail here reports it as
+      // `extra node at /` (non-`element-tag`) so it fails closed without
+      // disturbing mid-position repair inside the real root.
+      if (rootOnlyElement) emitClaimRootCursorEnd(state, cursor, node.span);
       // Subscribe after the options so a refresh resolves against the updated list.
       const afterOptions: Array<() => void> = [];
       const options =

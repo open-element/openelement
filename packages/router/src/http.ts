@@ -27,10 +27,18 @@ export type {
 export type { HttpRouteMiddlewareOptions } from './internal/router/http-middleware.ts';
 export type { CsrfOptions } from './internal/router/csrf.ts';
 
-/** Route-scoped request context handed to every {@link HttpHandler}. */
+/**
+ * Route-scoped request context handed to every {@link HttpHandler}.
+ *
+ * `url` is the public request URL (`new URL(request.url)`): when a deployment
+ * base is configured, the base is stripped for route matching only, so
+ * `url`, `searchParams` and `params` describe the request the client actually
+ * made while matching stays route-relative.
+ */
 export interface HttpRouteContext {
   params: Record<string, string>;
   searchParams: URLSearchParams;
+  /** Public request URL, including any configured deployment base and query. */
   url: URL;
 }
 

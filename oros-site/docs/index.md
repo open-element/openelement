@@ -12,7 +12,7 @@ Build a docs site from Markdown and ship an offline manual with your npm package
 
 [Get started →](./start.md) [Existing project](./start.md#add-oros-to-an-existing-project)
 
-Requires Node.js 22.12 or later and npm
+Requires Node.js 22.18 or later and npm
 
 - **Write your docs**
 

@@ -47,6 +47,12 @@
     const modal = document.querySelector('pagefind-modal');
     const lazy = document.querySelector('[data-search-lazy]');
 
+    // The lazy pill is the sole visible search trigger in enhanced mode. Mark
+    // the document before Pagefind can define its native trigger so site.css
+    // hides that trigger from its first render; it stays in the DOM because
+    // Pagefind uses it to open and dismiss the modal.
+    if (lazy && modal) root.dataset.searchEnhanced = '';
+
     const platform = navigator.userAgentData?.platform || navigator.platform || '';
     const mac = /mac|iphone|ipad|ipod/i.test(platform);
     const modifier = document.querySelector('[data-search-mod]');
@@ -91,11 +97,71 @@
       }
     };
 
+    const getDialog = () => modal?.querySelector('dialog.pf-modal') ?? null;
+    const syncExpanded = (open) => {
+      if (!lazy) return;
+      lazy.setAttribute('aria-expanded', String(open));
+      const dialog = getDialog();
+      if (dialog?.id) lazy.setAttribute('aria-controls', dialog.id);
+    };
+    const focusInvoker = () => {
+      if (!lazy || !lazy.isConnected || document.activeElement === lazy) return;
+      lazy.focus({ preventScroll: true });
+    };
+    // Pagefind's modal close handler focuses its first native trigger; that
+    // button is display:none in enhanced mode, so a pointer-opened dialog would
+    // otherwise drop focus to <body>. Restore the persistent lazy pill that
+    // actually invoked the search (Escape, close button, backdrop and result
+    // links all end here).
+    const onDialogClose = () => {
+      syncExpanded(false);
+      focusInvoker();
+      queueMicrotask(() => {
+        const dialog = getDialog();
+        if (dialog?.open) return;
+        const active = document.activeElement;
+        const trigger = document.querySelector('pagefind-modal-trigger');
+        // Leave focus alone when something already handed it to a visible
+        // target (for example a same-page result heading); only repair drops to
+        // <body>, a hidden/non-rendered element or the hidden native trigger.
+        if (
+          active === lazy ||
+          (active instanceof HTMLElement &&
+            active !== document.body &&
+            active.checkVisibility?.() &&
+            !trigger?.contains(active))
+        ) {
+          return;
+        }
+        focusInvoker();
+      });
+    };
     const openModal = () => {
       const trigger = document.querySelector('pagefind-modal-trigger');
       if (!trigger) return;
+      const dialog = getDialog();
+      if (dialog?.open) {
+        syncExpanded(true);
+        return;
+      }
+      // Native dialogs restore focus to the element focused when showModal()
+      // runs. Make the persistent lazy button that invoker for pointer,
+      // keyboard activation and Ctrl/Cmd+K alike so close returns to the
+      // visible search control, never the page body or the hidden trigger.
+      focusInvoker();
       if (typeof trigger.openModal === 'function') trigger.openModal();
       else trigger.querySelector('.pf-trigger-btn')?.click();
+      const opened = getDialog();
+      if (!opened?.open) return;
+      syncExpanded(true);
+      // Pagefind moves focus into its search input on the next frame; guard
+      // against a frame that raced the component's first render.
+      requestAnimationFrame(() => {
+        const current = getDialog();
+        if (!current?.open || current.contains(document.activeElement)) return;
+        const input = current.querySelector('input[type="search"], input');
+        if (input instanceof HTMLElement) input.focus();
+      });
     };
 
     let ready = false;
@@ -119,6 +185,7 @@
           const settle = () => {
             if (document.querySelector('pagefind-modal-body')) {
               injectHelp();
+              syncExpanded(false);
               resolve();
             } else {
               requestAnimationFrame(settle);
@@ -170,22 +237,36 @@
         once: true,
       });
       lazy.addEventListener('focus', () => void loadSearch().catch(() => {}), { once: true });
-      document.addEventListener('keydown', (event) => {
-        if (ready) return;
-        if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
-        const target = event.target;
-        if (
-          target instanceof HTMLElement &&
-          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-        ) {
-          return;
-        }
-        event.preventDefault();
-        requestOpen();
-      });
+      // Own Ctrl/Cmd+K for the persistent lazy trigger. Capture phase and
+      // stopImmediatePropagation keep the hidden native trigger's own shortcut
+      // handler from opening the modal a second time without the invoker focus
+      // setup above.
+      document.addEventListener(
+        'keydown',
+        (event) => {
+          if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+          const target = event.target;
+          if (
+            target instanceof HTMLElement &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable)
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          requestOpen();
+        },
+        true,
+      );
     }
 
     if (modal) {
+      // Close does not bubble, so listen in the capture phase on the persistent
+      // <pagefind-modal> element; this keeps working if Pagefind re-renders its
+      // inner dialog.
+      modal.addEventListener('close', onDialogClose, true);
       modal.addEventListener('focusin', (event) => {
         const input = event.target.closest?.('pagefind-input');
         const search = input?.instance;
@@ -204,8 +285,10 @@
     if (customElements.get('pagefind-modal-trigger')) {
       ready = true;
       const settle = () => {
-        if (document.querySelector('pagefind-modal-body')) injectHelp();
-        else requestAnimationFrame(settle);
+        if (document.querySelector('pagefind-modal-body')) {
+          injectHelp();
+          syncExpanded(false);
+        } else requestAnimationFrame(settle);
       };
       settle();
       if (lazy) lazy.dataset.searchReady = '';

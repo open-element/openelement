@@ -25,7 +25,7 @@ function compile(
   tag = 'oe-direct-light',
 ) {
   const source = `
-    
+
     import { signal, onConnect, onError, useHost, provideContext } from '@openelement/element';
     import { connected } from './stats.ts';
     export const openElement = ({ ${config} });

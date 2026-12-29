@@ -39,6 +39,13 @@ test('a configured base matches route-relative records but preserves the public 
     return next();
   });
   const routeScopes: Array<{ path: string; url: string }> = [];
+  const routeContexts: Array<{
+    requestUrl: string;
+    contextUrl: string;
+    contextPath: string;
+    contextSearch: string;
+    params: Record<string, string>;
+  }> = [];
   app.route([
     {
       id: 'about.tsx',
@@ -48,6 +55,22 @@ test('a configured base matches route-relative records but preserves the public 
           const scope = boundRequestScope(request)!;
           routeScopes.push({ path: scope.req.path, url: scope.req.url });
           return new Response('about');
+        },
+      },
+    },
+    {
+      id: 'context/[id].ts',
+      path: '/context/:id',
+      handlers: {
+        GET: (request, context) => {
+          routeContexts.push({
+            requestUrl: request.url,
+            contextUrl: context.url.href,
+            contextPath: context.url.pathname,
+            contextSearch: context.searchParams.toString(),
+            params: context.params,
+          });
+          return Response.json({ id: context.params.id });
         },
       },
     },
@@ -72,6 +95,20 @@ test('a configured base matches route-relative records but preserves the public 
   const mountResponse = await app.fetch(new Request('http://localhost/sub/api/42'));
   expect(await mountResponse.text()).toBe('/api/42');
   expect(mountParams).toEqual({ id: 'reached' });
+
+  // The route context reports the public URL, params and query while the
+  // stripped URL owns matching only.
+  const apiResponse = await app.fetch(new Request('http://localhost/sub/context/42?q=1'));
+  expect(await apiResponse.json()).toEqual({ id: '42' });
+  expect(routeContexts).toEqual([
+    {
+      requestUrl: 'http://localhost/sub/context/42?q=1',
+      contextUrl: 'http://localhost/sub/context/42?q=1',
+      contextPath: '/sub/context/42',
+      contextSearch: 'q=1',
+      params: { id: '42' },
+    },
+  ]);
 });
 
 test('a root-base app keeps the pre-existing route-relative matching', async () => {

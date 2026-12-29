@@ -222,19 +222,20 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
     lines.push(
       `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
     );
-    // `return redirect(...)` (or a raw 3xx Response) from a GET loader: keep
-    // the author's status only when the Location passes the same safety check
-    // as redirect(). A protocol-relative or backslash-escaped target is
-    // rejected instead of becoming an off-origin Location header.
+    // `return redirect(...)` (or a raw 3xx Response) from a GET loader: one
+    // snapshot read validates the Location/status and supplies the rebuilt
+    // response, so a stateful Response subclass cannot pass validation with
+    // one value and emit another. A 3xx with an invalid target still fails
+    // closed into the catch path.
+    lines.push(`    if (__data instanceof Response) {`);
+    lines.push(`      const __loaderRedirect = __readOpenElementRedirectResponse(__data);`);
+    lines.push(`      if (__loaderRedirect.kind === "redirect") {`);
     lines.push(
-      `    if (__data instanceof Response && [301, 302, 303, 307, 308].includes(__data.status)) {`,
+      `        return new Response(__loaderRedirect.redirect.body, { status: __loaderRedirect.redirect.status, statusText: __loaderRedirect.redirect.statusText, headers: __loaderRedirect.redirect.headers });`,
     );
-    lines.push(`      const __loaderRedirectLocation = __redirectLocationFromResponse(__data);`);
+    lines.push(`      }`);
     lines.push(
-      `      if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header (no protocol-relative //host, backslash-escaped host, control characters or dangerous scheme)");`,
-    );
-    lines.push(
-      `      return new Response(__data.body, { status: __data.status, headers: __data.headers });`,
+      `      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header (root-relative path or absolute http(s) URL)");`,
     );
     lines.push(`    }`);
   }
@@ -440,14 +441,16 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
   }
   lines.push(`    }`);
   lines.push(`    if (err instanceof Response) {`);
-  lines.push(`      const __thrownRedirectLocation = __redirectLocationFromResponse(err);`);
-  lines.push(`      if (__thrownRedirectLocation !== undefined) {`);
+  lines.push(`      const __thrownRedirect = __readOpenElementRedirectResponse(err);`);
+  lines.push(`      if (__thrownRedirect.kind === "redirect") {`);
   if (isAction) {
     lines.push(
-      `        return __actionRedirectResponse(c, __thrownRedirectLocation, __actionState.isFetch);`,
+      `        return __actionRedirectResponse(c, __thrownRedirect.redirect.location, __actionState.isFetch);`,
     );
   } else {
-    lines.push(`        return err;`);
+    lines.push(
+      `        return new Response(__thrownRedirect.redirect.body, { status: __thrownRedirect.redirect.status, statusText: __thrownRedirect.redirect.statusText, headers: __thrownRedirect.redirect.headers });`,
+    );
   }
   lines.push(`      }`);
   lines.push(`    }`);

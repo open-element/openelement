@@ -5,6 +5,7 @@ import { isValidTagName } from '@openelement/protocol/island';
 import { SSR_REGISTRY_STUB_MARKER } from '@openelement/protocol/registry-markers';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import { diagnosticAt } from './semantic-core/diagnostics/index.ts';
+import { isStyleSideEffectSpecifier } from './semantic-ir/generated-element/standalone-styles.ts';
 
 /** Compiler diagnostics for the public `defineElement` adapter. */
 export const DEFINED_ELEMENT_DIAGNOSTIC = {
@@ -23,6 +24,13 @@ export const DEFINED_ELEMENT_DIAGNOSTIC = {
    * (kept fail-closed for untyped JS).
    */
   STYLES_UNSUPPORTED: 'OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED',
+  /**
+   * `defineElement` is reached through a namespace/bridge/default import shape
+   * the compiler cannot own directly. Refusing at build time keeps a module
+   * that would otherwise compile as ordinary JSX from calling the runtime
+   * placeholder at execution time.
+   */
+  IMPORT_INVALID: 'OEIR_DEFINED_ELEMENT_IMPORT_INVALID',
 } as const;
 
 export interface DefinedElementMerge {
@@ -50,6 +58,36 @@ export interface DefinedElementSource {
   readonly named?: string;
   /** Present when the module also carries a default export or extra exports. */
   readonly merge?: DefinedElementMerge;
+  /**
+   * Side-effect imports authored in the module, in source order. Standalone
+   * output delivers CSS through the root's adopted stylesheets and keeps
+   * non-CSS side effects verbatim; a mixed module keeps them through its base.
+   */
+  readonly sideEffectImports?: DefinedElementSideEffectImports;
+}
+
+/** One authored non-CSS side-effect import preserved verbatim in the output. */
+export interface DefinedElementSideEffectScript {
+  /** The module specifier, used to detect an already-present import. */
+  readonly specifier: string;
+  /** The authored statement text, including `import`, attributes and `;`. */
+  readonly statement: string;
+}
+
+/**
+ * Authored side-effect imports split by what the standalone element pipeline
+ * must do with them:
+ *
+ * - `styles`: CSS imports (`import './counter.css'`) become `?inline` imports
+ *   wrapped in a `StyleSheet` and adopted into the element root;
+ * - `scripts`: non-CSS imports (`import './polyfill.js'`) are preserved
+ *   verbatim as module side effects.
+ */
+export interface DefinedElementSideEffectImports {
+  /** Authored CSS specifiers, in source order (query/fragment preserved). */
+  readonly styles: readonly string[];
+  /** Authored non-CSS side-effect imports, in source order. */
+  readonly scripts: readonly DefinedElementSideEffectScript[];
 }
 
 function failAt(file: ts.SourceFile, node: ts.Node, code: string, message: string): never {
@@ -62,7 +100,112 @@ function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
 }
 
 function propertyName(node: ts.PropertyName): string | undefined {
-  return ts.isIdentifier(node) || ts.isStringLiteral(node) ? node.text : undefined;
+  if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node))
+    return node.text;
+  if (ts.isComputedPropertyName(node)) {
+    const expression = unwrapExpression(node.expression);
+    if (ts.isStringLiteralLike(expression) || ts.isNumericLiteral(expression))
+      return expression.text;
+  }
+  return undefined;
+}
+
+/**
+ * The fail-closed `styles` message shared by every shape that either declares
+ * `styles` explicitly or hides the option set behind a syntax the compiler
+ * cannot prove styles-free.
+ */
+const STYLES_UNSUPPORTED_MESSAGE =
+  'defineElement styles are not supported: standalone `defineElement` has no `styles` option ' +
+  '(not even an empty array; it is not part of the standalone public type). ' +
+  'Declare `styles` on the Router `openElement` sidecar instead, or style with platform CSS: ' +
+  "import the stylesheet explicitly in the component module (for example `import './counter.css'`), " +
+  'expose `::part()`, or use CSS custom properties. ' +
+  'Module CSS imports are inlined and applied to the light, shadow or closed root through adopted stylesheets.';
+
+function failStylesUnsupported(file: ts.SourceFile, node: ts.Node, reason?: string): never {
+  failAt(
+    file,
+    node,
+    DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
+    reason === undefined ? STYLES_UNSUPPORTED_MESSAGE : `${STYLES_UNSUPPORTED_MESSAGE} ${reason}`,
+  );
+}
+
+/**
+ * Parse the top-level `defineElement` options literal.
+ *
+ * The option set must be provably `styles`-free: an explicit `styles` key fails
+ * with the dedicated code, and so does any shape that could smuggle a
+ * `styles` value the compiler cannot see (spread, dynamic computed key,
+ * `__proto__` prototype entry, `{ styles }` shorthand, `get styles()`).
+ * Static computed keys (`{ ['tag']: 'x' }`, `{ ['styles']: [] }`) are read like
+ * their identifier spellings. Other non-literal forms keep the generic
+ * `OPTIONS_INVALID` diagnostic.
+ */
+function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record<string, unknown> {
+  const options = unwrapExpression(node);
+  if (!ts.isObjectLiteralExpression(options)) {
+    failAt(
+      file,
+      node,
+      DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+      'defineElement options must be static literals',
+    );
+  }
+  const result: Record<string, unknown> = Object.create(null);
+  for (const property of options.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      failStylesUnsupported(
+        file,
+        property,
+        'The options object uses a spread property, so the compiler cannot prove the unsupported `styles` option is absent; use plain static literal option properties.',
+      );
+    }
+    if (ts.isPropertyAssignment(property)) {
+      const name = propertyName(property.name);
+      if (name === undefined) {
+        failStylesUnsupported(
+          file,
+          property.name,
+          'An option key is not a static literal name, so the compiler cannot prove it is not the unsupported `styles` option.',
+        );
+      }
+      if (name === 'styles') failStylesUnsupported(file, property);
+      if (name === '__proto__') {
+        failStylesUnsupported(
+          file,
+          property,
+          'The options object declares `__proto__`, which would hide an unsupported `styles` value behind a prototype; use plain own literal option properties.',
+        );
+      }
+      result[name] = literal(property.initializer, file);
+      continue;
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+      if (property.name.text === 'styles') failStylesUnsupported(file, property);
+      failAt(
+        file,
+        property,
+        DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+        'defineElement options must use literal properties',
+      );
+    }
+    const accessorName =
+      ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property)
+        ? propertyName(property.name)
+        : ts.isMethodDeclaration(property)
+          ? propertyName(property.name)
+          : undefined;
+    if (accessorName === 'styles') failStylesUnsupported(file, property);
+    failAt(
+      file,
+      property,
+      DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+      'defineElement options must use literal properties',
+    );
+  }
+  return result;
 }
 
 function literal(node: ts.Expression, file: ts.SourceFile): unknown {
@@ -258,31 +401,185 @@ function unwrapExpression(node: ts.Expression): ts.Expression {
   return current;
 }
 
-function isDefineElementCall(
+/** The local bindings that resolve to `defineElement` from `@openelement/element`. */
+interface DefineElementBindings {
+  /** `import { defineElement as de } from '@openelement/element'` local aliases. */
+  readonly named: ReadonlySet<string>;
+  /** `import * as el from '@openelement/element'` local namespaces. */
+  readonly namespaces: ReadonlySet<string>;
+}
+
+interface ForeignDefineElementBinding {
+  readonly local: string;
+  readonly specifier: string;
+  readonly kind: 'named' | 'namespace' | 'element-default';
+  readonly node: ts.Node;
+}
+
+interface DefineElementImportScan {
+  readonly bindings: DefineElementBindings;
+  readonly foreign: readonly ForeignDefineElementBinding[];
+}
+
+/**
+ * Classify the module's imports into the direct `@openelement/element`
+ * `defineElement` bindings the compiler owns and the bridge/foreign spellings
+ * that must fail with a clear build diagnostic instead of compiling ordinary
+ * JSX that throws at runtime.
+ */
+function scanDefineElementImports(file: ts.SourceFile): DefineElementImportScan {
+  const named = new Set<string>();
+  const namespaces = new Set<string>();
+  const foreign: ForeignDefineElementBinding[] = [];
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const specifier = statement.moduleSpecifier.text;
+    const clause = statement.importClause;
+    if (clause === undefined || clause.isTypeOnly) continue;
+    const fromElement = specifier === '@openelement/element';
+    if (clause.name !== undefined) {
+      if (fromElement) {
+        foreign.push({
+          local: clause.name.text,
+          specifier,
+          kind: 'element-default',
+          node: clause.name,
+        });
+      }
+      continue;
+    }
+    const importBindings = clause.namedBindings;
+    if (importBindings === undefined) continue;
+    if (ts.isNamespaceImport(importBindings)) {
+      if (fromElement) namespaces.add(importBindings.name.text);
+      else
+        foreign.push({
+          local: importBindings.name.text,
+          specifier,
+          kind: 'namespace',
+          node: importBindings.name,
+        });
+      continue;
+    }
+    for (const element of importBindings.elements) {
+      if (element.isTypeOnly) continue;
+      const imported = (element.propertyName ?? element.name).text;
+      const local = element.name.text;
+      if (fromElement) {
+        if (imported === 'defineElement') named.add(local);
+      } else if (imported === 'defineElement') {
+        foreign.push({ local, specifier, kind: 'named', node: element });
+      }
+    }
+  }
+  return { bindings: { named, namespaces }, foreign };
+}
+
+function isDefineElementCallee(
+  expression: ts.Expression,
+  bindings: DefineElementBindings,
+): boolean {
+  const callee = unwrapExpression(expression);
+  if (ts.isIdentifier(callee)) return bindings.named.has(callee.text);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'defineElement') return false;
+  const receiver = callee.expression;
+  return ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text);
+}
+
+/** The direct `defineElement` call this expression is, or null. */
+function defineElementCall(
   node: ts.Expression,
-  aliases: ReadonlySet<string>,
-): node is ts.CallExpression {
+  bindings: DefineElementBindings,
+): ts.CallExpression | null {
   const expression = unwrapExpression(node);
-  return (
-    ts.isCallExpression(expression) &&
-    ts.isIdentifier(expression.expression) &&
-    aliases.has(expression.expression.text)
-  );
+  return ts.isCallExpression(expression) && isDefineElementCallee(expression.expression, bindings)
+    ? expression
+    : null;
 }
 
 function collectDefineElementCalls(
   node: ts.Node,
-  aliases: ReadonlySet<string>,
+  bindings: DefineElementBindings,
   found: ts.CallExpression[],
 ): void {
-  if (
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    aliases.has(node.expression.text)
-  ) {
+  if (ts.isCallExpression(node) && isDefineElementCallee(node.expression, bindings)) {
     found.push(node);
   }
-  ts.forEachChild(node, (child) => collectDefineElementCalls(child, aliases, found));
+  ts.forEachChild(node, (child) => collectDefineElementCalls(child, bindings, found));
+}
+
+interface ForeignDefineElementUse {
+  readonly call: ts.CallExpression;
+  readonly binding: ForeignDefineElementBinding;
+}
+
+/**
+ * Calls of an imported defineElement that does not come directly from
+ * `@openelement/element`. A re-export bridge and a namespace bridge are the
+ * shapes that used to compile as plain JSX and only throw the runtime
+ * placeholder after the browser evaluated the module.
+ */
+function findForeignDefineElementCalls(
+  file: ts.SourceFile,
+  scan: DefineElementImportScan,
+): readonly ForeignDefineElementUse[] {
+  const uses: ForeignDefineElementUse[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (ts.isIdentifier(callee)) {
+        const binding = scan.foreign.find(
+          (entry) => entry.kind === 'named' && entry.local === callee.text,
+        );
+        if (binding !== undefined) uses.push({ call: node, binding });
+      } else if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'defineElement') {
+        const receiver = callee.expression;
+        const binding = ts.isIdentifier(receiver)
+          ? scan.foreign.find(
+              (entry) =>
+                (entry.kind === 'namespace' || entry.kind === 'element-default') &&
+                entry.local === receiver.text,
+            )
+          : undefined;
+        if (binding !== undefined) {
+          // A namespace member is only treated as a bridge when the namespace
+          // comes from a relative/local module (the re-export bridge shape) or
+          // from a default import of the element root itself. Bare-package
+          // namespaces with a `defineElement` member are never inferred to be
+          // this API, so an unrelated library is left untouched.
+          const local = /^(?:\.{1,2}\/|\/|#)/.test(binding.specifier);
+          if (binding.kind === 'element-default' || local) uses.push({ call: node, binding });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return uses;
+}
+
+function failForeignDefineElementCall(
+  file: ts.SourceFile,
+  uses: readonly ForeignDefineElementUse[],
+): never {
+  const first = uses[0]!;
+  const { binding } = first;
+  const origin =
+    binding.kind === 'namespace'
+      ? `namespace import \`${binding.local}\` from \`${binding.specifier}\``
+      : binding.kind === 'element-default'
+        ? `default import \`${binding.local}\` from \`${binding.specifier}\``
+        : `re-exported alias \`${binding.local}\` from \`${binding.specifier}\``;
+  failAt(
+    file,
+    first.call,
+    DEFINED_ELEMENT_DIAGNOSTIC.IMPORT_INVALID,
+    `defineElement must be imported directly from \`@openelement/element\`; the ${origin} ` +
+      'cannot be resolved statically, so the module would compile as ordinary JSX and call the ' +
+      "runtime placeholder at execution time. Import { defineElement } from '@openelement/element' " +
+      'in this module instead of re-exporting it through a bridge.',
+  );
 }
 
 /** True when a default export statement points at the compiled element. */
@@ -314,26 +611,58 @@ function isElementDefaultStatement(
   return false;
 }
 
+/** A top-level import with no value bindings: `import './x'` or `import {} from './x'`. */
+function isSideEffectOnlyImport(statement: ts.ImportDeclaration): boolean {
+  const clause = statement.importClause;
+  return (
+    clause === undefined ||
+    (!clause.isTypeOnly &&
+      clause.name === undefined &&
+      clause.namedBindings !== undefined &&
+      ts.isNamedImports(clause.namedBindings) &&
+      clause.namedBindings.elements.length === 0)
+  );
+}
+
+/**
+ * Collect the module's binding-less top-level imports. A stylesheet import
+ * becomes a style-adoption edge; every other side-effect import is preserved
+ * verbatim. Imports with value bindings (and type-only imports) are not
+ * side-effect-only: the generated lane re-emits the bindings it reads and a
+ * mixed module's base keeps them.
+ */
+function collectSideEffectImports(
+  file: ts.SourceFile,
+  source: string,
+): DefinedElementSideEffectImports | undefined {
+  const styles: string[] = [];
+  const scripts: DefinedElementSideEffectScript[] = [];
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    if (!isSideEffectOnlyImport(statement)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    if (isStyleSideEffectSpecifier(specifier)) {
+      styles.push(specifier);
+    } else {
+      scripts.push({
+        specifier,
+        statement: source.slice(statement.getStart(file), statement.end),
+      });
+    }
+  }
+  return styles.length === 0 && scripts.length === 0 ? undefined : { styles, scripts };
+}
+
 /** Translate the public declaration into the existing generated-element compiler contract. */
 export function normalizeDefinedElement(source: string, id: string): DefinedElementSource | null {
   if (!source.includes('defineElement') || !/\.[cm]?[jt]sx?(?:\?|$)/.test(id)) return null;
   const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const aliases = new Set<string>();
-  for (const statement of file.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== '@openelement/element'
-    )
-      continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const item of bindings.elements) {
-        if ((item.propertyName ?? item.name).text === 'defineElement') aliases.add(item.name.text);
-      }
-    }
-  }
-  if (!aliases.size) return null;
+  const importScan = scanDefineElementImports(file);
+  const bindings = importScan.bindings;
+  const foreignCalls = findForeignDefineElementCalls(file, importScan);
+  if (foreignCalls.length > 0) failForeignDefineElementCall(file, foreignCalls);
+  if (bindings.named.size === 0 && bindings.namespaces.size === 0) return null;
 
   interface DefineElementDeclaration {
     readonly statement: ts.Statement;
@@ -346,11 +675,11 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   const declarations: DefineElementDeclaration[] = [];
   for (const statement of file.statements) {
     if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-      const expression = unwrapExpression(statement.expression);
-      if (isDefineElementCall(expression, aliases)) {
+      const call = defineElementCall(statement.expression, bindings);
+      if (call !== null) {
         declarations.push({
           statement,
-          call: expression,
+          call,
           declarator: null,
           bindingName: null,
           directDefault: true,
@@ -361,11 +690,11 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!declaration.initializer || !ts.isIdentifier(declaration.name)) continue;
-      const initializer = unwrapExpression(declaration.initializer);
-      if (!isDefineElementCall(initializer, aliases)) continue;
+      const call = defineElementCall(declaration.initializer, bindings);
+      if (call === null) continue;
       declarations.push({
         statement,
-        call: initializer,
+        call,
         declarator: declaration,
         bindingName: declaration.name.text,
         directDefault: false,
@@ -374,7 +703,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   }
 
   const allAliasCalls: ts.CallExpression[] = [];
-  collectDefineElementCalls(file, aliases, allAliasCalls);
+  collectDefineElementCalls(file, bindings, allAliasCalls);
   if (declarations.length === 0) {
     if (allAliasCalls.length === 0) return null;
     failAt(
@@ -429,7 +758,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   const fnDefault = hasModifier(fn, ts.SyntaxKind.DefaultKeyword);
   const fnExported = hasModifier(fn, ts.SyntaxKind.ExportKeyword);
   const fnName = fn.name?.text ?? componentName;
-  const options = literal(optionsNode, file) as {
+  const options = optionsLiteral(optionsNode, file) as {
     tag?: unknown;
     shadow?: boolean | { mode?: string; delegatesFocus?: boolean } | null;
     formAssociated?: boolean;
@@ -442,23 +771,11 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
       'Invalid defineElement options',
     );
-  // `styles` is not part of the standalone public type and the standalone
-  // Element build has no stylesheet-asset resolver/nor a DSD styleLinks carrier
-  // (or document-scope light sheet). Untyped JS can still pass it, so reject
-  // ANY explicit `styles` value — including an empty array — at build time
-  // instead of silently dropping CSS or throwing at the first SSR render.
-  if (Object.hasOwn(options, 'styles'))
-    failAt(
-      file,
-      optionsNode,
-      DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED,
-      'defineElement styles are not supported: standalone `defineElement` has no `styles` option ' +
-        '(not even an empty array; it is not part of the standalone public type). ' +
-        'Declare `styles` on the Router `openElement` sidecar instead, or style with platform CSS: ' +
-        "import the stylesheet explicitly in the component module (for example `import './counter.css'`), " +
-        'expose `::part()`, or use CSS custom properties. ' +
-        'The build fails closed here because the standalone compiler has no stylesheet-asset resolver.',
-    );
+  // `optionsLiteral` already rejected any explicit `styles` key (including an
+  // empty array, `undefined`, a getter or shorthand) and every options shape
+  // that could hide one, all with STYLES_UNSUPPORTED. This guard documents the
+  // post-condition for the typed options value the rest of the normalizer reads.
+  if (Object.hasOwn(options, 'styles')) failStylesUnsupported(file, optionsNode);
   const normalizedStem = basename(id.split('?')[0]!)
     .replace(/\.[^.]+$/, '')
     .toLowerCase()
@@ -742,10 +1059,12 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     };
   }
 
+  const sideEffectImports = collectSideEffectImports(file, source);
   return {
     tag,
     root,
     ...(named === undefined ? {} : { named }),
+    ...(sideEffectImports === undefined ? {} : { sideEffectImports }),
     source: compileSource,
     ...(merge === undefined ? {} : { merge }),
   };
@@ -994,16 +1313,44 @@ export function mergeDefinedElementModule(input: MergeDefinedElementInput): Merg
   );
   const baseExports = collectExportedNames(baseFile);
   const baseImports: string[] = [];
+  const baseImportSpecifiers = new Set<string>();
   const baseEdits: TextEdit[] = [];
   for (const statement of baseFile.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      baseImports.push(baseCode.slice(statement.getStart(baseFile), statement.end));
+    if (!ts.isImportDeclaration(statement)) continue;
+    const specifier = ts.isStringLiteral(statement.moduleSpecifier)
+      ? statement.moduleSpecifier.text
+      : undefined;
+    // A stylesheet side-effect import is delivered by the generated module's
+    // `?inline` import + StyleSheet adoption; keeping the authored import here
+    // would emit a second document-only asset (and would never reach a shadow
+    // root). Drop it from the merged header; the generated imports carry it.
+    if (
+      specifier !== undefined &&
+      isSideEffectOnlyImport(statement) &&
+      isStyleSideEffectSpecifier(specifier)
+    ) {
       baseEdits.push({
         start: statement.getStart(baseFile),
         end: statement.end,
         value: '',
       });
+      continue;
     }
+    baseImports.push(baseCode.slice(statement.getStart(baseFile), statement.end));
+    if (specifier !== undefined) baseImportSpecifiers.add(specifier);
+    baseEdits.push({
+      start: statement.getStart(baseFile),
+      end: statement.end,
+      value: '',
+    });
+  }
+  // A compiled server base drops side-effect-only imports (the function
+  // frontend re-emits only used bindings). Re-attach each authored non-CSS side
+  // effect once; a preserved base already carries its own import statement.
+  for (const script of definition.sideEffectImports?.scripts ?? []) {
+    if (baseImportSpecifiers.has(script.specifier)) continue;
+    baseImports.push(script.statement);
+    baseImportSpecifiers.add(script.specifier);
   }
   const visitBase = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && node.text === merge.placeholder) {
@@ -1038,8 +1385,26 @@ export function mergeDefinedElementModule(input: MergeDefinedElementInput): Merg
 export function definedElementSite(definition: DefinedElementSource): {
   readonly tag: string;
   readonly root: 'light' | 'shadow' | 'closed';
+  readonly standalone: true;
+  readonly standaloneStyles?: readonly string[];
+  readonly standaloneScripts?: readonly string[];
 } {
-  return { tag: definition.tag, root: definition.root };
+  const sideEffects = definition.sideEffectImports;
+  const styles = sideEffects?.styles ?? [];
+  // A mixed module's base already carries its non-CSS side effects (the merge
+  // re-attaches any a compiled base dropped), so the generated leaf only owns
+  // them for a standalone module.
+  const scripts =
+    definition.merge === undefined
+      ? (sideEffects?.scripts.map((script) => script.statement) ?? [])
+      : [];
+  return {
+    tag: definition.tag,
+    root: definition.root,
+    standalone: true,
+    ...(styles.length === 0 ? {} : { standaloneStyles: styles }),
+    ...(scripts.length === 0 ? {} : { standaloneScripts: scripts }),
+  };
 }
 
 /** The self-registration tail appended to a `defineElement` module. */
@@ -1082,6 +1447,40 @@ export interface FinalizedDefinedElementModule {
   readonly merged: boolean;
 }
 
+/** Top-level import specifiers already present in an emitted module. */
+function moduleImportSpecifiers(code: string): Set<string> {
+  const file = ts.createSourceFile(
+    'defined-element.final.js',
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const specifiers = new Set<string>();
+  for (const statement of file.statements) {
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      specifiers.add(statement.moduleSpecifier.text);
+    }
+  }
+  return specifiers;
+}
+
+/**
+ * Ensure every authored non-CSS side-effect import survives in the emitted
+ * module exactly once. The normal standalone path already carries the authored
+ * statements in the generated leaf header (so the leaf source map includes
+ * them); this guards direct finalizer callers and a compiled mixed base that
+ * dropped them.
+ */
+function withSideEffectScripts(definition: DefinedElementSource, code: string): string {
+  const scripts = definition.sideEffectImports?.scripts ?? [];
+  if (scripts.length === 0) return code;
+  const present = moduleImportSpecifiers(code);
+  const missing = scripts.filter((script) => !present.has(script.specifier));
+  if (missing.length === 0) return code;
+  return missing.map((script) => script.statement).join('\n') + '\n' + code;
+}
+
 /**
  * The ONE definition-module result assembly shared by the build plugin and the
  * Router dev transform: a pure `defineElement` module becomes the generated
@@ -1106,7 +1505,9 @@ export function finalizeDefinedElementModule(input: {
       baseCode: mergedBaseCode,
     });
     return {
-      code: merged.code + definedElementRegistration(definition.tag, merged.elementLocal),
+      code:
+        withSideEffectScripts(definition, merged.code) +
+        definedElementRegistration(definition.tag, merged.elementLocal),
       elementLocal: merged.elementLocal,
       merged: true,
     };
@@ -1119,5 +1520,9 @@ export function finalizeDefinedElementModule(input: {
     new RegExp('\\bas\\s+' + definition.named + '\\s*}').test(generatedCode);
   const named =
     definition.named && !alreadyExported ? `export { ${binding} as ${definition.named} };\n` : '';
-  return { code: generatedCode + registration + named, elementLocal: binding, merged: false };
+  return {
+    code: withSideEffectScripts(definition, generatedCode) + registration + named,
+    elementLocal: binding,
+    merged: false,
+  };
 }

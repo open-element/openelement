@@ -50,18 +50,48 @@ if those upstream markers reappear in the tarball.
 
 ## Fonts
 
-The Beta 3 site self-hosts one variable font: Inter (wght 100-900), served from
-[`www/beta3/public/assets/inter.woff2`](./www/beta3/public/assets/inter.woff2)
-and declared by `@font-face` in `www/beta3/app/styles/site.css`. No font
+The Beta 3 site self-hosts two variable fonts: Inter (wght 100-900), served
+from
+[`www/beta3/public/assets/inter.woff2`](./www/beta3/public/assets/inter.woff2),
+and JetBrains Mono (wght 100-800), served from
+[`www/beta3/public/assets/jetbrains-mono.woff2`](./www/beta3/public/assets/jetbrains-mono.woff2).
+Both are declared by `@font-face` in `www/beta3/app/styles/site.css`. No font
 request leaves the site's origin, and `www/package.json` carries no fontsource
-dependency. The copyright and SIL OFL 1.1 license text ship beside the asset in
-[`www/beta3/public/assets/inter-LICENSE.txt`](./www/beta3/public/assets/inter-LICENSE.txt).
+dependency. Each font's copyright and SIL OFL 1.1 license text ship beside its
+asset in
+[`www/beta3/public/assets/inter-LICENSE.txt`](./www/beta3/public/assets/inter-LICENSE.txt)
+and
+[`www/beta3/public/assets/jetbrains-mono-LICENSE.txt`](./www/beta3/public/assets/jetbrains-mono-LICENSE.txt).
 
 | Font | Source | Copyright |
 | --- | --- | --- |
 | Inter Variable (`wght` 100-900) | `www/beta3/public/assets/inter.woff2` | Copyright 2016 The Inter Project Authors |
+| JetBrains Mono (`wght` 100-800) | `www/beta3/public/assets/jetbrains-mono.woff2` | Copyright 2020 The JetBrains Mono Project Authors |
 
-The license text follows.
+Both fonts are licensed under the SIL Open Font License 1.1. The copyright
+notices from the shipped license files follow, then the shared license text.
+
+**Inter** (`www/beta3/public/assets/inter-LICENSE.txt`):
+
+```text
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+```
+
+**JetBrains Mono** (`www/beta3/public/assets/jetbrains-mono-LICENSE.txt`):
+
+```text
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+```
+
+The shared SIL Open Font License 1.1 text follows.
 
 ```text
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

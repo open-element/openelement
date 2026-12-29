@@ -64,7 +64,7 @@ import {
 import { isHttpAppExport } from '../internal/http-app-dispatch.ts';
 import {
   detectAppConfigFile,
-  importAppConfigModule,
+  loadAppConfigFromFile,
   resolveAppConfig,
 } from '../vite/app-config.ts';
 import { enforceNodeFloor } from './node-version.ts';
@@ -107,19 +107,24 @@ function resolveOriginPolicy(): RequestOriginPolicy {
 
 /**
  * #1411: `cli/start` is the third reader of `openelement.config.ts`. It reads
- * the file through the host runtime on modern Node and JavaScript configs;
- * when Node 22.12 cannot import a `.ts` config natively, the shared
- * `importAppConfigModule` helper lazily falls back to Vite's standard bundle
- * loader. Nothing else in this CLI consumes framework options: `dist/`
- * already carries the built document (head, layouts, middleware) from the
- * build-time resolution.
+ * the file through the shared `loadAppConfigFromFile` helper: host import on
+ * modern Node and JavaScript configs first, then Vite's loader (runtime-native
+ * loader, retrying with the bundle loader for non-erasable syntax) when the
+ * host cannot execute it. Vite is a Router runtime dependency, so this works
+ * in production-only installs on Node 22.12 and Node 24. Nothing else in this
+ * CLI consumes framework options: `dist/` already carries the built document
+ * (head, layouts, middleware) from the build-time resolution.
  */
 async function loadProductionConfig(mode: ServeMode): Promise<void> {
   const { root } = resolveServePaths();
   const configFile = detectAppConfigFile(root);
   if (configFile === null) return;
   try {
-    const imported = await importAppConfigModule(configFile);
+    const imported = await loadAppConfigFromFile(configFile, {
+      mode: 'production',
+      command: 'serve',
+      preferHostImport: true,
+    });
     const resolved = resolveAppConfig({ root, configFile, importedConfig: imported });
     // `start` is the deployment server, so an unconfigured CORS allowlist is a
     // production concern there. `preview` is local-only: same silence as dev.
@@ -413,6 +418,7 @@ async function runPreview(rest: string[]): Promise<void> {
     publicFiles: publicOutput.files,
     serverMod: null,
     env: processEnvRecord(),
+    ...(publicOutput.base === undefined ? {} : { deploymentBase: publicOutput.base }),
   });
 
   // vite-preview parity: a busy port probes the next one upward until one
@@ -473,6 +479,7 @@ async function runStart(): Promise<void> {
     publicFiles: publicOutput.files,
     serverMod,
     env: processEnvRecord(),
+    ...(publicOutput.base === undefined ? {} : { deploymentBase: publicOutput.base }),
   });
 
   const server: Server = serveFetch({ hostname, port, handler, ...resolveOriginPolicy() });

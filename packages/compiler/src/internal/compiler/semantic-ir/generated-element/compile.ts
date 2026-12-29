@@ -384,6 +384,17 @@ function compileGeneratedElement(
           ],
         }
       : {}),
+    // Standalone `defineElement` side-effect imports: CSS is inlined and
+    // adopted into the element root; non-CSS side effects are emitted verbatim
+    // in the generated leaf header. Both ride the site fact owned by
+    // `normalizeDefinedElement` so the build plugin and Router dev transform
+    // compile the same module shape.
+    ...(options.site.standaloneStyles === undefined || options.site.standaloneStyles.length === 0
+      ? {}
+      : { standaloneStyles: options.site.standaloneStyles }),
+    ...(options.site.standaloneScripts === undefined || options.site.standaloneScripts.length === 0
+      ? {}
+      : { standaloneScripts: options.site.standaloneScripts }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(clientBundle ? { clientBundle: true } : {}),

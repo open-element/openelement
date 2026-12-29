@@ -46,6 +46,8 @@
  * live in the host-tooling loader (src/vite/app-config.ts).
  */
 
+import { trimCharacterEdges } from './internal/text-trim.ts';
+
 export { assertValidUserConfig, frameworkOptionsConflict } from './internal/config-validation.ts';
 
 // This module stays kernel-free: importing the element package root barrel
@@ -261,11 +263,10 @@ export function hasInlineFrameworkOptions(options: Record<string, unknown> | und
 export function tagNameFromModule(importPath: string): string {
   const base = importPath.split('/').pop() ?? importPath;
   const withoutExtension = base.replace(/\.(tsx|ts|jsx|js)$/u, '');
-  return withoutExtension
-    .replace(/([a-z0-9])([A-Z])/gu, '$1-$2')
-    .replace(/[^a-zA-Z0-9-]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-    .toLowerCase();
+  return trimCharacterEdges(
+    withoutExtension.replace(/([a-z0-9])([A-Z])/gu, '$1-$2').replace(/[^a-zA-Z0-9-]+/gu, '-'),
+    '-',
+  ).toLowerCase();
 }
 
 /**

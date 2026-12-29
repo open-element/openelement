@@ -448,17 +448,26 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 - [ ] 示例代码纳入 `tsc` 与打包构建校验；错误码、Reference 与 `/llms.txt` 同源自动生成；上线旧词清零 CI（允许迁移指南与 Changelog 例外）。
 - [ ] 上线双语 Fresh 迁移指南，陪跑前 10 个外部生产用户，冻结新功能冲刺 `1.0`。
 
-> **状态注（2026-12-28，PR #1948 head `53d30a3c6`）**：以上只勾选已由最终树或同 SHA
-> 托管 CI 直接验证的项目：ADR-0205 已入仓；最终 `test` 作业全绿（含 Element 85 文件/644
-> 测试、Router 252/2333、Compiler 191/2239、UI 13/103、create 6/72、tools 10/120、Element
-> browser 10/63）；`lint`/`test`/`e2e`/`pack`/CodeQL/Cloudflare 等非 skipped 托管检查通过；
-> `pack` 的 Node 22.12 packed-consumer proof 步骤通过；CP3 删除轮（180 个旧 www 文件、5 个
-> 旧生成器、四项 API 与旧入口）已落地；Oros 0.2.2 的渲染器经
-> `@openelement/element/vite` 公开 bridge 编译，发布产物只导入 `@openelement/element/html`。
-> `e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch` 专用，PR 事件按设计跳过；
-> CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3 同候选全矩阵验收、发布授权与 Phase 3
-> 最终验收仍未完成。该检查点 head 的 74 页站点与 Oros 0.2.2 已在新栈上构建，但用户已确认需要把
-> `www`/`oros-site` 的视觉与信息架构回退到旧版并切换 Cloudflare Pages 到 `www/dist-public`，
+> **状态注（2026-12-29，PR #1948 托管 head `4a105e97094a5ebd2eac101f4b4c6ea9115986e3` 的核对快照）**：
+> 本注证据绑定上述 SHA，不自动适用于后续提交；后续复审修复形成新 head 时须重新核对。
+> 该 head 已核对事实如下：ADR-0205 已入仓；非 skipped 托管检查全部通过
+> （`sha-guard`、`lint`、`test`、`e2e`、`pack`、CodeQL 与两个 Analyze 作业、
+> Cloudflare Pages）；`e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch`
+> 专用，PR 事件按设计跳过。`pnpm test:node` 为 584 文件 / 5740 测试（Element 85/648、
+> Router 259/2377、Compiler 191/2249、UI 13/103、create 6/74、tools 12/142、www 2/29、
+> Oros 11/102、tests 3/12、benchmarks 2/4）。本地复审修复工作树（未提交）当前
+> `pnpm test:node` 为 598 文件 / 5820 测试，`git diff --check` 为 0；形成新 head 时须重新核对。
+> Windows packed consumer 在托管 head
+> `4a105e97` 没有 run；最近一次成功 run 在父提交 `c81e0c5f3572f46a0f08aea98a8e8601c75dc584`
+> 上（18:06 UTC），末次提交只改 `oros/__tests__/*`，不在该 workflow 的 path filter 内。
+> 该 head 的 `git diff --check 5cd7dfe0..4a105e97` 报 4 处空白缺陷，已在后续本地复审
+> 修复中处理；该 head 本身不作为 diff-check 清洁证据。CP3 删除轮（180 个旧 www 文件、
+> 5 个旧生成器、四项 API 与旧入口）已落地；该候选树构建出 89 HTML（88 页 + 404）/ 322 文件，与
+> `www/beta3/dist-public`、`www/dist-public` 双镜像一致；Oros 0.2.2 使用
+> `@openelement/element`、`@openelement/element/html` 与 `@openelement/router/*` 公开入口，
+> 无 `@openelement/*` 内部路径导入。CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3
+> 同候选全矩阵验收、发布授权与 Phase 3 最终验收仍未完成。用户已确认 Phase 3 的
+> `www`/`oros-site` 视觉与信息架构按旧版保留并切换 Cloudflare Pages 到 `www/dist-public`，
 > 因此 Phase 3 不勾选。
 
 ---

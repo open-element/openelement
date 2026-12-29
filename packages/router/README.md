@@ -15,7 +15,7 @@
 | **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | No Hono/Vite/Nitro/Node-only host imports in the runtime module graph; shared Protocol helpers are inlined in the Element runtime dependency (`./client` is Element-free) |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-> **Boundary**: Element is a runtime dependency of Router — Router imports it for the Native renderer and the shared inlined Protocol helpers; there is no separate Compiler or Protocol package to install. Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
+> **Boundary**: Element is a runtime dependency of Router — Router imports it for the Native renderer and the shared inlined Protocol helpers; there is no separate Compiler or Protocol package to install. Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`, installed as a Router runtime dependency; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
 
 The generated runtime ABI is intentionally **internal**, not author API:
 `@openelement/router/internal/server-runtime`,
@@ -74,9 +74,13 @@ entry includes the lazy imports for all admitted islands once. Each island
 keeps its activation strategy. With no global script, the Router selects
 the catalogue for each response so unrelated islands can stay out of it.
 
-Install `vite@>=8.1.7` as a dev dependency for the facade, dev and build.
-Vite serves the application assets. Remaining requests run through the
-generated fetch handler, including any configured middleware.
+Vite `>=8.1.7` is a runtime dependency of Router, so the facade, dev, build,
+`start`/`preview`, and TypeScript app-config loading work from a
+production-only install. Vite serves the application assets. Remaining
+requests run through the generated fetch handler, including any configured
+middleware. A project whose `vite.config.ts` imports `vite` directly (for
+example `defineConfig`) keeps its own `vite` dev dependency; the Starter
+pins `8.1.7`.
 
 The generated server entry composes on Hono, a regular dependency of Router,
 behind a thin WinterCG facade. Generated code keeps the dialect-free author
@@ -253,6 +257,9 @@ import type { ErrorBoundaryProps, PageProps } from '@openelement/router';
   it against the `IslandConfig` type exported from `@openelement/router`.
 - `fail(status, data)` / `redirect(location)` / `notFound(message)` implement
   the action protocol; `isActionFailure()` is the duck-typed guard.
+  `redirect()` targets are allowlisted to root-relative paths (single leading
+  `/`, not `//host` or `/\host`) and absolute `http(s)` URLs; control
+  characters and other schemes are rejected.
 
 Route matching preserves declaration
 order while compiling static segments into a trie; named parameters, optional
@@ -283,16 +290,13 @@ npm install @openelement/router
 ```
 
 The package root, explicit HTTP entries and Route Mode work with this
-installation; Element is installed as Router's runtime dependency. Native
-applications using `@openelement/router/vite` and the `openelement` / `oe` CLI
-also need Vite as an optional peer; the Starter supplies it. The compiler
-capability is carried by `@openelement/element/vite` and
-`@openelement/element/package`; there is no separate Compiler or Protocol
+installation; Element and Vite are installed as Router's runtime
+dependencies, so Native applications using `@openelement/router/vite` and the
+`openelement` / `oe` CLI need no separate Vite peer. The Starter still pins
+`vite` in its `devDependencies` because its `vite.config.ts` imports `vite`
+directly. The compiler capability is carried by `@openelement/element/vite`
+and `@openelement/element/package`; there is no separate Compiler or Protocol
 package to install.
-
-```bash
-npm install --save-dev "vite@>=8.1.7 <9"
-```
 
 ### Upgrading from Alpha 20
 
@@ -331,14 +335,17 @@ provides the two thin adapters that keep it out of the public contract:
 `toHonoHandler(handler)` mounts a framework-neutral OpenElement handler on a
 Hono route (only this opt-in `./hono` subpath exposes Hono's `Handler` type).
 Exporting a Hono app (or any object with `.fetch`) directly as the
-default is still supported as an escape hatch. Install Router and Vite, and
-declare Hono in the application's dependencies when it imports `hono` directly
-(Hono is also a Router dependency; the direct declaration keeps pnpm's strict
-`node_modules` resolution happy). Plain WinterCG handlers need no Hono.
+default is still supported as an escape hatch. Install Router and declare Hono
+in the application's dependencies when it imports `hono` directly (Hono is
+also a Router dependency; the direct declaration keeps pnpm's strict
+`node_modules` resolution happy). Plain WinterCG handlers need no Hono. Vite is
+installed as a Router runtime dependency; because this section's
+`vite.config.ts` imports `vite` directly, an application that type-checks or
+runs that file keeps `vite` in its own `devDependencies` (the Starter pins
+it).
 
 ```bash
 npm install @openelement/router hono
-npm install --save-dev vite
 ```
 
 In `vite.config.ts`, declare the application module and an optional browser
@@ -516,13 +523,24 @@ entry stays WinterCG).
 
 ### Mounting below the origin root
 
-Set Vite `base: '/shop/'` to serve the application at `/shop/`. With
-`oe dev` and `oe start`, a request to `/shop/quotes?item=1` reaches the
-handler as `/quotes?item=1`. Keep prerender paths application-relative.
-Use `import.meta.env.BASE_URL + 'style.css'` for links and prefix your own
-form actions and redirects the same way. Client `?url` imports already include
-the base. When mounting the generated handler yourself, strip the prefix
-once and serve the public directory at that prefix.
+Set Vite `base: '/shop/'` to serve the application at `/shop/`.
+
+In Native Framework Mode (`openElement()` file routes with `oe dev`, `build`
+and `start`), the generated handler and loaders observe the public URL: a
+request to `/shop/quotes?item=1` reaches middleware, page loaders and API
+handlers with `request.url` and `context.url` unchanged while route matching
+uses `/quotes`. Prerendered documents stay application-relative in the output
+tree. `oe start` and `oe start --mode=preview` read the base recorded in the
+build's publish manifest, so a pure-static build also serves `/shop/` and
+`/shop/quotes` under the configured base.
+
+In the explicit HTTP build (`httpApp`), Vite and the mount strip the base
+before dispatch: a request to `/shop/quotes?item=1` reaches the handler as
+`/quotes?item=1`. Keep prerender paths application-relative. Use
+`import.meta.env.BASE_URL + 'style.css'` for links and prefix your own form
+actions and redirects the same way. Client `?url` imports already include the
+base. When mounting the generated explicit-HTTP handler yourself, strip the
+prefix once and serve the public directory at that prefix.
 
 The HTTP build runs application Vite plugins for the SSR build as well.
 Scope browser-only plugins with Vite's `apply` hook. The adapter owns the

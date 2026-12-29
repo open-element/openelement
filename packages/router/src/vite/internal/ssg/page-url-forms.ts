@@ -22,6 +22,7 @@
  */
 
 import type { EntryDescriptor, RouteInfoEntry } from '@openelement/protocol/ssg';
+import { buildRequestPath } from '../../../internal/deployment-base.ts';
 
 /** The not-found page's path convention (`renderNotFoundRoute` keys on it). */
 export const NOT_FOUND_ROUTE_PATH = '/404';
@@ -47,15 +48,29 @@ function localeVariantId(id: string, locale: string): string {
 
 export type SsgRouteLookup = (url: URL) => string | undefined;
 
+export interface PageUrlOwnershipOptions {
+  /**
+   * Configured deployment base (for example `/sub/`). Ownership is decided
+   * against the PUBLIC URL, because the generated route table strips the
+   * base before matching; a route path that itself begins with the base
+   * segment (or with the base's first segment) would otherwise be looked up
+   * as a base-less URL and lose ownership.
+   */
+  base?: string;
+  /** Locale copy being rendered; omitted for the canonical document. */
+  locale?: string;
+}
+
 /** Compare a structured render's concrete URL against the HTTP table's winning page. */
 export function ownsPageUrl(
   matchRouteId: SsgRouteLookup | undefined,
   route: RouteInfoEntry,
   path: string,
-  locale?: string,
+  options: PageUrlOwnershipOptions = {},
 ): boolean {
   if (!matchRouteId || route.filePath === undefined) return true;
-  const winner = matchRouteId(new URL(`http://localhost${path}`));
+  const { base, locale } = options;
+  const winner = matchRouteId(new URL(`http://localhost${buildRequestPath(base, path)}`));
   if (locale !== undefined && route.path === NOT_FOUND_ROUTE_PATH) {
     // Localized error documents belong to the terminal when no route matches.
     return winner === undefined;

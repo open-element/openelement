@@ -93,7 +93,8 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
   for (const file of ['start.md', 'deploy.md', 'index.md']) {
     const en = await readFile(join(siteRoot, 'docs', file), 'utf8');
     expect(en).not.toContain('24.2');
-    expect(en).toContain('22.12');
+    expect(en).toContain('22.18');
+    expect(en).not.toContain('22.12');
   }
 
   const { config, output } = await buildSiteToTemp();

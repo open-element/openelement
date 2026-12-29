@@ -536,3 +536,14 @@
     }
   }
 }
+
+/* Pagefind hides its modal close button above 640px (its own stylesheet only
+   shows `.pf-modal-close` in a max-width media query). Keep a visible close
+   control at every viewport: it is the pointer/touch and assistive-technology
+   alternative to Escape and backdrop dismissal. Pagefind's stylesheet loads
+   after the theme with triple-ID :is() specificity, so this override is
+   unlayered and !important; the button's size, icon and hover styling remain
+   Pagefind's. */
+pagefind-modal dialog.pf-modal .pf-modal-header .pf-modal-close {
+  display: flex !important;
+}

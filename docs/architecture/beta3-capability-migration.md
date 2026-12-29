@@ -19,8 +19,8 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | 信号、生命周期、WCCG Context、`trustedHtml`、错误遥测 | `@openelement/element` 根入口 | 保留，签名以锁稿七.1 为准 | CP2 原型；类型消费者 |
 | JSX 编译、活/静推导、DOM claim、SSR、构建账本 | 私有 `_compiler` 内嵌 `element`（`./vite`、`./package` 携带） | 保留实现，停发独立包；公开 `.d.ts` 类型闭包 | CP2 原型①、仓外 tarball |
 | 共享类型、URL/HTML 安全规则 | 私有 `_protocol` 内嵌，规则唯一实现 | 私有化，零 `workspace:*`/未发布包引用 | CP2 三包闭包 |
-| `element/html`、`./jsx-runtime`、`./jsx-dev-runtime` | `element` | 保留；`element` 仅 6 入口（`.`、`html`、`vite`、`package`、两 jsx-runtime） | 快照 Diff |
-| `authoring`、`lifecycle`、`build-utils`、`server`、`logger`、`document-services`、`css-modules`、`internal/*` 等旧子路径 | `element` 私有实现或根入口 | 逐项迁入/删除，不再公开；生成代码只准引用公开入口 | CP3 删除；快照 Diff |
+| `element/html`、`./jsx-runtime`、`./jsx-dev-runtime`、types-only `./css-modules` | `element` | 保留；`element` 作者入口共 7 个（`.`、`html`、`vite`、`package`、两 jsx-runtime、types-only `css-modules`） | 快照 Diff |
+| `authoring`、`lifecycle`、`build-utils`、`server`、`logger`、`document-services`、`internal/*` 等旧/内部子路径 | `element` 私有实现或根入口 | 逐项删除或迁入 `./internal/*`，不作为作者公开 API；生成代码只引用公开入口或声明的内部 ABI | CP3 删除；快照 Diff |
 | 文件路由、布局、错误页、loader/action、`staticPaths` | `@openelement/router` 根入口 + `./vite` | 保留；唯一配置入口 `openElement({...})` | CP2 Oros 切片 |
 | HTTP 原语、客户端导航 | `router/http`、`router/client` | 保留，纯 WinterCG `Request`/`Response` | 独立 HTTP 消费者 |
 | 中间件与安全头 | `router/middleware` + 应用 `app/middleware.ts` | 保留组合与 `cors`/`csp`/`securityHeaders` 等；见 D3/D4 | CSRF 全矩阵 |
@@ -47,7 +47,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
 | D3 删嵌套中间件 | 仅 `app/middleware.ts` + 路由 `export const middleware` |
 | D4 静态页护栏 | `render='static'` 挂 `middleware` 编译报错；安全头/CSP 构建期分离 `_headers` |
 | D5 `<Form>` 唯一 API | `data-open-enhance` 降内部 wire 属性 |
-| D6 Hono 内部封装 | 默认面无 `./hono` 子路径、零类型泄漏；`./hono` 仅显式 opt-in |
+| D6 Hono 内部封装 | 默认面纯 WinterCG、零 Hono 类型泄漏、默认模板/应用不依赖 Hono；`./hono` 仅作为应用自有 Hono app 的显式 opt-in adapter |
 | D7 自主标签 | 弃 `<oe-c is="...">`，原生 `customElements.define` 升级 |
 | D8 检查点顺序 | CP0 治理 → CP1 先绿打回滚点 → CP2 原型/Oros 切片 → CP3 大删除；不得跳步先删 |
 

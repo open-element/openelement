@@ -85,15 +85,39 @@ function __resolvePageTag(routeModule, fallback) {
 function __routeMeta() { return {}; }
 function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
-function __redirectLocationFromResponse(response) {
-  if (!response || typeof response.status !== "number") return undefined;
-  if (![301, 302, 303, 307, 308].includes(response.status)) return undefined;
-  const location = response.headers && response.headers.get && response.headers.get("location");
-  if (!location) return undefined;
-  if (location.startsWith("//")) return undefined;
-  if (location.includes(String.fromCharCode(92))) return undefined;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(location) && !/^https?:/i.test(location)) return undefined;
-  return location;
+function __isSafeRedirectTarget(location) {
+  if (!location) return false;
+  for (const char of location) {
+    const code = char.charCodeAt(0);
+    if (code <= 31 || code === 127) return false;
+  }
+  if (location.startsWith("/")) return !location.startsWith("//") && !location.startsWith("/\\\\");
+  if (!/^https?:\\/\\//i.test(location)) return false;
+  try {
+    const url = new URL(location);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+function __readOpenElementRedirectResponse(response) {
+  if (!response || typeof response !== "object") return { kind: "not-redirect" };
+  const status = response.status;
+  if (typeof status !== "number" || ![301, 302, 303, 307, 308].includes(status)) return { kind: "not-redirect" };
+  const headers = response.headers;
+  if (!headers || typeof headers.get !== "function") return { kind: "invalid-redirect" };
+  const location = headers.get("location");
+  if (typeof location !== "string" || !__isSafeRedirectTarget(location)) return { kind: "invalid-redirect" };
+  return {
+    kind: "redirect",
+    redirect: {
+      location,
+      status,
+      statusText: typeof response.statusText === "string" ? response.statusText : "",
+      headers: new Headers(headers),
+      body: response.body ?? null,
+    },
+  };
 }
 function __statusHtml(title, message) { return "<main><h1>" + title + "</h1><p>" + message + "</p></main>"; }
 function wrapInDocument(content, opts) {

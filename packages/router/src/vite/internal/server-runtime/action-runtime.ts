@@ -37,7 +37,7 @@ import { isCsrfAllowed } from '../../../internal/router/csrf.ts';
 import {
   classifyActionResult,
   readOpenElementRedirect,
-  redirectLocationFromResponse,
+  readOpenElementRedirectResponse,
 } from '../../../authoring-signals.ts';
 import type { ActionOutcome } from '../../../authoring.ts';
 import { boundRequestScope } from './wintercg.ts';
@@ -230,12 +230,23 @@ export async function runActionProtocol(
   } catch (error) {
     // One validated snapshot read: the location handed to the response is the
     // exact value that passed the safe-target check (no second read of a
-    // getter/Proxy-backed error).
+    // getter/Proxy-backed error or Response subclass).
     const redirect = readOpenElementRedirect(error);
-    const location = redirect ? redirect.location : redirectLocationFromResponse(error);
-    if (location === undefined) throw error;
-    // `throw redirect(...)` inside an action: POST coerces every 3xx to 303 (PRG).
-    return { response: actionRedirectResponse(context, location, state.isFetch) };
+    if (redirect) {
+      // `throw redirect(...)` inside an action: POST coerces every 3xx to 303 (PRG).
+      return { response: actionRedirectResponse(context, redirect.location, state.isFetch) };
+    }
+    const redirectResponse = readOpenElementRedirectResponse(error);
+    if (redirectResponse.kind === 'redirect') {
+      return {
+        response: actionRedirectResponse(
+          context,
+          redirectResponse.redirect.location,
+          state.isFetch,
+        ),
+      };
+    }
+    throw error;
   }
   const prgParams = new URLSearchParams(url.search);
   for (const key of [...prgParams.keys()]) {

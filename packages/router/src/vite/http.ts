@@ -350,6 +350,7 @@ export function httpApp(options: HttpAppOptions): Plugin {
         complete: !publishesPartialRecord(),
         invokingProject: project ?? config.root,
         rememberOutput: project !== undefined,
+        base: config.base,
       });
     },
   };

@@ -61,10 +61,11 @@ test('renderEntry: internal page descriptor feeds load and metadata wiring', () 
     "import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';",
   );
   expect(code).toContain(
-    "import { readOpenElementRedirect as __readOpenElementRedirect } from '@openelement/router/internal/server-runtime';",
+    "import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';",
   );
   expect(code.includes('function __isOpenElementRedirect(error) {')).toBeFalsy();
   expect(code.includes('function __readOpenElementRedirect(error) {')).toBeFalsy();
+  expect(code.includes('function __readOpenElementRedirectResponse(response) {')).toBeFalsy();
   expect(code.includes('function __isOpenElementNotFound(error) {')).toBeFalsy();
   expect(code).toContain(
     'data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
@@ -289,27 +290,28 @@ test('renderEntry: GET and post-action loader redirect Responses use the shared 
   const code = renderEntry(desc);
 
   expect(code).toContain(
-    "import { redirectLocationFromResponse as __redirectLocationFromResponse } from '@openelement/router/internal/server-runtime'",
+    "import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';",
   );
-  // GET loader: validate before preserving the author status; fail closed on
-  // protocol-relative/backslash targets.
+  // GET loader: one snapshot read validates and supplies the rebuilt response;
+  // a 3xx with an invalid target still fails closed.
+  expect(code).toContain('const __loaderRedirect = __readOpenElementRedirectResponse(__data);');
+  expect(code).toContain('if (__loaderRedirect.kind === "redirect") {');
   expect(code).toContain(
-    'const __loaderRedirectLocation = __redirectLocationFromResponse(__data);',
+    'if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header',
   );
-  expect(code).toContain(
-    'if (__loaderRedirectLocation === undefined) throw new Error("GET loader redirect Response must carry a safe Location header',
-  );
-  // Thrown 3xx Response uses the same helper instead of a leading-slash regex.
-  expect(code).toContain('const __thrownRedirectLocation = __redirectLocationFromResponse(err);');
+  // Thrown 3xx Response uses the same snapshot instead of a leading-slash regex.
+  expect(code).toContain('const __thrownRedirect = __readOpenElementRedirectResponse(err);');
   expect(code.includes('!/^[\\\\/]{2}/.test(err.headers.get("Location"))')).toBeFalsy();
   expect(code).toContain(
-    'return __actionRedirectResponse(c, __thrownRedirectLocation, __actionState.isFetch);',
+    'return __actionRedirectResponse(c, __thrownRedirect.redirect.location, __actionState.isFetch);',
   );
   // The POST action's post-action loader redirect is validated too (native
   // channel only; the fetch channel answers before the loader runs).
   expect(code).toContain(
-    'if (__loaderRedirectLocation === undefined) throw new Error("loader redirect Response must carry a safe Location header");',
+    'if (__loaderRedirect.kind === "invalid-redirect") throw new Error("loader redirect Response must carry a safe Location header");',
   );
+  // Generated code never imports or re-reads the old string-only helper.
+  expect(code.includes('__redirectLocationFromResponse')).toBeFalsy();
 });
 
 test('renderEntry: the action protocol wiring is emitted once for many routes (#1098)', () => {

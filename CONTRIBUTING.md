@@ -124,13 +124,14 @@ Framework release prep is explicit (the alpha-era `version-bump` helper was reti
 Oros releases are separate from the framework train. Publish its
 `@openelement/element` dependency first (1.0.0-beta.3 for Oros 0.2.2), then
 stage the archive with `node oros/scripts/stage.js <dir>` and run the
-installation smoke on Node 22.12.0:
+installation smoke on Node 22.18.0:
 
 ```sh
-npm exec --yes --package=node@22.12.0 -- \
+npm exec --yes --package=node@22.18.0 -- \
   node tools/release/smoke-oros-tarball.mjs <dir>/openelement-oros-<version>.tgz
 ```
 
 The Oros release workflow's `qualify` job re-runs that smoke before `publish`
-verifies the qualified bytes and publishes; `--element-tarball` supports local
-offline verification. See [Oros release](./docs/release/oros.md).
+verifies the qualified bytes and publishes; `--element-tarball` substitutes a
+local element candidate while the other dependencies still resolve from the
+registry. See [Oros release](./docs/release/oros.md).

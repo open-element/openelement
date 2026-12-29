@@ -124,6 +124,17 @@ and a diagnostic would need to guess intent.
 [Browser context cases](../../packages/compiler/__tests__/semantic-ir/generated-element.context.browser.test.ts) ·
 [Server context cases](../../packages/compiler/__tests__/semantic-ir/generated-element.context.test.ts)
 
+> **Amendment (Beta 3, 2026-12-29):** The import-path and signature split above
+> is historical, not the current contract. Beta 3 removes the
+> `@openelement/element/lifecycle` subpath (`src/lifecycle.ts` and its export);
+> the compiler intrinsic `provideContext(context, read)` and `useContext` are
+> imported from the root `@openelement/element` entry
+> (`packages/element/src/index.ts`). The imperative host helper is exported from
+> that root as `attachContextProvider(host, context, value)` (the internal
+> `provideContext` re-export) and returns an unsubscribe function. Current
+> signatures are recorded in [spec 05](../spec/05-public-api.md); the pre-Beta 3
+> text above is retained for history.
+
 ## Amendment (2026-11-25): `16b-EB` fallback and recovery
 
 Failed connections can retry on reconnect. Caught updates and events keep
@@ -169,6 +180,12 @@ The supplemental three-engine claim probe preserved node identity on
 [Landed-candidate probe](https://github.com/open-element/openelement/pull/1812#issuecomment-7158207745)
 
 ## Public entries and runtime cost
+
+> **Beta 3 amendment (2026-12-29):** This table records the pre-Beta 3 entry
+> layout. In Beta 3, `./lifecycle` is removed (the author intrinsics are
+> imported from `.`), `./document-services` moved to the internal ABI path
+> `./internal/document-services`, root `provideContext` is the author intrinsic,
+> and the host helper is exported as `attachContextProvider`.
 
 | Element entry | Public surface for this decision |
 | --- | --- |

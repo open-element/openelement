@@ -65,7 +65,7 @@ annotation.
 - [ADR-0200-module-boundaries.md](./ADR-0200-module-boundaries.md)
 - [ADR-0201-form-state.md](./ADR-0201-form-state.md) — AMENDED: reflecting `name` on form-associated controls and stylesheet-owned `color-scheme` (2026-12-22)
 - [ADR-0202-beta1-http-entry-and-shared-protocol.md](./ADR-0202-beta1-http-entry-and-shared-protocol.md) — PARTIALLY SUPERSEDED (Beta 3): Protocol is private/inlined per ADR-0205; WinterCG HTTP boundary stands (2026-12-27)
-- [ADR-0203-beta1-optional-framework-peers-and-vite-floor.md](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md) — PARTIALLY SUPERSEDED (Beta 3): optional Compiler/Element peers retired per ADR-0205; Vite floor stands (2026-12-27)
+- [ADR-0203-beta1-optional-framework-peers-and-vite-floor.md](./ADR-0203-beta1-optional-framework-peers-and-vite-floor.md) — PARTIALLY SUPERSEDED (Beta 3): optional Compiler/Element peers retired per ADR-0205; Vite floor stands; Router now carries Vite as a runtime dependency so `oe start`/`preview` can load TS configs on Node 22.12 and non-erasable syntax (2026-12-29)
 - [ADR-0204-beta1-lean-release-and-qualification-trust.md](./ADR-0204-beta1-lean-release-and-qualification-trust.md)
 - [ADR-0205-beta3-three-package-topology.md](./ADR-0205-beta3-three-package-topology.md)
 - [ADR-0206-beta3-csrf-trust-boundary.md](./ADR-0206-beta3-csrf-trust-boundary.md)

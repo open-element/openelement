@@ -12,7 +12,7 @@ translationKey: index
 
 [快速开始 →](./start.md) [已有项目](./start.md#在已有项目中安装-oros)
 
-需要 Node.js 22.12 或更高版本和 npm
+需要 Node.js 22.18 或更高版本和 npm
 
 - **编写文档**
 
