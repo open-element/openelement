@@ -56,8 +56,8 @@ function makeMarker(text: string): Marker {
 }
 
 /** The fixed condition anchor and its closing marker (no ordinal, no branch id). */
-const WHEN_OPEN = 'oe:when';
-const WHEN_CLOSE = 'oe:/when';
+export const WHEN_OPEN: Marker = 'oe:when' as Marker;
+export const WHEN_CLOSE: Marker = 'oe:/when' as Marker;
 
 /** The fixed list anchor and its list-level closing marker. */
 const EACH_OPEN = 'oe:each';

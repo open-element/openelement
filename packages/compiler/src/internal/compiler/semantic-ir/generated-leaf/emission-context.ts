@@ -10,7 +10,12 @@
  * cannot inherit a previous call's state.
  */
 
-import type { FunctionModelImport } from '../../semantic-core/function-frontend.ts';
+import type {
+  FunctionModelComponent,
+  FunctionModelImport,
+} from '../../semantic-core/function-frontend.ts';
+import type { SharedBindingPlan } from './shared-bindings.ts';
+import type { FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 
 /**
@@ -106,6 +111,14 @@ export interface LeafEmissionContext {
    * composes no imported component (the emitters then keep their pre-B2 bytes).
    */
   readonly externalComponents: ExternalComponentContext | undefined;
+  /**
+   * Module-level shared binding plans created by the compact template mount
+   * pass and consumed by the corresponding claim walk. One per component; the
+   * map belongs to this emission only.
+   */
+  readonly sharedBindings?: Map<FunctionModelComponent, SharedBindingPlan>;
+  /** Module-level condition branch builders keyed by their branch node array. */
+  readonly hoistedBuilders?: Map<readonly FunctionModelNode[], string>;
 }
 
 /** The cross-module target a JSX tag in this emission names, if any. */

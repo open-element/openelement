@@ -183,6 +183,12 @@ export function emitClaimInto(
       adopt(start);
       adoptIf(slotText, `${slotText} !== null`);
       adopt(end);
+      const sharedText = state.sharedBindPlan?.textSlots.get(node);
+      if (sharedText !== undefined) {
+        state.sharedBindPlan!.targets[sharedText.slot] = slotText;
+        state.sharedBindPlan!.targets[sharedText.end] = end;
+        return;
+      }
       const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
       if (tracking !== null) {
         phase2.push(() =>
@@ -266,6 +272,10 @@ export function emitClaimInto(
           controlledOption,
         );
       }
+      const sharedElementSlot = state.sharedBindPlan?.elementSlots.get(node);
+      if (sharedElementSlot !== undefined) {
+        state.sharedBindPlan!.targets[sharedElementSlot] = name;
+      }
       // The component's one root element must consume the whole root region
       // before we descend into its children. A root-leading extra node that
       // shares the root tag/seed would otherwise pass `/0` and only fail later
@@ -298,6 +308,11 @@ export function emitClaimInto(
           continue;
         }
         if (attribute.kind === 'dynamic' && CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) {
+          continue;
+        }
+        const sharedAttributeSlot = state.sharedBindPlan?.attributeSlots.get(attribute);
+        if (sharedAttributeSlot !== undefined) {
+          state.sharedBindPlan!.targets[sharedAttributeSlot] = name;
           continue;
         }
         if (attribute.kind === 'dynamic' && CLIENT_ONLY_ATTRIBUTE_CHANNELS.has(attribute.channel)) {

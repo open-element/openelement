@@ -52,6 +52,7 @@ import {
   emitNode,
   appendSinkToArray,
 } from './mount-emission.ts';
+import { canUseTemplateMount, emitTemplateMount } from './mount-template.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import {
@@ -340,6 +341,10 @@ export function emitComponent(
     setupPlacements = leafFactory.placements;
   }
 
+  const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
+  const rootDirectory =
+    !inherited && state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
+  const templateMount = !inherited && canUseTemplateMount(state, component.roots, rootDirectory);
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
   // any setup/DOM work; the shell aborts it when mount/claim throws.
   if (state.retainBody) {
@@ -353,7 +358,7 @@ export function emitComponent(
         : `${beginCall};`,
     );
   }
-  push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
+  if (!templateMount) push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
   let scoped = false;
   if (rootSetup && aliasesSetupRecord) {
     emitSetupAlias(state, localLines, ROOT_SETUP_HOST_PROPERTY);
@@ -362,6 +367,17 @@ export function emitComponent(
   } else {
     scoped = emitUnretainedSetup(state, localLines, conditions);
   }
+  state.sharedBindSetup =
+    scoped ||
+    state.projectionOwnState ||
+    state.crossModuleChildren ||
+    component.propsPattern !== undefined
+      ? false
+      : rootSetup && aliasesSetupRecord && localLines.length > 0
+        ? { locals: localLines, hostProperty: ROOT_SETUP_HOST_PROPERTY }
+        : leafSetup && localLines.length > 0
+          ? { locals: localLines, hostProperty: LEAF_SETUP_HOST_PROPERTY }
+          : { locals: [], hostProperty: '' };
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site
   // inserts this same recipe value, and dynamic children content refreshes
@@ -377,15 +393,15 @@ export function emitComponent(
   if (state.diagnostics.length > 0) {
     return refusedComponent(state.diagnostics);
   }
-  const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
-  const rootDirectory =
-    !inherited && state.emitDirectoryMarkers ? staticElementDirectory(component.roots) : null;
   if (rootDirectory !== null) {
     emitMountedDirectory(state, rootDirectory, records, {
       kind: 'array',
       name: `${INTERNAL_PREFIX}nodes`,
     });
+  } else if (templateMount && emitTemplateMount(state, component.roots, records)) {
+    // The template path declared and populated `__oe_nodes` above.
   } else {
+    if (templateMount) push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
     for (const root of emissionNodes(state, component.roots)) {
       const sink: SinkEntry[] = [];
       emitNode(state, root, sink, records, inherited ? 'inherited' : 'html');

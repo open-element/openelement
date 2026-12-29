@@ -7,7 +7,7 @@
  */
 import { OpenElementBase } from '../../../open-element-base.ts';
 import { CompiledStyleScope, themeHosts } from '../../../open-element-styles.ts';
-import { generatedClientStyles } from './driver-ownership.ts';
+import { generatedClientStyles } from './generated-client-styles.ts';
 import type { GeneratedElementStyleFeature } from './shell-state.ts';
 
 export const generatedElementStyles: GeneratedElementStyleFeature = {

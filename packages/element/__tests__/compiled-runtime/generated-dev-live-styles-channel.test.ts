@@ -17,7 +17,7 @@ import { expect, test } from 'vitest';
 import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import { STYLE_SHEET_URL, type StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { normalizeDescriptor } from '../../src/internal/compiled/generated-element/descriptor.ts';
-import { generatedClientStyles } from '../../src/internal/compiled/generated-element/driver-ownership.ts';
+import { generatedClientStyles } from '../../src/internal/compiled/generated-element/generated-client-styles.ts';
 
 function sheet(label: string): StyleSheetLike {
   return {

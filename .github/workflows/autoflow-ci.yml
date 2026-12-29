@@ -277,6 +277,9 @@ jobs:
         # says which engines it ran — the three-engine matrix is
         # `browser:gate:full`, wired into the e2e-full job below, and this step
         # used to be called "full matrix" while running chromium alone.
+        # A full-qualification dispatch runs that matrix (which includes
+        # Chromium), so skip this duplicate Chromium pass there.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test
 
   # ── Job 3: Site E2E (chromium-only in PR; full on main) ───────────────
@@ -307,8 +310,15 @@ jobs:
         # filter).
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www test
       - name: Site E2E (chromium only in the base layer; 3-engine runs in e2e-full)
+        # Full qualification runs the 3-engine matrix in e2e-full (site-e2e
+        # leg), which already includes Chromium; skip the duplicate base pass.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:chromium
       - name: Static Router light-probe E2E (Chromium)
+        # The full-qualification fixture-gates leg runs the complete static
+        # fixture gate (base-path build + all engines) below; skip the base
+        # Chromium-only duplicate there.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only typecheck
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only build:base-path

@@ -46,7 +46,7 @@ const refreshLedgerHtml = async (outDir) => {
   await writeFile(file, JSON.stringify(ledger, null, 2) + '\n');
 };
 
-const build = () =>
+const build = (env = process.env) =>
   execFileSync(
     process.execPath,
     [
@@ -55,7 +55,7 @@ const build = () =>
       '--config',
       'vite.config.ts',
     ],
-    { cwd: root, stdio: 'inherit' },
+    { cwd: root, stdio: 'inherit', env },
   );
 
 const finalizeHtml = async () => {
@@ -112,13 +112,17 @@ const stable = (metrics) => ({
 const previous = await readMetrics(metricsPath);
 await mkdir(new URL('./.openElement/', import.meta.url), { recursive: true });
 await writeFile(ledgerPath, ledgerModuleSource(previous ?? EMPTY_SITE_METRICS));
-build();
+// Pass 1 renders the previous measured ledger; Pagefind indexes only the
+// final pass's finished tree.
+build({ ...process.env, OE_SITE_SKIP_INDEX: '1' });
 await finalizeHtml();
 const first = await readMetrics(builtMetricsPath);
 assert.ok(first, 'The first build did not write oe-site-metrics.json');
 await writeFile(metricsPath, JSON.stringify(first, null, 2) + '\n');
 await writeFile(ledgerPath, ledgerModuleSource(first));
-build();
+const finalBuildEnv = { ...process.env };
+delete finalBuildEnv.OE_SITE_SKIP_INDEX;
+build(finalBuildEnv);
 await finalizeHtml();
 const final = await readMetrics(builtMetricsPath);
 assert.ok(final, 'The second build did not write oe-site-metrics.json');

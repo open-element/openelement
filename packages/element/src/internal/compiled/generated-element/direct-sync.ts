@@ -5,12 +5,9 @@
  * and load recovery lazily instead.
  */
 import { recoverGeneratedClaim } from './claim-recovery.ts';
-import {
-  createDirectShadowElementClassBase,
-  createDirectShadowElementClassWithProjectionBase,
-  type DirectRecipeOptions,
-  type DirectShadowProjectionOptions,
-} from './direct-shadow.ts';
+import type { DirectRecipeOptions, DirectShadowProjectionOptions } from './direct-common.ts';
+import { createDirectShadowElementClassWithProjectionBase } from './direct-shadow.ts';
+import { createDirectShadowElementClassBase } from './direct-shadow-recipe.ts';
 import { createStyleSupport, themeSupport, type DirectStyledOptions } from './direct-styles.ts';
 import type { GeneratedElementConstructor } from './shell-state.ts';
 

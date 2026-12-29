@@ -101,6 +101,9 @@ export function createEmitState(
     claimTimeRecipeDepth: 0,
     crossModuleChildren: client?.crossModuleChildren ?? false,
     projectionOwnState: client?.projectionOwnState ?? false,
+    moduleLines: [],
+    moduleRequiredBindings: new Set(),
+    moduleRequiredProps: new Set(),
   };
 }
 

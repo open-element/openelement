@@ -7,16 +7,16 @@
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { CompiledStyleScope, themeHosts } from '../../../open-element-styles.ts';
 import { normalizeGeneratedStyles } from './descriptor-core.ts';
-import { generatedClientStyles } from './driver-ownership.ts';
+import { generatedClientStyles } from './generated-client-styles.ts';
 import { loadGeneratedClaimRecovery } from './client-recovery.ts';
-import {
-  createDirectLightElementClassBase,
-  createDirectShadowClientLean,
-  type DirectRecipeOptions,
-  type DirectShadowProjectionOptions,
-  type DirectStyleSupport,
-  type DirectThemeSupport,
-} from './direct-shadow.ts';
+import type {
+  DirectRecipeOptions,
+  DirectShadowProjectionOptions,
+  DirectStyleSupport,
+  DirectThemeSupport,
+} from './direct-common.ts';
+import { createDirectLightElementClassBase } from './direct-light-recipe.ts';
+import { createDirectShadowClientLean } from './direct-shadow.ts';
 import type { GeneratedElementConstructor } from './shell-state.ts';
 
 export const themeSupport: DirectThemeSupport = {

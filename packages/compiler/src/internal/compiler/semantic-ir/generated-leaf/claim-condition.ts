@@ -25,11 +25,12 @@ import { nextName, pushParts, push, type SpanLike, originArgs } from './emission
 import { emitDependencySubscriptions } from './emission-dependencies.ts';
 import { type ElementContext } from './structure-directory.ts';
 import {
-  emitNodesBuilder,
   emitsRetentionReleaseText,
   emitBranchRelease,
   emitBranchRollback,
 } from './mount-emission.ts';
+import { emitNodesBuilder } from './mount-when-emission.ts';
+import { emitTemplateNodesBuilder } from './mount-template.ts';
 import { beginClaimChunk, emitPhase2Steps } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 import { canRefreshBranch, emitSameArmRefresh } from './mount-when-emission.ts';
@@ -47,6 +48,36 @@ import { canRefreshBranch, emitSameArmRefresh } from './mount-when-emission.ts';
  * client branch is a mismatch; a server-empty branch is the only insertion
  * path, and it is explicitly non-transactional activation work.
  */
+function emitBuilder(
+  state: EmitState,
+  functionName: string,
+  scopeParam: string,
+  nodes: readonly FunctionModelNode[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  anchor: SpanLike,
+  context: ElementContext,
+  retention?: { readonly refreshable: boolean },
+  locals?: readonly FunctionModelBranchLocal[],
+): void {
+  if (
+    retention === undefined &&
+    locals === undefined &&
+    emitTemplateNodesBuilder(state, functionName, scopeParam, nodes, records, anchor)
+  )
+    return;
+  emitNodesBuilder(
+    state,
+    functionName,
+    scopeParam,
+    nodes,
+    records,
+    anchor,
+    context,
+    retention,
+    locals,
+  );
+}
+
 export function emitConditionClaim(
   state: EmitState,
   node: FunctionModelCondition,
@@ -81,7 +112,10 @@ export function emitConditionClaim(
   const hasElse =
     registry === undefined &&
     ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined);
-  const thenCreate = hasThen ? nextName(state, 'whenThen') : null;
+  let thenCreate = hasThen ? nextName(state, 'whenThen') : null;
+  let thenArgs = '';
+  let elseCreate: string | null = null;
+  let elseArgs = '';
   const refreshThen =
     entry !== null &&
     registry === undefined &&
@@ -94,45 +128,57 @@ export function emitConditionClaim(
     canRefreshBranch(state, node.alternate, records);
   const builderOptions = (refreshable: boolean): { refreshable: boolean } | undefined =>
     entry === null ? undefined : { refreshable };
-  if (registry !== undefined && thenCreate !== null) {
-    emitRegistryDispatch(state, thenCreate, registry, 'whenThen', (builder, ref) => {
-      emitNodesBuilder(
+  if (thenCreate !== null) {
+    const shared = state.emission.hoistedBuilders?.get(node.consequent);
+    if (shared !== undefined) {
+      thenCreate = shared;
+      thenArgs = ', __oe_props, __oe_host';
+    } else if (registry !== undefined) {
+      emitRegistryDispatch(state, thenCreate, registry, 'whenThen', (builder, ref) => {
+        emitBuilder(
+          state,
+          builder,
+          nextName(state, 'whenThenScope'),
+          [ref],
+          records,
+          node.span,
+          context,
+          builderOptions(false),
+        );
+      });
+    } else {
+      emitBuilder(
         state,
-        builder,
+        thenCreate,
         nextName(state, 'whenThenScope'),
-        [ref],
+        node.consequent,
         records,
         node.span,
         context,
-        builderOptions(false),
+        builderOptions(refreshThen),
+        node.consequentLocals,
       );
-    });
-  } else if (thenCreate !== null) {
-    emitNodesBuilder(
-      state,
-      thenCreate,
-      nextName(state, 'whenThenScope'),
-      node.consequent,
-      records,
-      node.span,
-      context,
-      builderOptions(refreshThen),
-      node.consequentLocals,
-    );
+    }
   }
-  const elseCreate = hasElse ? nextName(state, 'whenElse') : null;
+  elseCreate = hasElse ? nextName(state, 'whenElse') : null;
   if (elseCreate !== null) {
-    emitNodesBuilder(
-      state,
-      elseCreate,
-      nextName(state, 'whenElseScope'),
-      node.alternate!,
-      records,
-      node.span,
-      context,
-      builderOptions(refreshElse),
-      node.alternateLocals,
-    );
+    const shared = state.emission.hoistedBuilders?.get(node.alternate!);
+    if (shared !== undefined) {
+      elseCreate = shared;
+      elseArgs = ', __oe_props, __oe_host';
+    } else {
+      emitBuilder(
+        state,
+        elseCreate,
+        nextName(state, 'whenElseScope'),
+        node.alternate!,
+        records,
+        node.span,
+        context,
+        builderOptions(refreshElse),
+        node.alternateLocals,
+      );
+    }
   }
 
   // Read-only adoption chunks for the client branches. A branch with no nodes
@@ -294,8 +340,9 @@ export function emitConditionClaim(
   const create = (arm: string) => (registry === undefined ? thenCreate : `${thenCreate}[${arm}]`);
   const mount = create(nextVar);
   const empty = entry === null ? '[]' : '{ nodes: [], refresh: null }';
-  const thenCall = mount === null ? empty : `${mount}(${branchOwnerVar})`;
-  const elseCall = elseCreate === null ? empty : `${elseCreate}(${branchOwnerVar})`;
+  const thenCall =
+    mount === null ? empty : `${mount}(${branchOwnerVar}${registry === undefined ? thenArgs : ''})`;
+  const elseCall = elseCreate === null ? empty : `${elseCreate}(${branchOwnerVar}${elseArgs})`;
   push(
     state,
     `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(nextVar)} ? ${thenCall} : ${elseCall});`,
@@ -348,8 +395,9 @@ export function emitConditionClaim(
       push(state, 'try {');
       state.indent += 1;
       const insert = create(activeVar);
-      const insertThen = insert === null ? empty : `${insert}(${ownerVar})`;
-      const insertElse = elseCreate === null ? empty : `${elseCreate}(${ownerVar})`;
+      const insertThen =
+        insert === null ? empty : `${insert}(${ownerVar}${registry === undefined ? thenArgs : ''})`;
+      const insertElse = elseCreate === null ? empty : `${elseCreate}(${ownerVar}${elseArgs})`;
       if (entry === null) {
         push(state, `${insertNodesVar} = ${returnsIn(activeVar)} ? ${insertThen} : ${insertElse};`);
       } else {

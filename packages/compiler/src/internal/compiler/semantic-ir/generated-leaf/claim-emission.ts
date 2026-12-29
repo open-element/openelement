@@ -222,6 +222,8 @@ export function emitClaimFunction(
     crossModuleChildren,
     projectionOwnState,
   });
+  const sharedBindPlan = emission.sharedBindings?.get(component) ?? null;
+  state.sharedBindPlan = sharedBindPlan;
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {
       lines: [],
@@ -249,6 +251,18 @@ export function emitClaimFunction(
     }
   }
   const phase2: Array<() => void> = [];
+  if (sharedBindPlan !== null) {
+    phase2.push(() => {
+      if (sharedBindPlan.targets.some((target) => target === null)) {
+        throw new Error('internal: shared binding target was not recorded by the claim walk');
+      }
+      push(
+        state,
+        `${sharedBindPlan.name}(${MOUNT_SCOPE}, ${MOUNT_PROPS}, ${MOUNT_HOST}, [${sharedBindPlan.targets.join(', ')}]);`,
+        component.span,
+      );
+    });
+  }
   // M08-2 B2: only the shared-cursor claim queues activation. Its per-element
   // blocks are flushed before the enclosing cursor owner's final structure
   // check, so they must append closures and let the owner drain after that

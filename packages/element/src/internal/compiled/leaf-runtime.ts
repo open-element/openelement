@@ -43,17 +43,22 @@ export {
 export {
   __oe_bindPropWrites,
   assertCursorEnd,
+  claimElement,
   claimStaticText,
-  claimTake,
   claimTextSlot,
-  createStaticElement,
-  createTextSlot,
-  listen,
-  setClass,
+  mountTemplate,
   setTextSlot,
   syncAttr,
   writeAttr,
 } from './runtime/dom-write.ts';
+export { claimElementNs } from './runtime/dom-write-ns.ts';
+export {
+  claimTake,
+  createStaticElement,
+  createTextSlot,
+  listen,
+  setClass,
+} from './runtime/dom-write-optional.ts';
 // The escaping pair lives in the shared core (one HTML-escape contract with
 // the server serializer); `escapeText` is its text-node half.
 export { escapeAttrValue } from '../core/html-escape.ts';
@@ -87,16 +92,18 @@ export {
   leafClaimMismatch,
   leafRuntimeError,
 } from './runtime/claim-invariants.ts';
+export { assertTextSlotMarker } from './runtime/claim-markers.ts';
 export {
   assertEachAnchor,
   assertEachEndMarker,
-  assertTextSlotMarker,
-  assertWhenAnchor,
-  assertWhenEndMarker,
   entrySeedMismatch,
-  isWhenEndMarker,
   readEntryKeyMarker,
 } from './runtime/claim-markers.ts';
+export {
+  assertWhenAnchor,
+  assertWhenEndMarker,
+  isWhenEndMarker,
+} from './runtime/claim-when-markers.ts';
 export { assertNestedHostStaticAttributeSeed } from './runtime/nested-host-claims.ts';
 
 // Recipes and their projection ownership.

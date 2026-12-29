@@ -8,158 +8,117 @@
  * version signal per element, prototype accessors, attribute replay and
  * pre-upgrade reconciliation.
  */
-import type { SignalLike, WritableSignal } from '@openelement/protocol/signal';
-import { frameworkError } from '@openelement/protocol/errors';
-import { runUntracked, signal } from '../../signal/preact-engine.ts';
-import type { LifetimeScope } from '../lifetime-scope.ts';
-import { bindSignalWrites } from '../runtime/bindings.ts';
-import { loadGeneratedClaimRecovery } from './client-recovery.ts';
+import type { WritableSignal } from '@openelement/protocol/signal';
+import { frameworkError, RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
+import { signal } from '../../signal/preact-engine.ts';
 import type { GeneratedElementProperty } from './descriptor-contract.ts';
-import {
-  createDirectLightClientBase,
-  createDirectShadowClientLean,
-  type DirectPropertySupport,
-  type DirectShadowProjectionOptions,
-} from './direct-shadow.ts';
-import type { GeneratedElementConstructor } from './shell-state.ts';
+import type { DirectPropertySupport, DirectShadowProjectionOptions } from './direct-common.ts';
 
 type ScalarType = 'string' | 'number' | 'boolean';
 
-interface ScalarRow {
-  readonly name: string;
-  readonly attribute: string;
-  readonly type: ScalarType;
-  readonly defaultValue: string | number | boolean;
+interface Field {
+  readonly n: string;
+  readonly a: string;
+  readonly t: ScalarType;
+  readonly d: string | number | boolean;
 }
 
-interface ElementScalarState {
-  readonly props: Readonly<Record<string, unknown>>;
-  readonly backing: Record<string, unknown>;
-  readonly version: WritableSignal<number>;
-  readonly propDepsFor: {
-    select(): readonly SignalLike[];
-    bind(
-      scope: LifetimeScope,
-      sources: readonly SignalLike[],
-      refresh: (value: unknown) => void,
-    ): void;
-  };
-  reconciled: boolean;
+interface ElementState {
+  readonly p: Readonly<Record<string, unknown>>;
+  readonly b: Record<string, unknown>;
+  readonly v: WritableSignal<number>;
+  r: boolean;
 }
 
-function normalizeScalarRows(rows: readonly GeneratedElementProperty[]): ScalarRow[] {
-  return rows.map((row) => {
-    const type = row.type as ScalarType;
-    const zero: string | number | boolean = type === 'boolean' ? false : type === 'number' ? 0 : '';
-    return {
-      name: row.name,
-      attribute: (row.attribute as string).toLowerCase(),
-      type,
-      defaultValue:
-        row.default === undefined || typeof row.default === 'function' ? zero : row.default,
-    };
-  });
-}
-
-function fromAttribute(row: ScalarRow, raw: string): unknown {
-  if (row.type === 'boolean') return true;
-  if (row.type === 'number') {
-    const value = Number(raw);
-    return Number.isNaN(value) ? 0 : value;
+function valueOf(field: Field, value: unknown, fromAttr: boolean): unknown {
+  if (value === null || value === undefined) return field.d;
+  if (field.t === 'boolean') return fromAttr ? true : Boolean(value);
+  if (field.t === 'number') {
+    if (!fromAttr && typeof value === 'number') return value;
+    const parsed = Number(value);
+    return parsed !== parsed ? 0 : parsed;
   }
-  return raw;
-}
-
-function coerce(row: ScalarRow, value: unknown): unknown {
-  if (value === null || value === undefined) return row.defaultValue;
-  if (row.type === 'boolean') return Boolean(value);
-  if (row.type === 'number') {
-    return typeof value === 'number' ? value : fromAttribute(row, String(value));
-  }
-  return typeof value === 'string' ? value : String(value);
+  return fromAttr || typeof value === 'string' ? value : String(value);
 }
 
 export function createScalarPropertySupport(
   rows: readonly GeneratedElementProperty[],
 ): DirectPropertySupport {
-  const properties = normalizeScalarRows(rows);
-  const byAttribute = new Map(properties.map((row) => [row.attribute, row] as const));
-  const states = new WeakMap<HTMLElement, ElementScalarState>();
+  const fields: Field[] = rows.map((row) => {
+    const t = row.type as ScalarType;
+    const zero: string | number | boolean = t === 'boolean' ? false : t === 'number' ? 0 : '';
+    return {
+      n: row.name,
+      a: (row.attribute as string).toLowerCase(),
+      t,
+      d: row.default === undefined || typeof row.default === 'function' ? zero : row.default,
+    };
+  });
+  const states = new WeakMap<HTMLElement, ElementState>();
 
-  function stateOf(element: HTMLElement): ElementScalarState {
+  function stateOf(element: HTMLElement): ElementState {
     const state = states.get(element);
     if (state === undefined) {
-      throw frameworkError('OEIR_DIRECT_PROPERTY_STATE_MISSING', 'state missing', {
-        phase: 'csr',
-      });
+      throw frameworkError(
+        'OEIR_DIRECT_PROPERTY_STATE_MISSING',
+        RUNTIME_MESSAGES_ENABLED ? 'state missing' : 'OEIR_DIRECT_PROPERTY_STATE_MISSING',
+        { phase: 'csr' },
+      );
     }
     return state;
   }
 
-  function write(element: HTMLElement, state: ElementScalarState, row: ScalarRow, next: unknown) {
-    if (Object.is(state.backing[row.name], next)) return;
-    state.backing[row.name] = next;
-    state.version.value += 1;
+  function write(element: HTMLElement, state: ElementState, field: Field, next: unknown): void {
+    if (Object.is(state.b[field.n], next)) return;
+    state.b[field.n] = next;
+    state.v.value += 1;
   }
 
   function attach(element: HTMLElement): void {
     const backing: Record<string, unknown> = Object.create(null);
     const version = signal(0);
-    for (const row of properties) backing[row.name] = row.defaultValue;
+    for (const field of fields) backing[field.n] = field.d;
     const props: Readonly<Record<string, unknown>> = new Proxy(backing, {
       get(target, key) {
         version.value;
         return target[key as string];
       },
     });
-    const propDepsFor = {
-      select: (): readonly SignalLike[] => [version],
-      bind(
-        scope: LifetimeScope,
-        sources: readonly SignalLike[],
-        refresh: (value: unknown) => void,
-      ): void {
-        for (const source of new Set(sources)) {
-          bindSignalWrites(scope, source, 'props', (value) => runUntracked(() => refresh(value)));
-        }
-      },
-    };
-    states.set(element, { props, backing, version, propDepsFor, reconciled: false });
+    states.set(element, { p: props, b: backing, v: version, r: false });
   }
 
   function install(constructor: { prototype: HTMLElement }): void {
-    for (const row of properties) {
-      Object.defineProperty(constructor.prototype, row.name, {
+    for (const field of fields) {
+      Object.defineProperty(constructor.prototype, field.n, {
         configurable: true,
         enumerable: false,
         get(this: HTMLElement): unknown {
-          return stateOf(this).backing[row.name];
+          return stateOf(this).b[field.n];
         },
         set(this: HTMLElement, value: unknown): void {
           const state = stateOf(this);
-          write(this, state, row, coerce(row, value));
+          write(this, state, field, valueOf(field, value, false));
         },
       });
     }
   }
 
   function applyAttribute(element: HTMLElement, name: string, value: string | null): void {
-    const row = byAttribute.get(name.toLowerCase());
-    if (row === undefined) return;
-    write(
-      element,
-      stateOf(element),
-      row,
-      value === null ? row.defaultValue : fromAttribute(row, value),
-    );
+    const lower = name.toLowerCase();
+    for (const field of fields) {
+      if (field.a === lower) {
+        write(element, stateOf(element), field, valueOf(field, value, true));
+        return;
+      }
+    }
   }
 
   function reconcile(element: HTMLElement): void {
     const state = stateOf(element);
-    if (state.reconciled) return;
-    for (const row of properties) {
-      if (!Object.prototype.hasOwnProperty.call(element, row.name)) continue;
-      const descriptor = Object.getOwnPropertyDescriptor(element, row.name);
+    if (state.r) return;
+    for (const field of fields) {
+      if (!Object.hasOwn(element, field.n)) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(element, field.n);
       if (descriptor === undefined || !('value' in descriptor)) continue;
       if (descriptor.configurable === false) {
         throw frameworkError(
@@ -168,25 +127,27 @@ export function createScalarPropertySupport(
           { phase: 'csr' },
         );
       }
-      delete (element as unknown as Record<string, unknown>)[row.name];
-      if (descriptor.value != null && descriptor.value !== row.defaultValue) {
-        write(element, state, row, coerce(row, descriptor.value));
+      delete (element as unknown as Record<string, unknown>)[field.n];
+      if (descriptor.value != null && descriptor.value !== field.d) {
+        write(element, state, field, valueOf(field, descriptor.value, false));
       }
     }
-    state.reconciled = true;
+    state.r = true;
   }
 
+  // The compact runtime uses single-letter internal keys; the exported
+  // interface spelling is preserved for ABI compatibility.
   return {
-    attributes: properties.map((row) => row.attribute),
-    attach,
-    install,
-    applyAttribute,
-    reconcile,
-    channels(element: HTMLElement) {
+    a: fields.map((field) => field.a),
+    b: attach,
+    i: install,
+    f: applyAttribute,
+    r: reconcile,
+    c(element: HTMLElement) {
       const state = stateOf(element);
-      return { props: state.props, version: state.version, propDepsFor: state.propDepsFor };
+      return { p: state.p, v: state.v };
     },
-  };
+  } as unknown as DirectPropertySupport;
 }
 
 /** Options shared by the production scalar direct client factories. */
@@ -194,37 +155,16 @@ export interface DirectScalarFactoryOptions {
   readonly properties: readonly GeneratedElementProperty[];
 }
 
-/** Production shadow-open scalar island driver (no recipe envelope). */
+/** Production shadow-open scalar island driver options. */
 export type DirectScalarShadowOptions = Omit<
   DirectShadowProjectionOptions,
   'styleSupport' | 'themeSupport' | 'propertySupport'
 > &
   DirectScalarFactoryOptions;
 
-export function createDirectScalarShadowClient(
-  options: DirectScalarShadowOptions,
-): GeneratedElementConstructor {
-  const { properties, ...rest } = options;
-  return createDirectShadowClientLean({
-    ...rest,
-    propertySupport: createScalarPropertySupport(properties),
-  });
-}
-
-/** Production light-root scalar island driver (raw projection). */
+/** Production light-root scalar island driver options. */
 export type DirectScalarLightOptions = Omit<
   DirectShadowProjectionOptions,
   'styleSupport' | 'themeSupport' | 'propertySupport'
 > &
   DirectScalarFactoryOptions;
-
-export function createDirectScalarLightElementClass(
-  options: DirectScalarLightOptions,
-): GeneratedElementConstructor {
-  const { properties, ...rest } = options;
-  return createDirectLightClientBase({
-    ...rest,
-    loadClaimRecovery: loadGeneratedClaimRecovery,
-    propertySupport: createScalarPropertySupport(properties),
-  });
-}

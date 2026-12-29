@@ -13,6 +13,8 @@ import type { IrDiagnostic } from '../types.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
 import type { LeafEmissionContext } from './emission-context.ts';
+import type { SharedBindingPlan } from './shared-bindings.ts';
+import type { SetupLocal } from './instance-retention.ts';
 
 /** One lowered-expression placement in the emitted module (compiler-private). */
 export interface ExpressionPlacement {
@@ -220,6 +222,21 @@ export interface EmitState {
    * pre-existing bytes and fail-closed root guard.
    */
   crossModuleChildren: boolean;
+  /**
+   * The setup alias a module-level shared binder must reproduce, `false` when
+   * this component cannot share bindings, or undefined before the mount setup
+   * decision is recorded.
+   */
+  sharedBindSetup?:
+    | false
+    | { readonly locals: readonly SetupLocal[]; readonly hostProperty: string };
+  /** The shared binding plan active for this mount/claim body, if any. */
+  sharedBindPlan?: SharedBindingPlan | null;
+  /** Module-level helper declarations emitted after the component bodies. */
+  readonly moduleLines: string[];
+  /** Binding/prop demands contributed by module-level helper bodies. */
+  readonly moduleRequiredBindings: Set<string>;
+  readonly moduleRequiredProps: Set<string>;
   /** Compact claim helper tracking for multi-element `<Name>__claim` bodies. */
   claimCompact?: {
     readonly file: string;

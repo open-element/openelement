@@ -51,10 +51,8 @@ export {
   createDirectShadowElementClassWithProjection,
 } from './direct-sync.ts';
 export { createDirectShadowClientLean } from './direct-shadow.ts';
-export {
-  createDirectScalarLightElementClass,
-  createDirectScalarShadowClient,
-} from './direct-scalar.ts';
+export { createDirectScalarLightElementClass } from './direct-scalar-light.ts';
+export { createDirectScalarShadowClient } from './direct-scalar-shadow.ts';
 export { generatedElementLedger };
 
 export { resolveGeneratedElementProps } from './descriptor.ts';

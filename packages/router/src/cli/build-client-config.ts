@@ -213,6 +213,12 @@ export function createClientBuildConfig(
                 priority: 100,
               },
               {
+                name(id: string) {
+                  return id.includes('/runtime/claim-pass.') ? 'element-claim-pass' : null;
+                },
+                priority: 42,
+              },
+              {
                 // Keep every shared Element runtime module in ONE chunk while
                 // leaving optional per-feature Element modules outside it: the
                 // lazy claim-recovery entry stays its own dynamic chunk, and
@@ -225,6 +231,26 @@ export function createClientBuildConfig(
                   if (
                     id.includes('/generated-element/claim-recovery.') ||
                     id.includes('/generated-element/context.') ||
+                    id.includes('/generated-element/direct-shadow.') ||
+                    id.includes('/generated-element/direct-shadow-root.') ||
+                    id.includes('/generated-element/direct-driver.') ||
+                    id.includes('/generated-element/direct-common.') ||
+                    id.includes('/runtime/claim-pass.') ||
+                    id.includes('/generated-element/direct-light.') ||
+                    id.includes('/generated-element/direct-projection.') ||
+                    id.includes('/generated-element/driver-ownership.') ||
+                    id.includes('/generated-element/direct-shadow-recipe.') ||
+                    id.includes('/generated-element/direct-light-recipe.') ||
+                    id.includes('/generated-element/direct-recipe.') ||
+                    id.includes('/generated-element/direct-scalar-shadow-root.') ||
+                    id.includes('/generated-element/direct-scalar-light.') ||
+                    id.includes('/compiled/first-error.') ||
+                    id.includes('/generated-element/direct-scalar-shadow.') ||
+                    id.includes('/generated-element/direct-styles.') ||
+                    id.includes('/generated-element/direct-sync.') ||
+                    id.includes('/runtime/dom-write-optional.') ||
+                    id.includes('/runtime/dom-write-ns.') ||
+                    id.includes('/runtime/claim-when-markers.') ||
                     id.includes('/runtime/context.') ||
                     id.includes('/internal/core/signal-context.') ||
                     id.includes('/runtime/each-reconcile.')

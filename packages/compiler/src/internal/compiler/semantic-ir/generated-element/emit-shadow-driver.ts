@@ -115,6 +115,7 @@ export function directElementFactory(
   }
   if (
     production &&
+    options.scoped !== true &&
     scalarProperties &&
     component.propsParam !== null &&
     component.propsPattern === undefined &&

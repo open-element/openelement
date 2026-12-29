@@ -263,6 +263,8 @@ export function generateLeafModule(
         ? `, customElementRegistry: ${MOUNT_HOST}.customElementRegistry`
         : '',
     imports: importContext,
+    sharedBindings: new Map(),
+    hoistedBuilders: new Map(),
     externalComponents:
       options.externalComponents === undefined
         ? undefined

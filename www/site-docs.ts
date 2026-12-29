@@ -220,6 +220,9 @@ export function siteDocs(): OpenElementAdapter {
       return routes;
     },
     async onBuildComplete(_ledger, outDir) {
+      // Pass 1 of a two-pass build only measures the site; the final pass
+      // indexes the finished dist-public tree once.
+      if (process.env.OE_SITE_SKIP_INDEX === '1') return;
       await indexSite(outDir);
     },
   };

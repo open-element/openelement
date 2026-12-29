@@ -339,14 +339,12 @@ describe('compact leaf claim codegen', () => {
     expect(compiled.code).not.toContain('const __oe_loc =');
     expect(compiled.code).not.toContain('__oe_loc(');
     expect(compiled.code).not.toContain('{ file: "app/components/open-search.tsx"');
-    expect(compiled.code).toContain('const __oe_empty = [];');
-    expect(compiled.code).toContain(
-      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, ns, retained)',
-    );
-    expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
-    expect(compiled.code).toContain(
-      'if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw leafClaimMismatch("expected element \'" + tag + "\' at " + where);',
-    );
+    expect(compiled.code).not.toContain('const __oe_empty = [];');
+    expect(compiled.code).not.toContain('function __oe_claimEl(');
+    expect(compiled.code.match(/claimElement\(/g)?.length).toBeGreaterThanOrEqual(13);
+    expect(compiled.code).not.toContain('missing node at ');
+    expect(compiled.code).not.toContain("expected element '");
+    expect(compiled.code).not.toContain('extra node at ');
     expect(compiled.code).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
     // The dev / SSR / package emission keeps the authored origin literals.
     expect(dev.code).toContain('const __oe_file = "app/components/open-search.tsx";');

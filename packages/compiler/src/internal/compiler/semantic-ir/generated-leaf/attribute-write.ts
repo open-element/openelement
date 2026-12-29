@@ -63,9 +63,7 @@ export function emitAttributeWrite(
     (channel === 'attribute' || channel === 'class') &&
     !needsAttributeGuard(name)
   ) {
-    const helper = state.helpers.use(
-      channel === 'class' ? 'setClass' : mode === 'claim' ? 'syncAttr' : 'writeAttr',
-    );
+    const helper = state.helpers.use(channel === 'class' ? 'setClass' : 'syncAttr');
     pushParts(state, [`${helper}(${elementVar}, ${literal}, (`, read, `${accessor}));`], anchor);
     return;
   }

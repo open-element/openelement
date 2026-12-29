@@ -61,7 +61,7 @@ export interface ClaimOrigin {
  * normalization and no escaping beyond the message itself.
  */
 function locatedDetail(detail: string, origin: ClaimOrigin | undefined): string {
-  return origin === undefined
+  return origin === undefined || !RUNTIME_MESSAGES_ENABLED
     ? detail
     : `${detail} (authored ${origin.file}:${origin.line}:${origin.column})`;
 }

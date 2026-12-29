@@ -278,21 +278,18 @@ export function tryEmitCompactElementClaim(
   const namespaceArg =
     namespace === undefined ? ', 0' : `, ${namespaceCode(namespace, state.hostVar)}`;
   const compactDom = state.emission.compactDom === true;
-  let attrsExpr: string;
-  let skipExpr: string;
-  if (compactDom) {
-    compact.usedEmpty = true;
-    attrsExpr = '__oe_empty';
-    skipExpr = '__oe_empty';
-  } else {
+  let attrsExpr = '';
+  let skipExpr = '';
+  if (!compactDom) {
     ({ attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes, controlledOption));
   }
   const locationArgs = omitOrigins ? '' : `, ${anchor?.line ?? 0}, ${anchor?.column ?? 0}`;
   if (compactDom) {
+    const helper = namespace === undefined ? 'claimElement' : 'claimElementNs';
     const nsArg = namespace === undefined ? '' : namespaceArg;
     push(
       state,
-      `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}${nsArg});`,
+      `const ${elementVar} = ${state.helpers.use(helper)}(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${emptyChildren ? 1 : 0}${nsArg});`,
       anchor,
     );
     return true;
@@ -351,25 +348,22 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
   if (!omitOrigins && compact.usedLoc) {
     lines.push('  const __oe_loc = (line, column) => ({ file: __oe_file, line, column });');
   }
-  if (compact.usedEmpty) {
+  if (compact.usedEmpty && state.emission.compactDom !== true) {
     lines.push('  const __oe_empty = [];');
   }
-  if (compact.usedClaimEl) {
+  if (compact.usedClaimEl && state.emission.compactDom !== true) {
     const mismatch = state.helpers.use('leafClaimMismatch');
     const originArg = omitOrigins ? '' : ', origin';
-    const compactDom = state.emission.compactDom === true;
     const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where${originArg});`;
     const own = compact.usedSvg || compact.usedHtmlInSvg;
     const uri = compact.usedHtmlInSvg
       ? `ns === 2 ? ${JSON.stringify(HTML_NAMESPACE)} : ${JSON.stringify(SVG_NAMESPACE)}`
       : JSON.stringify(SVG_NAMESPACE);
-    const assertSeed = compactDom ? '' : state.helpers.use('assertStaticAttributeSeed');
+    const assertSeed = state.helpers.use('assertStaticAttributeSeed');
     const seedOrigin = omitOrigins ? 'void 0' : 'origin';
     const namespaceCheck = own
-      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where${originArg});${compactDom ? '' : ` else ${htmlCheck}`}`
-      : compactDom
-        ? ''
-        : htmlCheck;
+      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where${originArg}); else ${htmlCheck}`
+      : htmlCheck;
     lines.push(
       `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty${omitOrigins ? '' : ', line, column'}${state.usesRetainedNodes ? ', ns, retained' : own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
@@ -382,11 +376,7 @@ export function compactClaimPrologueLines(state: EmitState): string[] {
       '    cursor.node = el.nextSibling;',
       `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where${originArg});`,
       ...(namespaceCheck === '' ? [] : [`    ${namespaceCheck}`]),
-      ...(compactDom
-        ? []
-        : [
-            `    ${assertSeed}(el, attrs, where, skip, ${seedOrigin}${state.usesRetainedNodes ? ', retained' : ''});`,
-          ]),
+      `    ${assertSeed}(el, attrs, where, skip, ${seedOrigin}${state.usesRetainedNodes ? ', retained' : ''});`,
       `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where${originArg});`,
       '    return el;',
       '  }',

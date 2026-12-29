@@ -248,6 +248,8 @@ export function emitCondition(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   context: ElementContext,
+  templateAnchors?: { readonly anchor: number; readonly end: number; readonly marksVar: string },
+  emitBuilder: typeof emitNodesBuilder = emitNodesBuilder,
 ): void {
   const test = prepareConditionTest(state, node, records, true);
   if (test === null) return;
@@ -258,15 +260,17 @@ export function emitCondition(
   const activeVar = `${INTERNAL_PREFIX}whenActive${id}`;
   const ownerVar = `${INTERNAL_PREFIX}whenOwner${id}`;
   const refreshVar = `${INTERNAL_PREFIX}whenRefresh${id}`;
-  const consequentFn =
+  let consequentFn =
     node.consequent.length > 0 || node.consequentLocals !== undefined
       ? `${INTERNAL_PREFIX}whenThen${id}`
       : null;
-  const alternateFn =
+  let alternateFn =
     registry === undefined &&
     ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined)
       ? `${INTERNAL_PREFIX}whenElse${id}`
       : null;
+  let consequentArgs = '';
+  let alternateArgs = '';
 
   const mayRetain = registry === undefined && state.keyedEntry === true;
   const retainThen =
@@ -282,15 +286,28 @@ export function emitCondition(
   const retainsArm = retainThen || retainElse;
   const branchVar = `${INTERNAL_PREFIX}whenBranch${id}`;
 
-  push(
-    state,
-    `const ${anchorVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.when);`,
-    node.span,
-  );
-  sink.push({ kind: 'node', name: anchorVar });
+  if (templateAnchors === undefined) {
+    push(
+      state,
+      `const ${anchorVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.when);`,
+      node.span,
+    );
+    sink.push({ kind: 'node', name: anchorVar });
+  } else {
+    push(
+      state,
+      `const ${anchorVar} = ${templateAnchors.marksVar}[${templateAnchors.anchor}];`,
+      node.span,
+    );
+    push(
+      state,
+      `const ${endVar} = ${templateAnchors.marksVar}[${templateAnchors.end}];`,
+      node.span,
+    );
+  }
   if (registry !== undefined && consequentFn !== null) {
     emitRegistryDispatch(state, consequentFn, registry, 'whenThen', (builder, ref) => {
-      emitNodesBuilder(
+      emitBuilder(
         state,
         builder,
         nextName(state, 'whenThenScope'),
@@ -301,7 +318,7 @@ export function emitCondition(
       );
     });
   } else if (consequentFn !== null) {
-    emitNodesBuilder(
+    emitBuilder(
       state,
       consequentFn,
       `${INTERNAL_PREFIX}whenThenScope${id}`,
@@ -312,9 +329,14 @@ export function emitCondition(
       retainsArm ? { refreshable: retainThen } : undefined,
       node.consequentLocals,
     );
+    const shared = state.emission.hoistedBuilders?.get(node.consequent);
+    if (shared !== undefined) {
+      consequentFn = shared;
+      consequentArgs = ', __oe_props, __oe_host';
+    }
   }
   if (alternateFn !== null) {
-    emitNodesBuilder(
+    emitBuilder(
       state,
       alternateFn,
       `${INTERNAL_PREFIX}whenElseScope${id}`,
@@ -325,6 +347,11 @@ export function emitCondition(
       retainsArm ? { refreshable: retainElse } : undefined,
       node.alternateLocals,
     );
+    const shared = state.emission.hoistedBuilders?.get(node.alternate!);
+    if (shared !== undefined) {
+      alternateFn = shared;
+      alternateArgs = ', __oe_props, __oe_host';
+    }
   }
 
   push(state, `let ${activeVar} = -1;`);
@@ -361,10 +388,11 @@ export function emitCondition(
   const mountThen = (arm: string, owner: string): string => {
     if (consequentFn === null) return empty;
     const mount = registry === undefined ? consequentFn : `${consequentFn}[${arm}]`;
-    return `${mount}(${owner})`;
+    return `${mount}(${owner}${registry === undefined ? consequentArgs : ''})`;
   };
   const thenCall = mountThen(`${INTERNAL_PREFIX}next`, `${INTERNAL_PREFIX}branchOwner`);
-  const elseCall = alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner)`;
+  const elseCall =
+    alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner${alternateArgs})`;
   push(
     state,
     `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(`${INTERNAL_PREFIX}next`)} ? ${thenCall} : ${elseCall});`,
@@ -408,7 +436,8 @@ export function emitCondition(
   push(state, `try {`);
   state.indent += 1;
   const initialThen = mountThen(initialTestVar, initialOwnerVar);
-  const initialElse = alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar})`;
+  const initialElse =
+    alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar}${alternateArgs})`;
   push(
     state,
     `${initialBuiltVar} = ${selectsReturn ? returnsIn(initialTestVar) : initialTestVar} ? ${initialThen} : ${initialElse};`,
@@ -427,13 +456,21 @@ export function emitCondition(
     state,
     `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,
   );
-  push(
-    state,
-    `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.whenEnd);`,
-    node.span,
-  );
-  sink.push({ kind: 'spread', name: initialNodesVar });
-  sink.push({ kind: 'node', name: endVar });
+  if (templateAnchors === undefined) {
+    push(
+      state,
+      `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.whenEnd);`,
+      node.span,
+    );
+    sink.push({ kind: 'spread', name: initialNodesVar });
+    sink.push({ kind: 'node', name: endVar });
+  } else {
+    push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
+    push(
+      state,
+      `if (${INTERNAL_PREFIX}parent !== null) { for (const ${INTERNAL_PREFIX}child of ${initialNodesVar}) ${INTERNAL_PREFIX}parent.insertBefore(${INTERNAL_PREFIX}child, ${endVar}); }`,
+    );
+  }
   emitDependencySubscriptions(state, test.dependencies, refreshVar, node.span, {
     ignoreSignalValue: true,
   });
