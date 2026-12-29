@@ -84,7 +84,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             log,
             'middleware.corsOrigin is not configured. The generated server only ' +
               'reflects localhost origins; configure middleware.corsOrigin in ' +
-              'openelement.config.ts before production deployment to avoid unintended ' +
+              'openElement() in vite.config.ts before production deployment to avoid unintended ' +
               'cross-origin access.',
           );
         }

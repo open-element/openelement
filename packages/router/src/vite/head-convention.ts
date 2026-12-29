@@ -4,7 +4,7 @@
  * `app/head.tsx` is the structural document-head module: font preloads, icon
  * and feed links, inline critical CSS, and site-wide meta tags — the head
  * content that a URL list cannot express and that must not be written as raw
- * HTML in the config file.
+ * HTML in the application options.
  *
  * It is compiled INTO THE APP'S MODULE GRAPH, not read as text: the module may
  * import CSS with Vite's `?inline` suffix and import local helpers and data
@@ -15,8 +15,8 @@
  *
  * Resolution boundary: project-local files are compiled and inlined, while
  * BARE specifiers are externalized and left to the package manager's
- * node_modules resolution — the same contract the config file itself has (it
- * imports `@openelement/router` by its bare name). Bundling package sources
+ * node_modules resolution — the same contract the application's Vite config
+ * has (it imports `@openelement/router/vite` by its bare name). Bundling package sources
  * would drag decompiled-without-compiler component code into a data module, so
  * the nested build deliberately does not inherit the app's workspace aliases.
  *
@@ -79,8 +79,8 @@ export async function resolveHeadConvention(input: HeadConventionInput): Promise
         rollupOptions: {
           input: { head: file },
           // Bare specifiers stay EXTERNAL (the host resolves them through
-          // node_modules, exactly as it resolves the config file's own
-          // `@openelement/router` import); project-local files and Vite's own
+          // node_modules, exactly as it resolves the Vite config's own
+          // `@openelement/router/vite` import); project-local files and Vite's own
           // virtual/`?inline` modules are compiled and inlined. Bundling a
           // package's sources would drag component code — which needs the
           // compiled-element transform — into a data module.

@@ -1,7 +1,7 @@
 /**
  * @openelement/router — the alpha.4 head channels.
  *
- * Two things must hold for both channels (config-file `head` and the
+ * Two things must hold for both channels (`openElement({ head })` and the
  * `app/head.tsx` convention):
  *   1. every accepted entry serializes into the framework's own head artifact,
  *      never into a second serializer;
@@ -24,7 +24,7 @@ import {
   serializeHeadConvention,
 } from '../src/vite/head-channel.ts';
 import { resolveHeadConvention } from '../src/vite/head-convention.ts';
-import { assertValidUserConfig } from '../src/internal/config-validation.ts';
+import { assertValidOpenElementOptions } from '../src/internal/config-validation.ts';
 
 test('head channel: stylesheets pass through the structured channel unchanged', () => {
   expect(headStylesheetsToInject(undefined)).toEqual(undefined);
@@ -313,19 +313,18 @@ test('head convention: a missing module fails the build rather than emitting no 
   });
 });
 
-test('head convention: reject unsupported viewTransition and speculation options', () => {
-  // A boolean-only key is the alpha.4 contract; the object form is a future
-  // widening, and accepting it now would admit options no build reads.
+test('head convention: validate viewTransition and speculation option shapes', () => {
   assertThrowsIncludes(
-    () => assertValidUserConfig({ viewTransition: { types: ['fade'] } }),
+    () => assertValidOpenElementOptions({ viewTransition: { types: ['fade'] } }),
     Error,
     'viewTransition',
   );
   assertThrowsIncludes(
-    () => assertValidUserConfig({ speculation: { eagerness: 'moderate' } }),
+    () => assertValidOpenElementOptions({ speculation: { eagerness: 'eager' } }),
     Error,
     'speculation',
   );
-  assertValidUserConfig({ viewTransition: true, speculation: false });
-  assertValidUserConfig({ speculation: 'headers' });
+  assertValidOpenElementOptions({ viewTransition: true, speculation: false });
+  assertValidOpenElementOptions({ speculation: 'headers' });
+  assertValidOpenElementOptions({ speculation: { eagerness: 'moderate', prerender: ['/a'] } });
 });

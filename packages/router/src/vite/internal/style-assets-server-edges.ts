@@ -496,7 +496,7 @@ function reportUnadmittedComponentPackages(
       `The component package "${packageName}" is imported by this app but not admitted: its ` +
         'components render as unknown elements (no declarative shadow root, no stylesheet link), ' +
         `and any Tailwind requirement it declares is not compiled. Add "${packageName}" to ` +
-        '`packageIslands` in openelement.config.ts to admit its declarations.',
+        '`packageIslands` in openElement() in vite.config.ts to admit its declarations.',
     );
   }
 }

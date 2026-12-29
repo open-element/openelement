@@ -18,7 +18,7 @@ declarations if there is no matching task. Repeat after changing the lockfile.
 - Keep browser code in `app/components/`. Declare the hydration strategy with the `openElement` sidecar object. Keep `node:*` imports in server code.
 - Preserve the static delivery of `/about`. Changes to the shared layout can add JavaScript to every page.
 - Edit tokens and Tailwind utilities in `app/styles/theme.css`. For a client-only shadow root, declare a local sheet in `styles` as in `app/components/live-timer.tsx`.
-- Put shared head entries in `app/head.tsx` and framework options in `openelement.config.ts`. Put authored public assets in `public/`.
+- Put shared head entries in `app/head.tsx` and framework options in `vite.config.ts`'s `openElement({...})`. Put authored public assets in `public/`.
 
 ## Verify
 

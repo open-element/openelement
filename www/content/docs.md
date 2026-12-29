@@ -39,7 +39,7 @@ The handbook has ten pages in reading order:
   - [Security](/guides/security/): same-origin write protection, proxies, explicit exemptions, the HTML trust boundary, CSP and the built-in security headers.
   - [Deployment and runtimes](/guides/deployment/): static hosting, `oe start` on Node.js, WinterCG and edge runtimes, Hono integration, caching and reverse-proxy checks.
   - [Lit and standalone interop](/guides/interop/): Lit SSR into DSD, lazy hydration, shared CSS tokens and events, and `defineElement` outside Router.
-  - [CLI, configuration and testing](/guides/cli-and-config/): the full `oe` command reference, `vite.config.ts` versus `openelement.config.ts`, scaffolder flags and testing patterns.
+  - [CLI, configuration and testing](/guides/cli-and-config/): the full `oe` command reference, framework options in `vite.config.ts`, scaffolder flags and testing patterns.
 
 ## Your first page
 

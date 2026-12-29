@@ -34,10 +34,7 @@ type TestConfigHook = (
 type TestLoadHook = (id: string) => unknown;
 type TestResolveIdHook = (id: string) => unknown;
 
-/**
- * #1411: the core `config` hook is async — it loads `openelement.config.ts`
- * through Vite's config loader — so every caller awaits it.
- */
+/** The core `config` hook is async — it resolves options and head conventions — so every caller awaits it. */
 async function callConfig(
   plugin: unknown,
   config: Record<string, unknown> = {},
@@ -389,7 +386,7 @@ test('openPlugin: accepts multiple packageIslands', () => {
 
 // ─── packageIslands → the resolved config's ssr.noExternal (KR-10a) ───
 //
-// The config LOADER derives the list (app-config.ts, covered by
+// The option resolver derives the list (app-config.ts, covered by
 // app-config.test.ts); these pin the OTHER half of the wiring: the derived
 // list must reach the config object Vite actually resolves, because the dev
 // server's SSR environment externalizes by that list. Only the packed

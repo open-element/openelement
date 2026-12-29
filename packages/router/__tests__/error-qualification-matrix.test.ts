@@ -646,28 +646,32 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
     'package.json',
     JSON.stringify({ name: 'oe-matrix-e2e', private: true, type: 'module' }),
   );
-  await write(
-    appDir,
-    'vite.config.ts',
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      'const plugins = openElement();',
-      "const core = plugins.find((plugin) => plugin.name === 'open:core');",
-      'const scan = core.buildStart;',
-      'core.buildStart = async function () {',
-      '  try { await scan.call(this); } catch (error) {',
-      "    if (error.cause?.code === 'OE_ROUTE_SCAN_EQUIVALENT_FILES') {",
-      "      error.loc = { file: 'app/routes/about.tsx', line: 1, column: 0 };",
-      '    }',
-      '    throw error;',
-      '  }',
-      '};',
-      'export default defineConfig({ base: "/", plugins });',
-      '',
-    ].join('\n'),
-  );
+  const writeViteConfig = (packageIslands?: readonly string[]) =>
+    write(
+      appDir,
+      'vite.config.ts',
+      [
+        "import { openElement } from '@openelement/router/vite';",
+        "import { defineConfig } from 'vite';",
+        '',
+        packageIslands === undefined
+          ? 'const plugins = openElement();'
+          : `const plugins = openElement({ packageIslands: ${JSON.stringify(packageIslands)} });`,
+        "const core = plugins.find((plugin) => plugin.name === 'open:core');",
+        'const scan = core.buildStart;',
+        'core.buildStart = async function () {',
+        '  try { await scan.call(this); } catch (error) {',
+        "    if (error.cause?.code === 'OE_ROUTE_SCAN_EQUIVALENT_FILES') {",
+        "      error.loc = { file: 'app/routes/about.tsx', line: 1, column: 0 };",
+        '    }',
+        '    throw error;',
+        '  }',
+        '};',
+        'export default defineConfig({ base: "/", plugins });',
+        '',
+      ].join('\n'),
+    );
+  await writeViteConfig();
   await write(
     appDir,
     'app/components/matrix-page.tsx',
@@ -755,11 +759,7 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
   await rm(join(appDir, 'app', 'routes', 'about'), { recursive: true });
   await rm(join(appDir, 'app', 'routes', 'about.tsx'));
   // Keep a real package-admission failure on the original CLI path too.
-  await write(
-    appDir,
-    'openelement.config.ts',
-    "export default { packageIslands: ['oe-matrix-e2e-missing-pkg'] };",
-  );
+  await writeViteConfig(['oe-matrix-e2e-missing-pkg']);
   const badPackage = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics=json');
   expect(badPackage.code, badPackage.stdout + badPackage.stderr).toBe(1);
   expect(badPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
@@ -769,7 +769,7 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
   const devPackage = await fixtureNode(appDir, ROUTER_CLI, 'dev');
   expect(devPackage.code, devPackage.stdout + devPackage.stderr).toBe(1);
   expect(devPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
-  await rm(join(appDir, 'openelement.config.ts'));
+  await writeViteConfig();
   const fixed = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics-file=fixed.json');
   expect(fixed.code, fixed.stdout + fixed.stderr).toEqual(0);
   expect(fixed.stdout).toContain('Phase 1 complete');

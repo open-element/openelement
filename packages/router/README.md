@@ -64,9 +64,8 @@ export default defineConfig({
 
 `openElement()` scans routes and islands, generates virtual entries, builds
 client island chunks, runs SSG, and writes post-processed HTML. Use
-`packageIslands` in `openelement.config.ts` to list installed component
-packages explicitly, or pass framework options directly to `openElement()`
-(not both).
+`packageIslands` in `openElement({ packageIslands: [...] })` to list installed
+component packages explicitly, alongside every other framework option.
 
 When a site configures a script for every document through `head.scripts`,
 that script can add islands after the initial render. The production client
@@ -75,10 +74,10 @@ keeps its activation strategy. With no global script, the Router selects
 the catalogue for each response so unrelated islands can stay out of it.
 
 Vite `>=8.1.7` is an optional peer of Router: the facade, dev, build and
-TypeScript app-config loading use the project's Vite installation. The build
-records whether `middleware.corsOrigin` was configured in
+TypeScript `vite.config.ts` loading use the project's Vite installation. The
+build records whether `middleware.corsOrigin` was configured in
 `publish-manifest.json`; `oe start` reads that manifest and serves the built
-output without loading `openelement.config.ts` or requiring Vite. Vite serves
+output without loading the Vite config or requiring Vite. Vite serves
 the application assets during dev and build. Remaining requests run through
 the generated fetch handler, including any configured middleware. A project
 whose `vite.config.ts` imports `vite` directly (for example `defineConfig`)
@@ -611,7 +610,7 @@ host and revalidate HTML on each visit.
 ### Static speculation rules
 
 For a site served at the domain root on Cloudflare Pages, set
-`speculation: 'headers'` in `openelement.config.ts`. SSG writes a shared
+`speculation: 'headers'` in `openElement()` in `vite.config.ts`. SSG writes a shared
 `/speculation-rules.json` and a Pages `_headers` file. Reserve both names
 for the build. Deploy the verified public output with header processing
 enabled. Other hosts need equivalent response headers for HTML

@@ -153,7 +153,7 @@ Site-wide structural head content belongs in `app/head.tsx`. It default-exports 
 - `{ link: { rel: '...', href: '...', ... } }`: a `<link>` element; `rel` and `href` are required, `href` is validated for safe URLs.
 - `{ style: 'css text' }`: an inline `<style>` element with a non-empty CSS string (no scripts, `@import` or `javascript:` URLs).
 
-The module is compiled into the app's module graph at build time, so it may import local helpers or `?inline` CSS, and must not use host APIs at runtime. Use `app/head.tsx` for structural content such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`, preload hints, icons and feed links. Shared `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets` and `scripts` belong in `openelement.config.ts`'s `head` option (or inline `openElement({ head })`); see [CLI, configuration and testing](/guides/cli-and-config/).
+The module is compiled into the app's module graph at build time, so it may import local helpers or `?inline` CSS, and must not use host APIs at runtime. Use `app/head.tsx` for structural content such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`, preload hints, icons and feed links. Shared `title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets` and `scripts` belong in `openElement({ head })` in `vite.config.ts`; see [CLI, configuration and testing](/guides/cli-and-config/).
 
 ## API routes
 

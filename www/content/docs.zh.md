@@ -39,7 +39,7 @@ openElement 把浏览器当作应用的运行时。页面和组件都是普通�
   - [安全](/zh/guides/security/)：同源写入保护、代理、显式豁免、HTML 信任边界、CSP 与内置安全响应头。
   - [部署与运行时](/zh/guides/deployment/)：静态托管、Node.js 上的 `oe start`、WinterCG 与边缘运行时、Hono 集成、缓存与反向代理检查。
   - [Lit 与独立互操作](/zh/guides/interop/)：Lit 服务端渲染为 DSD、按需水合、共享 CSS 变量与事件，以及在 Router 之外使用 `defineElement`。
-  - [CLI、配置与测试](/zh/guides/cli-and-config/)：完整的 `oe` 命令参考、`vite.config.ts` 与 `openelement.config.ts` 对比、脚手架参数和测试模式。
+  - [CLI、配置与测试](/zh/guides/cli-and-config/)：完整的 `oe` 命令参考、`vite.config.ts` 中的框架选项、脚手架参数和测试模式。
 
 ## 第一个页面
 

@@ -3,8 +3,8 @@
  * open build plugin (issue #1473 extraction).
  *
  * This module owns the shared {@linkcode OpenPluginState}: the resolved
- * options, the serialized head channel, the config-file resolution, and the
- * plugin-creation-time workspace-anchor discovery. The other plugin-*.ts
+ * options, the serialized head channel, the application-option resolution, and
+ * the plugin-creation-time workspace-anchor discovery. The other plugin-*.ts
  * modules read and mutate this state through their hooks; plugin.ts only
  * composes.
  */
@@ -28,9 +28,8 @@ import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
-import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
-import { detectAppConfigFile, loadAppConfigFromFile, resolveAppConfig } from './app-config.ts';
+import { resolveAppConfig, type AppConfigOptions } from './app-config.ts';
 import { resolveHeadConvention } from './head-convention.ts';
 import { serializeHeadExtras, type HeadAssets } from './head-injection.ts';
 import {
@@ -116,22 +115,15 @@ export interface OpenPluginState {
   readonly routeScanDiagnostics: RouteScanDiagnostics;
   /**
    * The validated options with the directory/head defaults applied. Captured
-   * by reference by every downstream plugin, so the config-file resolution
-   * can merge in place.
+   * by reference by every downstream plugin, so the option resolution can
+   * merge in place.
    */
   readonly resolvedOptions: FrameworkOptions &
     CriticalAssetsResult & { headExtrasMayInjectIslands: boolean; ssg?: SsgBehaviorOptions };
   headAssets: HeadAssets;
-  /**
-   * Whether the caller supplied framework options inline. `openElement()`
-   * forwards the user object verbatim, so it can be derived; internal
-   * callers that build a full options object must state it explicitly.
-   */
-  readonly inlineOptionsPresent: boolean;
   // Vite's command for this run ('build' | 'serve'). Drives the dev/production
   // split of the default-CORS advisory (#1411).
   produceMode: 'build' | 'serve';
-  resolvedConfigFile: string | null;
   // The element compiler records a logical source identity in the Part Program
   // (metadata.sourceFile / sourceMap.file). Passing Vite's absolute module id
   // embedded the build machine's path in client and SSR output and made chunk
@@ -209,42 +201,22 @@ export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly 
 }
 
 /**
- * #1411: `openelement.config.ts` is the framework options' single home. The
- * file is loaded through the shared `loadAppConfigFromFile` helper: Vite's
- * runtime-appropriate loader first (native TypeScript import when Node
- * supports it, bundle on Node 22.12), retrying with Vite's bundle loader when
- * Node's strip-only mode rejects non-erasable syntax such as an enum. Dev,
- * `cli/build` and the SSG phases therefore read one options object, and an
- * edit to it re-resolves the build.
+ * Resolve the `openElement({ ... })` options against the Vite project root and
+ * apply them (plus the file conventions) to the shared plugin state. Dev,
+ * `cli/build` and the SSG phases read the same resolved options object.
  */
-function appConfigPath(root: string): string | null {
-  return detectAppConfigFile(root);
-}
-
-async function resolveAndApplyAppConfig(
+async function resolveAndApplyOptions(
   state: OpenPluginState,
-  options: FrameworkOptions & { ssg?: SsgBehaviorOptions },
+  options: AppConfigOptions & { ssg?: SsgBehaviorOptions },
   root: string,
   env: {
     command: 'build' | 'serve';
-    mode: string;
   },
 ): Promise<void> {
   state.produceMode = env.command;
-  state.resolvedConfigFile = appConfigPath(root);
-  let importedConfig: unknown;
-  if (state.resolvedConfigFile !== null) {
-    importedConfig = await loadAppConfigFromFile(state.resolvedConfigFile, {
-      mode: env.mode,
-      command: env.command,
-    });
-  }
   const resolved = resolveAppConfig({
     root,
-    configFile: state.resolvedConfigFile,
-    importedConfig,
-    inlineOptions: options as Record<string, unknown>,
-    inlineOptionsPresent: state.inlineOptionsPresent,
+    options,
   });
   Object.assign(state.resolvedOptions, resolved.options);
   Object.assign(state.ctx.options, resolved.options);
@@ -261,7 +233,7 @@ async function resolveAndApplyAppConfig(
   updateHead(state);
   if (resolved.conventions.length > 0) {
     log.info(
-      `openelement.config.ts conventions: ${resolved.conventions
+      `OpenElement conventions: ${resolved.conventions
         .map((use) => `${use.path} (${use.provides})`)
         .join(', ')}`,
     );
@@ -275,20 +247,16 @@ async function resolveAndApplyAppConfig(
  * sequence createOpenPlugin always ran, in the same order.
  */
 export function createOpenPluginState(
-  options: FrameworkOptions & { ssg?: SsgBehaviorOptions } = {},
+  options: AppConfigOptions & { ssg?: SsgBehaviorOptions } = {},
   externalCtx?: OpenElementBuildContext,
-  internal: { inlineOptionsPresent?: boolean } = {},
 ): OpenPluginState {
   const headAssets: HeadAssets = { headFragments: [] };
-  const resolvedOptions = {
-    ...options,
+  const resolvedOptions: OpenPluginState['resolvedOptions'] = {
+    ...(options as unknown as FrameworkOptions),
     routesDir: options.routesDir || DEFAULT_ROUTES_DIR,
     islandsDir: options.islandsDir || DEFAULT_ISLANDS_DIR,
-    ...computeHeadExtras(options, headAssets),
+    ...computeHeadExtras(options as unknown as FrameworkOptions, headAssets),
   };
-
-  const inlineOptionsPresent =
-    internal.inlineOptionsPresent ?? hasInlineFrameworkOptions(options as Record<string, unknown>);
 
   const ctx = externalCtx || new OpenElementBuildContext(resolvedOptions);
   setAdapterHeadTransformsFor(orderAdapters(resolvedOptions.adapters));
@@ -333,9 +301,7 @@ export function createOpenPluginState(
     routeScanDiagnostics: new RouteScanDiagnostics(),
     resolvedOptions,
     headAssets,
-    inlineOptionsPresent,
     produceMode: 'build',
-    resolvedConfigFile: null,
     viteRoot: undefined,
     workspaceRoot,
     entryDescriptor: null,
@@ -347,7 +313,7 @@ export function createOpenPluginState(
 /** Create the `config`/`configResolved` hooks of `open:core` over the state. */
 export function createConfigHooks(
   state: OpenPluginState,
-  options: FrameworkOptions & { ssg?: SsgBehaviorOptions },
+  options: AppConfigOptions & { ssg?: SsgBehaviorOptions },
 ): Pick<Plugin, 'config' | 'configResolved'> {
   return {
     async config(userConfig, env) {
@@ -379,19 +345,20 @@ export function createConfigHooks(
         state.ctx.phase1.userResolveAlias = normalizedAliases;
       }
 
-      // #1411: resolve `openelement.config.ts` + the file conventions before
-      // the aliases are frozen into this hook's return value, so the resolved
-      // options are visible to every later phase (SSG, client build) and to
-      // the plugin closure itself. The file lives at the PROJECT root.
+      // Resolve the `openElement({ ... })` options + the file conventions
+      // before the aliases are frozen into this hook's return value, so the
+      // resolved options are visible to every later phase (SSG, client build)
+      // and to the plugin closure itself. Everything resolves at the PROJECT
+      // root.
       try {
-        await resolveAndApplyAppConfig(state, options, root, {
+        await resolveAndApplyOptions(state, options, root, {
           command: env?.command === 'serve' ? 'serve' : 'build',
-          mode: env?.mode ?? 'production',
         });
       } catch (error) {
-        // A config-file failure is a build failure, never a warning: the
-        // resolution is fail-closed by design (P6). Unit harnesses invoke this
-        // hook directly (no Vite plugin context), so `this.error` is optional.
+        // An option or convention failure is a build failure, never a warning:
+        // the resolution is fail-closed by design (P6). Unit harnesses invoke
+        // this hook directly (no Vite plugin context), so `this.error` is
+        // optional.
         const fail = (this as { error?: (message: string) => never } | undefined)?.error;
         if (typeof fail === 'function') fail.call(this, formatError(error));
         throw error;
@@ -401,7 +368,7 @@ export function createConfigHooks(
       // into the SSR graph, never externalized — its shipped modules import
       // their own `.css` sheets, which Node's ESM loader cannot load
       // (`Unknown file extension ".css"`, the packed-consumer failure).
-      // The derivation itself is the config loader's (packageIslands →
+      // The derivation itself is the option resolver's (packageIslands →
       // ssr.noExternal, app-config.ts); this hook is where it must reach the
       // RESOLVED config, because the dev server's SSR environment externalizes
       // by that list and nothing else carried it before — every workspace

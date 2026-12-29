@@ -58,7 +58,7 @@ test('tokens convention trims trailing whitespace linearly through resolveAppCon
   try {
     await mkdir(join(root, 'app/styles'), { recursive: true });
     await writeFile(join(root, 'app/styles/tokens.css'), ':root{--a:1}\n\n');
-    const small = resolveAppConfig({ root, configFile: null });
+    const small = resolveAppConfig({ root });
     expect(small.headAssets.headFragments[0]).toBe('<style>\n:root{--a:1}\n</style>');
 
     // Whitespace at the start followed by CSS exercises the trailing-trim
@@ -66,7 +66,7 @@ test('tokens convention trims trailing whitespace linearly through resolveAppCon
     const css = ' '.repeat(60_000) + ':root{--b:2}';
     await writeFile(join(root, 'app/styles/tokens.css'), css);
     const started = performance.now();
-    const resolved = resolveAppConfig({ root, configFile: null });
+    const resolved = resolveAppConfig({ root });
     expect(resolved.headAssets.headFragments[0]).toBe(`<style>\n${css}\n</style>`);
     expect(performance.now() - started).toBeLessThan(BOUND_MS);
   } finally {

@@ -153,7 +153,7 @@ export function head(context: {
 - `{ link: { rel: '...', href: '...', ... } }`：一个 `<link>` 元素，必须提供 `rel` 与 `href`，`href` 会做安全 URL 校验。
 - `{ style: 'css text' }`：一个内联 `<style>` 元素，CSS 必须是非空字符串（不允许脚本、`@import` 或 `javascript:` URL）。
 
-该模块会在构建期编译进应用的模块图，因此可以导入本地辅助模块或 `?inline` CSS，但运行时不得使用宿主 API。`app/head.tsx` 用来放 `{ meta: { name: 'color-scheme', content: 'light dark' } }`、预加载提示、图标和 feed 链接等结构内容。共享的 `title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts` 属于 `openelement.config.ts` 的 `head` 选项（或内联 `openElement({ head })`）；详见 [CLI、配置与测试](/zh/guides/cli-and-config/)。
+该模块会在构建期编译进应用的模块图，因此可以导入本地辅助模块或 `?inline` CSS，但运行时不得使用宿主 API。`app/head.tsx` 用来放 `{ meta: { name: 'color-scheme', content: 'light dark' } }`、预加载提示、图标和 feed 链接等结构内容。共享的 `title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts` 属于 `vite.config.ts` 中 `openElement({ head })` 的 `head` 选项；详见 [CLI、配置与测试](/zh/guides/cli-and-config/)。
 
 ## API 路由
 

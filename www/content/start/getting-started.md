@@ -32,7 +32,7 @@ Use `npm create @openelement my-http-app -- --template http --http=fetch` for th
 
 ## Explore the starter
 
-The default `showcase` starter scaffolds 21 files. Every generated file belongs to the project; delete or edit them directly:
+The default `showcase` starter scaffolds 20 files. Every generated file belongs to the project; delete or edit them directly:
 
 ```text
 .gitignore
@@ -55,17 +55,16 @@ app/
     theme.css             # Tailwind v4 @theme tokens and base styles
   head.tsx                # array of site-wide <head> entries (color-scheme meta)
   layout.tsx              # app-layout shell with currentPath and <slot>
-openelement.config.ts     # tailwind.theme + shared head title/description/favicon
 package.json              # dev/build/start/test/typecheck/lint/fmt scripts
 public/
   openelement-mark.svg    # favicon and header mark
 tests/
   ping.test.ts            # node:test coverage for /api/ping
 tsconfig.json
-vite.config.ts            # Vite config whose plugin list is [...openElement()]
+vite.config.ts            # Vite config; openElement({...}) holds framework options
 ```
 
-Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components with an `openElement` sidecar; `my-counter.tsx` declares `my-counter.css` in `styles`, while `live-timer.tsx` is the client-only timer. `app/layout.tsx` is registered automatically as the `app-layout` element and wraps each page; it receives `currentPath` so navigation can mark the active link. `app/head.tsx` default-exports an array of structural head entries (or a function returning one), such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`. `openelement.config.ts` holds framework options (`tailwind.theme` and default `head` metadata), while `vite.config.ts` only adds `openElement()`.
+Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components with an `openElement` sidecar; `my-counter.tsx` declares `my-counter.css` in `styles`, while `live-timer.tsx` is the client-only timer. `app/layout.tsx` is registered automatically as the `app-layout` element and wraps each page; it receives `currentPath` so navigation can mark the active link. `app/head.tsx` default-exports an array of structural head entries (or a function returning one), such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`. `vite.config.ts`'s `openElement({...})` call is the one home for framework options (`tailwind.theme` and default `head` metadata).
 
 The starter's `package.json` scripts are:
 
@@ -198,7 +197,7 @@ A pure static build omits `dist/server/` and can be previewed locally with `npx 
 - **`oe` is not found or dependencies are missing.** The scaffolder installs dependencies by default. If you passed `--no-install`, or an install failed, run your package manager's install command once and reuse that same package manager for `dev`, `build`, `start` and `test`.
 - **Port 5173 is already in use.** Stop the other dev server, pass another port with `npm run dev -- --port 5174`, or use `--strictPort` when you want the command to fail instead of choosing another port.
 - **A page shows raw markup before becoming interactive.** That is expected: the server HTML and Declarative Shadow DOM paint first, then the island's chunk loads on its hydration trigger. With JavaScript disabled, the initial count, text and styles remain readable.
-- **`openelement.config.ts` conflicts at startup or build.** Framework options have one home. When `openelement.config.ts` carries options, call `openElement()` with no arguments; when the file is absent, pass options inline to `openElement()`. Do not set both.
+- **A framework option is rejected at startup or build.** Framework options have one home: the `openElement({ ... })` call in `vite.config.ts`. Unknown keys fail with the accepted-key list, and the retired inline `html` key must be written as `head`.
 - **`/api/ping` works in dev but returns 404 after deploying only `dist-public/`.** File API routes and form posts need the request-time server. Deploy `dist/server/index.js` with `oe start` or your own WinterCG host; static-only hosting serves only the prebuilt GET pages.
 - **A test importing a `.tsx` file fails under Node's test runner.** `--experimental-strip-types` strips TypeScript but does not transform JSX. Keep Node-run tests in `.ts` modules (or test the built output/browser); see [CLI, configuration and testing](/guides/cli-and-config/).
 

@@ -78,9 +78,9 @@ interface PublishManifestRecord {
   base?: string;
   /**
    * Whether the build-time resolved `middleware.corsOrigin` was configured.
-   * `oe start` reads this recorded fact instead of loading
-   * `openelement.config.ts` in production. Legacy v3 records written before
-   * this field existed omit it; verification preserves the omission.
+   * `oe start` reads this recorded fact instead of loading the project's Vite
+   * config in production. Legacy v3 records written before this field existed
+   * omit it; verification preserves the omission.
    */
   corsOriginConfigured?: boolean;
   files: PublishFile[];

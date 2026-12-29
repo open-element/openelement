@@ -919,7 +919,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
     expect(routerReference, entry).toContain(entry);
   }
   for (const symbol of [
-    'OpenElementUserConfig',
+    'OpenElementHeadConfig',
     'ErrorBoundaryProps',
     'PageHead',
     'FormProps',
@@ -932,7 +932,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
     expect(routerReference, symbol).toContain('>' + symbol + '<');
   }
   const llms = read('llms.txt');
-  for (const symbol of ['OpenElementUserConfig', 'ErrorBoundaryProps', 'PageHead']) {
+  for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead']) {
     expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
   }
   const errors = read('reference/errors/index.html');

@@ -44,18 +44,15 @@ export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/proto
 export { createRequestContext } from './model.ts';
 export type { CreateRequestContextOptions, OpenElementRequestContext } from './model.ts';
 
-// Framework configuration surface (#1411): `openelement.config.ts`
-// default-exports a plain object typed with `OpenElementUserConfig`
-// (`satisfies OpenElementUserConfig`). Host-neutral — this module reads
-// no files and imports no host APIs; loading lives in
-// @openelement/router/vite and @openelement/router/cli/*.
+// Framework option shapes shared with the `openElement()` surface in
+// @openelement/router/vite. Host-neutral — this module reads no files and
+// imports no host APIs.
 export type {
   OpenElementBuildConfig,
   OpenElementDirsConfig,
   OpenElementHeadConfig,
   OpenElementHeadScript,
   OpenElementI18nConfig,
-  OpenElementUserConfig,
 } from './config.ts';
 
 export { json } from './page-api.ts';

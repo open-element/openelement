@@ -17,7 +17,7 @@ import '../internal/router/url-pattern-init.ts';
 
 import type { Plugin } from 'vite';
 import { compiledElementPlugin } from '@openelement/compiler';
-import type { FrameworkOptions } from './framework.ts';
+import type { AppConfigOptions } from './app-config.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
 import { deploymentBasePath, stripDeploymentBase } from '../internal/deployment-base.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
@@ -44,16 +44,6 @@ import {
 import { devStyleAssetPlugin } from './internal/style-assets-dev.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 
-/** Internal-only third argument of {@linkcode createOpenPlugin}. */
-export interface CreateOpenPluginInternalOptions {
-  /**
-   * Whether the caller supplied framework options inline. `openElement()`
-   * forwards the user object verbatim, so it can be derived; internal
-   * callers that build a full options object must state it explicitly.
-   */
-  inlineOptionsPresent?: boolean;
-}
-
 /**
  * This is the core build plugin implementation. It is NOT part of the
  * public API. Use `openElement()` from @openelement/router/vite instead.
@@ -63,15 +53,13 @@ export interface CreateOpenPluginInternalOptions {
  *
  * @param options - Framework options
  * @param externalCtx - Optional shared OpenElementBuildContext (used by openElement() umbrella)
- * @param internal - Internal wiring switches (never user-facing)
  * @internal
  */
 export function createOpenPlugin(
-  options: FrameworkOptions & { ssg?: SsgBehaviorOptions } = {},
+  options: AppConfigOptions & { ssg?: SsgBehaviorOptions } = {},
   externalCtx?: OpenElementBuildContext,
-  internal: CreateOpenPluginInternalOptions = {},
 ): Plugin[] {
-  const state = createOpenPluginState(options, externalCtx, internal);
+  const state = createOpenPluginState(options, externalCtx);
   // Keep the Compiler's project and dependency watcher. open:core still owns
   // the role ordering, re-exports, style registration and emitted shape in dev.
   const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin({

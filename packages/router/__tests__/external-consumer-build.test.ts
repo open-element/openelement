@@ -180,19 +180,6 @@ export default OpenButton;
     join(appDir, 'package.json'),
     JSON.stringify({ name: 'oe-proof-app', private: true, type: 'module' }),
   );
-  await write(
-    join(appDir, 'openelement.config.ts'),
-    [
-      "import type { OpenElementUserConfig } from '@openelement/router';",
-      '',
-      '// Package islands come from the linked fixture package — its manifest',
-      '// declares open-button.',
-      'export default { packageIslands: [',
-      "  '@acme/ui',",
-      '] } satisfies OpenElementUserConfig;',
-      '',
-    ].join('\n'),
-  );
   // The user alias is the consumer's own vite config decision — the client
   // build must honor it through the resolved-config capture.
   await write(
@@ -216,7 +203,8 @@ export default OpenButton;
       "    client: { resolve: { extensions: ['.ts', '.js', '.jsx', '.tsx', '.mjs', '.mts', '.json'] } },",
       "    ssr: { resolve: { extensions: ['.jsx', '.js', '.ts', '.tsx', '.mjs', '.mts', '.json'] } },",
       '  },',
-      '  plugins: [openElement()],',
+      '  // Package islands come from the linked fixture package — its manifest declares open-button.',
+      "  plugins: [openElement({ packageIslands: ['@acme/ui'] })],",
       '});',
       '',
     ].join('\n'),

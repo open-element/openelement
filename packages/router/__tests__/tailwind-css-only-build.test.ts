@@ -54,16 +54,7 @@ async function buildCssOnlyFixture(): Promise<string> {
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
-      '',
-    ].join('\n'),
-  );
-  await write(
-    join(appDirPath, 'openelement.config.ts'),
-    [
-      "import type { OpenElementUserConfig } from '@openelement/router';",
-      '',
-      "export default { tailwind: { theme: ['app/theme.css'] } } satisfies OpenElementUserConfig;",
+      "export default defineConfig({ base: '/', plugins: [openElement({ tailwind: { theme: ['app/theme.css'] } })] });",
       '',
     ].join('\n'),
   );

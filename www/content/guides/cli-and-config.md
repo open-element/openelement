@@ -42,11 +42,11 @@ oe publish --check
 oe version
 ```
 
-## vite.config.ts versus openelement.config.ts
+## Framework configuration in vite.config.ts
 
-Framework options have exactly one home. `vite.config.ts` registers the plugin list from `@openelement/router/vite`; the optional `openelement.config.ts` default-exports a configuration object typed with `OpenElementUserConfig` from `@openelement/router`. Passing inline framework options to `openElement()` while a non-empty `openelement.config.ts` exists is a hard build error (`CONFIG_CONFLICT`); unknown config keys fail closed with `CONFIG_UNKNOWN_KEY`, and wrong value types fail with `CONFIG_INVALID`.
+Framework options have exactly one home: the `openElement({ ... })` call in `vite.config.ts`. `openElement()` returns the Router plugin list, so it sits directly inside `plugins: [...]`. Unknown keys fail closed with `CONFIG_UNKNOWN_KEY`, and wrong value types fail with `CONFIG_INVALID`.
 
-The starter's `vite.config.ts` keeps Vite settings and registers the plugin:
+The starter's `vite.config.ts` holds both the Vite settings and the framework options:
 
 ```ts
 // vite.config.ts
@@ -55,59 +55,59 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: '/',
-  plugins: [...openElement()],
+  plugins: [
+    openElement({
+      tailwind: { theme: ['app/styles/theme.css'] },
+      head: {
+        title: 'openElement starter',
+        description: 'Start with a prerendered page and add interactivity with islands.',
+        favicon: '/openelement-mark.svg',
+      },
+    }),
+  ],
 });
 ```
 
-Its `openelement.config.ts` holds the framework options:
+Every framework option is passed directly to `openElement({ ... })`:
 
-```ts
-// openelement.config.ts
-import type { OpenElementUserConfig } from '@openelement/router';
+| Concern | Option |
+| --- | --- |
+| Source roots | `dirs?: { routes?, islands?, components? }` or the flat `routesDir?`, `islandsDir?`, `componentsDir?`; conventions (`styles/tokens.css`, `layout.tsx`, `head.tsx`) follow the shared base of the configured roots. |
+| Layout | `layout?: false \| 'default' \| { import, props?, tagName? }` (`tagName` is derived from the import basename when omitted), `layouts?` |
+| Component packages | `packageIslands?: string[] \| 'auto' \| 'manual'` |
+| Document head (structured) | `head?: OpenElementHeadConfig` (`title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets`, `scripts`). Structural entries (`meta`, `link`, `style`) live in `app/head.tsx`. |
+| Token stylesheet | `styles?: { tokens?: string }` (defaults to `app/styles/tokens.css`). |
+| i18n | `i18n?: { locales: string[]; defaultLocale?: string }` |
+| Tailwind | `tailwind?: boolean \| { theme?: string[] }` |
+| Renderer | `renderer?: 'native'` (the only supported value; omit it) |
+| View transitions | `viewTransition?: boolean` |
+| Speculation rules | `speculation?: boolean \| 'headers' \| { prerender?, prefetch?, exclude?, eagerness? }` |
+| Build output | `build?: { outDir?: string; manifestBudget?: Record<string, number> }` |
+| Middleware | `middleware?: { cors?, corsOrigin?, corsOriginModule?, requestId?, logger?, securityHeaders?, csp?: { policy?, nonce?, reportOnly? }, use? }` |
+| CSRF | `csrf?: false \| { allowedOrigins?: readonly string[] }` |
+| Build extras | `budgets?`, `ledger?`, `adapters?`, `criticalAssets?`, `ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`, `ssr?: { noExternal? }`, `island?: { upgradeStrategy? }` |
 
-export default {
-  tailwind: { theme: ['app/styles/theme.css'] },
-  head: {
-    title: 'openElement starter',
-    description: 'Start with a prerendered page and add interactivity with islands.',
-    favicon: '/openelement-mark.svg',
-  },
-} satisfies OpenElementUserConfig;
-```
-
-`openelement.config.ts` is optional. Without the file, pass framework options directly to `openElement({ ... })`. With the file, call `openElement()` with no arguments. The table compares where each option is accepted:
-
-| Concern | Inline `openElement({ ... })` | `openelement.config.ts` (`OpenElementUserConfig`) |
-| --- | --- | --- |
-| Source roots | `routesDir?`, `islandsDir?` | `dirs?: { routes?, islands?, components? }`; conventions (`styles/tokens.css`, `layout.tsx`, `head.tsx`) follow the shared base of the configured roots. |
-| Layout | `layout?` (`false \| 'default' \| { tagName, import, props? }`), `layouts?` | `layout?: false \| { import, props? }` (the layout tag name is derived from the import basename). No `layouts` key. |
-| Component packages | `packageIslands?: string[] \| 'auto' \| 'manual'` | Same `packageIslands` option. |
-| Document head (structured) | `head?: OpenElementHeadConfig` (`title`, `description`, `lang`, `favicon`, `ogImage`, `stylesheets`, `scripts`) | Same `head` shape and keys. Structural entries (`meta`, `link`, `style`) live in `app/head.tsx`. |
-| Token stylesheet | Not an inline option | `styles?: { tokens?: string }` (defaults to `app/styles/tokens.css`). |
-| i18n | `i18n?: { locales: string[]; defaultLocale?: string }` | `i18n?: { locales: string[]; defaultLocale: string }` (both fields). |
-| Tailwind | `tailwind?: boolean \| { theme?: string[] }` | Same `tailwind` option. |
-| Renderer | `renderer?: 'native'` (the only supported value; omit it) | Same, optional. |
-| View transitions | `viewTransition?: boolean` | Same `viewTransition` option. |
-| Speculation rules | `speculation?: boolean \| 'headers' \| { prerender?, prefetch?, exclude?, eagerness? }` | `speculation?: boolean \| 'headers'` only. |
-| Build output | `build?: { outDir?: string; manifestBudget?: { islandKB?, totalJsKB?, pageKB? } }` | `build?: { manifestBudget?: Record<string, number> }` only. |
-| Middleware | `middleware?: { cors?, corsOrigin?, corsOriginModule?, requestId?, logger?, securityHeaders?, csp?: { policy?, nonce?, reportOnly? }, use? }` | `middleware?: { corsOrigin?: string \| string[] }` only. |
-| CSRF | `csrf?: false \| { allowedOrigins?: readonly string[] }` | Not accepted; configure `csrf` inline (and keep all framework options there). |
-| Build extras | `budgets?`, `ledger?`, `adapters?`, `criticalAssets?`, `ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`, `ssr?: { noExternal? }`, `island?: { upgradeStrategy? }` | Not accepted. |
-
-When `openelement.config.ts` exists but has no entries, inline options are still accepted; as soon as it carries an option, move every framework option into the file and call `openElement()` empty. The old inline `html` key is rejected by `openElement()`; use `head` or the `app/head.tsx` convention instead. Defaults owned by file conventions are: design tokens at `app/styles/tokens.css` (included in the document head unless listed in `tailwind.theme`), layout at `app/layout.tsx`, structural head at `app/head.tsx`, and site title from `package.json`'s `name`.
+The old inline `html` key is rejected by `openElement()`; use `head` or the `app/head.tsx` convention instead. Defaults owned by file conventions are: design tokens at `app/styles/tokens.css` (included in the document head unless listed in `tailwind.theme`), layout at `app/layout.tsx`, structural head at `app/head.tsx`, and site title from `package.json`'s `name`.
 
 `head.scripts` accepts structured external script descriptors only:
 
 ```ts
-// openelement.config.ts (head.scripts excerpt)
-export default {
-  head: {
-    scripts: [
-      { src: '/theme-init.js', injectsIslands: false },
-      { src: '/vendor.js', defer: true, crossOrigin: 'anonymous', integrity: 'sha384-...' },
-    ],
-  },
-} satisfies OpenElementUserConfig;
+// vite.config.ts (head.scripts excerpt)
+import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [
+    openElement({
+      head: {
+        scripts: [
+          { src: '/theme-init.js', injectsIslands: false },
+          { src: '/vendor.js', defer: true, crossOrigin: 'anonymous', integrity: 'sha384-...' },
+        ],
+      },
+    }),
+  ],
+});
 ```
 
 Each entry supports `src` (required), `defer`, `crossOrigin` (`anonymous` or `use-credentials`), `integrity` and `injectsIslands` (defaults `true`; set `false` for static chrome scripts that never create custom elements so zero-island pages stay zero-JS). Inline script code is not accepted in `head.scripts`; use a file in `public/` or `app/head.tsx` for structural head content.
@@ -141,7 +141,7 @@ The CLI runs without prompts and supports these flags:
 
 | Template | Files and behavior |
 | --- | --- |
-| `showcase` (default) | 21 files: `.gitignore`, `.node-version` (`22.12.0`), `AGENTS.md`, `README.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `openelement.config.ts`, `app/styles/theme.css`, `app/head.tsx`, `app/layout.tsx`, `app/routes/{index,about,404}.tsx`, `app/routes/api/ping.ts`, `app/components/{my-counter,live-timer}.tsx` with their `.css` files, `public/openelement-mark.svg`, and `tests/ping.test.ts`. Scripts: `dev`, `build`, `start`, `test`, `typecheck`, `lint`, `fmt`. |
+| `showcase` (default) | 20 files: `.gitignore`, `.node-version` (`22.12.0`), `AGENTS.md`, `README.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `app/styles/theme.css`, `app/head.tsx`, `app/layout.tsx`, `app/routes/{index,about,404}.tsx`, `app/routes/api/ping.ts`, `app/components/{my-counter,live-timer}.tsx` with their `.css` files, `public/openelement-mark.svg`, and `tests/ping.test.ts`. Scripts: `dev`, `build`, `start`, `test`, `typecheck`, `lint`, `fmt`. |
 | `http` | 12 files: `.gitignore`, `.node-version` (`22.12.0`), `README.md`, `AGENTS.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `render.ts`, `page.ts`, `public/app.css`, `tests/render.test.ts`, and `server.ts`. Only `server.ts` and `package.json` differ by `--http`: `wintercg` uses `createRouteMiddleware` from `@openelement/router/http` with a lean `fetchHandler(request)` default export; `fetch` uses the same middleware plus an async three-argument `(request, env?, platform?)` handler; `hono` exports a Hono app directly and is the only mode that imports `hono` and declares it as a direct dependency. Build uses `httpApp({ server: 'server.ts', prerender: ['/'] })`, writing the prerendered page to `dist-public/` and the server entry to `dist/server/index.js`. |
 | `oros` | A documentation site starter built on `@openelement/oros >=0.2.2` (the only package it declares, in `devDependencies`). Node.js 22.18+ required; `.node-version` pins `22.18.0`. Scripts: `dev`, `build`, `preview`, `manual` (run the Oros CLI). Scaffolds `docs/index.md`, `docs/guide.md`, `docs/api.md` and Chinese counterparts under `docs/zh/`, plus `oros.config.mjs` (`title`, `base`, `search`). Edit `docs/index.md` or `docs/zh/index.md` and configure `oros.config.mjs` for title, base path and search. |
 

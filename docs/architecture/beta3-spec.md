@@ -110,7 +110,6 @@ my-app/
 ├── index.html                 # 可选：覆盖内置文档壳（标准 Vite 管线）
 ├── public/                    # Vite 标准静态资源
 ├── vite.config.ts             # Vite 插件入口：openElement({...})
-├── openelement.config.ts      # 可选：框架选项（OpenElementUserConfig）
 └── package.json
 ```
 
@@ -396,20 +395,52 @@ export interface OpenElementAdapter {
 }
 
 export interface OpenElementOptions {
-  head?: { lang?: string; title?: string; description?: string; favicon?: string; ogImage?: string };
+  renderer?: 'native';
+  dirs?: { routes?: string; islands?: string; components?: string };
+  routesDir?: string;
+  islandsDir?: string;
+  componentsDir?: string;
+  layout?: false | 'default' | { import: string; props?: Record<string, unknown>; tagName?: string };
+  layouts?: Record<string, false | 'default' | { tagName: string; import: string; props?: Record<string, unknown> }>;
+  packageIslands?: string[] | 'auto' | 'manual';
+  head?: {
+    title?: string;
+    description?: string;
+    lang?: string;
+    favicon?: string;
+    ogImage?: string;
+    stylesheets?: string[];
+    scripts?: readonly { src: string; defer?: boolean; crossOrigin?: string; integrity?: string; injectsIslands?: boolean }[];
+  };
+  styles?: { tokens?: string };
   i18n?: { locales: readonly string[]; defaultLocale?: string };
-  speculation?: boolean | {
+  viewTransition?: boolean;
+  tailwind?: boolean | { theme?: string[] };
+  speculation?: boolean | 'headers' | {
     eagerness?: 'conservative' | 'moderate' | 'immediate';
     prefetch?: readonly string[];
     prerender?: readonly string[];
     exclude?: readonly string[];
   };
-  viewTransition?: boolean;
+  build?: { outDir?: string; manifestBudget?: Record<string, number> };
+  middleware?: {
+    cors?: boolean;
+    corsOrigin?: string | string[];
+    corsOriginModule?: string;
+    requestId?: boolean;
+    logger?: boolean;
+    securityHeaders?: boolean;
+    csp?: { policy?: string; nonce?: boolean; reportOnly?: boolean };
+    use?: string[];
+  };
   csrf?: false | { allowedOrigins?: readonly string[] };
   ssg?: { dynamicRouteFailure?: 'fail' | 'warn' };
   budgets?: { islandKB?: number; pageKB?: number; totalJsKB?: number };
   ledger?: boolean | string;
   adapters?: readonly OpenElementAdapter[];
+  criticalAssets?: Record<string, unknown>;
+  island?: { upgradeStrategy?: 'load' | 'idle' | 'visible' | 'only' | 'none' };
+  ssr?: { noExternal?: (string | RegExp)[] };
 }
 
 export function openElement(options?: OpenElementOptions): Plugin[];

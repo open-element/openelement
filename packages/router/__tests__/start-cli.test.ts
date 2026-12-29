@@ -215,16 +215,11 @@ test('start and publish reject missing, modified, and unexpected public output',
   }
 });
 
-test('start cli: manifest corsOriginConfigured controls the warning and skips app config', async () => {
+test('start cli: manifest corsOriginConfigured controls the warning', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
   try {
     await mkdir(join(dir, 'dist'), { recursive: true });
     await writeFile(join(dir, 'dist', 'index.html'), '<h1>manifest warning</h1>\n');
-    // If production start executes the config file at all, this throws.
-    await writeFile(
-      join(dir, 'openelement.config.ts'),
-      "throw new Error('openelement.config.ts must not execute during oe start');\n",
-    );
 
     const warningPort = await freePort();
     writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: false });
@@ -239,7 +234,6 @@ test('start cli: manifest corsOriginConfigured controls the warning and skips ap
     );
     await warned.stop();
     expect(warned.output().match(/middleware\.corsOrigin is not configured/g)).toHaveLength(1);
-    expect(warned.output()).not.toContain('must not execute');
 
     const quietPort = await freePort();
     writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: true });
@@ -254,7 +248,6 @@ test('start cli: manifest corsOriginConfigured controls the warning and skips ap
     );
     await quiet.stop();
     expect(quiet.output()).not.toContain('middleware.corsOrigin is not configured');
-    expect(quiet.output()).not.toContain('must not execute');
 
     const previewPort = await freePort();
     writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: false });
@@ -266,16 +259,14 @@ test('start cli: manifest corsOriginConfigured controls the warning and skips ap
     );
     await previewed.stop();
     expect(previewed.output()).not.toContain('middleware.corsOrigin is not configured');
-    expect(previewed.output()).not.toContain('must not execute');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('start cli: legacy manifests without corsOriginConfigured use a best-effort compat check', async () => {
+test('start cli: legacy manifests without corsOriginConfigured warn without loading project config', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
   const manifestPath = join(dir, 'dist', 'publish-manifest.json');
-  const configPath = join(dir, 'openelement.config.ts');
   const stripFlag = async (): Promise<void> => {
     const record = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
     delete record['corsOriginConfigured'];
@@ -298,24 +289,17 @@ test('start cli: legacy manifests without corsOriginConfigured use a best-effort
   try {
     await mkdir(join(dir, 'dist'), { recursive: true });
     await writeFile(join(dir, 'dist', 'index.html'), '<h1>legacy manifest</h1>\n');
+    // Production start must never execute the project's Vite config.
+    await writeFile(
+      join(dir, 'vite.config.ts'),
+      "throw new Error('vite.config.ts must not execute during oe start');\n",
+    );
 
     writePublishOutput(join(dir, 'dist'), ['index.html']);
     await stripFlag();
-    await writeFile(
-      configPath,
-      "export default { middleware: { corsOrigin: 'https://legacy.example' } };\n",
-    );
-    expect(await runStart()).not.toContain('middleware.corsOrigin is not configured');
-
-    await writeFile(configPath, 'export default {};\n');
-    expect(await runStart()).toContain('middleware.corsOrigin is not configured');
-
-    // A config that cannot be loaded (for example without the optional Vite
-    // peer) must not crash production startup.
-    await writeFile(configPath, "throw new Error('legacy config should not crash start');\n");
-    const unreadable = await runStart();
-    expect(unreadable).not.toContain('Start failed');
-    expect(unreadable).not.toContain('legacy config should not crash start');
+    const output = await runStart();
+    expect(output).toContain('middleware.corsOrigin is not configured');
+    expect(output).not.toContain('must not execute');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

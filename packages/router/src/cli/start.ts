@@ -102,40 +102,18 @@ function resolveOriginPolicy(): RequestOriginPolicy {
 
 const CORS_ORIGIN_WARNING =
   '[openElement start] middleware.corsOrigin is not configured: the built server only ' +
-  'reflects localhost origins. Set it in openelement.config.ts before deploying.';
+  'reflects localhost origins. Set it in openElement({ middleware: { corsOrigin } }) in ' +
+  'vite.config.ts before deploying.';
 
 /**
- * Legacy publish-manifest compatibility only: older manifests lack the
- * `corsOriginConfigured` boolean, so consult `openelement.config.ts` when the
- * toolchain can load it. Production startup never depends on this path: a
- * missing optional Vite peer, unreadable config, or invalid config must not
- * fail a server boot.
+ * Production startup reads the build's recorded `corsOriginConfigured` flag
+ * from the publish manifest and never executes the project's Vite config.
+ * Legacy manifests that predate the flag cannot prove configuration, so they
+ * warn conservatively.
  */
-async function legacyCorsOriginUnconfigured(): Promise<boolean> {
-  const { root } = resolveServePaths();
-  try {
-    const { detectAppConfigFile, loadAppConfigFromFile, resolveAppConfig } =
-      await import('../vite/app-config.ts');
-    const configFile = detectAppConfigFile(root);
-    if (configFile === null) return false;
-    const imported = await loadAppConfigFromFile(configFile, {
-      mode: 'production',
-      command: 'serve',
-      preferHostImport: true,
-    });
-    const resolved = resolveAppConfig({ root, configFile, importedConfig: imported });
-    return resolved.options.middleware?.corsOrigin === undefined;
-  } catch {
-    return false;
-  }
-}
-
-async function warnIfCorsOriginUnconfigured(
-  corsOriginConfigured: boolean | undefined,
-): Promise<void> {
+function warnIfCorsOriginUnconfigured(corsOriginConfigured: boolean | undefined): void {
   if (corsOriginConfigured === true) return;
-  const unconfigured = corsOriginConfigured === false || (await legacyCorsOriginUnconfigured());
-  if (unconfigured) console.warn(CORS_ORIGIN_WARNING);
+  console.warn(CORS_ORIGIN_WARNING);
 }
 
 /**
@@ -457,7 +435,7 @@ async function runStart(): Promise<void> {
   const rawPort = process.env['OPEN_ELEMENT_PORT'] ?? process.env['PORT'] ?? '4173';
   const port = parsePortValue(rawPort, 'OPEN_ELEMENT_PORT / PORT', 'start');
   const publicOutput = checkPublishOutput(distDir);
-  await warnIfCorsOriginUnconfigured(publicOutput.corsOriginConfigured);
+  warnIfCorsOriginUnconfigured(publicOutput.corsOriginConfigured);
 
   let serverMod: RequestTimeServerModule | null = null;
   if (existsSync(serverEntry)) {

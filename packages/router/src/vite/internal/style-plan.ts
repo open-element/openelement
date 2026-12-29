@@ -139,7 +139,7 @@ function sourceIdentity(path: string): string {
  */
 export function resolveStylePlan(input: {
   root: string;
-  /** The application's own Tailwind declaration (`openelement.config.ts`). */
+  /** The application's own Tailwind declaration (`openElement({ tailwind })`). */
   tailwind: boolean | TailwindOptions | undefined;
   /** Every admitted package declaration's facts, in any order. */
   declarations: readonly DeclaredStyleSource[];

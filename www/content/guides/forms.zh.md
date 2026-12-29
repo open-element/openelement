@@ -278,7 +278,7 @@ export async function action({ formData }: ActionContext) {
 
 GET 可以静态生成，POST 始终需要服务端。带 action 的页面在构建时仍会输出静态 HTML，同时生成 `dist/server/index.js`；部署时必须带上这个请求时入口。纯静态托管只上传 `dist-public/`，无法处理提交。若表单需要跨页保留状态，用请求时页面（`render = 'dynamic'`）或读取 cookie 的 loader。
 
-CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。浏览器表单（原生或增强）都会发送检查所需的请求头；`curl` 或服务端测试等脚本客户端需要带上同源 `Origin` 头、`Sec-Fetch-Site: same-origin`，或使用路由豁免。跨域合作方需要加入可信来源时，在 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })` 中配置；格式错误的条目会以 `OE_CSRF_INVALID_ALLOWED_ORIGIN` 失败。`csrf: false` 与 `OPEN_ELEMENT_DISABLE_CSRF=1` 是显式的写保护豁免，只有在应用自己在每个写入口校验凭据时才应使用。框架选项只有一处归属：如果 `openelement.config.ts` 已设置 `head`、`tailwind` 等选项，请把它们并入同一次 `openElement()` 调用，或删除配置文件。代理、来源与豁免细节见[安全](/zh/guides/security/)。
+CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。浏览器表单（原生或增强）都会发送检查所需的请求头；`curl` 或服务端测试等脚本客户端需要带上同源 `Origin` 头、`Sec-Fetch-Site: same-origin`，或使用路由豁免。跨域合作方需要加入可信来源时，在 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })` 中配置；格式错误的条目会以 `OE_CSRF_INVALID_ALLOWED_ORIGIN` 失败。`csrf: false` 与 `OPEN_ELEMENT_DISABLE_CSRF=1` 是显式的写保护豁免，只有在应用自己在每个写入口校验凭据时才应使用。框架选项只有一处归属：`vite.config.ts` 里同一次 `openElement({ ... })` 调用。代理、来源与豁免细节见[安全](/zh/guides/security/)。
 
 ## 测试表单
 

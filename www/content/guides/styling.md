@@ -5,20 +5,25 @@ lede: 'Document styles, Shadow Root styles and Declarative Shadow DOM each solve
 
 ## Document styles and Tailwind v4
 
-Ordinary pages use document-level stylesheets. Router's Tailwind integration uses the official `@tailwindcss/vite` plugin, with your theme in a normal CSS file. The starter's `openelement.config.ts` names `app/styles/theme.css` as that theme:
+Ordinary pages use document-level stylesheets. Router's Tailwind integration uses the official `@tailwindcss/vite` plugin, with your theme in a normal CSS file. The starter's `vite.config.ts` names `app/styles/theme.css` as that theme in `openElement()`:
 
 ```ts
-// openelement.config.ts
-import type { OpenElementUserConfig } from '@openelement/router';
+// vite.config.ts
+import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
 
-export default {
-  tailwind: { theme: ['app/styles/theme.css'] },
-  head: {
-    title: 'Example site',
-    description: 'A small HTML-first site.',
-    favicon: '/favicon.svg',
-  },
-} satisfies OpenElementUserConfig;
+export default defineConfig({
+  plugins: [
+    openElement({
+      tailwind: { theme: ['app/styles/theme.css'] },
+      head: {
+        title: 'Example site',
+        description: 'A small HTML-first site.',
+        favicon: '/favicon.svg',
+      },
+    }),
+  ],
+});
 ```
 
 `package.json` needs `tailwindcss` and `@tailwindcss/vite` in `devDependencies`. Router mounts the official plugin itself, so do not add it to `vite.config.ts` as well; only a standalone Vite project that does not use Router configures `tailwindcss()` directly. Router generates an entry that imports Tailwind and then your theme, so `theme.css` holds `@theme` tokens and base styles rather than its own Tailwind import:
@@ -51,7 +56,7 @@ export default {
 
 `@theme static` keeps tokens emitted as CSS variables even when no utility currently uses them; utilities such as `bg-paper`, `text-brand` and `rounded-(--radius-l)` read those variables. `light-dark()` needs an effective `color-scheme` on the element, which is why the root declares a light value and a dark media query. Router's `tailwind` option accepts `true`, `{ theme: [...] }` or `false`. If omitted, Tailwind runs only when a component package supplies style sources or requires compilation; setting `false` disables automatic compilation, and the build fails if a package requires it.
 
-Without Tailwind, design tokens follow the `app/styles/tokens.css` convention and are included in the document head automatically. Setting `styles.tokens` in `openelement.config.ts` moves that path; including the same file in `tailwind.theme` skips automatic inlining because the Tailwind entry already owns it.
+Without Tailwind, design tokens follow the `app/styles/tokens.css` convention and are included in the document head automatically. Setting `styles.tokens` in `openElement()` moves that path; including the same file in `tailwind.theme` skips automatic inlining because the Tailwind entry already owns it.
 
 ## Plain CSS, CSS modules and Shadow Root styles
 
@@ -187,15 +192,17 @@ Use the CSS system color scheme together with `light-dark()`:
 
 Because custom properties inherit, flipping `data-theme` or the OS preference updates document components, Element shadow components and Lit shadow components together; the two lanes on the homepage demonstrate one header control changing both shadow trees through `:root` tokens.
 
-For a manual toggle, persist the choice and apply it before first paint to avoid a flash of the wrong theme. `openelement.config.ts` accepts external head scripts through `head.scripts` (structured descriptors only; inline code is not accepted):
+For a manual toggle, persist the choice and apply it before first paint to avoid a flash of the wrong theme. `openElement({ head: { scripts } })` accepts external head scripts through `head.scripts` (structured descriptors only; inline code is not accepted):
 
 ```ts
-// openelement.config.ts (excerpt)
-export default {
+// vite.config.ts (excerpt)
+import { openElement } from '@openelement/router/vite';
+
+openElement({
   head: {
     scripts: [{ src: '/theme-init.js', injectsIslands: false }],
   },
-} satisfies OpenElementUserConfig;
+});
 ```
 
 Place `theme-init.js` in `public/`; it reads stored preference and sets `data-theme` / `class` on `<html>` before paint. `injectsIslands: false` marks it as static chrome that never adds custom elements, so zero-island pages remain zero-JS. See [CLI, configuration and testing](/guides/cli-and-config/) for the `head` option and script descriptor fields.

@@ -164,14 +164,12 @@ builds the starter against the checkout’s packages.
 - `tsconfig.json` - the type-check surface for `npm run typecheck`: JSX authoring
   through the element import source, whole-`app/` coverage
 - `vite.config.ts` - Vite build configuration that registers `openElement()`
-- `openelement.config.ts` - optional framework options file; the starter
-  populates it with `tailwind: { theme: ["app/styles/theme.css"] }` and
-  `head` (`title`, `description`, `favicon`). Omitted options come from file
-  conventions — design tokens from `app/styles/theme.css` (the @theme role
-  sheet), structural document-head entries from `app/head.tsx`. Passing
-  framework options inline to `openElement()` while this file carries options
-  is a hard error, and an unknown key fails the build with the accepted-key
-  list.
+  with the starter's framework options: `tailwind: { theme: ["app/styles/theme.css"] }`
+  and `head` (`title`, `description`, `favicon`). `openElement()` is the one
+  home for framework options; omitted options come from file conventions —
+  design tokens from `app/styles/theme.css` (the @theme role sheet), structural
+  document-head entries from `app/head.tsx`. An unknown option key fails the
+  build with the accepted-key list.
 - `app/` - the showcase application:
   - `app/routes/` — `/` and `/about` are prerendered at build time (SSG).
     The styled 404 renders at request time.

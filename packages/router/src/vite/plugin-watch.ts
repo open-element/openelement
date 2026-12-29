@@ -2,12 +2,11 @@
  * The dev-server watcher hook of the open build plugin (issue #1473
  * extraction).
  *
- * `configureServer` watches the routes/islands dirs and the resolved
- * openelement.config.ts, serializes descriptor rescans behind one debounced
- * queue, and invalidates the virtual entries on source changes. `closeBundle`
- * is the one idempotent disposal hook Vite calls in both normal and
- * middleware mode; `configureServer`'s return value is a post hook, never a
- * dispose function.
+ * `configureServer` watches the routes/islands dirs (plus adapter inputs),
+ * serializes descriptor rescans behind one debounced queue, and invalidates the
+ * virtual entries on source changes. `closeBundle` is the one idempotent
+ * disposal hook Vite calls in both normal and middleware mode;
+ * `configureServer`'s return value is a post hook, never a dispose function.
  */
 
 import ts from '@openelement/compiler/internal/typescript';
@@ -529,22 +528,19 @@ export function createConfigureServerHook(
       };
       const listeners = events.map((event) => [event, onSource(event)] as const);
       for (const [event, listener] of listeners) server.watcher.on(event, listener);
-      // #1411: `openelement.config.ts` is the framework options' home, so an
-      // edit to it must restart the dev process. Re-resolving in place cannot
-      // rebuild the already-emitted virtual entries and the Vite config this
-      // plugin returned, and a half-applied options object is exactly the
-      // "two homes" state the config file removes — fail closed by restarting.
-      const onAppConfigChanged = (file: string) => {
+      // An adapter input change restarts the dev process: re-resolving in place
+      // cannot rebuild the already-emitted virtual entries and the Vite config
+      // this plugin returned.
+      const onAdapterInputChanged = (file: string) => {
         if (closed) return;
         const adapterInput = [...state.adapterWatchFiles].some(
           (path) => file === path || file.startsWith(path.replace(/\/$/, '') + '/'),
         );
-        if (file !== state.resolvedConfigFile && !adapterInput) return;
-        log.info(`OpenElement configuration or adapter input changed; restarting the dev server.`);
+        if (!adapterInput) return;
+        log.info(`OpenElement adapter input changed; restarting the dev server.`);
         void server.restart();
       };
-      if (state.resolvedConfigFile !== null) server.watcher.add(state.resolvedConfigFile);
-      server.watcher.on('change', onAppConfigChanged);
+      server.watcher.on('change', onAdapterInputChanged);
 
       // One idempotent cleanup covers normal and middleware-mode shutdown. It
       // removes only the listeners THIS hook installed — never a shared
@@ -566,7 +562,7 @@ export function createConfigureServerHook(
         changedFiles.clear();
         resumeDocuments();
         for (const [event, listener] of listeners) server.watcher.off(event, listener);
-        server.watcher.off('change', onAppConfigChanged);
+        server.watcher.off('change', onAdapterInputChanged);
       };
       registration.dispose = cleanup;
     },

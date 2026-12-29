@@ -42,11 +42,11 @@ oe publish --check
 oe version
 ```
 
-## vite.config.ts 与 openelement.config.ts
+## vite.config.ts 中的框架配置
 
-框架选项只能有一个归属。`vite.config.ts` 注册 `@openelement/router/vite` 的插件列表；可选的 `openelement.config.ts` 默认导出用 `@openelement/router` 的 `OpenElementUserConfig` 类型标注的配置对象。如果已经存在非空的 `openelement.config.ts`，又向 `openElement()` 传入内联框架选项，构建会直接报冲突错误（`CONFIG_CONFLICT`）；未知配置键以 `CONFIG_UNKNOWN_KEY` fail closed，值类型错误报 `CONFIG_INVALID`。
+框架选项只能有一个归属：`vite.config.ts` 里的 `openElement({ ... })` 调用。`openElement()` 返回 Router 插件列表，因此可以直接放在 `plugins: [...]` 中。未知配置键以 `CONFIG_UNKNOWN_KEY` fail closed，值类型错误报 `CONFIG_INVALID`。
 
-起步模板的 `vite.config.ts` 只保留 Vite 设置并注册插件：
+起步模板的 `vite.config.ts` 同时保存 Vite 设置与框架选项：
 
 ```ts
 // vite.config.ts
@@ -55,59 +55,59 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: '/',
-  plugins: [...openElement()],
+  plugins: [
+    openElement({
+      tailwind: { theme: ['app/styles/theme.css'] },
+      head: {
+        title: 'openElement starter',
+        description: 'Start with a prerendered page and add interactivity with islands.',
+        favicon: '/openelement-mark.svg',
+      },
+    }),
+  ],
 });
 ```
 
-它的 `openelement.config.ts` 保存框架选项：
+所有框架选项都直接传给 `openElement({ ... })`：
 
-```ts
-// openelement.config.ts
-import type { OpenElementUserConfig } from '@openelement/router';
+| 关注点 | 选项 |
+| --- | --- |
+| 源码根目录 | `dirs?: { routes?, islands?, components? }`，或平铺的 `routesDir?`、`islandsDir?`、`componentsDir?`；相关约定（`styles/tokens.css`、`layout.tsx`、`head.tsx`）跟随配置根目录的公共基路径。 |
+| 布局 | `layout?: false \| 'default' \| { import, props?, tagName? }`（省略 `tagName` 时由导入模块的 basename 推导）、`layouts?` |
+| 组件包 | `packageIslands?: string[] \| 'auto' \| 'manual'` |
+| 文档 head（结构化） | `head?: OpenElementHeadConfig`（`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts`）。结构性条目（`meta`、`link`、`style`）放在 `app/head.tsx`。 |
+| Token 样式表 | `styles?: { tokens?: string }`（默认 `app/styles/tokens.css`）。 |
+| i18n | `i18n?: { locales: string[]; defaultLocale?: string }` |
+| Tailwind | `tailwind?: boolean \| { theme?: string[] }` |
+| 渲染器 | `renderer?: 'native'`（唯一支持的值，通常省略） |
+| View Transitions | `viewTransition?: boolean` |
+| Speculation Rules | `speculation?: boolean \| 'headers' \| { prerender?, prefetch?, exclude?, eagerness? }` |
+| 构建输出 | `build?: { outDir?: string; manifestBudget?: Record<string, number> }` |
+| 中间件 | `middleware?: { cors?, corsOrigin?, corsOriginModule?, requestId?, logger?, securityHeaders?, csp?: { policy?, nonce?, reportOnly? }, use? }` |
+| CSRF | `csrf?: false \| { allowedOrigins?: readonly string[] }` |
+| 构建扩展 | `budgets?`、`ledger?`、`adapters?`、`criticalAssets?`、`ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`、`ssr?: { noExternal? }`、`island?: { upgradeStrategy? }` |
 
-export default {
-  tailwind: { theme: ['app/styles/theme.css'] },
-  head: {
-    title: 'openElement starter',
-    description: 'Start with a prerendered page and add interactivity with islands.',
-    favicon: '/openelement-mark.svg',
-  },
-} satisfies OpenElementUserConfig;
-```
-
-`openelement.config.ts` 是可选的。没有这个文件时，直接把框架选项传给 `openElement({ ... })`；有这个文件时，用不带参数的 `openElement()` 调用。下表对比各选项可以写在哪里：
-
-| 关注点 | 内联 `openElement({ ... })` | `openelement.config.ts`（`OpenElementUserConfig`） |
-| --- | --- | --- |
-| 源码根目录 | `routesDir?`、`islandsDir?` | `dirs?: { routes?, islands?, components? }`；相关约定（`styles/tokens.css`、`layout.tsx`、`head.tsx`）跟随配置根目录的公共基路径。 |
-| 布局 | `layout?`（`false \| 'default' \| { tagName, import, props? }`）、`layouts?` | `layout?: false \| { import, props? }`（布局标签名由导入模块的 basename 推导）；不接受 `layouts`。 |
-| 组件包 | `packageIslands?: string[] \| 'auto' \| 'manual'` | 同样的 `packageIslands` 选项。 |
-| 文档 head（结构化） | `head?: OpenElementHeadConfig`（`title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts`） | 相同的 `head` 形状与键。结构性条目（`meta`、`link`、`style`）放在 `app/head.tsx`。 |
-| Token 样式表 | 没有对应内联选项 | `styles?: { tokens?: string }`（默认 `app/styles/tokens.css`）。 |
-| i18n | `i18n?: { locales: string[]; defaultLocale?: string }` | `i18n?: { locales: string[]; defaultLocale: string }`（两个字段都提供）。 |
-| Tailwind | `tailwind?: boolean \| { theme?: string[] }` | 同样的 `tailwind` 选项。 |
-| 渲染器 | `renderer?: 'native'`（唯一支持的值，通常省略） | 相同，可选。 |
-| View Transitions | `viewTransition?: boolean` | 同样的 `viewTransition` 选项。 |
-| Speculation Rules | `speculation?: boolean \| 'headers' \| { prerender?, prefetch?, exclude?, eagerness? }` | 只接受 `speculation?: boolean \| 'headers'`。 |
-| 构建输出 | `build?: { outDir?: string; manifestBudget?: { islandKB?, totalJsKB?, pageKB? } }` | 只接受 `build?: { manifestBudget?: Record<string, number> }`。 |
-| 中间件 | `middleware?: { cors?, corsOrigin?, corsOriginModule?, requestId?, logger?, securityHeaders?, csp?: { policy?, nonce?, reportOnly? }, use? }` | 只接受 `middleware?: { corsOrigin?: string \| string[] }`。 |
-| CSRF | `csrf?: false \| { allowedOrigins?: readonly string[] }` | 不接受；请把 `csrf` 写在内联选项里（并把所有框架选项都放在那里）。 |
-| 构建扩展 | `budgets?`、`ledger?`、`adapters?`、`criticalAssets?`、`ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`、`ssr?: { noExternal? }`、`island?: { upgradeStrategy? }` | 不接受。 |
-
-`openelement.config.ts` 存在但没有任何条目时，仍可接受内联选项；只要文件里带上任何选项，就应把所有框架选项移进文件并让 `openElement()` 保持空参调用。旧的 inline `html` 键会被 `openElement()` 拒绝；请改用 `head` 或 `app/head.tsx` 约定。文件约定负责的默认值包括：设计 token 位于 `app/styles/tokens.css`（除非列进 `tailwind.theme`，否则自动进入文档 head）、布局位于 `app/layout.tsx`、结构性 head 位于 `app/head.tsx`、站点标题取自 `package.json` 的 `name`。
+旧的 inline `html` 键会被 `openElement()` 拒绝；请改用 `head` 或 `app/head.tsx` 约定。文件约定负责的默认值包括：设计 token 位于 `app/styles/tokens.css`（除非列进 `tailwind.theme`，否则自动进入文档 head）、布局位于 `app/layout.tsx`、结构性 head 位于 `app/head.tsx`、站点标题取自 `package.json` 的 `name`。
 
 `head.scripts` 只接受结构化的外部脚本描述：
 
 ```ts
-// openelement.config.ts (head.scripts excerpt)
-export default {
-  head: {
-    scripts: [
-      { src: '/theme-init.js', injectsIslands: false },
-      { src: '/vendor.js', defer: true, crossOrigin: 'anonymous', integrity: 'sha384-...' },
-    ],
-  },
-} satisfies OpenElementUserConfig;
+// vite.config.ts (head.scripts excerpt)
+import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [
+    openElement({
+      head: {
+        scripts: [
+          { src: '/theme-init.js', injectsIslands: false },
+          { src: '/vendor.js', defer: true, crossOrigin: 'anonymous', integrity: 'sha384-...' },
+        ],
+      },
+    }),
+  ],
+});
 ```
 
 每一项支持 `src`（必填）、`defer`、`crossOrigin`（`anonymous` 或 `use-credentials`）、`integrity` 与 `injectsIslands`（默认 `true`；如果脚本只是静态辅助、从不创建自定义元素，设为 `false` 可让零交互岛页面保持零 JS）。`head.scripts` 不接受内联脚本代码；结构性 head 内容请用 `public/` 里的文件或 `app/head.tsx`。
@@ -141,7 +141,7 @@ CLI 全程无交互，支持以下参数：
 
 | 模板 | 文件与行为 |
 | --- | --- |
-| `showcase`（默认） | 21 个文件：`.gitignore`、`.node-version`（`22.12.0`）、`AGENTS.md`、`README.md`、`package.json`、`tsconfig.json`、`vite.config.ts`、`openelement.config.ts`、`app/styles/theme.css`、`app/head.tsx`、`app/layout.tsx`、`app/routes/{index,about,404}.tsx`、`app/routes/api/ping.ts`、带 `.css` 的 `app/components/{my-counter,live-timer}.tsx`、`public/openelement-mark.svg` 和 `tests/ping.test.ts`。脚本：`dev`、`build`、`start`、`test`、`typecheck`、`lint`、`fmt`。 |
+| `showcase`（默认） | 20 个文件：`.gitignore`、`.node-version`（`22.12.0`）、`AGENTS.md`、`README.md`、`package.json`、`tsconfig.json`、`vite.config.ts`、`app/styles/theme.css`、`app/head.tsx`、`app/layout.tsx`、`app/routes/{index,about,404}.tsx`、`app/routes/api/ping.ts`、带 `.css` 的 `app/components/{my-counter,live-timer}.tsx`、`public/openelement-mark.svg` 和 `tests/ping.test.ts`。脚本：`dev`、`build`、`start`、`test`、`typecheck`、`lint`、`fmt`。 |
 | `http` | 12 个文件：`.gitignore`、`.node-version`（`22.12.0`）、`README.md`、`AGENTS.md`、`package.json`、`tsconfig.json`、`vite.config.ts`、`render.ts`、`page.ts`、`public/app.css`、`tests/render.test.ts` 与 `server.ts`。只有 `server.ts` 和 `package.json` 随 `--http` 变化：`wintercg` 使用 `@openelement/router/http` 的 `createRouteMiddleware` 并导出精简的 `fetchHandler(request)`；`fetch` 在同样中间件外再加 async 三参数 `(request, env?, platform?)` 处理器；`hono` 直接导出 Hono 应用，并且是唯一导入 `hono`、把它声明为直接依赖的模式。构建使用 `httpApp({ server: 'server.ts', prerender: ['/'] })`，把预渲染页面写入 `dist-public/`，把服务端入口写入 `dist/server/index.js`。 |
 | `oros` | 基于 `@openelement/oros >=0.2.2` 的文档站起步模板（只声明这一个包，位于 `devDependencies`）。要求 Node.js 22.18+，`.node-version` 固定 `22.18.0`。脚本：`dev`、`build`、`preview`、`manual`（调用 Oros CLI）。生成 `docs/index.md`、`docs/guide.md`、`docs/api.md` 及 `docs/zh/` 下的中文对应文件，以及 `oros.config.mjs`（`title`、`base`、`search`）。编辑 `docs/index.md` 或 `docs/zh/index.md`，并在 `oros.config.mjs` 中配置标题、base 路径和搜索。 |
 

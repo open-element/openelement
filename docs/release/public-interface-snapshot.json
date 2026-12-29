@@ -169,7 +169,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "76a15d5f3228af661613c61e09e6fb3f89ca2c0b5016698311885c0bad37f600",
+          "publicShapeSha256": "556fdaa2eef3c8238fe11200dd4cbe878e5e5c2d115cb6c815f4e03fceb2bf75",
           "publicSymbolDigests": [
             "ACTION_FETCH_HEADER:a245357e7559562aa5377243f79b058d0fa5eb29fc736aad863350c77a1be19d",
             "Action:8ee94c94296ae73b5bb8ec3cc887212bbb4cad0a6171e1dd32023e1ace739a47",
@@ -198,7 +198,6 @@
             "OpenElementNotFound:5f95af17aa08f0029e6b9e3fb17048ebe3374a1b216e00f32500d49fdc258cdc",
             "OpenElementRedirect:34cf2a08bf5e03239871a88ce2a7b5443db20ab6bea7ea6e377b14ce2771dab8",
             "OpenElementRequestContext:399e0da2bb8e74da80dcf7df97cb59563d94e26519de6263903b7c31d519342b",
-            "OpenElementUserConfig:88c7e566d608409298dbc0930bf47603379d476a1b4069ed64d14f2026166f64",
             "PROBLEM_JSON_MEDIA_TYPE:ab2833fedfb2fb14baef63ee7af876d770de64b4aa57cb995d6399645fb2edaa",
             "PageHead:a166afa291555f7d7a61bc81c154780c097b87ed5169b35d866308e6dda4a2df",
             "PageProps:881eeee6f5ebd92fb62e208488fa3998a520a6a1014290fef51b7cb802beede6",
@@ -314,7 +313,7 @@
           ]
         },
         "./vite": {
-          "publicShapeSha256": "2004d4b188f0757f5caf639e7a7d36abe3cc86e52f02b7ea47878a782b357832",
+          "publicShapeSha256": "9b9206cc6f23a7b221043ae0a87bbb5e4be98bf7800a650cb05031473233afab",
           "publicSymbolDigests": [
             "AdapterContext:ddfab341123fa9395faf9a870bef13081b3854b23ab82660f44c88eb02d2a807",
             "ArtifactInfo:7e45088c6e4f2227c079b641ddc012ba1019d0fecf760224a42b3c3b592b7cb8",
@@ -327,7 +326,7 @@
             "OpenElementBuildContext:e1bdb34bbd1830cecd790633624283a53016adbaf29dde42f04c5485577e605b",
             "OpenElementI18nContextOptions:3ad598acb91f42d87fd85231c9239c3720b1ed6a671b83580ebb01ca57d12238",
             "OpenElementI18nOptions:028618a4248f1139bfc2b2441d7f5aa94753a6fa73bd506ab5dd29cb6d217aac",
-            "OpenElementOptions:566ea77a07d1cc5ff0c776a769d5cf9270d3a1addcbb60292853ac9aaab21bea",
+            "OpenElementOptions:b9b370a5d309fff5002a2744b77615568d0c1f8fc2d88dca085f6482e9f4277d",
             "REVALIDATE_CACHE_CONTROL:7725596d637499bfedb0e9fa7ef744ac3915974f812340eee1fd8f767c2a0fb6",
             "ResolvedTailwindOptions:4ebde1864ed82ae53be293e8d7010939376f0593a8b4c02e86f9bed67f55ec69",
             "RouteHeadContext:c173ff899a0e1aa275f9f6eeaf3c4845faa1c14c4d9cee6a1d65263fb8c69b65",
@@ -338,7 +337,7 @@
             "buildApp:1d1d7c559def36212c991d682282eaa83c53979993ebd750160cd595b0f8827e",
             "finalizeStaticOutput:91c63e04dde4e054e50ef27b73690d42694a9f63d5bb30e1b9d3791b339d7bac",
             "httpApp:aef56a101b81ca4da0d9d2aead8c14136f9ed4e4df87e44e2ffc939362757eeb",
-            "openElement:b862e3c4f4af73b67fe33434d4decf5084708baeebc52075961a8fe071d1a006"
+            "openElement:c1dc225392bc94328a53b094e3f0e3ec6638c64f9c7e0984543becc6edf88f97"
           ]
         },
         "./vite/http": {

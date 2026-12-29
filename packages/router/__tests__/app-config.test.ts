@@ -1,16 +1,15 @@
 /**
- * @openelement/router — `openelement.config.ts` resolution contract (#1411).
+ * @openelement/router — `openElement({ ... })` option and convention resolution.
  *
- * Covers the three acceptance-critical behaviors:
- *   1. no config file + no inline options  -> every option comes from a
- *      convention (tokens.css / layout.tsx / package.json name);
- *   2. a NON-EMPTY config file + inline framework options -> hard error
- *      (framework options have one home, P6 — silent merging is rejected);
+ * Covers the acceptance-critical behaviors:
+ *   1. no options -> every option comes from a convention (tokens.css /
+ *      layout.tsx / package.json name);
+ *   2. every framework option is accepted directly in `openElement({ ... })`;
  *   3. unknown keys / wrong types -> hard error naming the accepted surface.
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { expect, test } from 'vitest';
@@ -20,15 +19,11 @@ import { OpenElementError } from '@openelement/element';
 
 import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
 import { serializeHeadExtras } from '../src/vite/head-injection.ts';
+import { assertNoRenamedInlineKeys, resolveAppConfig } from '../src/vite/app-config.ts';
+import { assertValidOpenElementOptions } from '../src/internal/config-validation.ts';
 import {
-  assertNoRenamedInlineKeys,
-  importAppConfigModule,
-  resolveAppConfig,
-} from '../src/vite/app-config.ts';
-import {
-  hasInlineFrameworkOptions,
-  OPEN_ELEMENT_CONFIG_KEYS,
   OPEN_ELEMENT_HEAD_KEYS,
+  OPEN_ELEMENT_OPTION_KEYS,
   resolveDirs,
   tagNameFromModule,
 } from '../src/config.ts';
@@ -60,10 +55,6 @@ async function withApp(
   }
 }
 
-function configFileIn(root: string): string {
-  return join(root, 'openelement.config.ts');
-}
-
 function errorCodeOf(fn: () => unknown): string {
   try {
     fn();
@@ -77,13 +68,15 @@ function errorCodeOf(fn: () => unknown): string {
   throw new Error('expected a throw');
 }
 
-test('user config: plain-object shape, accepted key set is the documented surface', () => {
-  const config = { renderer: 'native' } as const;
-  expect(config).toEqual({ renderer: 'native' });
-  expect([...OPEN_ELEMENT_CONFIG_KEYS]).toEqual([
+test('options: accepted key set is the documented surface', () => {
+  expect([...OPEN_ELEMENT_OPTION_KEYS]).toEqual([
     'renderer',
     'dirs',
+    'routesDir',
+    'islandsDir',
+    'componentsDir',
     'layout',
+    'layouts',
     'packageIslands',
     'head',
     'styles',
@@ -93,13 +86,20 @@ test('user config: plain-object shape, accepted key set is the documented surfac
     'speculation',
     'build',
     'middleware',
+    'csrf',
+    'ssg',
+    'adapters',
+    'criticalAssets',
+    'island',
+    'ssr',
+    'budgets',
+    'ledger',
+    'html',
   ]);
-  expect(OPEN_ELEMENT_CONFIG_KEYS.includes('inject')).toBeFalsy();
-  // The inline `html` spelling is retired; `head` is the one spelling.
-  expect(OPEN_ELEMENT_CONFIG_KEYS.includes('html')).toBeFalsy();
+  expect(OPEN_ELEMENT_OPTION_KEYS.includes('inject')).toBeFalsy();
 });
 
-test('app config: no file and no inline options resolves every convention', async () => {
+test('options: no inline options resolves every convention', async () => {
   await withApp((app) => {
     app.write(
       'package.json',
@@ -108,8 +108,7 @@ test('app config: no file and no inline options resolves every convention', asyn
     app.write('app/styles/tokens.css', ':root { --brand: #8262db; }\n');
     app.write('app/layout.tsx', 'export default class Shell {}\n');
 
-    const resolved = resolveAppConfig({ root: app.root, configFile: null });
-    expect(resolved.configFile).toEqual(null);
+    const resolved = resolveAppConfig({ root: app.root });
     expect(resolved.options.layout).toEqual({
       tagName: 'app-layout',
       import: './app/layout.tsx',
@@ -127,85 +126,37 @@ test('app config: no file and no inline options resolves every convention', asyn
   });
 });
 
-test('app config: a convention app without layout still resolves (deletable)', async () => {
+test('options: a convention app without layout still resolves (deletable)', async () => {
   await withApp((app) => {
     app.write('package.json', JSON.stringify({ name: 'no-shell' }));
-    const resolved = resolveAppConfig({ root: app.root, configFile: null });
+    const resolved = resolveAppConfig({ root: app.root });
     expect(resolved.options.layout).toEqual(undefined);
     expect(resolved.conventions.some((use) => use.provides === 'layout')).toEqual(false);
   });
 });
 
-test('app config: empty config object keeps the conventions (starter default)', async () => {
+test('options: empty options object keeps the conventions (starter default)', async () => {
   await withApp((app) => {
-    app.write('package.json', JSON.stringify({ name: 'empty-config' }));
+    app.write('package.json', JSON.stringify({ name: 'empty-options' }));
     app.write('app/layout.tsx', 'export default class Shell {}\n');
-    const resolved = resolveAppConfig({
-      root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: {},
-    });
+    const resolved = resolveAppConfig({ root: app.root, options: {} });
     expect(resolved.options.layout).toEqual({
       tagName: 'app-layout',
       import: './app/layout.tsx',
       props: {},
     });
-    expect(resolved.options.html).toEqual({ title: 'empty-config' });
+    expect(resolved.options.html).toEqual({ title: 'empty-options' });
   });
 });
 
-test('app config: non-empty file + inline options is a hard conflict', async () => {
-  await withApp((app) => {
-    const configFile = configFileIn(app.root);
-    const code = errorCodeOf(() =>
-      resolveAppConfig({
-        root: app.root,
-        configFile,
-        importedConfig: { renderer: 'native' },
-        inlineOptions: { head: { title: 'inline' } },
-      }),
-    );
-    expect(code).toEqual('CONFIG_CONFLICT');
-    let message = '';
-    try {
-      resolveAppConfig({
-        root: app.root,
-        configFile,
-        importedConfig: { renderer: 'native' },
-        inlineOptions: { head: { title: 'inline' } },
-      });
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(
-      message.includes('Framework options have two homes'),
-      `conflict message must name the two-home cause: ${message}`,
-    ).toBeTruthy();
-  });
-});
-
-test('app config: an all-undefined inline object is not a second home', async () => {
-  await withApp((app) => {
-    expect(hasInlineFrameworkOptions({ head: undefined, layout: undefined })).toEqual(false);
-    expect(hasInlineFrameworkOptions({ head: { title: 'x' } })).toEqual(true);
-    const resolved = resolveAppConfig({
-      root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: { renderer: 'native' },
-      inlineOptions: { head: undefined },
-    });
-    expect(resolved.options.renderer).toEqual('native');
-  });
-});
-
-test('app config: unknown top-level and nested keys fail closed', () => {
+test('options: unknown top-level and nested keys fail closed', () => {
   const cases: Array<[Record<string, unknown>, string]> = [
     [{ routez: { dir: 'app/routes' } }, 'routez'],
     [{ inject: { headFragments: ['<meta name="x" content="1">'] } }, 'inject'],
     [{ dirs: { routez: 'app/routes' } }, 'routez'],
     [{ head: { titel: 'typo' } }, 'titel'],
     [{ head: { scripts: [{ src: '/x.js', type: 'module' }] } }, 'type'],
-    [{ layout: { import: './x.tsx', props: {}, tagName: 'x-y' } }, 'tagName'],
+    [{ layout: { import: './x.tsx', props: {}, shell: 'x-y' } }, 'shell'],
     [{ styles: { token: 'x.css' } }, 'token'],
     [{ tailwind: { config: 'wrong.ts' } }, 'config'],
     [{ i18n: { locale: ['en'] } }, 'locale'],
@@ -215,11 +166,7 @@ test('app config: unknown top-level and nested keys fail closed', () => {
   for (const [value, key] of cases) {
     let message = '';
     try {
-      resolveAppConfig({
-        root: process.cwd(),
-        configFile: '/tmp/openelement.config.ts',
-        importedConfig: value,
-      });
+      resolveAppConfig({ root: process.cwd(), options: value });
     } catch (error) {
       message = (error as Error).message;
     }
@@ -232,11 +179,10 @@ test('app config: unknown top-level and nested keys fail closed', () => {
   }
 });
 
-test('app config: a renamed inline key fails closed and names its replacement', () => {
+test('options: a renamed inline key fails closed and names its replacement', () => {
   // Both old spellings reached the inline face once. Accepting either would
-  // let a build read a key `openelement.config.ts` rejects — and, for
-  // appShell, silently drop the layout: the convention was renamed to
-  // `layout` (or an app/layout.tsx module) in alpha15.
+  // silently drop the head or the layout: the convention was renamed to
+  // `layout` (or an app/layout.tsx module) and head is the one spelling.
   assertThrowsIncludes(
     () => assertNoRenamedInlineKeys({ html: { title: 'x' } }),
     OpenElementError,
@@ -255,28 +201,23 @@ test('app config: a renamed inline key fails closed and names its replacement', 
   assertNoRenamedInlineKeys(undefined);
 });
 
-test('app config: the retired lit renderer fails with an explicit migration error', () => {
+test('options: the retired lit renderer fails with an explicit migration error', () => {
   assertThrowsIncludes(
     () =>
       resolveAppConfig({
         root: process.cwd(),
-        configFile: '/tmp/openelement.config.ts',
         // @ts-expect-error Retired values still need a migration diagnostic for JavaScript callers.
-        importedConfig: { renderer: 'lit' },
+        options: { renderer: 'lit' },
       }),
     OpenElementError,
     'retired',
   );
 });
 
-test('app config preserves explicit style switches through provider selection', async () => {
+test('options preserve explicit style switches through provider selection', async () => {
   await withApp(({ root }) => {
     const plan = (tailwind: boolean) => {
-      const { options } = resolveAppConfig({
-        root,
-        configFile: configFileIn(root),
-        importedConfig: { tailwind },
-      });
+      const { options } = resolveAppConfig({ root, options: { tailwind } });
       expect(options).toMatchObject({ tailwind });
       return resolveStylePlan({
         root,
@@ -289,11 +230,12 @@ test('app config preserves explicit style switches through provider selection', 
   });
 });
 
-test('app config: type violations fail closed with the offending key named', () => {
+test('options: type violations fail closed with the offending key named', () => {
   const cases: Array<Record<string, unknown>> = [
     { renderer: 'preact' },
     { dirs: { routes: 42 } },
     { dirs: 'app' },
+    { routesDir: '' },
     { layout: { import: '' } },
     { layout: true },
     { packageIslands: '@acme/ui' },
@@ -309,42 +251,102 @@ test('app config: type violations fail closed with the offending key named', () 
     { head: { scripts: ['/a.js'] } },
     // The boolean-only keys reject the not-yet-supported object form.
     { viewTransition: { types: ['fade'] } },
-    { speculation: { eagerness: 'moderate' } },
+    { speculation: { eagerness: 'eager' } },
     { i18n: { locales: 'en', defaultLocale: 'en' } },
-    { i18n: { locales: ['en'] } },
+    { i18n: { locales: ['en'], defaultLocale: '' } },
     { build: { manifestBudget: { islandKB: 'big' } } },
     { styles: { tokens: 42 } },
     { tailwind: 'false' },
     { tailwind: { theme: 'app.css' } },
     { middleware: { corsOrigin: [1, 2] } },
     { middleware: { corsOrigin: 42 } },
+    { middleware: { csp: { nonce: 'yes' } } },
+    { csrf: { allowedOrigins: [42] } },
+    { ssg: { dynamicRouteFailure: 'explode' } },
   ];
   for (const value of cases) {
     const code = errorCodeOf(() =>
       resolveAppConfig({
         root: process.cwd(),
-        configFile: '/tmp/openelement.config.ts',
-        importedConfig: value,
+        options: value,
       }),
     );
     expect(code, JSON.stringify(value)).toEqual('CONFIG_INVALID');
   }
 });
 
-test('app config: a non-object default export fails closed', () => {
+test('options: a non-object options value fails closed', () => {
   for (const value of [null, [], 'config', 7, undefined]) {
-    const code = errorCodeOf(() =>
-      resolveAppConfig({
-        root: process.cwd(),
-        configFile: '/tmp/openelement.config.ts',
-        importedConfig: value,
-      }),
-    );
+    const code = errorCodeOf(() => assertValidOpenElementOptions(value));
     expect(code, JSON.stringify(value)).toEqual('CONFIG_INVALID');
   }
 });
 
-test('app config: explicit overrides beat the conventions', async () => {
+test('options: every framework option is accepted inline and resolved', async () => {
+  await withApp((app) => {
+    app.write('app/styles/theme.css', ':root { --brand: blue; }\n');
+    const resolved = resolveAppConfig({
+      root: app.root,
+      options: {
+        renderer: 'native',
+        dirs: { routes: 'app/routes', islands: 'app/components', components: 'app/components' },
+        layout: { import: './app/custom-layout.tsx', props: { site: 'x' } },
+        packageIslands: ['@acme/ui'],
+        head: {
+          title: 'All options',
+          description: 'desc',
+          lang: 'en',
+          favicon: '/favicon.svg',
+          stylesheets: ['/x.css'],
+          scripts: [{ src: '/x.js' }],
+        },
+        styles: { tokens: 'app/styles/theme.css' },
+        i18n: { locales: ['en', 'zh'], defaultLocale: 'en' },
+        viewTransition: true,
+        tailwind: { theme: ['app/styles/theme.css'] },
+        speculation: { eagerness: 'moderate', prerender: ['/about'] },
+        build: { outDir: 'dist', manifestBudget: { islandKB: 100 } },
+        middleware: {
+          corsOrigin: ['https://example.com'],
+          securityHeaders: true,
+          csp: { policy: "default-src 'self'" },
+        },
+        csrf: { allowedOrigins: ['https://example.com'] },
+        ssg: { dynamicRouteFailure: 'warn' },
+        adapters: [],
+        criticalAssets: {},
+        island: { upgradeStrategy: 'idle' },
+        ssr: { noExternal: ['lit'] },
+        budgets: { islandKB: 100 },
+        ledger: true,
+      },
+    });
+    expect(resolved.options.layout).toEqual({
+      tagName: 'custom-layout',
+      import: './app/custom-layout.tsx',
+      props: { site: 'x' },
+    });
+    expect(resolved.options.html).toEqual({ title: 'All options', lang: 'en' });
+    expect(resolved.options.packageIslands).toEqual(['@acme/ui']);
+    expect(resolved.options.ssr).toEqual({ noExternal: ['lit', '@acme/ui'] });
+    expect(resolved.options.tailwind).toEqual({ theme: ['app/styles/theme.css'] });
+    expect(resolved.options.middleware).toMatchObject({
+      corsOrigin: ['https://example.com'],
+      securityHeaders: true,
+    });
+    expect(resolved.options.speculation).toEqual({
+      eagerness: 'moderate',
+      prerender: ['/about'],
+    });
+    expect(resolved.options.csrf).toEqual({ allowedOrigins: ['https://example.com'] });
+    expect(resolved.options.ssg).toEqual({ dynamicRouteFailure: 'warn' });
+    expect(resolved.headAssets.headFragments?.[0]).toContain('--brand: blue');
+    expect(resolved.headAssets.stylesheets).toEqual(['/x.css']);
+    expect(resolved.headAssets.scripts).toEqual([{ src: '/x.js' }]);
+  });
+});
+
+test('options: explicit overrides beat the conventions', async () => {
   await withApp((app) => {
     app.write('package.json', JSON.stringify({ name: 'convention-app' }));
     app.write('app/styles/tokens.css', ':root { --brand: red; }\n');
@@ -353,8 +355,7 @@ test('app config: explicit overrides beat the conventions', async () => {
 
     const resolved = resolveAppConfig({
       root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: {
+      options: {
         layout: { import: './app/components/other-shell.tsx', props: { siteName: 'Custom' } },
         head: { title: 'Custom title', favicon: '/favicon.svg' },
         styles: { tokens: 'app/styles/brand.css' },
@@ -381,37 +382,31 @@ test('app config: explicit overrides beat the conventions', async () => {
   });
 });
 
-test('app config: layout false opts out of the convention', async () => {
+test('options: layout false opts out of the convention', async () => {
   await withApp((app) => {
     app.write('app/layout.tsx', 'export default class Shell {}\n');
-    const resolved = resolveAppConfig({
-      root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: { layout: false },
-    });
+    const resolved = resolveAppConfig({ root: app.root, options: { layout: false } });
     expect(resolved.options.layout).toEqual(false);
   });
 });
 
-test('app config: styles.tokens pointing at a missing file fails closed', async () => {
+test('options: styles.tokens pointing at a missing file fails closed', async () => {
   await withApp((app) => {
     const code = errorCodeOf(() =>
       resolveAppConfig({
         root: app.root,
-        configFile: configFileIn(app.root),
-        importedConfig: { styles: { tokens: 'app/styles/missing.css' } },
+        options: { styles: { tokens: 'app/styles/missing.css' } },
       }),
     );
     expect(code).toEqual('CONFIG_INVALID');
   });
 });
 
-test('app config: head fragments preserve their exact order', async () => {
+test('options: head fragments preserve their exact order', async () => {
   await withApp((app) => {
     const resolved = resolveAppConfig({
       root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: {
+      options: {
         head: {
           title: 'Site title',
           description: 'Site description',
@@ -432,13 +427,12 @@ test('app config: head fragments preserve their exact order', async () => {
   });
 });
 
-test('app config: an explicit head block without title suppresses the site-level og pair', async () => {
+test('options: an explicit head block without title suppresses the site-level og pair', async () => {
   await withApp((app) => {
     app.write('package.json', JSON.stringify({ name: 'handle-app' }));
     const resolved = resolveAppConfig({
       root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: { head: { scripts: [{ src: '/theme.js' }] } },
+      options: { head: { scripts: [{ src: '/theme.js' }] } },
     });
     // The package.json name still fills the document <title> channel.
     expect(resolved.options.html).toEqual({ title: 'handle-app' });
@@ -455,7 +449,7 @@ test('app config: an explicit head block without title suppresses the site-level
   });
 });
 
-test('app config: an accepted head key without a handler fails closed', () => {
+test('options: an accepted head key without a handler fails closed', () => {
   const acceptedKeys = OPEN_ELEMENT_HEAD_KEYS as string[];
   const originalLength = acceptedKeys.length;
   acceptedKeys.push('futureKey');
@@ -464,8 +458,7 @@ test('app config: an accepted head key without a handler fails closed', () => {
       () =>
         resolveAppConfig({
           root: process.cwd(),
-          configFile: null,
-          importedConfig: {},
+          options: {},
         }),
       OpenElementError,
       'futureKey',
@@ -512,9 +505,18 @@ test('config: resolveDirs shares a base so the conventions follow the move', () 
   });
   // A trailing slash is filesystem noise, not a different root.
   expect(resolveDirs({ routes: 'src/routes/' }).routes).toEqual('src/routes');
+  // The flat root spellings share the same convention-base rule.
+  expect(resolveDirs(undefined, { routesDir: 'src/routes', islandsDir: 'src/components' })).toEqual(
+    {
+      routes: 'src/routes',
+      islands: 'src/components',
+      components: 'src/components',
+      base: 'src',
+    },
+  );
 });
 
-test('app config: dirs moves the tokens/layout conventions with the roots', async () => {
+test('options: dirs moves the tokens/layout conventions with the roots', async () => {
   await withApp((app) => {
     app.write('package.json', JSON.stringify({ name: 'moved-app' }));
     // The moved roots …
@@ -527,8 +529,7 @@ test('app config: dirs moves the tokens/layout conventions with the roots', asyn
 
     const resolved = resolveAppConfig({
       root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: {
+      options: {
         dirs: { routes: 'src/routes', islands: 'src/islands', components: 'src/components' },
       },
     });
@@ -555,14 +556,13 @@ test('app config: dirs moves the tokens/layout conventions with the roots', asyn
   });
 });
 
-test('app config: a partial dirs override leaves the conventions at their defaults', async () => {
+test('options: a partial dirs override leaves the conventions at their defaults', async () => {
   await withApp((app) => {
     app.write('app/styles/tokens.css', ':root { --brand: red; }\n');
     app.write('app/layout.tsx', 'export default class Shell {}\n');
     const resolved = resolveAppConfig({
       root: app.root,
-      configFile: configFileIn(app.root),
-      importedConfig: { dirs: { routes: 'src/pages' } },
+      options: { dirs: { routes: 'src/pages' } },
     });
     expect(resolved.options.routesDir).toEqual('src/pages');
     // A `dirs` block states all three roots; the two the author omitted take
@@ -580,72 +580,57 @@ test('app config: a partial dirs override leaves the conventions at their defaul
 
 // ─── alpha.4: packageIslands derives the SSR externalization list ───
 
-test('app config: packageIslands becomes the SSR noExternal list', () => {
+test('options: packageIslands becomes the SSR noExternal list', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: '/tmp/openelement.config.ts',
-    importedConfig: { packageIslands: ['@acme/ui', '@acme/components'] },
+    options: { packageIslands: ['@acme/ui', '@acme/components'] },
   });
   expect(resolved.options.packageIslands).toEqual(['@acme/ui', '@acme/components']);
-  // The config file has no `ssr.noExternal` key: the loader derives it, so a
-  // listed package is bundled rather than imported at run time.
+  // No `ssr.noExternal` key: the resolver derives it, so a listed package is
+  // bundled rather than imported at run time.
   expect(resolved.options.ssr).toEqual({ noExternal: ['@acme/ui', '@acme/components'] });
 });
 
-test('app config: an app without packageIslands derives no noExternal list', () => {
+test('options: an app without packageIslands derives no noExternal list', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: '/tmp/openelement.config.ts',
-    importedConfig: { renderer: 'native' },
+    options: { renderer: 'native' },
   });
   expect(resolved.options.ssr).toEqual(undefined);
 });
 
-test('app config: inline packageIslands also derives noExternal', () => {
-  const resolved = resolveAppConfig({
-    root: process.cwd(),
-    configFile: null,
-    inlineOptions: { packageIslands: ['@acme/components'] },
-  });
-  expect(resolved.options.packageIslands).toEqual(['@acme/components']);
-  expect(resolved.options.ssr).toEqual({ noExternal: ['@acme/components'] });
-});
-
 // ─── alpha15: packageIslands admits the 'auto' | 'manual' mode spellings ───
 
-test('app config: the mode spellings pass through and derive no noExternal', () => {
+test('options: the mode spellings pass through and derive no noExternal', () => {
   // 'auto' is the default spelled out; 'manual' turns the derivation off.
   // Neither carries a package list — a mode string smeared into noExternal
   // would bundle the characters of the word.
   for (const spelling of ['auto', 'manual'] as const) {
     const resolved = resolveAppConfig({
       root: process.cwd(),
-      configFile: '/tmp/openelement.config.ts',
-      importedConfig: { packageIslands: spelling },
+      options: { packageIslands: spelling },
     });
     expect(resolved.options.packageIslands, spelling).toEqual(spelling);
     expect(resolved.options.ssr, `no externalization derives from ${spelling}`).toEqual(undefined);
   }
 });
 
-test('app config: an unknown mode string still fails closed', () => {
+test('options: an unknown mode string still fails closed', () => {
   const code = errorCodeOf(() =>
     resolveAppConfig({
       root: process.cwd(),
-      configFile: '/tmp/openelement.config.ts',
-      importedConfig: { packageIslands: 'automatic' as never },
+      options: { packageIslands: 'automatic' as never },
     }),
   );
   expect(code).toEqual('CONFIG_INVALID');
 });
 
-test('app config: the derivation ADDS to an inline ssr.noExternal list', () => {
+test('options: the derivation ADDS to an inline ssr.noExternal list', () => {
   // Replacing the caller's own list would silently un-bundle a package they
   // asked to bundle — the derivation is a union, deduplicated.
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: null,
-    inlineOptions: {
+    options: {
       packageIslands: ['@acme/ui', 'lit'],
       ssr: { noExternal: ['lit', 'some-cjs-package'] },
     },
@@ -657,11 +642,10 @@ test('app config: the derivation ADDS to an inline ssr.noExternal list', () => {
 
 // ─── alpha.4: the structured head channel ───
 
-test('app config: head.scripts and head.stylesheets resolve to validated entries', () => {
+test('options: head.scripts and head.stylesheets resolve to validated entries', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: '/tmp/openelement.config.ts',
-    importedConfig: {
+    options: {
       head: {
         stylesheets: ['/assets/site.css'],
         scripts: [
@@ -682,11 +666,10 @@ test('app config: head.scripts and head.stylesheets resolve to validated entries
   ]);
 });
 
-test('app config: head.scripts serialize into real <script> tags', () => {
+test('options: head.scripts serialize into real <script> tags', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: '/tmp/openelement.config.ts',
-    importedConfig: {
+    options: {
       head: { scripts: [{ src: '/theme-init.js' }, { src: '/prism.js', defer: true }] },
     },
   });
@@ -695,11 +678,10 @@ test('app config: head.scripts serialize into real <script> tags', () => {
   expect(built?.includes('<script defer src="/prism.js"></script>'), built).toBeTruthy();
 });
 
-test('app config: a head.stylesheets entry cannot smuggle a javascript: URL', () => {
+test('options: a head.stylesheets entry cannot smuggle a javascript: URL', () => {
   const resolved = resolveAppConfig({
     root: process.cwd(),
-    configFile: '/tmp/openelement.config.ts',
-    importedConfig: { head: { stylesheets: ['javascript:alert(1)'] } },
+    options: { head: { stylesheets: ['javascript:alert(1)'] } },
   });
   assertThrowsIncludes(
     () => serializeHeadExtras(resolved.headAssets, (css) => css),
@@ -708,71 +690,10 @@ test('app config: a head.stylesheets entry cannot smuggle a javascript: URL', ()
   );
 });
 
-test('app config: structural head content lives in app/head.tsx, not in the config', () => {
-  const resolved = resolveAppConfig({
-    root: process.cwd(),
-    configFile: null,
-    inlineOptions: {},
-  });
-  // No raw-fragment key exists on the config surface; the convention is the
+test('options: structural head content lives in app/head.tsx, not in options', () => {
+  const resolved = resolveAppConfig({ root: process.cwd(), options: {} });
+  // No raw-fragment key exists on the option surface; the convention is the
   // only route to structural head content.
-  expect(OPEN_ELEMENT_CONFIG_KEYS.includes('inject')).toEqual(false);
+  expect(OPEN_ELEMENT_OPTION_KEYS.includes('inject')).toEqual(false);
   expect(resolved.headConventionFile).toEqual(null);
-});
-
-test('app config: importAppConfigModule loads TS/JS configs and bundles TS Node cannot strip', async () => {
-  await withApp(async (app) => {
-    app.write('plain.ts', "export default { head: { title: 'Plain TS' } };\n");
-    await expect(importAppConfigModule(join(app.root, 'plain.ts'))).resolves.toEqual({
-      head: { title: 'Plain TS' },
-    });
-
-    app.write('plain.js', "export default { head: { title: 'Plain JS' } };\n");
-    await expect(importAppConfigModule(join(app.root, 'plain.js'))).resolves.toEqual({
-      head: { title: 'Plain JS' },
-    });
-
-    // Node's strip-only TypeScript mode rejects an enum, so this exercises
-    // the Vite bundle-loader fallback used on Node 22.12 as well.
-    app.write(
-      'enum.ts',
-      "enum Title { Name = 'Bundled TS' }\nexport default { head: { title: Title.Name } };\n",
-    );
-    await expect(importAppConfigModule(join(app.root, 'enum.ts'))).resolves.toEqual({
-      head: { title: 'Bundled TS' },
-    });
-
-    app.write('missing.ts', 'export const notDefault = 1;\n');
-    await expect(importAppConfigModule(join(app.root, 'missing.ts'))).rejects.toMatchObject({
-      code: 'CONFIG_INVALID',
-    });
-  });
-});
-
-// ─── #1411 starter facade: the templates are the acceptance surface ───
-
-const templateDir = join(import.meta.dirname!, '../../create/templates');
-
-function readTemplate(path: string): string {
-  return readFileSync(join(templateDir, path), 'utf8');
-}
-
-test('starter template: vite.config.ts carries no CSS and no inline framework options', () => {
-  const viteConfig = readTemplate('vite.config.ts.tmpl');
-  expect(viteConfig).not.toMatch(/<style|headFragments/);
-  expect(viteConfig).toMatch(/openElement\(\s*\)/);
-});
-
-test('starter template: openelement.config.ts validates against the accepted schema', () => {
-  const source = readTemplate('openelement.config.ts.tmpl');
-  expect(source).toContain('from "@openelement/router"');
-  expect(source).toContain('satisfies OpenElementUserConfig');
-  for (const [, key] of source.matchAll(/^\s{2}([a-zA-Z]+):/gm)) {
-    expect(OPEN_ELEMENT_CONFIG_KEYS).toContain(key);
-  }
-  expect(readTemplate('app/styles/theme.css')).toContain('--color-brand');
-  for (const name of ['my-counter', 'live-timer']) {
-    const island = readTemplate(`app/components/${name}.tsx.tmpl`);
-    expect(island).toContain('export const openElement = {');
-  }
 });

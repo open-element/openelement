@@ -186,16 +186,16 @@ async function installUi(appDir: string, source: string, layout: InstallLayout):
 /** The `packageIslands` spellings the probe builds. */
 type ConfigSpelling = 'none' | 'manual' | 'explicit-ui' | 'explicit-probe-a';
 
-function configLine(spelling: ConfigSpelling): string {
+function openElementCall(spelling: ConfigSpelling): string {
   switch (spelling) {
     case 'none':
-      return '// Auto admission: the package is reached by an ordinary import only.\nexport default {} satisfies OpenElementUserConfig;';
+      return 'openElement()';
     case 'manual':
-      return "export default { packageIslands: 'manual' } satisfies OpenElementUserConfig;";
+      return "openElement({ packageIslands: 'manual' })";
     case 'explicit-ui':
-      return "export default { packageIslands: ['@acme/ui'] } satisfies OpenElementUserConfig;";
+      return "openElement({ packageIslands: ['@acme/ui'] })";
     case 'explicit-probe-a':
-      return "export default { packageIslands: ['@probe/a'] } satisfies OpenElementUserConfig;";
+      return "openElement({ packageIslands: ['@probe/a'] })";
   }
 }
 
@@ -304,15 +304,7 @@ async function writeProbeApp(
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
-      '',
-    ].join('\n'),
-  );
-  await write(
-    join(appDir, 'openelement.config.ts'),
-    [
-      "import type { OpenElementUserConfig } from '@openelement/router';",
-      configLine(spelling),
+      `export default defineConfig({ base: '/', plugins: [${openElementCall(spelling)}] });`,
       '',
     ].join('\n'),
   );

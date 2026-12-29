@@ -5,20 +5,25 @@ lede: '文档样式、Shadow Root 局部样式和声明式 Shadow DOM 各自解�
 
 ## 文档样式与 Tailwind v4
 
-普通页面使用文档级样式表。Router 的 Tailwind 集成使用官方 `@tailwindcss/vite` 插件，主题入口就是一个普通 CSS 文件。起步项目的 `openelement.config.ts` 把 `app/styles/theme.css` 声明为 Tailwind 主题：
+普通页面使用文档级样式表。Router 的 Tailwind 集成使用官方 `@tailwindcss/vite` 插件，主题入口就是一个普通 CSS 文件。起步项目的 `vite.config.ts` 在 `openElement()` 中把 `app/styles/theme.css` 声明为 Tailwind 主题：
 
 ```ts
-// openelement.config.ts
-import type { OpenElementUserConfig } from '@openelement/router';
+// vite.config.ts
+import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
 
-export default {
-  tailwind: { theme: ['app/styles/theme.css'] },
-  head: {
-    title: '示例站点',
-    description: '一个 HTML 优先的小站点。',
-    favicon: '/favicon.svg',
-  },
-} satisfies OpenElementUserConfig;
+export default defineConfig({
+  plugins: [
+    openElement({
+      tailwind: { theme: ['app/styles/theme.css'] },
+      head: {
+        title: '示例站点',
+        description: '一个 HTML 优先的小站点。',
+        favicon: '/favicon.svg',
+      },
+    }),
+  ],
+});
 ```
 
 `package.json` 的 `devDependencies` 需要 `tailwindcss` 和 `@tailwindcss/vite`。Router 负责挂载官方插件，不要在 `vite.config.ts` 里重复添加；只有不使用 Router 的独立 Vite 项目才自己写 `tailwindcss()`。Router 生成的入口会先导入 Tailwind，再导入你的主题文件，因此 `theme.css` 只放 `@theme` token 和基础样式，不需要再写 `@import "tailwindcss"`：
@@ -51,7 +56,7 @@ export default {
 
 `@theme static` 让 token 始终输出为 CSS 变量，即使对应工具类暂时没被使用；`bg-paper`、`text-brand`、`rounded-(--radius-l)` 等写法都从这些变量取值。`light-dark()` 需要元素上有有效的 `color-scheme`，所以上面同时声明了 `:root` 的浅色值和暗色媒体查询。Router 的 `tailwind` 选项接受 `true`、`{ theme: [...] }` 或 `false`：省略时只有当组件包提供样式源或需要编译时才运行 Tailwind；设为 `false` 会关闭自动编译，而包需要编译时构建会失败。
 
-不使用 Tailwind 时，设计 token 按 `app/styles/tokens.css` 约定自动进入文档 `<head>`。在 `openelement.config.ts` 里设置 `styles.tokens` 可以移动这个路径；把同一个文件放进 `tailwind.theme` 会跳过自动内联，因为 Tailwind 入口已经接管它。
+不使用 Tailwind 时，设计 token 按 `app/styles/tokens.css` 约定自动进入文档 `<head>`。在 `openElement()` 里设置 `styles.tokens` 可以移动这个路径；把同一个文件放进 `tailwind.theme` 会跳过自动内联，因为 Tailwind 入口已经接管它。
 
 ## 普通 CSS、CSS 模块与 Shadow Root 样式
 
@@ -187,15 +192,17 @@ info-card::part(card) {
 
 因为自定义属性会继承，切换 `data-theme` 或系统偏好时，文档组件、Element shadow 组件和 Lit shadow 组件会一起更新；首页上的两条轨道就演示了一个页头开关通过 `:root` token 同时改变两棵 shadow 树。
 
-需要手动切换时，请保存选择并在首绘前应用，避免先闪一下错误主题。`openelement.config.ts` 通过 `head.scripts` 接受外部脚本（只接受结构化描述，不接受内联代码）：
+需要手动切换时，请保存选择并在首绘前应用，避免先闪一下错误主题。`openElement({ head: { scripts } })` 通过 `head.scripts` 接受外部脚本（只接受结构化描述，不接受内联代码）：
 
 ```ts
-// openelement.config.ts (excerpt)
-export default {
+// vite.config.ts (excerpt)
+import { openElement } from '@openelement/router/vite';
+
+openElement({
   head: {
     scripts: [{ src: '/theme-init.js', injectsIslands: false }],
   },
-} satisfies OpenElementUserConfig;
+});
 ```
 
 把 `theme-init.js` 放进 `public/`，让它在首绘前读取已保存偏好并设置 `<html>` 的 `data-theme` / class。`injectsIslands: false` 把它标记为不会创建自定义元素的静态脚本，因此零交互岛的页面依然保持零 JavaScript。`head` 选项与脚本描述字段见 [CLI、配置与测试](/zh/guides/cli-and-config/)。

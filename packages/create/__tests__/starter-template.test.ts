@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { OPEN_ELEMENT_CONFIG_KEYS } from '../../router/src/config.ts';
 import { createInstallCommand } from '../src/install-command.ts';
 import {
   assertUnifiedProductVersions,
@@ -109,7 +108,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   expect(tsconfig.compilerOptions.jsx).toEqual('react-jsx');
   expect(tsconfig.compilerOptions.jsxImportSource).toEqual('@openelement/element');
   expect(tsconfig.compilerOptions.noEmit).toEqual(true);
-  expect(tsconfig.include).toEqual(['app', 'tests', 'vite.config.ts', 'openelement.config.ts']);
+  expect(tsconfig.include).toEqual(['app', 'tests', 'vite.config.ts']);
   // TPL-01: the `types` allowlist names BOTH the CSS-module surface and node.
   // Without "node" a generated starter fails `tsc --noEmit` with TS2591 on its
   // first `process`/`Buffer`/timer reference; the fix is the entry, never an
@@ -288,7 +287,6 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'app/routes/api/ping.ts',
     'app/routes/index.tsx',
     'app/styles/theme.css',
-    'openelement.config.ts',
     'package.json',
     'public/openelement-mark.svg',
     'tests/ping.test.ts',
@@ -305,8 +303,8 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(manifest.devDependencies['@tailwindcss/vite']).toEqual('4.3.3');
   expect(manifest.devDependencies.tailwindcss).toEqual('4.3.3');
   expect(templates['app/styles/theme.css']).toContain('@theme');
-  expect(templates['vite.config.ts']).toContain('plugins: [...openElement()]');
-  expect(templates['openelement.config.ts']).toContain('tailwind: { theme: [');
+  expect(templates['vite.config.ts']).toContain('tailwind: { theme: ["app/styles/theme.css"] }');
+  expect(templates['vite.config.ts']).toContain('head: {');
   expect(templates).not.toHaveProperty('pnpm-workspace.yaml');
   expect(manifest).not.toHaveProperty('overrides');
   expect(manifest).not.toHaveProperty('resolutions');
@@ -354,7 +352,7 @@ test('the showcase starter uses Beta 3 authoring conventions and no retired APIs
   expect(templates['app/components/my-counter.tsx']).toContain('export const openElement =');
   expect(templates['app/head.tsx']).toContain('export default [{ meta');
   expect(templates['app/layout.tsx']).toContain('tag: "app-layout"');
-  expect(templates['vite.config.ts']).toContain('openElement()');
+  expect(templates['vite.config.ts']).toContain('openElement({');
 });
 
 const starterPages = {
@@ -595,19 +593,13 @@ test('starter app/head.tsx is the structural head convention (alpha.4)', () => {
   expect(source.includes('head.meta'), source).toBeTruthy();
 });
 
-test('starter openelement.config.ts keeps framework options in one home', () => {
-  const source = readTemplate('openelement.config.ts');
-  const written = [...source.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((match) => match[1]);
-  for (const key of written) {
-    expect(
-      OPEN_ELEMENT_CONFIG_KEYS.includes(key),
-      `starter config writes unknown key "${key}"; accepted: ${OPEN_ELEMENT_CONFIG_KEYS.join(
-        ', ',
-      )}`,
-    ).toBeTruthy();
-  }
-  // The raw-head channel has no home in the config file, and the retired inline
-  // spelling must not reappear.
+test('starter vite.config.ts keeps framework options in one home', () => {
+  const source = readTemplate('vite.config.ts');
+  expect(source).toContain('openElement({');
+  expect(source).toContain('tailwind: { theme: ["app/styles/theme.css"] }');
+  expect(source).toContain('head: {');
+  // The raw-head channel has no home in framework options, and the retired
+  // inline spelling must not reappear.
   expect(source.includes('inject'), source).toBeFalsy();
   expect(source.includes('html:'), source).toBeFalsy();
 });

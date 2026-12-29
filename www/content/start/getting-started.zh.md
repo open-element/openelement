@@ -32,7 +32,7 @@ npm create @openelement@latest my-docs -- --template oros
 
 ## 认识项目结构
 
-默认的 `showcase` 模板一次生成 21 个文件，全部属于项目本身，可以直接修改或删除：
+默认的 `showcase` 模板一次生成 20 个文件，全部属于项目本身，可以直接修改或删除：
 
 ```text
 .gitignore
@@ -55,17 +55,16 @@ app/
     theme.css             # Tailwind v4 @theme 与基础样式
   head.tsx                # 站点级 <head> 条目数组（color-scheme meta）
   layout.tsx              # app-layout 外壳，接收 currentPath 与 <slot>
-openelement.config.ts     # tailwind.theme 与共享 head 标题/描述/favicon
 package.json              # dev/build/start/test/typecheck/lint/fmt 脚本
 public/
   openelement-mark.svg    # favicon 与页头标记
 tests/
   ping.test.ts            # /api/ping 的 node:test 测试
 tsconfig.json
-vite.config.ts            # Vite 配置，插件列表为 [...openElement()]
+vite.config.ts            # Vite 配置；openElement({...}) 保存框架选项
 ```
 
-`app/routes` 里的文件路径就是 URL，文件默认导出页面函数。`app/components` 同时放普通服务器组件和带 `openElement` sidecar 的交互组件：`my-counter.tsx` 在 `styles` 中声明 `my-counter.css`，`live-timer.tsx` 则是仅客户端计时器。`app/layout.tsx` 会自动注册为 `app-layout` 元素并套在每个页面外层，它接收 `currentPath` 来标出当前导航项。`app/head.tsx` 默认导出站点级结构条目数组（或返回数组的函数），例如 `{ meta: { name: 'color-scheme', content: 'light dark' } }`。`openelement.config.ts` 保存框架选项（`tailwind.theme` 与默认 `head` 元数据），`vite.config.ts` 只负责添加 `openElement()`。
+`app/routes` 里的文件路径就是 URL，文件默认导出页面函数。`app/components` 同时放普通服务器组件和带 `openElement` sidecar 的交互组件：`my-counter.tsx` 在 `styles` 中声明 `my-counter.css`，`live-timer.tsx` 则是仅客户端计时器。`app/layout.tsx` 会自动注册为 `app-layout` 元素并套在每个页面外层，它接收 `currentPath` 来标出当前导航项。`app/head.tsx` 默认导出站点级结构条目数组（或返回数组的函数），例如 `{ meta: { name: 'color-scheme', content: 'light dark' } }`。`vite.config.ts` 的 `openElement({...})` 调用是框架选项的唯一归属（`tailwind.theme` 与默认 `head` 元数据）。
 
 起步模板的 `package.json` 脚本如下：
 
@@ -198,7 +197,7 @@ npm start
 - **找不到 `oe` 或依赖缺失。** 脚手架默认会安装依赖。如果传了 `--no-install`，或者安装失败，请用同一个包管理器补跑一次安装，并在之后的 `dev`、`build`、`start`、`test` 中继续使用它。
 - **5173 端口被占用。** 停掉另一个开发服务器，或者用 `npm run dev -- --port 5174` 换端口；加上 `--strictPort` 可以让命令在端口被占用时直接失败，而不是自动换端口。
 - **页面先显示原始标记，随后才可交互。** 这是预期行为：服务端 HTML 和声明式 Shadow DOM 先完成首绘，交互岛的脚本分块再按水合策略加载。禁用 JavaScript 时，初始计数、文字和样式仍然可读。
-- **`openelement.config.ts` 在启动或构建时报冲突。** 框架选项只能有一个归属：`openelement.config.ts` 里有选项时，调用不带参数的 `openElement()`；没有这个文件时，才把选项写在 `openElement()` 里。不要两边同时配置。
+- **框架选项在启动或构建时被拒绝。** 框架选项只能有一个归属：`vite.config.ts` 里的 `openElement({ ... })` 调用。未知键会报错并列出可接受的键；已退役的 inline `html` 键需要改写为 `head`。
 - **开发时 `/api/ping` 正常，只部署 `dist-public/` 后变成 404。** 文件 API 路由和表单 POST 需要请求时服务端。请把 `dist/server/index.js` 交给 `oe start` 或你自己的 WinterCG 宿主；纯静态托管只提供预构建的 GET 页面。
 - **在 Node 测试运行器里导入 `.tsx` 文件失败。** `--experimental-strip-types` 只会剥离 TypeScript 类型，不会转换 JSX。请让 Node 直接运行的测试留在 `.ts` 模块里（或改为测试构建产物/浏览器）；详见 [CLI、配置与测试](/zh/guides/cli-and-config/)。
 

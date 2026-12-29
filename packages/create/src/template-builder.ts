@@ -120,10 +120,9 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['package.json.tmpl', 'package.json'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
-  // #1411: framework options live in openelement.config.ts; the starter ships
-  // it populated with tailwind.theme and the default head (title, description,
+  // Framework options live inline in openElement() in vite.config.ts; the
+  // starter populates tailwind.theme and the default head (title, description,
   // favicon), while omitted options still come from file conventions.
-  ['openelement.config.ts.tmpl', 'openelement.config.ts'],
   // The @theme role sheet — the ONE styling source (dev serves it directly,
   // build compiles it through the router's Tailwind entry). Every
   // presentation value the scaffold renders is a Tailwind utility in markup;
