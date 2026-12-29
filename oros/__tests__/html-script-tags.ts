@@ -46,3 +46,18 @@ export function inlineScriptTags(html: string): ScriptTag[] {
   const scripts = scriptTags(html);
   return scripts.filter((script) => script.src === undefined || script.text.trim().length > 0);
 }
+
+/**
+ * Return an HTML fragment's decoded text by walking parsed text nodes. Using
+ * the parser keeps character references, comments and angle-bracket text
+ * faithful without tag-stripping regexes.
+ */
+export function plainText(fragment: string): string {
+  const collect = (node: HtmlNode): string => {
+    if (node.type === 'text') return node.value ?? '';
+    let text = (node.children ?? []).map(collect).join('');
+    if (node.content) text += collect(node.content);
+    return text;
+  };
+  return collect(fromHtml(fragment, { fragment: true }) as unknown as HtmlNode);
+}

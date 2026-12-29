@@ -7,7 +7,8 @@
  * measured ledgers are preserved (`wx`); only a missing file is seeded with
  * the empty metrics module.
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { open, unlink, type FileHandle } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../tools/lib/is-main-module.ts';
@@ -19,19 +20,26 @@ const ledgerPath = fileURLToPath(new URL('./.openElement/site-ledger.ts', import
 
 export async function ensureLedger(): Promise<void> {
   mkdirSync(dirname(ledgerPath), { recursive: true });
-  if (existsSync(ledgerPath)) return;
-  const highlights = await highlightSiteCode({
-    hero: EMPTY_SITE_METRICS.hero,
-    heroSource: await readHeroSource(),
-    interopCode: INTEROP_CODE,
-  });
+  let handle: FileHandle;
   try {
-    writeFileSync(ledgerPath, ledgerModuleSource({ ...EMPTY_SITE_METRICS, highlights }), {
-      flag: 'wx',
-    });
+    handle = await open(ledgerPath, 'wx');
   } catch (error) {
     // Another process seeded it first; that ledger stays authoritative.
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+    throw error;
+  }
+  try {
+    const highlights = await highlightSiteCode({
+      hero: EMPTY_SITE_METRICS.hero,
+      heroSource: await readHeroSource(),
+      interopCode: INTEROP_CODE,
+    });
+    await handle.writeFile(ledgerModuleSource({ ...EMPTY_SITE_METRICS, highlights }));
+    await handle.close();
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await unlink(ledgerPath).catch(() => {});
+    throw error;
   }
 }
 

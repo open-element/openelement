@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,10 +57,14 @@ function siteCssDev(): Plugin {
   };
 }
 mkdirSync(join(root, '.openElement'), { recursive: true });
-if (!existsSync(join(root, '.openElement/site-ledger.ts')))
+try {
   writeFileSync(join(root, '.openElement/site-ledger.ts'), ledgerModuleSource(EMPTY_SITE_METRICS), {
     flag: 'wx',
   });
+} catch (error) {
+  // Another process seeded it first; that ledger stays authoritative.
+  if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+}
 
 export default defineConfig({
   root,

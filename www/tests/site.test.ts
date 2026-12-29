@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from 'vitest';
-import { inlineScriptTags, scriptTags } from '../../oros/__tests__/html-script-tags.ts';
+import { inlineScriptTags, plainText, scriptTags } from '../../oros/__tests__/html-script-tags.ts';
 import {
   EMPTY_SITE_METRICS,
   renderIslandJsHtml,
@@ -396,16 +396,6 @@ test('homepage code regions are pre-highlighted Shiki blocks', () => {
     join(repo, 'www/components/oe-hero-island.tsx'),
     'utf8',
   ).trimEnd();
-  const decodePlain = (fragment: string) =>
-    fragment
-      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-      .replace(/&#([0-9]+);/g, (_, decimal) => String.fromCodePoint(parseInt(decimal, 10)))
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&apos;|&#39;/g, "'")
-      .replace(/&amp;/g, '&');
-  const plainText = (fragment: string) => decodePlain(fragment.replace(/<[^>]+>/g, ''));
   for (const file of ['index.html', 'zh/index.html']) {
     const html = read(file);
     for (const marker of [
