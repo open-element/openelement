@@ -162,11 +162,12 @@ function requestOrigin(
   const xForwardedProto = parseForwardedProto(lastHeaderValue(req.headers['x-forwarded-proto']));
   const proto = forwardedProto ?? xForwardedProto;
   const scheme = proto === 'https' ? 'https' : 'http';
-  const forwardedHost =
-    forwarded?.host === undefined ? undefined : canonicalAuthority(forwarded.host, scheme);
   const xForwardedHostRaw = lastHeaderValue(req.headers['x-forwarded-host']);
-  const xForwardedHost =
-    xForwardedHostRaw === undefined ? undefined : canonicalAuthority(xForwardedHostRaw, scheme);
+  const fallbackAuthority = canonicalAuthority(host, scheme);
+  const hasForwardedHost = forwarded?.host !== undefined;
+  const hasXForwardedHost = xForwardedHostRaw !== undefined;
+  const forwardedHost = canonicalAuthority(forwarded?.host ?? host, scheme);
+  const xForwardedHost = canonicalAuthority(xForwardedHostRaw ?? host, scheme);
 
   // A proxy that only rewrites X-Forwarded-* leaves a client-supplied
   // Forwarded header in place. If the two disagree, fail closed instead of
@@ -178,14 +179,14 @@ function requestOrigin(
   ) {
     throw new Error('Conflicting Forwarded and X-Forwarded-Proto headers');
   }
-  if (
-    forwardedHost !== undefined &&
-    xForwardedHost !== undefined &&
-    forwardedHost !== xForwardedHost
-  ) {
+  if (hasForwardedHost && hasXForwardedHost && forwardedHost !== xForwardedHost) {
     throw new Error('Conflicting Forwarded and X-Forwarded-Host headers');
   }
-  const authority = forwardedHost ?? xForwardedHost ?? host;
+  const authority = hasForwardedHost
+    ? forwardedHost
+    : hasXForwardedHost
+      ? xForwardedHost
+      : fallbackAuthority;
   return parseBareOrigin(`${scheme}://${authority}`);
 }
 

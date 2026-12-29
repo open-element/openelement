@@ -86,14 +86,14 @@ function buildGeneratedElementClass<P extends object>(
   if (verbose && Form === undefined) {
     const candidate = descriptor as { formAssociated?: unknown };
     if (candidate.formAssociated !== undefined) {
-      descriptorError(verbose && 'formAssociated requires the form-enabled class factory');
+      descriptorError('formAssociated requires the form-enabled class factory');
     }
   }
   const internals = features.internals as unknown as
     | { attach(element: HTMLElement, state: ElementState): ElementInternals }
     | undefined;
   if (verbose && formMapping !== null && internals === undefined) {
-    descriptorError(verbose && 'form support requires the internals feature');
+    descriptorError('form support requires the internals feature');
   }
   const styles = features.styles;
   const ShellBase: typeof HTMLElement =
