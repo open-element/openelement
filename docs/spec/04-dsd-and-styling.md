@@ -26,7 +26,7 @@ Light DOM 成立，`<Form>` 为唯一公开增强 API（D5）。
 
 ## 设计系统 / 微前端（显式 Shadow）
 
-仅经唯一逃生舱 `defineElement({ shadow: true })` 开启（D2），按需切入
+仅经唯一逃生舱 `defineElement(Component, { shadow: true })` 开启（D2），按需切入
 原生 Declarative Shadow DOM。候选方案（待 Checkpoint 2 三引擎原型实测
 定案，D8）：宿主引入含 `@property` 注册的 token 样式 + Vite 生成的共享
 样式资源 URL 预加载，DSD 内 `<link rel="stylesheet">` 外链引用且永不

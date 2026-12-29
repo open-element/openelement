@@ -44,16 +44,16 @@ typography:
 ## Overview
 
 The site restores the pre-Beta-3 openElement identity — documented in the old
-site's `site-css.css` and `site-chrome` partials and captured in
-`/private/tmp/old-www-shots` — while keeping the Beta 3 architecture:
+site's `site-css.css` and `site-chrome` partials — while keeping the Beta 3 architecture:
 direct function pages, Oros 0.2.2 content generation, compiled Element
 islands, Tailwind v4 + CSS-only Basecoat, and the same production build.
 
 The homepage is the old information architecture in the old visual world:
 release chip, two-line display title, install command, glossary and product
 window on the first screen; the evidence strip; “From source to browser”;
-the two-lane exhibit; the “Why openElement” and “Real examples, runnable
-locally” sections; the closing “Build your first app” band.
+the two-lane exhibit; the “Why openElement” section; the closing “Build your
+first app” band. Code excerpts in the product window are pre-highlighted by
+Shiki at build time with the shared `.shiki.css-variables` token palette.
 Documentation uses the three-column reading shell with a grouped chapter
 navigation, 47.5rem reading column and “On this page” rail. The 404 is the
 outlined 4 / solid 0 / outlined 4 composition.
@@ -84,7 +84,7 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
   `clamp(1.125rem, 5vw, 6rem)`.
 - Header: 64px at every breakpoint (`--oe-header-h: 4rem`), sticky, hairline
   bottom border; brand left, centred Docs/Blog navigation, and the right-side
-  order theme controls → GitHub → search → locale → native mobile menu.
+  order locale → search → theme controls → GitHub → native mobile menu.
 - Homepage hero: two columns at desktop (~0.9fr / 1fr), single column below
   1024px; the product window follows the intro and precedes the glossary on
   mobile, while desktop places the glossary in the left column under the
@@ -100,9 +100,9 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
   state spanning the documentation or blog subtree. The footer carries Docs
   (Documentation, Getting Started, API Reference, Error Codes) and Project
   (Blog, Changelog, Contributing, Roadmap) plus © 2026 openElement / MIT.
-- Prose code blocks keep a 12px radius, hairline frame and a copy button in
-  the top-right strip; tables, blockquotes and inline code share the hairline
-  system.
+- Code blocks keep an 8px (`0.5rem`) radius and hairline frame; prose code
+  blocks carry a copy button in the top-right strip, and tables, blockquotes
+  and inline code share the hairline system.
 
 ## Styling architecture (Tailwind v4 + Basecoat)
 
@@ -136,15 +136,12 @@ outlined 4 composition; Cloudflare Pages serves it with status 404.
 
 ## Motion
 
-Only one authored moment: the old View Transitions stylesheet for document
-navigation. Micro-transitions are 150–320ms ease-out on border/background and
-transform. Reduced motion is honoured with targeted media queries; the old
-global `0.01ms` kill is not restored.
+Micro-transitions are short ease-out transitions on border, background,
+colour and transform. Reduced motion is honoured with targeted media queries;
+the old global `0.01ms` kill is not restored.
 
 ## References
 
-- Old screenshots: `/private/tmp/old-www-shots` (home light/dark/mobile,
-  docs, reference, 404).
 - Old source: base commit `5cd7dfe06` — `www/app/routes/index/index.tsx`,
   `www/app/layout.tsx`, `www/app/routes/404.tsx`,
   `www/assets/site-chrome*.css`, `www/site-css.css`.

@@ -32,8 +32,15 @@ import type { ClientBuildState } from './build-client-setup.ts';
  */
 function compactPreloadHelperSource(base: string): string {
   const prefix = `${base}client/`;
-  return `export function __vitePreload(load, deps) {
-  if (!deps || deps.length === 0) return load();
+  return `function handlePreloadError(err) {
+  if (typeof window === 'undefined') throw err;
+  const e = new Event('vite:preloadError', { cancelable: true });
+  e.payload = err;
+  window.dispatchEvent(e);
+  if (!e.defaultPrevented) throw err;
+}
+export function __vitePreload(load, deps) {
+  if (!deps || deps.length === 0) return load().catch(handlePreloadError);
   return Promise.all(
     deps.map((dep) => {
       const href = new URL(${JSON.stringify(prefix)} + dep, import.meta.url).href;
@@ -50,7 +57,9 @@ function compactPreloadHelperSource(base: string): string {
         });
       }
     }),
-  ).then(() => load());
+  )
+    .then(() => load())
+    .catch(handlePreloadError);
 }
 `;
 }

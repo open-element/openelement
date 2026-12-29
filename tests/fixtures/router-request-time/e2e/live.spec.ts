@@ -45,7 +45,16 @@ async function openEnhancedPage(page: Page, path: '/form' | '/boom' | '/regions'
   );
   await page.goto(path);
   await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  await waitForPageClaim(page, path.slice(1) + '-page');
+  const pageTag = path.slice(1) + '-page';
+  if (path === '/form') {
+    // /form's generated page root declares client behavior, so it is an
+    // interactive island and its idle claim must settle before a row types.
+    await waitForPageClaim(page, pageTag);
+  } else {
+    // Under the direct-page contract the other page roots are static server
+    // components (zero client JS) and never claim.
+    await page.locator(pageTag).waitFor({ state: 'attached' });
+  }
 }
 
 test.describe('request-time rendering', () => {
@@ -232,9 +241,9 @@ test.describe('revalidation continuity (0.42.0-alpha.3)', () => {
       // Firefox can finish the return document without Playwright seeing load.
       await page.waitForFunction(() => document.readyState === 'complete');
       if (path !== '/') {
-        // The idle page root and its eager child import after document readiness.
-        await expect(page.locator('live-page:defined')).toHaveCount(1);
-        await waitForPageClaim(page, 'live-page');
+        // The static page root renders server-side; its eager child island
+        // defines after document readiness and drives interaction.
+        await expect(page.locator('live-counter:defined')).toHaveCount(1);
         await page.locator('live-counter:defined #increment').click();
         await expect(page.locator('live-counter #count')).toHaveText('1');
       }
@@ -727,6 +736,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       await route.fulfill({ status: 200, contentType: 'text/html', body: intercepted });
     });
     await page.goto('/form');
+    await waitForPageClaim(page, 'form-page');
     await page.evaluate(() => {
       const form = document.querySelector('form-page')!.shadowRoot!.querySelector('form')!;
       form.insertAdjacentHTML(

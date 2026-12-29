@@ -26,6 +26,7 @@ export default {
   fontPreloads: ['/inter.woff2', '/jetbrains-mono.woff2'],
   decorateHtml,
   header,
+  headingId: (label) => (label === 'MDX 与 Markdoc' ? 'mdx-and-markdoc' : undefined),
   sectionAnchor: (lang, heading) => (lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`),
   alignedSections: true,
   search: 'lazy',

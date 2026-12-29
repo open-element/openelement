@@ -19,7 +19,7 @@
 <p align="center">
   <a href="./README.md">English</a> ·
   简体中文 ·
-  <a href="https://openelement.org/zh/start/getting-started/">中文文档</a> ·
+  <a href="https://openelement.org/zh/">中文文档</a> ·
   <a href="https://openelement.org/zh/#home-live-demo">在线体验</a> ·
   <a href="https://openelement.org/zh/reference/">API 参考</a> ·
   <a href="./CHANGELOG.md">更新日志</a>
@@ -45,7 +45,7 @@
 
 | 层级 | 技术组合 | 客户端 JS | 适用场景 |
 | --- | --- | --- | --- |
-| **0 JS · HTML 与表单** | `@openelement/router` + `@openelement/oros` | `0 B` | 官网、文档、列表页、原生 PRG 表单 |
+| **0 JS · HTML 与表单** | `@openelement/router` | `0 B` | 官网、列表页、原生 PRG 表单 |
 | **轻量与生态交互岛** | Lit · `@openelement/router/lit`（DSD SSR）· Web Awesome | 按标签懒加载分包 | 轻量交互控件、第三方设计系统组件（`<wa-*>`） |
 | **编译态 DSD** | `@openelement/element`（通过 `vite` 内置编译器能力） | 按岛激活（`idle` / `visible` / `load`） | 带细粒度 Signal 状态与 Shadow DOM 隔离的复杂交互岛 |
 
@@ -59,7 +59,7 @@ cd my-app
 npm run dev
 ```
 
-如需显式 HTTP 入口（`wintercg`、`hono` 或纯 `fetch`），可在创建命令后附加 `-- --template http`（或 `-- --http=fetch`）。想免安装直接在浏览器体验独立组件岛？可打开 [StackBlitz 上的 `examples/standalone-vite`](https://stackblitz.com/github/open-element/openelement/tree/main/examples/standalone-vite)。
+如需显式 HTTP 入口（`wintercg`、`hono` 或纯 `fetch`），可在创建命令后附加 `-- --template http`（或 `-- --http=fetch`）。如需文档站，附加 `-- --template oros`，详见 [oros.openelement.org](https://oros.openelement.org/)。阅读[文档](https://openelement.org/zh/)或[快速开始](https://openelement.org/zh/start/getting-started/)。
 
 ### 写一个零 JS 页面 + 独立交互岛
 
@@ -87,18 +87,16 @@ export const head = { title: 'Scoreboard' };
 
 ## 产品与包矩阵
 
-既可以全栈组合使用，也可以按需单独引入：
+框架由三个发布包组成；compiler 与 protocol 是 workspace 私有包，分别内联进
+`@openelement/element` 与 `@openelement/router`：
 
 | 包名 | 职责 | 独立使用能力 |
 | --- | --- | --- |
 | [`@openelement/router`](./packages/router) | 文件路由 SSR/SSG/流式渲染、WinterCG HTTP 入口、Vite 8 构建管线与 `@openelement/router/lit` DSD SSR 适配器 | 可搭配纯 HTML、Lit、Web Awesome 或任意渲染器 |
 | [`@openelement/element`](./packages/element) | Signal 响应式运行时、Custom Element 原语，以及内置的编译器能力（TSX → 声明式 Shadow DOM / 自定义元素与编译期诊断） | 无需 Router，可在任意 Vite / 浏览器项目中使用 |
-| [`@openelement/create`](./packages/create) | 交互式项目脚手架（默认 `showcase`、`http`、`oros`） | CLI 初始化工具 |
-| [`@openelement/oros`](./oros) | 内容管线与离线包手册生成器（Markdown、Markdoc、MDX、Pagefind） | 独立版本发布（[更新日志](./oros/CHANGELOG.md)） |
+| [`@openelement/create`](./packages/create) | 项目脚手架 CLI（默认 `showcase`、`http`、`oros`） | CLI 初始化工具 |
 
-Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
-`@openelement/create`；compiler 与 protocol 是 workspace 私有包并内联进这些
-发布包。
+`@openelement/oros` 是独立版本发布的内容引擎与离线包手册生成器，不属于三包框架发布线。详见 [Oros](./oros/README.md) 与 [oros.openelement.org](https://oros.openelement.org/)。
 
 ## 官网实测数据（`openelement.org`）
 
@@ -127,12 +125,9 @@ npm start
 
 ## 示例与生态
 
-- **[Standalone Vite](./examples/standalone-vite/README.md)** — 不装 Router，在已有 Vite 页面嵌入一个编译态 Custom Element。
-- **[Quote](./examples/quote/README.md)** — 零 JS 只读报价页 + 渐进增强原生 PRG 编辑表单。
-- **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit 与编译态 Element 双向嵌套 + 流式 SSR。
-- **[Lit Quote](./examples/lit-quote/README.md)** — 服务端渲染的 Lit 表单，禁用 JS 仍可提交。
-- **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — 基于 Cloudflare Workers / Node 容器的原生表单应用。
-- 更多示例见 [`examples/README.md`](./examples/README.md)，跟着[教程](https://openelement.org/zh/start/tutorial/)从零写一个表单，或阅读仓库内的[快速开始源码](./www/content/start/getting-started.zh.md)。
+[`examples/`](./examples/README.md) 目录是仓库内部的参考夹具，不是可直接安装的 npm 快速开始模板；每个示例都需要复制到 workspace 之外并安装本地包 tarball。
+
+- 主教程请跟随[教程](https://openelement.org/zh/start/tutorial/)或[快速开始](https://openelement.org/zh/start/getting-started/)，也可以阅读仓库内的[快速开始源码](./www/content/start/getting-started.zh.md)。
 - 服务端与浏览器共用的[路由实现](./packages/router/src/internal/router/url-pattern-router.ts)由 [URLPatternList](https://github.com/open-element/url-pattern-list) 提供 URL 规则索引。
 
 ## 参与开发

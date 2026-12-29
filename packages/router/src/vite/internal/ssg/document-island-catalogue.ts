@@ -1,6 +1,7 @@
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
+import { PAGE_ROOT_ATTRIBUTE } from '@openelement/protocol/part-program';
 
-export const PAGE_ROOT_ATTRIBUTE = 'data-oe-page-root';
+export { PAGE_ROOT_ATTRIBUTE };
 export const ISLAND_ACTIVATION_PREFIX = 'virtual:open-island-activation:';
 
 /** Use all build-admitted activations if an executing host has an opaque closure. */

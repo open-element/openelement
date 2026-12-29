@@ -6,7 +6,8 @@
  * (#1414): usage output, the guides and the homepage all render that one
  * string, so the documented command cannot drift from the shipped flags.
  *
- * The default showcase and the Oros documentation site both run without prompts.
+ * The default showcase, the explicit HTTP starter and the Oros documentation
+ * site all run without prompts.
  *
  * Post-scaffold lifecycle: git init (default, skipped when the target already
  * lives inside a repository), dependency install with the INVOKING package
@@ -251,6 +252,7 @@ function printUsage(): void {
   console.log('  --start                 start the dev server after a successful install');
   console.log('  --git / --no-git        initialize a git repository (default: git init)');
   console.log('  -h, --help              show this help');
+  console.log('  -v, --version           print the CLI version and exit');
 }
 
 function resolveTemplate(flag: string = DEFAULT_TEMPLATE): TemplateName {

@@ -231,6 +231,26 @@ test('renderFunctionPageAwaited is Promise<string>; a sync render still fulfills
   expect(await awaitedHtml).toEqual('<p>later</p>');
 });
 
+test('a direct function page marks its top-level custom-element root for morph preservation', async () => {
+  const page = {
+    render: () =>
+      '<form-page data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  };
+  expect(await renderFunctionPageAwaited(page, {})).toEqual(
+    '<form-page data-oe-page-root="" data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  );
+  expect(renderFunctionPage(page, {})).toEqual(
+    '<form-page data-oe-page-root="" data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  );
+  // A plain document root (or a custom element nested inside one) is not a page root.
+  expect(
+    await renderFunctionPageAwaited({ render: () => '<main><form-page></form-page></main>' }, {}),
+  ).toEqual('<main><form-page></form-page></main>');
+  // An already-marked host is returned unchanged.
+  const marked = '<form-page data-oe-page-root=""></form-page>';
+  expect(await renderFunctionPageAwaited({ render: () => marked }, {})).toEqual(marked);
+});
+
 test('the sync seam still String()s a thenable and does not observe it', async () => {
   let observed = 0;
   const promise = Promise.resolve('<p>hidden</p>');

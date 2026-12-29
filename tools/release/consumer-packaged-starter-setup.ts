@@ -133,6 +133,7 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
     version: '0.0.0',
     private: true,
     type: 'module',
+    engines: { node: '>=22.18' },
     scripts: {
       dev: 'oros dev',
       build: 'oros build',

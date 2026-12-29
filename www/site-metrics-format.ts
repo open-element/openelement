@@ -30,6 +30,19 @@ export interface HeroSnippet {
   readonly dsdHtml: string;
 }
 
+/** Build-time Shiki HTML for the homepage's highlighted code excerpts. */
+export interface HeroHighlight {
+  readonly hostHtml: string;
+  readonly dsdHtml: string;
+}
+
+export interface SiteHighlights {
+  readonly en: HeroHighlight;
+  readonly zh: HeroHighlight;
+  readonly heroSource: string;
+  readonly interopCode: string;
+}
+
 export interface HomepageMeasurement {
   readonly javascriptBytes: number;
   readonly gzipBytes: number;
@@ -58,9 +71,19 @@ export interface SiteMetrics {
   readonly islands: readonly IslandMetric[];
   readonly lanes: { readonly element: LaneMetric; readonly lit: LaneMetric };
   readonly hero: { readonly en: HeroSnippet; readonly zh: HeroSnippet };
+  readonly highlights: SiteHighlights;
 }
 
 export const EMPTY_HERO: HeroSnippet = { hostHtml: '', dsdHtml: '' };
+
+export const EMPTY_HERO_HIGHLIGHT: HeroHighlight = { hostHtml: '', dsdHtml: '' };
+
+export const EMPTY_SITE_HIGHLIGHTS: SiteHighlights = {
+  en: EMPTY_HERO_HIGHLIGHT,
+  zh: EMPTY_HERO_HIGHLIGHT,
+  heroSource: '',
+  interopCode: '',
+};
 
 export const EMPTY_LANE: LaneMetric = {
   tag: '',
@@ -95,6 +118,7 @@ export const EMPTY_SITE_METRICS: SiteMetrics = {
   islands: [],
   lanes: { element: EMPTY_LANE, lit: EMPTY_LANE },
   hero: { en: EMPTY_HERO, zh: EMPTY_HERO },
+  highlights: EMPTY_SITE_HIGHLIGHTS,
 };
 
 export function escapeHtml(value: string): string {
@@ -103,6 +127,18 @@ export function escapeHtml(value: string): string {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+/**
+ * Turn a Shiki `<pre><code>…</code></pre>` render into the inner code body that
+ * the homepage wraps in its own accessible `<pre><code>` shell. When no
+ * build-time highlight was persisted (a clean dev seed), fall back to escaped
+ * source text so the page still renders readable code.
+ */
+export function highlightedCodeBody(highlighted: string, fallback: string): string {
+  if (!highlighted) return escapeHtml(fallback);
+  const match = /^<pre\b[^>]*><code>([\s\S]*)<\/code><\/pre>$/.exec(highlighted);
+  return match ? match[1]! : highlighted;
 }
 
 function formatCount(value: number): string {
@@ -124,6 +160,7 @@ function barPercent(value: number, max: number): string {
 
 export function renderIslandJsHtml(metrics: SiteMetrics, lang: string): string {
   const zh = lang.startsWith('zh');
+  const page = zh ? metrics.homepageZh : metrics.homepage;
   const rows = metrics.islands
     .map(
       (island) =>
@@ -160,9 +197,9 @@ export function renderIslandJsHtml(metrics: SiteMetrics, lang: string): string {
       ? '以下数字来自同一次生产构建的 client chunk 文件，按 gzip -9 实测。首页初始脚本：'
       : 'Measured from the client chunks of this production build (gzip -9). Homepage initial scripts: ') +
     '<strong>' +
-    formatBytes(metrics.homepage.javascriptBytes) +
+    formatBytes(page.javascriptBytes) +
     '</strong> (' +
-    formatBytes(metrics.homepage.gzipBytes) +
+    formatBytes(page.gzipBytes) +
     ' gzip)</p>' +
     (rows || '<p class="text-xs text-muted-foreground">' + empty + '</p>') +
     '</div>'
@@ -229,6 +266,9 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
 
 export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: HeroSnippet): string {
   const zh = lang.startsWith('zh');
+  const page = zh ? metrics.homepageZh : metrics.homepage;
+  const highlights = (zh ? metrics.highlights?.zh : metrics.highlights?.en) ?? EMPTY_HERO_HIGHLIGHT;
+  const code = highlightedCodeBody(highlights.hostHtml, hero.hostHtml);
   return (
     '<div class="grid gap-3" data-nojs-snapshot>' +
     '<div class="flex items-center justify-between gap-2"><span class="oe-snapshot-note badge h-auto rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] font-normal text-muted-foreground" data-variant="outline">' +
@@ -241,17 +281,17 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
       ? '禁用 JavaScript 时，左侧实时岛仍由 DSD 完整绘制，宿主结构与下面的真实输出一致；页面不下载任何 island chunk。'
       : 'With JavaScript disabled the live island on the left is still fully painted by DSD, its host structure matches the real output below, and no island chunk is downloaded.') +
     '</p>' +
-    '<pre class="oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]" tabindex="0" role="region" aria-label="' +
+    '<pre class="oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]" tabindex="0" role="region" aria-label="' +
     (zh ? '无 JS 快照：SSR 宿主标签' : 'No-JS snapshot: SSR host markup') +
     '"><code>' +
-    escapeHtml(hero.hostHtml) +
+    code +
     '</code></pre>' +
     '<div class="flex items-baseline justify-between gap-4 border-b border-dashed border-border py-2 text-[13px]"><span class="text-muted-foreground">' +
     (zh ? '首页初始脚本（同版账本）' : 'Homepage initial scripts (same ledgers)') +
     '</span><span class="font-semibold whitespace-nowrap tabular-nums">' +
-    formatBytes(metrics.homepage.javascriptBytes) +
+    formatBytes(page.javascriptBytes) +
     ' · ' +
-    formatBytes(metrics.homepage.gzipBytes) +
+    formatBytes(page.gzipBytes) +
     ' gzip</span></div>' +
     '<p class="text-xs text-muted-foreground">' +
     (zh

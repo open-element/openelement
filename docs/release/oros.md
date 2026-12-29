@@ -198,5 +198,5 @@ required. The linked Oros package supplies the site generator. Deploy
 `oros-site/dist` and `www/dist-public` only after checking both production
 outputs; `www/dist-public` is the finalized public tree for the official site
 (the Cloudflare Pages destination should be `www/dist-public`; `www/dist` is
-retained only as a compatibility mirror until that setting moves). Never deploy
-an unpublished rehearsal.
+the raw Vite/Router build workspace and is not a deployment artifact or mirror).
+Never deploy an unpublished rehearsal.

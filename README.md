@@ -19,7 +19,7 @@
 <p align="center">
   English ·
   <a href="./README.zh.md">简体中文</a> ·
-  <a href="https://openelement.org/start/getting-started/">Documentation</a> ·
+  <a href="https://openelement.org/">Documentation</a> ·
   <a href="https://openelement.org/#home-live-demo">Live Demo</a> ·
   <a href="https://openelement.org/reference/">API Reference</a> ·
   <a href="./CHANGELOG.md">Changelog</a>
@@ -45,7 +45,7 @@ Pick the lightest rendering tier each UI region needs:
 
 | Tier | Stack | Client JS | Best for |
 | --- | --- | --- | --- |
-| **0 JS · HTML & Forms** | `@openelement/router` + `@openelement/oros` | `0 B` | Content pages, documentation, catalogs, native PRG forms |
+| **0 JS · HTML & Forms** | `@openelement/router` | `0 B` | Content pages, catalogs, native PRG forms |
 | **Light & Ecosystem Islands** | Lit · `@openelement/router/lit` (DSD SSR) · Web Awesome | Per-tag lazy chunk | Lightweight widgets, design-system components (`<wa-*>`) |
 | **Compiled DSD** | `@openelement/element` (compiler capability included through `vite`) | Per-island (`idle` / `visible` / `load`) | Stateful interactive islands with fine-grained signals & Shadow DOM |
 
@@ -59,7 +59,7 @@ cd my-app
 npm run dev
 ```
 
-Need an explicit HTTP entry (`wintercg`, `hono`, or pure `fetch`)? Pass `-- --template http` (or `-- --http=fetch`) to the starter command. Want to try a standalone Element island in the browser first? Open [`examples/standalone-vite` on StackBlitz](https://stackblitz.com/github/open-element/openelement/tree/main/examples/standalone-vite).
+Need an explicit HTTP entry (`wintercg`, `hono`, or pure `fetch`)? Pass `-- --template http` (or `-- --http=fetch`) to the starter command. For a documentation site, pass `-- --template oros`; see [oros.openelement.org](https://oros.openelement.org/). Read the [documentation](https://openelement.org/) or [getting started](https://openelement.org/start/getting-started/).
 
 ### Add a zero-JS page with isolated islands
 
@@ -87,18 +87,19 @@ Each [`<my-counter>`](./packages/create/templates/app/components/my-counter.tsx.
 
 ## Packages
 
-Adopt the full stack or pick individual packages:
+The framework ships as three published packages; the compiler and protocol
+packages are workspace-private and inlined into `@openelement/element` and
+`@openelement/router`:
 
 | Package | Role | Standalone |
 | --- | --- | --- |
 | [`@openelement/router`](./packages/router) | File-based SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and `@openelement/router/lit` DSD SSR adapter | Works with HTML, Lit, Web Awesome, or any renderer |
 | [`@openelement/element`](./packages/element) | Signals, reactive runtime, Custom Element primitives, and the carried compiler capability (TSX → Declarative Shadow DOM / Custom Elements with compile-time diagnostics) | Works in any Vite or browser app without Router |
-| [`@openelement/create`](./packages/create) | Interactive project scaffolder (`showcase` default, `http`, `oros`) | CLI initializer |
-| [`@openelement/oros`](./oros) | Content pipeline & offline package manual generator (Markdown, Markdoc, MDX, Pagefind) | Independently versioned ([changelog](./oros/CHANGELOG.md)) |
+| [`@openelement/create`](./packages/create) | Project scaffolder CLI (`showcase` default, `http`, `oros`) | CLI initializer |
 
-Beta 3 publishes exactly `@openelement/element`, `@openelement/router`, and
-`@openelement/create`; the compiler and protocol packages are workspace-private
-and inlined into those packages.
+`@openelement/oros` is a separate, independently versioned content engine and
+offline package manual builder; it is not part of the three-package framework
+release train. See [Oros](./oros/README.md) and [oros.openelement.org](https://oros.openelement.org/).
 
 ## Measured on `openelement.org`
 
@@ -125,14 +126,13 @@ npm start
 - **Static hosting**: upload only `dist-public/` and keep `dist/server/` private.
 - **Server & Edge**: deploy the WinterCG server entry for request-time routes, form actions, and `/api/*` endpoints (Node.js, Cloudflare Workers, containers). See [Build and preview](https://openelement.org/start/getting-started/#build-and-preview).
 
-## Examples & Ecosystem
+## Examples & ecosystem
 
-- **[Standalone Vite](./examples/standalone-vite/README.md)** — embed one compiled Custom Element in an existing Vite app without Router.
-- **[Quote](./examples/quote/README.md)** — zero-JS read-only page paired with a progressive-enhancement PRG edit form.
-- **[Mixed Quote](./examples/mixed-quote/README.md)** — Lit and compiled Element components nested together with streaming SSR.
-- **[Lit Quote](./examples/lit-quote/README.md)** — server-rendered Lit form that works with JavaScript disabled.
-- **[Worker Orders](./examples/worker-orders/README.md)** & **[CloudBase Orders](./examples/cloudbase-orders/README.md)** — native forms with Cloudflare Workers / Node containers.
-- Browse all walkthroughs in [`examples/README.md`](./examples/README.md), follow the [Tutorial](https://openelement.org/start/tutorial/), or read the getting-started source in [`www/content/start/getting-started.md`](./www/content/start/getting-started.md).
+The [`examples/`](./examples/README.md) directory contains internal repository
+reference fixtures, not standalone npm quickstarts; each requires copying
+outside the workspace and installing local package tarballs.
+
+- Follow the [Tutorial](https://openelement.org/start/tutorial/) or [Getting started](https://openelement.org/start/getting-started/) for the primary walkthrough, or read the getting-started source in [`www/content/start/getting-started.md`](./www/content/start/getting-started.md).
 - Routing is indexed by [URLPatternList](https://github.com/open-element/url-pattern-list), shared across server and browser in [`url-pattern-router.ts`](./packages/router/src/internal/router/url-pattern-router.ts).
 
 ## Contribute

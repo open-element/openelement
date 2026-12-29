@@ -165,6 +165,12 @@
     max-height: none;
   }
 
+  /* Both quote lanes share the same monochrome range treatment. */
+  .oe-range {
+    accent-color: var(--foreground);
+    cursor: pointer;
+  }
+
   /* Code-block copy button added by the deferred site script (no-JS keeps the plain block). */
   .oe-code-copy {
     position: absolute;

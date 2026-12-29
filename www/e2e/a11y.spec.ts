@@ -55,7 +55,6 @@ test('representative page templates and interactive states have zero axe violati
     '/errors/',
     '/blog/',
     '/blog/a-clearer-open-element-site/',
-    '/examples/',
     '/changelog/',
     '/contributing/',
     '/roadmap/',
@@ -67,7 +66,6 @@ test('representative page templates and interactive states have zero axe violati
     '/zh/docs/',
     '/zh/core/components/',
     '/zh/reference/element/',
-    '/zh/examples/',
     '/zh/guides/styling/',
   ];
   for (const route of routes) {

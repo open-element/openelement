@@ -180,8 +180,8 @@ test('node floor: create refuses a simulated old host and writes nothing', () =>
     // so an unsupported host cannot leave a half-scaffolded directory behind.
     expect(existsSync(join(dir, 'floored-app')), faked.stderr).toBeFalsy();
 
-    // --help is host-agnostic, and -v must not report a floor failure either
-    // (Create has no --version flag today; the skip keeps one addable).
+    // --help is host-agnostic, and -v answers the CLI version without
+    // reporting a floor failure either.
     const help = spawnSync(process.execPath, ['--import', seam, createCli, '--help'], {
       cwd: dir,
       encoding: 'utf8',

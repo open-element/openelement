@@ -18,13 +18,16 @@ app/
   middleware.ts
 index.html
 vite.config.ts
+openelement.config.ts
 public/
 ```
 
 第一天只教路由、组件、表单。`index.html` 与全局中间件可选；组件目录唯一为
 `app/components/`（无 `islands/`，活/静由编译器推导）；CSS 显式导入；
-`vite.config.ts` 是唯一配置入口 `openElement({...})`，可同时使用官方
-Tailwind 插件。无 `defineConfig`（D2 删除）。
+`vite.config.ts` 注册 `openElement({...})`（可同时使用官方 Tailwind 插件）；
+同级的可选 `openelement.config.ts` 也是受支持的框架选项文件（默认导出
+`OpenElementUserConfig`，与内联 `openElement()` 选项二选一）。无 `defineConfig`
+（D2 删除）。
 
 ## 文件和匹配
 

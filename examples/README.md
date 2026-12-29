@@ -1,6 +1,12 @@
 # Examples
 
-Choose a project by what you want to try. Each linked README includes the commands to run it.
+The projects in `examples/` are internal repository reference fixtures, not
+standalone npm quickstarts. They are not published to npm and are not
+ready-to-run from a bare checkout: copy an example outside the workspace and
+install locally built or candidate package tarballs as described in each
+README and below. For the primary walkthrough, use the
+[documentation](https://openelement.org/) and the `npm create @openelement`
+starter.
 
 - **[Standalone Vite](./standalone-vite/README.md)** embeds one Custom Element in an existing Vite page without Router. Click **Count: 0** and watch it change to **Count: 1**.
 - **[CloudBase orders](./cloudbase-orders/README.md)** checks a Node container entry, two user sessions and private order notes.

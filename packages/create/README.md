@@ -90,6 +90,7 @@ Hono app or mounting a handler on Hono.
 | `--install` / `--no-install` | install | dependency installation after scaffolding; a skipped install is taught in the handoff box (the detected manager's `<pm> install`, or `npm install`) |
 | `--start` | off | start the dev server after a successful install |
 | `--git` / `--no-git` | git init | initialize a git repository, skipped with a note when the target already lives inside one (requires the scaffold's `.gitignore`) |
+| `-v, --version` | off | print the CLI version and exit |
 
 The target is a new directory, an existing EMPTY directory, or `.` for the
 current directory (which the same emptiness rule applies to):
@@ -162,12 +163,12 @@ builds the starter against the checkout’s packages.
   `start` run the router's `oe` bin, `fmt`/`lint` run `oxfmt`/`oxlint`)
 - `tsconfig.json` - the type-check surface for `npm run typecheck`: JSX authoring
   through the element import source, whole-`app/` coverage
-- `vite.config.ts` - Vite build configuration only; framework options still
-  have exactly one home:
-- `openelement.config.ts` - the framework options. It is OPTIONAL and nearly
-  empty by default; every option it omits comes from a file convention —
-  design tokens from `app/styles/theme.css` (the @theme role sheet), structural document-head
-  content from `app/head.tsx`, the site title from `package.json`. Passing
+- `vite.config.ts` - Vite build configuration that registers `openElement()`
+- `openelement.config.ts` - optional framework options file; the starter
+  populates it with `tailwind: { theme: ["app/styles/theme.css"] }` and
+  `head` (`title`, `description`, `favicon`). Omitted options come from file
+  conventions — design tokens from `app/styles/theme.css` (the @theme role
+  sheet), structural document-head entries from `app/head.tsx`. Passing
   framework options inline to `openElement()` while this file carries options
   is a hard error, and an unknown key fails the build with the accepted-key
   list.
@@ -188,9 +189,12 @@ builds the starter against the checkout’s packages.
 - `.node-version` - the Node development pin (`22.12.0`; the supported floor
   stays `22.12`)
 
-The generated dependency set intentionally keeps protocol and build internals
-out of the starter surface. Advanced contracts remain available through the
-published workspace packages when a project needs them.
+The generated dependency set intentionally keeps private protocol and
+compiler/build internals out of the starter surface. Only
+`@openelement/element`, `@openelement/router`, and `@openelement/create` are
+published; `@openelement/compiler` and `@openelement/protocol` are private
+workspace internals, and the compiler capability ships inside
+`@openelement/element`.
 
 ## What the HTTP template creates
 

@@ -99,7 +99,7 @@ export interface OpenElementAdapter {
 
 Element 的 HTML 入口提供 `renderToString`、`wrapInDocument`、`escapeHtml` 和 `escapeAttr`，并为生成模板/打包流水线保留内部 ABI `__h`/`__t`（非作者 API；`__t` 转义文本，`__h` 的 children 为已序列化 HTML、`innerHTML` 仅接受 `trustedHtml` 品牌）。Vite 入口提供独立组件插件 `element(options?)`。组件包入口提供 `buildComponentPackage({ root, outDir, tsconfig? })`。
 
-Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord` 和 `normalizeRoutePatternForURLPattern`。中间件入口提供 `Middleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
+Router 的客户端入口提供 `createRouter`、`matchRoute`、`compileRouteMatcher` 和 `URLPatternRouter`。HTTP 入口提供 `URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord` 和 `normalizeRoutePatternForURLPattern`。中间件入口提供 `FetchMiddleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId` 和 `logger`。
 
 JSX 类型不承载 `hydrate` 或策略类型；交付策略仅由 Router `openElement` sidecar 声明（词表见 Router 节）。序列化格式与作者类型分别定义，运行时解码须识别版本。生成代码使用的内部入口在发布包中必须可解析，并纳入 ABI 检查。
 
@@ -162,8 +162,8 @@ export interface LoaderContext<Env = Record<string, unknown>> extends RouteReque
 export interface ActionContext<Env = Record<string, unknown>> extends LoaderContext<Env> {
   readonly formData: FormData;
 }
-export type LoaderData<L> = L extends (...args: any[]) => infer R
-  ? Exclude<Awaited<R>, Response | ActionFailure<any>>
+export type LoaderData<L> = L extends (...args: never[]) => infer R
+  ? Exclude<Awaited<R>, Response>
   : undefined;
 export interface PageProps<L = unknown, A = unknown> {
   readonly data: LoaderData<L>;
@@ -194,17 +194,19 @@ export interface FormProps {
 }
 export function Form(props: FormProps): JSX.Element;
 export interface PageHead {
+  lang?: string;
   title?: string;
   description?: string;
+  meta?: readonly Record<string, string | number | boolean>[];
   canonical?: string;
   alternates?: readonly { href: string; hreflang?: string }[];
-  meta?: readonly Record<string, string | number | boolean>[];
   structuredData?: readonly Record<string, unknown>[];
+  dangerouslyHeadFragments?: string[];
 }
 ```
 
 ```ts
-export interface OpenElementPluginOptions {
+export interface OpenElementOptions {
   head?: { lang?: string; title?: string; description?: string; favicon?: string; ogImage?: string };
   i18n?: { locales: readonly string[]; defaultLocale?: string };
   speculation?: boolean | {
@@ -220,5 +222,5 @@ export interface OpenElementPluginOptions {
   ledger?: boolean | string;
   adapters?: readonly OpenElementAdapter[];
 }
-export function openElement(options?: OpenElementPluginOptions): Plugin[];
+export function openElement(options?: OpenElementOptions): Plugin[];
 ```

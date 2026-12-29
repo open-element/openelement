@@ -77,6 +77,7 @@ export class LitQuoteWidget extends LitElement {
     }
     .lit-actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
       margin-top: 0.95rem;
@@ -105,12 +106,26 @@ export class LitQuoteWidget extends LitElement {
       outline: 2px solid var(--ring, #3845cf);
       outline-offset: 2px;
     }
+    .lit-range {
+      flex: 1;
+      min-width: 0;
+      height: 2.75rem;
+      accent-color: var(--foreground, #151515);
+      cursor: pointer;
+    }
     .lit-qty {
-      min-width: 3.2rem;
-      text-align: center;
-      font-size: 1.05rem;
-      font-weight: 640;
+      margin-inline-start: auto;
+      min-width: 2.5rem;
+      text-align: end;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 0.8125rem;
+      color: var(--muted-foreground, #585e70);
       font-variant-numeric: tabular-nums;
+    }
+    .lit-qty strong {
+      font-size: 1rem;
+      color: var(--foreground, #191b24);
+      font-weight: 640;
     }
     .lit-total {
       display: flex;
@@ -196,7 +211,19 @@ export class LitQuoteWidget extends LitElement {
           >
             −
           </button>
-          <span class="lit-qty">× ${this.quantity}</span>
+          <input
+            class="lit-range"
+            type="range"
+            min="1"
+            max="12"
+            step="1"
+            .value=${String(this.quantity)}
+            value=${String(this.quantity)}
+            data-lit-range
+            aria-label=${zh ? '数量' : 'Quantity'}
+            @input=${(event: Event) =>
+              this.choose(Number((event.currentTarget as HTMLInputElement).value))}
+          />
           <button
             type="button"
             data-lit-step="1"
@@ -205,6 +232,7 @@ export class LitQuoteWidget extends LitElement {
           >
             +
           </button>
+          <span class="lit-qty">× <strong>${this.quantity}</strong></span>
         </div>
         <div class="lit-total">
           <span>${zh ? `单价 $${this.price} · 合计` : `$${this.price} each · total`}</span>

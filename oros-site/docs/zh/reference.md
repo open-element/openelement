@@ -7,7 +7,7 @@ translationKey: reference
 
 # Oros API 参考
 
-按构建任务选择包子路径。使用 `@openelement/oros/generator` 生成页面，使用 `@openelement/oros/reference` 输出 HTML 片段。要通过 Doc Kit 生成手册，请选用 `@openelement/oros/manual`。
+按构建任务选择包子路径。使用 `@openelement/oros/generator` 生成页面，使用 `@openelement/oros/reference` 输出 HTML 片段，使用 `@openelement/oros/manual` 通过 Doc Kit 生成手册，使用 `@openelement/oros/islands` 校验与展开自定义元素交互岛，使用 `@openelement/oros/vite` 接入 `watchContent` 监听和 `oros` Vite 适配器。
 
 ## buildSite
 
@@ -20,14 +20,27 @@ translationKey: reference
 | `base` | URL 目录，如 `/` 或 `/library/`。保留首尾斜杠。 |
 | `title` | 页面布局共用的站点名称。 |
 | `origin` | 用于生成规范链接的站点源地址，需包含协议。 |
+| `icon` | 包含 `base` 的站点图标 URL，例如 `/mark.svg`。 |
+| `image` | 没有 front matter `image` 的页面使用的默认社交预览图：站点绝对路径或 `https://` URL；设置 `origin` 时解析为 `og:image` 与 `twitter:image`。`twitter:title` 与 `twitter:description` 始终输出；设置图片后 `twitter:card` 切换为 `summary_large_image`。 |
 | `assets` | 静态资源目录，其中的文件会复制到输出目录。 |
+| `assetFiles` | 把额外的公开文件名映射到本地文件 URL，适合放在 `assets` 之外的字体和许可证。 |
 | `theme` | 本地 CSS 入口，由 Vite 和 Tailwind 编译为 `oros-theme.css`。省略时使用内置 Basecoat 主题；设为 `false` 时不加载主题样式。 |
 | `stylesheet` | 页面加载的样式表 URL。 |
 | `colorScheme` | `<meta name="color-scheme">` 的值。启用主题时默认为 `'light dark'`。 |
+| `nav` | 渲染在站点页头的顶层导航链接：`[{ label, href }]`。 |
 | `scripts` | 按顺序加载的本地脚本，例如 `['/library/theme.js']`，或用 `[{ src: '/site-ui.js', defer: true }]` 延迟加载脚本。把文件放在资源目录里，路径要包含 `base`。 |
+| `headScripts` | 来自 `assets` 的根相对 `.js` URL，在样式表之后的 `<head>` 中同步输出，用于首绘前引导。启用主题时会先输出 `oros-early.js`；不输出内联脚本，因此 `script-src 'self'` 等严格 CSP 仍然有效。 |
+| `fontPreloads` | 来自 `assets` 或 `assetFiles` 的根相对 `.woff2` URL，输出为 `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous">`。 |
+| `decorateHtml` | 可信构建回调 `(html, page)`，接收每份完成的文档及其 `{ path, href, lang, title, description }` 元数据并返回要写入的 HTML；用于给生成的标记补充组件库类名。插值前请转义或校验，且绝不要从页面内容传入回调。 |
 | `header` | 接收 `lang`、`title` 和 `href` 并返回 HTML 的可信函数。 |
+| `labels` | 按 BCP 47 locale 提供的部分界面翻译，例如 `{ ar: { search: 'بحث' } }`。 |
+| `feed` | 设为 `true` 或 `{ path, title, description }` 时，为带日期且非草稿的文章输出 RSS 2.0 feed（需要 `origin`，默认 `rss.xml`）。 |
+| `drafts` | 是否在生成站点中包含 `draft: true` 页面。默认 `false`。 |
+| `cleanCanonicalUrls` | 在规范链接、语言备选链接和 sitemap 中使用目录式无扩展名 URL；输出文件和导航链接仍保留 `.html` 路径。 |
+| `islands` | 已接纳的异构 Web Component 交互岛定义（`{ tag, render?, script?, stylesheet? }`），支持构建期渲染和按页面交付脚本/样式表。 |
+| `mdx` | 显式启用可信 MDX。`true` 或 `{ components }` 使用默认的零 React 原生 HTML/Web Components 运行时；`{ renderer: 'react' }` 启用旧版 React MDX 组件。模块以 Node 权限执行。 |
 | `alignedSections` | 译文章节顺序相同时可设为 `true`。切换语言时优先匹配相同 ID，目录等长时再按位置匹配。 |
-| `search` | 设为 `true` 时，使用 Pagefind 为输出内容建立索引。 |
+| `search` | 设为 `true` 时使用 Pagefind 建立索引并立即加载其组件 UI；设为 `'lazy'` 时仍输出索引和搜索标记，但把 Pagefind UI 样式表和模块推迟到读者首次搜索意图时再加载。默认关闭。 |
 
 参考[搜索与主题](./customize.md)中的完整配置。设置 `origin` 后还会生成[站点地图](./deploy.md)。
 
@@ -37,7 +50,7 @@ translationKey: reference
 
 ### MDX 与 Markdoc
 
-只在信任文档作者和所有导入模块的项目中启用 MDX。`build`、`dev` 和 `manual` 都会用当前 Node 进程的权限执行代码。普通 Markdown 无需启用这个选项。
+只在信任文档作者和所有导入模块的项目中启用 MDX。`build`、`dev` 和 `manual` 都会用当前 Node 进程的权限执行代码。普通 Markdown 无需启用这个选项。Oros 0.2.0 默认使用零 React 的原生 HTML/Web Components 运行时渲染 MDX；只有确实需要旧版 React MDX 组件时，才传入 `mdx: { renderer: 'react' }`。
 
 下面的配置把 `Label` 注册为可用组件，并把 Markdoc 的 `note` 标签映射到 HTML 旁注。
 

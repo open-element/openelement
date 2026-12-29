@@ -68,8 +68,9 @@ const finalizeHtml = async () => {
   const notFoundTarget = join(publicDir, '404.html');
   await cp(notFoundSource, notFoundTarget);
   // The error document shares the site's real chrome (brand, Docs/Blog nav,
-  // theme controls, GitHub, search, locale, mobile menu and footer). Injecting
-  // the same builders here keeps 404 visually identical to every other page.
+  // and the right-side order locale → search → theme controls → GitHub →
+  // native mobile menu, plus the footer). Injecting the same builders here
+  // keeps 404 visually identical to every other page.
   const notFoundTemplate = await readFile(notFoundTarget, 'utf8');
   const notFoundHtml = notFoundTemplate
     .replace('<!--OE_HEADER-->', chromeHeaderHtml('en', '/404', '/zh/'))
@@ -98,6 +99,7 @@ const readMetrics = async (path) => {
 const stable = (metrics) => ({
   homepage: metrics.homepage,
   homepageZh: metrics.homepageZh,
+  highlights: metrics.highlights,
   islands: metrics.islands,
   lanes: metrics.lanes,
   hero: metrics.hero,

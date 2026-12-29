@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { inlineScriptTags, scriptTags } from '../../oros/__tests__/html-script-tags.ts';
+import {
+  EMPTY_SITE_METRICS,
+  renderIslandJsHtml,
+  renderSnapshotHtml,
+} from '../site-metrics-format.ts';
 
 const output = fileURLToPath(new URL('../dist-public/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -54,6 +59,12 @@ interface SiteMetrics {
   hero: {
     en: { hostHtml: string; dsdHtml: string };
     zh: { hostHtml: string; dsdHtml: string };
+  };
+  highlights: {
+    en: { hostHtml: string; dsdHtml: string };
+    zh: { hostHtml: string; dsdHtml: string };
+    heroSource: string;
+    interopCode: string;
   };
 }
 interface Ledger {
@@ -112,7 +123,7 @@ function fileNames(directory: string): string[] {
 }
 
 test('the production ledger describes the published bilingual site', () => {
-  expect(ledger.pages.length).toBeGreaterThanOrEqual(40);
+  expect(ledger.pages.length).toBeGreaterThanOrEqual(38);
   for (const page of ledger.pages)
     expect(existsSync(join(output, page.path, 'index.html')), page.path).toBe(true);
   expect(ledger.homepage.javascriptBytes).toBeGreaterThan(0);
@@ -148,6 +159,26 @@ test('the migration guide and retired Beta 2 archive are gone while the blog sta
   expect(read('_redirects')).not.toContain('migration');
 });
 
+test('the examples showcase and /examples/ pages are removed', () => {
+  expect(existsSync(join(output, 'examples'))).toBe(false);
+  expect(existsSync(join(output, 'zh/examples'))).toBe(false);
+  expect(ledger.pages.some((page) => page.path.includes('/examples'))).toBe(false);
+  expect(read('sitemap.xml')).not.toContain('/examples/');
+  expect(read('llms.txt')).not.toContain('/examples/');
+  for (const page of ledger.pages) {
+    const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
+    expect(html, page.path).not.toContain('href="/examples/"');
+    expect(html, page.path).not.toContain('href="/zh/examples/"');
+  }
+  const home = read('index.html');
+  expect(home).not.toContain('id="examples"');
+  expect(home).not.toContain('oe-examples');
+  const header = /<header[\s\S]*?<\/header>/.exec(home)?.[0] ?? '';
+  expect(header).not.toContain('>Examples</a>');
+  const footer = /<footer[\s\S]*?<\/footer>/.exec(home)?.[0] ?? '';
+  expect(footer).not.toContain('>Examples</a>');
+});
+
 test('public reference and search artifacts are generated', () => {
   const index = readJson<{ errorCodes: string[]; entries: { entry: string }[] }>(
     'reference-index.json',
@@ -170,6 +201,9 @@ test('current guides have no unresolved content placeholders', () => {
     'guides/forms',
     'guides/security',
     'guides/styling',
+    'guides/deployment',
+    'guides/interop',
+    'guides/cli-and-config',
   ]) {
     for (const prefix of ['', 'zh/']) {
       const html = read(prefix + path + '/index.html');
@@ -221,8 +255,27 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   expect(zh).toContain('两条轨道，同一份 DOM。');
   expect(en).toContain('Why openElement');
   expect(zh).toContain('为什么是 openElement');
-  expect(en).toContain('Real examples, runnable locally');
-  expect(zh).toContain('真实示例，本地可跑');
+  expect(en).not.toContain('Real examples, runnable locally');
+  expect(zh).not.toContain('真实示例，本地可跑');
+  expect(en).toContain('Read the docs');
+  expect(en).toContain('href="/docs/"');
+  expect(zh).toContain('阅读文档');
+  expect(zh).toContain('href="/zh/docs/"');
+  expect(en).toContain('API reference');
+  expect(en).toContain('Generated from the current Element &amp; Router source.');
+  expect(zh).toContain('API 参考');
+  expect(zh).toContain('由当前 Element 与 Router 源码自动生成。');
+  expect(en).toContain('href="/reference/"');
+  expect(zh).toContain('href="/zh/reference/"');
+  expect(en).toContain('>Components</a>');
+  expect(en).toContain('Element API');
+  expect(en).toContain('href="/reference/element/"');
+  expect(zh).toContain('组件模型');
+  expect(zh).toContain('href="/zh/reference/element/"');
+  expect(en).toContain('Tutorial');
+  expect(en).toContain('href="/start/tutorial/"');
+  expect(zh).toContain('教程');
+  expect(zh).toContain('href="/zh/start/tutorial/"');
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
     expect(html).toContain('<oe-xray-tabs');
@@ -233,6 +286,7 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain(html === en ? 'No-JS snapshot' : 'No-JS 快照');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
+    expect(html).toContain('data-lit-range');
     expect(html).toContain('defer-hydration');
     expect(html).not.toContain('data-pagefind-body');
     expect(html).toContain('data-home-metrics');
@@ -335,6 +389,70 @@ test('hero SSR markup and DSD are the real emitted markup', () => {
   expect(metrics.hero.en.dsdHtml).toContain('<template shadowrootmode="open">');
   expect(metrics.hero.en.dsdHtml).toContain('value="3"');
   expect(en).toContain('data-hero-dsd');
+});
+
+test('homepage code regions are pre-highlighted Shiki blocks', () => {
+  const heroSource = readFileSync(
+    join(repo, 'www/components/oe-hero-island.tsx'),
+    'utf8',
+  ).trimEnd();
+  const decodePlain = (fragment: string) =>
+    fragment
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+      .replace(/&#([0-9]+);/g, (_, decimal) => String.fromCodePoint(parseInt(decimal, 10)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;|&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+  const plainText = (fragment: string) => decodePlain(fragment.replace(/<[^>]+>/g, ''));
+  for (const file of ['index.html', 'zh/index.html']) {
+    const html = read(file);
+    for (const marker of [
+      /data-xray-panel="ssr"[\s\S]*?<\/pre>/,
+      /data-xray-panel="dsd"[\s\S]*?<\/pre>/,
+      /<pre[^>]*id="hero-source-code"[\s\S]*?<\/pre>/,
+      /<details class="oe-proof[\s\S]*?<\/pre>/,
+      /data-nojs-snapshot[\s\S]*?<\/pre>/,
+    ]) {
+      const region = marker.exec(html)?.[0] ?? '';
+      expect(region, file + ' highlighted region').toContain('shiki css-variables');
+      expect(region, file + ' highlighted tokens').toContain('class="hc-k"');
+    }
+    const sourceBlock = /<pre[^>]*id="hero-source-code"[\s\S]*?<\/pre>/.exec(html)?.[0] ?? '';
+    const sourceCode = /<code[^>]*>([\s\S]*)<\/code>/.exec(sourceBlock)?.[1] ?? '';
+    expect(plainText(sourceCode), file + ' copy source').toBe(heroSource);
+  }
+  expect(metrics.highlights.en.hostHtml).toContain('shiki css-variables');
+  expect(metrics.highlights.en.dsdHtml).toContain('shiki css-variables');
+  expect(metrics.highlights.zh.hostHtml).toContain('hc-k');
+  expect(metrics.highlights.heroSource).toContain('hc-k');
+  expect(metrics.highlights.interopCode).toContain('hc-k');
+  expect(read('site.css')).not.toMatch(/\.shiki[^}]*span[^}]*color/);
+});
+
+test('island JS and snapshot formatters select the locale homepage metrics', () => {
+  const metrics = {
+    ...EMPTY_SITE_METRICS,
+    homepage: { pages: 3, javascriptBytes: 1111, gzipBytes: 222 },
+    homepageZh: { javascriptBytes: 3333, gzipBytes: 444 },
+    hero: {
+      en: { hostHtml: '<oe-hero-island lang="en">', dsdHtml: '' },
+      zh: { hostHtml: '<oe-hero-island lang="zh">', dsdHtml: '' },
+    },
+  };
+  expect(renderIslandJsHtml(metrics, 'en')).toContain('1,111 B');
+  expect(renderIslandJsHtml(metrics, 'en')).toContain('222 B');
+  expect(renderIslandJsHtml(metrics, 'zh')).toContain('3,333 B');
+  expect(renderIslandJsHtml(metrics, 'zh')).toContain('444 B');
+  const snapshotEn = renderSnapshotHtml(metrics, 'en', metrics.hero.en);
+  expect(snapshotEn).toContain('1,111 B');
+  expect(snapshotEn).toContain('222 B');
+  expect(snapshotEn).not.toContain('3,333 B');
+  const snapshotZh = renderSnapshotHtml(metrics, 'zh', metrics.hero.zh);
+  expect(snapshotZh).toContain('3,333 B');
+  expect(snapshotZh).toContain('444 B');
+  expect(snapshotZh).not.toContain('1,111 B');
 });
 
 test('DSD carries only thin component CSS — no document Tailwind or Basecoat sheet', () => {
@@ -513,8 +631,6 @@ test('homepage and first-layer docs contain no retired layer vocabulary', () => 
   const pages = [
     'index.html',
     'zh/index.html',
-    'examples/index.html',
-    'zh/examples/index.html',
     ...['start/getting-started', 'start/tutorial', 'core/components', 'core/routing'].flatMap(
       (path) => [path + '/index.html', 'zh/' + path + '/index.html'],
     ),
@@ -534,28 +650,38 @@ test('homepage and first-layer docs contain no retired layer vocabulary', () => 
   }
 });
 
-test('homepage examples and why links point at real pages and repository examples', () => {
-  const html = read('index.html');
-  const links = [
-    ...html.matchAll(
-      /href="https:\/\/github\.com\/open-element\/openelement\/(?:blob|tree)\/main\/([^"]+)"/g,
-    ),
-  ].map((match) => match[1]!);
-  expect(links.length).toBeGreaterThanOrEqual(6);
-  for (const link of links) expect(existsSync(join(repo, link)), link).toBe(true);
-  for (const example of [
-    'examples/order-editor',
-    'examples/worker-orders',
-    'examples/standalone-vite',
-    'examples/lit-quote',
-    'examples/cloudbase-orders',
-    'examples/quote',
+test('homepage links point at real documentation, reference and project pages', () => {
+  const en = read('index.html');
+  for (const href of [
+    '/docs/',
+    '/start/getting-started/',
+    '/start/tutorial/',
+    '/core/components/',
+    '/reference/',
+    '/reference/element/',
+    '/guides/interop/',
+    '/changelog/',
   ]) {
-    expect(links, example).toContain(example);
+    expect(en, href).toContain('href="' + href + '"');
   }
-  expect(html).toContain('href="/examples/"');
-  expect(html).not.toContain('ADR-0200');
-  expect(html).not.toContain('public-interface-snapshot.json');
+  expect(en).not.toContain('href="/examples/"');
+  expect(en).not.toContain('tree/main/examples');
+  expect(en).not.toContain('ADR-0200');
+  expect(en).not.toContain('public-interface-snapshot.json');
+  const zh = read('zh/index.html');
+  for (const href of [
+    '/zh/docs/',
+    '/zh/start/getting-started/',
+    '/zh/start/tutorial/',
+    '/zh/core/components/',
+    '/zh/reference/',
+    '/zh/reference/element/',
+    '/zh/guides/interop/',
+    '/zh/changelog/',
+  ]) {
+    expect(zh, href).toContain('href="' + href + '"');
+  }
+  expect(zh).not.toContain('href="/zh/examples/"');
 });
 
 test('theme preference runs before first paint and all internal links resolve', () => {
@@ -584,7 +710,7 @@ test('theme preference runs before first paint and all internal links resolve', 
   }
 });
 
-test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search→locale→menu, old footer', () => {
+test('the old site chrome is restored: Docs/Blog header, locale→search→theme→GitHub→menu, old footer', () => {
   const home = read('index.html');
   const header = home.slice(home.indexOf('<header'), home.indexOf('</header>'));
   expect(header).toContain('class="oe-header');
@@ -592,7 +718,7 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(header).toContain('openElement');
   // The old header carries only Docs and Blog.
   expect(header).toContain('>Docs</a>');
-  expect(header).toContain('>Examples</a>');
+  expect(header).not.toContain('>Examples</a>');
   expect(header).toContain('>Blog</a>');
   expect(header).not.toContain('>Core</a>');
   expect(header).not.toContain('>Guides</a>');
@@ -620,7 +746,6 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   for (const href of [
     '/docs/',
     '/start/getting-started/',
-    '/examples/',
     '/reference/',
     '/errors/',
     '/blog/',
@@ -639,7 +764,8 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(footer).not.toContain('Oros 0.2.2');
   const docsHub = read('docs/index.html');
   expect(docsHub).toContain('https://github.com/open-element/openelement');
-  expect(docsHub).toContain('Examples source');
+  expect(docsHub).toContain('Examples in the repository');
+  expect(docsHub).not.toContain('href="/examples/"');
   expect(docsHub).toContain('llms.txt');
   const docsBreadcrumb = /<nav class="oe-doc-breadcrumb[\s\S]*?<\/nav>/.exec(docsHub)?.[0] ?? '';
   expect(docsBreadcrumb).toContain('>Docs<');
@@ -677,6 +803,7 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(homeCss).toContain('font-family:JetBrains Mono Fallback');
   expect(homeCss).toContain('size-adjust:107.12%');
   expect(homeCss).toContain('font-display:optional');
+  expect(homeCss).toContain('.oe-range{accent-color:var(--foreground);cursor:pointer}');
 });
 
 test('the zh locale switch stays short on narrow screens and links to the mirrored page', () => {
@@ -737,6 +864,39 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(zhDoc).toContain('浏览文档');
   expect(zhDoc).toContain('项目');
   expect(zhDoc).toContain('aria-label="导航菜单"');
+  const groupLinks = (html: string, label: string): string[] => {
+    const nav = /<nav class="oe-doc-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    const start = nav.indexOf('>' + label + '</p>');
+    if (start === -1) return [];
+    const section = nav.slice(start).split('</section>')[0] ?? '';
+    return [...section.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
+  };
+  expect(groupLinks(doc, 'Start')).toEqual(['/start/getting-started/', '/start/tutorial/']);
+  expect(groupLinks(doc, 'Core')).toEqual(['/core/components/', '/core/routing/']);
+  expect(groupLinks(doc, 'Guides')).toEqual([
+    '/guides/forms/',
+    '/guides/styling/',
+    '/guides/security/',
+    '/guides/deployment/',
+    '/guides/interop/',
+    '/guides/cli-and-config/',
+  ]);
+  expect(groupLinks(doc, 'Reference')).toEqual([
+    '/reference/',
+    '/reference/element/',
+    '/reference/router/',
+    '/errors/',
+  ]);
+  expect(groupLinks(doc, 'Project')).toEqual(['/roadmap/', '/changelog/', '/contributing/']);
+  const zhDocs = read('zh/docs/index.html');
+  const zhNav = /<nav class="oe-doc-nav"[\s\S]*?<\/nav>/.exec(zhDocs)?.[0] ?? '';
+  expect(zhNav).not.toContain('href="/zh/docs/"');
+  expect(groupLinks(zhDocs, '开始')).toEqual(['/zh/start/getting-started/', '/zh/start/tutorial/']);
+  const zhStart = /<p class="oe-nav-group-label[^>]*>开始<\/p>([\s\S]*?)<\/section>/.exec(
+    zhDocs,
+  )?.[1];
+  expect(zhStart).toBeTruthy();
+  expect(zhStart!.indexOf('快速开始')).toBeLessThan(zhStart!.indexOf('教程'));
 
   const reference = read('reference/element/index.html');
   expect(reference).toContain('class="oe-reference');
@@ -768,6 +928,23 @@ test('docs and reference use the old three-column reading shell with a rail and 
   ]) {
     expect(routerReference, entry).toContain(entry);
   }
+  for (const symbol of [
+    'OpenElementUserConfig',
+    'ErrorBoundaryProps',
+    'PageHead',
+    'FormProps',
+    'IslandConfig',
+    'IslandDeliveryStrategy',
+    'IslandPropertyConfig',
+    'StructuredDataEntry',
+    'createRequestContext',
+  ]) {
+    expect(routerReference, symbol).toContain('>' + symbol + '<');
+  }
+  const llms = read('llms.txt');
+  for (const symbol of ['OpenElementUserConfig', 'ErrorBoundaryProps', 'PageHead']) {
+    expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
+  }
   const errors = read('reference/errors/index.html');
   expect(errors).toContain('class="oe-error-list');
   expect(errors).toContain('OE-ROUTE-006');
@@ -781,7 +958,6 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     'docs',
     'blog',
     'blog/a-clearer-open-element-site',
-    'examples',
     'changelog',
     'contributing',
     'roadmap',
@@ -812,25 +988,35 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     '/guides/styling/',
     '/guides/forms/',
     '/guides/security/',
-    '/examples/',
+    '/guides/deployment/',
+    '/guides/interop/',
+    '/guides/cli-and-config/',
     '/reference/',
     '/errors/',
   ]) {
     expect(docs, href).toContain('href="' + href + '"');
   }
-  const examples = read('examples/index.html');
-  for (const example of [
-    'order-editor',
-    'worker-orders',
-    'standalone-vite',
-    'lit-quote',
-    'mixed-quote',
-    'cloudbase-orders',
-    'quote',
-  ]) {
-    expect(examples, example).toContain('examples/' + example);
+  expect(docs).not.toContain('href="/examples/"');
+  expect(read('zh/docs/index.html')).not.toContain('href="/zh/examples/"');
+  for (const [route, section] of [
+    ['blog', '/blog/'],
+    ['changelog', '/changelog/'],
+    ['contributing', '/contributing/'],
+    ['roadmap', '/roadmap/'],
+    ['reference', '/reference/'],
+    ['errors', '/errors/'],
+  ] as const) {
+    const breadcrumb =
+      /<nav class="oe-doc-breadcrumb[\s\S]*?<\/nav>/.exec(read(route + '/index.html'))?.[0] ?? '';
+    expect(breadcrumb, route + ' breadcrumb').toContain('href="' + section + '"');
+    expect(breadcrumb, route + ' breadcrumb').not.toContain('href="/docs/"');
   }
-  expect(examples).toContain('GitHub source: examples/order-editor');
+  expect(read('zh/blog/index.html')).toContain('href="/zh/blog/"');
+  expect(read('zh/errors/index.html')).not.toContain('带类型签名');
+  expect(read('zh/errors/index.html')).not.toContain('带签名');
+  expect(read('zh/docs/index.html')).not.toContain('处理建议');
+  expect(read('blog/index.html')).toContain('Five manual groups, one error-code index');
+  expect(read('zh/blog/index.html')).toContain('五个手册分区');
   const changelog = read('changelog/index.html');
   expect(changelog).toContain('1.0.0-beta.3');
   expect(changelog).toContain('CHANGELOG.md');

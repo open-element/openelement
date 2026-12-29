@@ -26,23 +26,15 @@ export interface HomePageProps {
   initialJsGzip: number;
   heroChunkRaw: number;
   heroChunkGzip: number;
-  heroHostHtml: string;
-  heroDsdHtml: string;
+  heroHostHtml: TrustedHtml;
+  heroDsdHtml: TrustedHtml;
   islandJsHtml: TrustedHtml;
   laneCostHtml: TrustedHtml;
   snapshotHtml: TrustedHtml;
   litHtml: TrustedHtml;
-  interopCode: string;
-  heroSource: string;
+  interopCodeHtml: TrustedHtml;
+  heroSourceHtml: TrustedHtml;
   heroSourceLines: number;
-  examples: readonly {
-    readonly name: string;
-    readonly title: string;
-    readonly note: string;
-    readonly href: string;
-    readonly github: string;
-    readonly detailsLabel: string;
-  }[];
 }
 
 export default function HomePage(props: HomePageProps) {
@@ -58,10 +50,14 @@ export default function HomePage(props: HomePageProps) {
     ? `gzip -9 后 ${heroChunkGzipLabel} · 首屏加载时获取`
     : `${heroChunkGzipLabel} gzip -9 · fetched on initial load`;
   const startHref = zh ? '/zh/start/getting-started/' : '/start/getting-started/';
+  const tutorialHref = zh ? '/zh/start/tutorial/' : '/start/tutorial/';
+  const docsLandingHref = zh ? '/zh/docs/' : '/docs/';
+  const referenceHref = zh ? '/zh/reference/' : '/reference/';
+  const elementApiHref = zh ? '/zh/reference/element/' : '/reference/element/';
   const docsHref = zh ? '/zh/core/components/' : '/core/components/';
-  const examplesHref = zh ? '/zh/examples/' : '/examples/';
   const formsHref = zh ? '/zh/guides/forms/' : '/guides/forms/';
   const routingHref = zh ? '/zh/core/routing/' : '/core/routing/';
+  const interopHref = zh ? '/zh/guides/interop/' : '/guides/interop/';
   const releaseHref = zh ? '/zh/changelog/' : '/changelog/';
   const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
   const glossDsdHref = zh
@@ -124,9 +120,9 @@ export default function HomePage(props: HomePageProps) {
                   class='oe-button oe-button-ghost btn h-11 rounded-lg px-4 text-[15px] font-semibold'
                   data-variant='outline'
                   data-size='lg'
-                  href={examplesHref}
+                  href={docsLandingHref}
                 >
-                  {zh ? '看真实示例' : 'See real examples'}
+                  {zh ? '阅读文档' : 'Read the docs'}
                 </a>
               </div>
               <a
@@ -298,12 +294,12 @@ export default function HomePage(props: HomePageProps) {
                             : 'The real host tag emitted by SSR (verbatim from this page’s DOM).'}
                         </p>
                         <pre
-                          class='oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                          class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                           tabindex='0'
                           role='region'
                           aria-label={zh ? 'SSR 宿主标签' : 'SSR host markup'}
                         >
-                          <code>{props.heroHostHtml}</code>
+                          <code innerHTML={props.heroHostHtml} trustedHtml />
                         </pre>
                       </div>
                       <div
@@ -320,13 +316,13 @@ export default function HomePage(props: HomePageProps) {
                             : 'The real DSD template and its thin structural CSS, inlined into the document by the build.'}
                         </p>
                         <pre
-                          class='oe-code max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                          class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                           tabindex='0'
                           data-hero-dsd
                           role='region'
                           aria-label={zh ? 'DSD 模板与内联样式' : 'DSD template and inline styles'}
                         >
-                          <code>{props.heroDsdHtml}</code>
+                          <code innerHTML={props.heroDsdHtml} trustedHtml />
                         </pre>
                       </div>
                       <div
@@ -368,13 +364,13 @@ export default function HomePage(props: HomePageProps) {
                   </div>
                   <div class='oe-source-view' id='hero-source-view'>
                     <pre
-                      class='oe-code oe-source-code max-h-28 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                      class='oe-code oe-source-code shiki css-variables max-h-28 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                       id='hero-source-code'
                       tabindex='0'
                       role='region'
                       aria-labelledby='hero-source-label'
                     >
-                      <code>{props.heroSource}</code>
+                      <code innerHTML={props.heroSourceHtml} trustedHtml />
                     </pre>
                   </div>
                   <div class='oe-source-foot mt-2 flex justify-end'>
@@ -494,11 +490,11 @@ export default function HomePage(props: HomePageProps) {
               </div>
               <a
                 class='oe-evidence-cell oe-evidence-link card group gap-0 rounded-none border-0 border-border bg-transparent px-0 py-6 ring-0 sm:border-l sm:px-6'
-                href={examplesHref}
+                href={referenceHref}
               >
                 <span class='oe-evidence-value block font-mono text-[clamp(1.5rem,2.2vw,2rem)] leading-[1.1] font-normal tracking-[-0.02em]'>
                   <span class='oe-evidence-link-label flex items-center justify-between gap-4 text-base font-semibold tracking-[-0.01em]'>
-                    {zh ? '真实示例' : 'Real examples'}
+                    {zh ? 'API 参考' : 'API reference'}
                     <span
                       class='oe-evidence-arrow inline-block transition-transform group-hover:translate-x-0.5'
                       aria-hidden='true'
@@ -509,8 +505,8 @@ export default function HomePage(props: HomePageProps) {
                 </span>
                 <span class='oe-evidence-note mt-1.5 block text-xs leading-normal text-muted-foreground'>
                   {zh
-                    ? '订单、边缘部署、独立 Vite 与 Lit 互操作。'
-                    : 'Orders, edge deployment, standalone Vite and Lit interop.'}
+                    ? '由当前 Element 与 Router 源码自动生成。'
+                    : 'Generated from the current Element & Router source.'}
                 </span>
               </a>
             </div>
@@ -656,12 +652,12 @@ export default function HomePage(props: HomePageProps) {
                     : 'Between the lanes there is only a standard CustomEvent (bubbling + composed). No shared store or adapter layer.'}
                 </p>
                 <pre
-                  class='oe-code mt-2 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                  class='oe-code shiki css-variables mt-2 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                   tabindex='0'
                   role='region'
                   aria-label={zh ? '原生事件互操作示例' : 'Native event interop snippet'}
                 >
-                  <code>{props.interopCode}</code>
+                  <code innerHTML={props.interopCodeHtml} trustedHtml />
                 </pre>
               </details>
               <article class='oe-proof card gap-1 rounded-none border-0 border-t-0 bg-transparent px-0 py-0 ring-0'>
@@ -784,81 +780,19 @@ export default function HomePage(props: HomePageProps) {
                 <p class='oe-bento-links text-xs leading-relaxed break-words'>
                   <a
                     class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
-                    href={examplesHref}
+                    href={interopHref}
                   >
-                    {zh ? '示例展示' : 'Examples showcase'}
+                    {zh ? 'Lit 与独立互操作' : 'Lit and standalone interop'}
                   </a>{' '}
                   ·{' '}
                   <a
                     class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
-                    href='https://github.com/open-element/openelement/tree/main/examples'
+                    href={elementApiHref}
                   >
-                    examples/
+                    Element API
                   </a>
                 </p>
               </article>
-            </div>
-          </div>
-        </section>
-
-        <section
-          class='oe-examples border-b border-border py-12 md:py-16'
-          id='examples'
-          aria-labelledby='examples-title'
-        >
-          <div class='mx-auto w-[min(78rem,calc(100%-2*var(--site-gutter)))]'>
-            <div class='flex flex-wrap items-end justify-between gap-4'>
-              <div>
-                <h2
-                  class='text-[clamp(2rem,3.4vw,3.25rem)] leading-[1.1] font-[560] tracking-[-0.02em]'
-                  id='examples-title'
-                >
-                  {zh ? '真实示例，本地可跑' : 'Real examples, runnable locally'}
-                </h2>
-                <p class='mt-3.5 max-w-[42rem] text-base leading-relaxed text-muted-foreground'>
-                  {zh
-                    ? '从原生表单与交互岛，到 Cloudflare Workers 与 CloudBase 部署，再到独立 Vite 与 Lit 互操作。'
-                    : 'From native forms and islands to Cloudflare Workers and CloudBase deployments, standalone Vite and Lit interop.'}
-                </p>
-              </div>
-              <a
-                class='oe-text-link inline-flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4 hover:decoration-2'
-                href={examplesHref}
-              >
-                {zh ? '查看全部示例' : 'Browse all examples'}
-                <span aria-hidden='true'>→</span>
-              </a>
-            </div>
-            <div class='oe-example-grid mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-              {props.examples.map((example) => (
-                <article
-                  key={example.name}
-                  class='oe-example card gap-1.5 rounded-xl border border-border bg-card p-5 ring-0'
-                >
-                  <p class='m-0 font-mono text-[11px] tracking-[0.08em] text-muted-foreground uppercase'>
-                    {example.name}
-                  </p>
-                  <h3 class='m-0 text-base leading-snug font-semibold'>{example.title}</h3>
-                  <p class='m-0 text-[13px] leading-relaxed text-muted-foreground'>
-                    {example.note}
-                  </p>
-                  <p class='m-0 text-xs leading-relaxed'>
-                    <a
-                      class='font-medium text-foreground underline underline-offset-4 hover:decoration-2'
-                      href={example.href}
-                    >
-                      {example.detailsLabel}
-                    </a>{' '}
-                    ·{' '}
-                    <a
-                      class='font-medium text-foreground underline underline-offset-4 hover:decoration-2'
-                      href={example.github}
-                    >
-                      GitHub
-                    </a>
-                  </p>
-                </article>
-              ))}
             </div>
           </div>
         </section>
@@ -895,16 +829,16 @@ export default function HomePage(props: HomePageProps) {
               <li class='border-b border-border'>
                 <a
                   class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
-                  href={examplesHref}
+                  href={tutorialHref}
                 >
-                  {zh ? '示例展示' : 'Examples'}
+                  {zh ? '教程' : 'Tutorial'}
                   <span aria-hidden='true'>→</span>
                 </a>
               </li>
               <li class='border-b border-border'>
                 <a
                   class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
-                  href={zh ? '/zh/reference/' : '/reference/'}
+                  href={referenceHref}
                 >
                   {zh ? 'API 参考' : 'API reference'}
                   <span aria-hidden='true'>→</span>

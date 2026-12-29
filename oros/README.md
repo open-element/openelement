@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.18+](https://img.shields.io/badge/node-%3E%3D22.18-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/start/getting-started/) · [Changelog](./CHANGELOG.md)
+[Documentation](https://oros.openelement.org/) · [Changelog](./CHANGELOG.md)
 
 One Markdown / Markdoc / MDX source produces two outputs:
 - **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.
@@ -124,10 +124,15 @@ carry the marker. Run `oros content --check` to detect drift without writing.
 
 The production build invokes Router and verifies its static output.
 Use `application.fonts` with `sources` (Vite manifest source suffixes)
-and `matches(html)` to preload fonts on selected pages. A `sitemap()`
-function can return `{ xml, robots }`, and `headers(files)` can return
-the host's cache rules. Set `pages: true` under `application` to place
-the verified static snapshot in `dist` for Cloudflare Pages.
+and `matches(html)` to preload fonts on selected pages. Set
+`application.sitemap` to an `ApplicationSitemap` options object (`origin`,
+`locales`, `defaultLocale`, `routes()`, `href(path, locale)`, and optional
+`lastmod`, `priority`, `changefreq`) to emit `sitemap.xml` and `robots.txt`.
+Set `application.headers` to a `Record<string, string>` map of path patterns
+to `Cache-Control` values for the generated `_headers` file, alongside
+optional `application.securityHeaders` (`Record<string, string>`). Set
+`pages: true` under `application` to place the verified static snapshot in
+`dist` for Cloudflare Pages.
 
 ## Give the site a home page or blog
 
@@ -275,10 +280,12 @@ so webfonts are ready before the first layout; the files must exist in the
 output. `colorScheme` (`'light'`, `'dark'` or `'light dark'`) emits
 `<meta name="color-scheme">`; it defaults to `'light dark'` while a theme is
 active, and can be set explicitly for a single-scheme theme or alongside
-`theme: false`. `image` supplies the default social preview
-image (site-absolute path or `https://` URL) for pages without front-matter
-`image`; it is resolved against `origin` for `og:image`/`twitter:image` and
-also enables `twitter:title`/`twitter:description`.
+`theme: false`. `image` supplies the default social preview image
+(site-absolute path or `https://` URL) for pages without front-matter `image`;
+it is resolved against `origin` for `og:image`/`twitter:image`. `twitter:title`
+and `twitter:description` are always emitted; setting an image switches
+`twitter:card` to `summary_large_image` and adds `og:image` + `twitter:image`
+(otherwise `twitter:card` is `summary`).
 `decorateHtml(html, page)` is trusted build code that receives each finished
 document and returns the document to write. Use it to add component-library
 classes to Markdown-generated markup the author cannot annotate (buttons,

@@ -8,8 +8,21 @@
     "router",
     "ssg",
     "vite",
-    "nitro"
+    "wintercg",
+    "hono",
+    "islands",
+    "ssr"
   ],
+  "license": "MIT",
+  "homepage": "https://openelement.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-element/openelement.git",
+    "directory": "packages/router"
+  },
+  "bugs": {
+    "url": "https://github.com/open-element/openelement/issues"
+  },
   "type": "module",
   "sideEffects": [
     "**/internal/router/url-pattern-init.*"

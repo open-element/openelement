@@ -109,7 +109,8 @@ my-app/
 │   └── middleware.ts          # 可选：唯一全局 WinterCG 中间件
 ├── index.html                 # 可选：覆盖内置文档壳（标准 Vite 管线）
 ├── public/                    # Vite 标准静态资源
-├── vite.config.ts             # 全项目唯一配置入口：openElement({...})
+├── vite.config.ts             # Vite 插件入口：openElement({...})
+├── openelement.config.ts      # 可选：框架选项（OpenElementUserConfig）
 └── package.json
 ```
 
@@ -179,7 +180,7 @@ my-app/
 
 ### 1. 运行时体积与自主标签（D7）
 - **共享核心运行时**：目标 **4–6 KB gzip 上限**；`ElementInternals` 表单桥、WCCG Context、`Form` 增强按需 tree-shake。
-  - **实测基线与差异（2026-12-29，Wave B 生产客户端构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`，`www/dist-public/client/islands/`）**：共享运行时闭包现为 `element-runtime`（**21,121 B raw / 7,699 B gzip -9**）+ `element-bootstrap`（**872 B raw / 529 B gzip -9**）+ `document-shared`（**7,420 B raw / 3,204 B gzip -9**），共 **29,413 B raw / 10,904 B gzip -9（合并）**、逐文件 gzip 合计 11,432 B；相比 Slice 3 基线（`shell-class` 26,379 raw / 9,227 gzip、共享闭包 44,211 raw / 15,537 merged gzip、逐文件 16,681 B）减少 14,798 B raw（-33.5%）与 4,633 B merged gzip（-29.8%，逐文件 -5,249 B / -31.5%）。`element-runtime` 与各 Element 岛 chunk 中 `attachInternals` / `ElementInternals` / `formAssociated` / `context` / `MutationObserver` / `adoptedStyleSheets` / `CompiledStyleScope` / `themeHosts` / `trustedHtml` / `OEIR_SHELL_PROP_SEED_MISMATCH` / `lightSsrProducerWithoutRows` / `ssrPropertyOnlyNames` 均为 **0 处**；生产主路径不加载 claim recovery，`claim-recovery` 拆为独立按需 chunk（4,162 B raw / 1,753 B gzip -9），仅首次 connected 的可恢复中间位置 mismatch 才动态 `import()` 并上报恢复遥测，根位置/根前导或尾部额外节点/重连/嵌套 region 一律 fail closed 且绝不请求该 chunk；dev、非 `clientBundle` 与 `createGeneratedElementClass` 保留同步 recovery。Element 岛 chunk：`oe-hero-island` 9,777 B raw / 3,501 B gzip（closure 31,770 / 11,729）、`oe-quote-lane` 9,523 / 3,498（closure 31,516 / 11,726）、`oe-xray-tabs` 2,088 / 1,009（closure 24,081 / 9,237）；`client` entry 1,336 / 718，`activate` 159 / 154；Lit lane 维持 `lit` 13,269 / 4,877 与 `lit-hydrate` 13,155 / 5,363（closure 26,550 raw / 10,361 gzip）。首页初始 JS 由 83,262 B raw / 28,397 B gzip -9（上一轮 74,780 / 26,156）降至 **59,460 B raw / 20,768 B gzip -9**（`homepageJs` 总计 71,325 / 25,278）；Element lane 闭包由 70,013 / 23,766（上一轮 61,565 / 21,539）降至 **31,516 B raw / 11,726 B gzip -9**，相对 Lit lane 10,361 B gzip 的倍率由 2.29× 收敛至 **1.13×**。剩余共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、实例台账以及文档调度服务，**仍高于 4–6 KB 目标**；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳时必须重新计量并收敛此预算。
+  - **实测基线与差异（当前 `www` 生产构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`，`www/dist-public/client/islands/`）**：共享运行时闭包现为 `element-runtime`（**21,128 B raw / 7,702 B gzip -9**）+ `element-bootstrap`（**872 B raw / 529 B gzip -9**）+ `document-shared`（**7,420 B raw / 3,204 B gzip -9**），共 **29,420 B raw / 10,875 B gzip -9（合并）**、逐文件 gzip 合计 11,435 B；相比 Slice 3 基线（`shell-class` 26,379 raw / 9,227 gzip、共享闭包 44,211 raw / 15,537 merged gzip、逐文件 16,681 B）减少 14,791 B raw（-33.5%）与 4,662 B merged gzip（-30.0%，逐文件 -5,246 B / -31.4%）。`element-runtime` 与各 Element 岛 chunk 中 `attachInternals` / `ElementInternals` / `formAssociated` / `context` / `MutationObserver` / `adoptedStyleSheets` / `CompiledStyleScope` / `themeHosts` / `trustedHtml` / `OEIR_SHELL_PROP_SEED_MISMATCH` / `lightSsrProducerWithoutRows` / `ssrPropertyOnlyNames` 均为 **0 处**；生产主路径不加载 claim recovery，`claim-recovery` 拆为独立按需 chunk（4,121 B raw / 1,746 B gzip -9），仅首次 connected 的可恢复中间位置 mismatch 才动态 `import()` 并上报恢复遥测，根位置/根前导或尾部额外节点/重连/嵌套 region 一律 fail closed 且绝不请求该 chunk；dev、非 `clientBundle` 与 `createGeneratedElementClass` 保留同步 recovery。Element 岛 chunk：`oe-hero-island` 9,777 B raw / 3,500 B gzip（closure 31,777 / 11,731）、`oe-quote-lane` 9,523 / 3,496（closure 31,523 / 11,727）、`oe-xray-tabs` 2,088 / 1,008（closure 24,088 / 9,239）；`client` entry 1,336 / 712，`activate` 159 / 154；Lit lane 为 `lit` 14,071 / 5,054 与 `lit-hydrate` 13,155 / 5,363（closure 27,352 raw / 10,538 gzip）。首页初始 JS 为 **43,998 B raw / 17,064 B gzip -9**（`homepageJs` 总计 55,863 / 21,572，含 hero eager island 11,865 / 4,508）；Element lane 闭包 31,523 B raw / 11,727 B gzip -9，相对 Lit lane 10,538 B gzip 的倍率为 **1.11×**。剩余共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、实例台账以及文档调度服务，**仍高于 4–6 KB 目标**；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳时必须重新计量并收敛此预算。
 - **自主标签**：活组件输出独立自主 Custom Element 标签（如 `<oe-counter>`），Light DOM 宿主默认 `display: contents`，直接复用浏览器原生 `customElements.define` 升级；静态组件无宿主标签、0 B JS。
 - **水合前交互与降级**：保留早期点击捕获回放机制，确保原生表单与链接在 JS 到达前始终可用；缺 `requestIdleCallback` 自动回退 `setTimeout`。
 
@@ -190,7 +191,7 @@ my-app/
 
 ### 3. Light DOM 与 DSD / Tailwind v4
 - **普通业务（默认 Light DOM）**：显式 `import './counter.css'`；Tailwind v4 直接使用官方 `@tailwindcss/vite`，编译器零 PostCSS / 候选扫描代码。
-- **设计系统 / 微前端（`defineElement({ shadow: true })`）**：
+- **设计系统 / 微前端（`defineElement(Component, { shadow: true })`）**：
   - **候选方案（待 Checkpoint 2 三引擎原型实测定案）**：宿主引入含 `@property` 注册的 token 样式 + Vite 生成的共享样式资源 URL 预加载，DSD 内 `<link rel="stylesheet">` 外链引用且永不内联、多组件去重；实测覆盖 SSR 首绘、冷缓存、慢网、动态挂载、子路径部署（如 `/docs/`）与严格 CSP。
   - **表单与无 JS 边界**：静态 DSD `0 B JS` 仅保证纯展示组件；**无 JS 原生表单提交仅保证 Light DOM 成立**，Shadow Root 内自定义输入控件（如 `OpenInput`）依赖客户端升级与完整 `ElementInternals` 生命周期（`setFormValue`、`required`、`reset`、`disabled`、状态恢复）。
   - 公开样式协议包含 `::part`、CSS Custom Properties 与原生 `<slot>`。
@@ -276,11 +277,13 @@ export function defineElement<P extends Record<string, unknown>>(
   component: (props: P) => JSX.Element,
   options: DefineElementOptions<P>
 ): DefinedElementComponent<P>;
+```
 
 独立 `defineElement` 的公开类型不包含 `styles`：standalone 不接受 `styles` 字段（即使空数组 `[]`），未类型化的 JS 显式传入任意 `styles` 字面量都会在构建期以 `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` fail closed，而不是静默忽略。`styles` 仅属于 Router `openElement` sidecar；独立项目请在组件模块显式 `import './component.css'`，或使用平台 CSS（`::part()`、CSS custom properties）。
 
 独立 `defineElement` 产物本身就是活的 custom element；`island` 作为显式存活标记被接受，但不改变独立路径的产物策略。Router 应用用 `openElement` sidecar 的 `hydrate` 字段声明交付策略：`load`、`idle`、`visible`、`only`、`none`；Router 的 `IslandDeliveryStrategy` 另加 `media`，由 sidecar 的 `media` 字段/查询给出。Element 根入口不导出 `HydrationStrategy`/`HYDRATION_STRATEGIES`，JSX 类型不承载 `hydrate`。
 
+```ts
 // --- 错误遥测 ---
 export interface RuntimeErrorEvent {
   readonly code: string;
@@ -324,8 +327,8 @@ export interface ActionFailure<T = unknown> {
   readonly data: T;
 }
 
-export type LoaderData<L> = L extends (...args: any[]) => infer R
-  ? Exclude<Awaited<R>, Response | ActionFailure<any>>
+export type LoaderData<L> = L extends (...args: never[]) => infer R
+  ? Exclude<Awaited<R>, Response>
   : undefined;
 
 type SingleActionData<F> = F extends (...args: any[]) => infer R
@@ -363,16 +366,18 @@ export interface FormProps {
 export function Form(props: FormProps): JSX.Element;
 
 export interface PageHead {
+  lang?: string;
   title?: string;
   description?: string;
+  meta?: readonly Record<string, string | number | boolean>[];
   canonical?: string;
   alternates?: readonly { href: string; hreflang?: string }[];
-  meta?: readonly Record<string, string | number | boolean>[];
   structuredData?: readonly Record<string, unknown>[];
+  dangerouslyHeadFragments?: string[];
 }
 ```
 
-#### `./vite`（唯一配置入口与 `OpenElementAdapter`）
+#### `./vite`（配置入口与 `OpenElementAdapter`）
 ```ts
 export interface VirtualRouteDecl {
   readonly path: string;
@@ -390,7 +395,7 @@ export interface OpenElementAdapter {
   onBuildComplete?(ledger: Readonly<BuildLedger>, outDir: string): Promise<void> | void;
 }
 
-export interface OpenElementPluginOptions {
+export interface OpenElementOptions {
   head?: { lang?: string; title?: string; description?: string; favicon?: string; ogImage?: string };
   i18n?: { locales: readonly string[]; defaultLocale?: string };
   speculation?: boolean | {
@@ -407,14 +412,16 @@ export interface OpenElementPluginOptions {
   adapters?: readonly OpenElementAdapter[];
 }
 
-export function openElement(options?: OpenElementPluginOptions): Plugin[];
+export function openElement(options?: OpenElementOptions): Plugin[];
 ```
 
-#### 其余 5 个子路径
+#### 其余 7 个子路径
 - **`@openelement/router/client`**：`createRouter`、`matchRoute`、`compileRouteMatcher`、`URLPatternRouter`
 - **`@openelement/router/http`**：`URLPatternRouter`、`createRouteMiddleware`、`HttpHandler`、`HttpRouteRecord`、`normalizeRoutePatternForURLPattern`
-- **`@openelement/router/middleware`**：`Middleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId`、`logger`
+- **`@openelement/router/middleware`**：`FetchMiddleware`、`composeMiddleware`、`cors`、`csp`、`securityHeaders`、`requestId`、`logger`
 - **`@openelement/router/lit`** & **`./lit/hydrate`**：可选 WC 生态兼容渲染器与水合辅助
+- **`@openelement/router/vite/http`**：compiler-free 的显式 HTTP 应用入口（`httpApp`）
+- **`@openelement/router/hono`**：显式 opt-in Hono adapter（`toFetchHandler`、`toHonoHandler`、`createHonoAdapter`）
 
 ---
 
@@ -423,7 +430,7 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 ### Phase 1：PR #1948 单分支闭环发布 `1.0.0-beta.3`（D8）
 
 - **Checkpoint 0 — 治理切换与迁移表**
-  - [ ] 补齐 ≤ 2 页《能力迁移与唯一所有者表》，先立新轻门禁与候选快照 Diff，再停更 `seams.md`、将旧 ADR 标为 `superseded` 后归档（避免断链）。
+  - [x] 补齐 ≤ 2 页《能力迁移与唯一所有者表》，先立新轻门禁与候选快照 Diff，再停更 `seams.md`、将旧 ADR 标为 `superseded` 后归档（避免断链）。
   - [x] ADR-0205 定稿入仓，记录三包拓扑与破坏性收口。
 - **Checkpoint 1 — 先绿再删（建立安全回滚点）**
   - [x] 清零 PR #1948 当前剩余 18 个 Node 失败测试（router/WinterCG 12 + release 工具 6）。
@@ -449,27 +456,19 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 - [ ] 示例代码纳入 `tsc` 与打包构建校验；错误码、Reference 与 `/llms.txt` 同源自动生成；上线旧词清零 CI（允许迁移指南与 Changelog 例外）。
 - [ ] 上线双语 Fresh 迁移指南，陪跑前 10 个外部生产用户，冻结新功能冲刺 `1.0`。
 
-> **状态注（2026-12-29，PR #1948 托管 head `4a105e97094a5ebd2eac101f4b4c6ea9115986e3` 的核对快照）**：
-> 本注证据绑定上述 SHA，不自动适用于后续提交；后续复审修复形成新 head 时须重新核对。
-> 该 head 已核对事实如下：ADR-0205 已入仓；非 skipped 托管检查全部通过
-> （`sha-guard`、`lint`、`test`、`e2e`、`pack`、CodeQL 与两个 Analyze 作业、
-> Cloudflare Pages）；`e2e-full`、`bfcache`、`fresh-install` 为 `workflow_dispatch`
-> 专用，PR 事件按设计跳过。`pnpm test:node` 为 584 文件 / 5740 测试（Element 85/648、
-> Router 259/2377、Compiler 191/2249、UI 13/103、create 6/74、tools 12/142、www 2/29、
-> Oros 11/102、tests 3/12、benchmarks 2/4）。本地复审修复工作树（未提交）当前
-> `pnpm test:node` 为 598 文件 / 5820 测试，`git diff --check` 为 0；形成新 head 时须重新核对。
-> Windows packed consumer 在托管 head
-> `4a105e97` 没有 run；最近一次成功 run 在父提交 `c81e0c5f3572f46a0f08aea98a8e8601c75dc584`
-> 上（18:06 UTC），末次提交只改 `oros/__tests__/*`，不在该 workflow 的 path filter 内。
-> 该 head 的 `git diff --check 5cd7dfe0..4a105e97` 报 4 处空白缺陷，已在后续本地复审
-> 修复中处理；该 head 本身不作为 diff-check 清洁证据。CP3 删除轮（180 个旧 www 文件、
-> 5 个旧生成器、四项 API 与旧入口）已落地；该候选树构建出 89 HTML（88 页 + 404）/ 322 文件，与
-> 原始工作区 `www/dist` 与最终部署快照 `www/dist-public` 各司其职；Oros 0.2.2 使用
-> `@openelement/element`、`@openelement/element/html` 与 `@openelement/router/*` 公开入口，
-> 无 `@openelement/*` 内部路径导入。CP0 的快照语义 Diff/体积门禁、CP2 原型验收、CP3
-> 同候选全矩阵验收、发布授权与 Phase 3 最终验收仍未完成。用户已确认 Phase 3 的
-> `www`/`oros-site` 视觉与信息架构按旧版保留并切换 Cloudflare Pages 到 `www/dist-public`，
-> 因此 Phase 3 不勾选。
+> **状态注（当前候选树复核）**：
+> 本注描述当前工作树的已核对事实，不绑定某个历史提交 SHA；形成新提交后须重新核对。
+> 当前树的事实如下：ADR-0205 已入仓；CP0 治理切换（能力迁移表、新轻门禁与
+> 公开面/内部 ABI 快照分账）已落地；`@openelement/ui` 已删除，源树、测试与活跃
+> 文档不再包含其导出或清单。`pnpm run check`、`node tools/repo/check-seams.ts` 与
+> 接口快照检查在本树通过；公开接口快照为 16 个作者入口 / 243 symbols（27,291 B），
+> 内部 ABI 快照为 12 个内部入口 / 236 symbols（176,623 B）；`check-seams.ts`
+> 覆盖 181 行且全部 guarded。当前 `www` 生产构建产出 44 个 ledger 页面
+> （加 `404.html` 共 45 个 HTML 文件），首页初始 JS 为 43,998 B raw / 17,064 B
+> gzip -9（`homepageJs` 总计 55,863 / 21,572）。CP2 原型验收、CP3 同候选全矩阵
+> 验收、发布授权与 Phase 3 最终验收仍未完成。用户已确认 Phase 3 的
+> `www`/`oros-site` 视觉与信息架构按旧版保留并切换 Cloudflare Pages 到
+> `www/dist-public`，因此 Phase 3 不勾选。
 
 ---
 
@@ -478,7 +477,7 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 | 验收维度 | 硬标准 |
 |---|---|
 | **对外发包与闭包** | 严格 3 包（`element` / `router` / `create`）；仓外独立 tarball 安装 + typecheck + Vite + HTTP 全通 |
-| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 KB gzip——**当前实测基线 11,432 B gzip -9（共享闭包逐文件合计；合并 gzip 10,904 B；`element-runtime` 单块 7,699 B、`document-shared` 3,204 B、`element-bootstrap` 529 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 KB 作审查参考 |
+| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 KB gzip——**当前实测基线 11,435 B gzip -9（共享闭包逐文件合计；合并 gzip 10,875 B；`element-runtime` 单块 7,702 B、`document-shared` 3,204 B、`element-bootstrap` 529 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 KB 作审查参考 |
 | **水合与安全** | 三引擎全绿（含无 JS、慢网、HMR 恢复、干扰节点 Prod 自愈与草稿/焦点保留）；CSRF 全矩阵 403 拦截；`trustedHtml` 运行时 `WeakSet` 校验通过 |
 | **环境矩阵** | 精确最低支持版 `Node 22.12.x` 与 `Node 24.x` 双绿 |
 | **生态与文档闭环** | Oros 独立安装构建双语站全绿；`www/` 旧词清零、0 内联脚本 CSP、`/llms.txt` 校验全绿 |

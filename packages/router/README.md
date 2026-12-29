@@ -19,10 +19,10 @@
 
 The generated runtime ABI is intentionally **internal**, not author API:
 `@openelement/router/internal/server-runtime`,
-`@openelement/router/internal/document`, and
-`@openelement/router/internal/nitro-mount` serve generated entries,
-deployment hosts, and tooling. Applications import only the author entries
-listed above.
+`@openelement/router/internal/document`,
+`@openelement/router/internal/nitro-mount`, and
+`@openelement/router/internal/page` serve generated entries, deployment hosts,
+and tooling. Applications import only the author entries listed above.
 
 Author pages and islands as JSX or TSX function components. A route module
 default-exports its page function and declares optional named exports
@@ -184,8 +184,9 @@ Applications never import these internal subpaths directly — the entries the
 Vite pipeline generates do. They are exported for type-aware tooling and for
 hosts that assemble the same seams by hand. The full internal ABI is
 `@openelement/router/internal/server-runtime`,
-`@openelement/router/internal/document`, and
-`@openelement/router/internal/nitro-mount`; none is an author public entry.
+`@openelement/router/internal/document`,
+`@openelement/router/internal/nitro-mount`, and
+`@openelement/router/internal/page`; none is an author public entry.
 
 ## Route Mode subpaths
 

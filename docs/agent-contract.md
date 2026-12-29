@@ -80,7 +80,7 @@ coordinator accepts both forms and stops on the first failure.
 | Compiler tests | `vp run --no-cache --fail-if-no-match --filter @openelement/compiler test` |
 | Create / site tests | `vp run --no-cache --fail-if-no-match --filter @openelement/create test` / `vp run --no-cache --fail-if-no-match --filter @openelement/www test` |
 | Local full verification (check + test + gates) | `vp run verify` |
-| Build the docs site into `www/dist-public` (mirrored to `www/dist`) | `vp run site:build` |
+| Build the docs site: raw Vite/Router build in `www/dist`, finalized in place in `www/dist-public` (not mirrored back) | `vp run site:build` |
 | Site verify build | `vp run site:verify` |
 | Full release precheck (local writes + network; not read-only) | `vp run release:check` |
 | Site app and Playwright typecheck | `vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck` |
@@ -135,8 +135,8 @@ Run `node tools/repo/gate.ts --descriptor source --print` to inspect the ordered
 steps. Substitute `release`, `verify` or `packed` for the other gates.
 
 The source gate checks tracked inputs before any site build; the release gate
-checks the tracked UI outputs, runs release consistency and builds the site
-before its boundary and browser phases. The site build generates its own
+runs release consistency and builds the site before its boundary and browser
+phases. The site build generates its own
 content modules and measured ledger. Packed staging consumes the checked inputs
 directly.
 The packed Starter walkthrough owns lint, type checks, tests and the three-engine
@@ -172,14 +172,13 @@ destination directory to `www/dist-public`; the discovery workflow accepts
 ### Local verification and hosted qualification
 
 - **Local verification** runs the source and packed gates through `verify:core`.
-  The broader `verify` checks the tracked UI manifest and custom elements
-  manifest before the root `test` builds the site. This preserves evidence of
-  stale files that generation could overwrite. It runs all Node projects once,
-  including Element and Router.
+  The broader `verify` runs the root `check` and `test` (which builds the site
+  and runs all Node projects once, including Element and Router), then the
+  remaining source steps, the Workers proof and the packed gate.
 - **Base CI** on pull requests and main pushes runs `vp run check`,
-  tracked UI output checks, site and tools typechecks, the interface snapshot
-  and governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
-  selects Element, Router, Oros, UI, Create, tools, Compiler and www tests, plus the
+  site and tools typechecks, the interface snapshot and governance checks. The
+  [workflow](../.github/workflows/autoflow-ci.yml)
+  selects Element, Router, Oros, Create, tools, Compiler and www tests, plus the
   web component interop fixture. It also runs the Element Chromium gate, site
   build and e2e, the Router light-probe cases on the shared `/sub/` build and
   packed starter checks.
@@ -189,10 +188,13 @@ destination directory to `www/dist-public`; the discovery workflow accepts
   tests in one browser matrix. Dispatch AutoFlow CI with
   `full_qualification=true` and the candidate's `expected_sha`.
 - **Release train** (`autoflow-release.yml`) is an explicit manual
-  `workflow_dispatch`: `publish` runs the release gate (`vp run gate:release`)
-  before packing and verifying with the npm publish dry run and uploading with
-  OIDC trusted publishing; `repoint` only moves channel dist-tags on
-  already-published versions. Local `vp run gate:release` runs the same release
+  `workflow_dispatch`: after `qualification-guard`, the `release-gate` job runs
+  the deterministic release phases
+  (`node tools/repo/gate.ts --descriptor release --phase release-line` and
+  `--phase boundaries`); `publish` then packs and verifies with the npm publish
+  dry run and uploads with OIDC trusted publishing; `repoint` only moves
+  channel dist-tags on already-published versions. Local `vp run gate:release`
+  runs the full release gate including the packed artifact and consumer
   checks. No push, merge or CI success publishes anything; publication requires
   explicit authorization.
 - **Oros release** (`oros-release.yml`) is a separate manual dispatch. Its
@@ -285,12 +287,12 @@ installs consumer dependencies. Inspect `my-blog/dist` for this build
 
 ## Reading build failures: the diagnostics envelope (#1612)
 
-One machine-readable JSON shape answers every build failure; it is owned by the
-workspace-private Protocol package and inlined into `@openelement/element`,
-which exports the public report types and builders (`DiagnosticEnvelope`,
-`DiagnosticReport`, `diagnosticReport`, `compilerDiagnosticsToEnvelopes`,
-`errorToEnvelope`, `serializeDiagnosticReport`). `@openelement/protocol` itself
-is not published or installable in Beta 3.
+One machine-readable JSON shape answers every build failure; it is owned by
+`packages/protocol/src/diagnostics.ts` in the workspace-private Protocol
+package (`DiagnosticEnvelope`, `DiagnosticReport`, `diagnosticReport`,
+`compilerDiagnosticsToEnvelopes`, `errorToEnvelope`, `serializeDiagnosticReport`).
+`@openelement/protocol` is not published or installable in Beta 3, and the
+`@openelement/element` root does not export diagnostics types or builders.
 
 - One diagnostic is a `DiagnosticEnvelope`: `code` (the producer's stable
   code — `OEC####` compiler diagnostics, `OE_SSG_*`, `OE_PRESET_*`),
@@ -330,12 +332,24 @@ openelement build --diagnostics-file="$diagnostics_dir/report.json"
 
 Consumer parsing should stay open: `severity` and `phase` are strings from the
 producer, so narrow them before indexing a closed lookup, and use `report.ok`
-as the verdict because a future severity can explain a failing report. Import
-the report type from the public `@openelement/element` root; do not import
-`@openelement/protocol`.
+as the verdict because a future severity can explain a failing report. Published
+consumers define their own structural view of the JSON; `@openelement/element`
+does not re-export diagnostics types and `@openelement/protocol` is not
+installable.
 
 ```ts
-import type { DiagnosticReport } from '@openelement/element';
+interface DiagnosticEnvelope {
+  code: string;
+  severity: string;
+  phase: string;
+  message: string;
+}
+
+interface DiagnosticReport {
+  format: string;
+  ok: boolean;
+  diagnostics: DiagnosticEnvelope[];
+}
 
 const labels: Record<string, string> = {
   error: 'Error',

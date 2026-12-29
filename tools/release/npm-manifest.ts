@@ -8,7 +8,7 @@ export const REPOSITORY = {
 };
 
 const HOMEPAGE = 'https://openelement.org';
-export const BUGS = 'https://github.com/open-element/openelement/issues';
+export const BUGS = { url: 'https://github.com/open-element/openelement/issues' };
 
 /** The npm facade metadata the coordinator writes into a packed manifest. */
 export interface PackedMetadata {

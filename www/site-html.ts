@@ -182,13 +182,6 @@ export function chromeFooterHtml(lang: string): string {
     '<a class="' +
     link +
     '" href="' +
-    escapeAttr(sectionHref('/examples/', lang)) +
-    '">' +
-    (zh ? '示例展示' : 'Examples') +
-    '</a>' +
-    '<a class="' +
-    link +
-    '" href="' +
     escapeAttr(sectionHref('/reference/', lang)) +
     '">' +
     (zh ? 'API 参考' : 'API Reference') +

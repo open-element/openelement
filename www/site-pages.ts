@@ -1,6 +1,6 @@
 /**
  * The site's static information-architecture pages, generated as direct page
- * modules: `/blog/`, `/examples/`, `/changelog/`, `/contributing/`, `/roadmap/`,
+ * modules: `/blog/`, `/changelog/`, `/contributing/`, `/roadmap/`,
  * `/reference/` and the `/errors/` hub (English + Chinese). The `/docs/` manual
  * landing is generated from Markdown through Oros like every other doc page.
  *
@@ -68,8 +68,8 @@ function blogHtml(lang: string): string {
     (zh ? '更清晰的 openElement 网站' : 'A clearer openElement site') +
     '</a></h2><p class="m-0 max-w-[65ch] text-[15px] leading-relaxed text-muted-foreground">' +
     (zh
-      ? '一次站点重建记录：如何用 openElement 的直接页面、Element/Lit 与 Oros 内容管线搭建官网。'
-      : 'How the openElement site is built with direct pages, Element/Lit islands and the Oros content pipeline.') +
+      ? '五个手册分区、统一错误代码索引，以及更顺手的语言与外观切换。'
+      : 'Five manual groups, one error-code index and easier language and appearance controls.') +
     '</p><p class="m-0 text-sm"><a class="' +
     LINK +
     '" href="' +
@@ -178,7 +178,10 @@ function contributingHtml(lang: string): string {
       zh
         ? '把既有 Lit 或 Custom Element 放进 Router 的 DSD 与按需水合通道里试。'
         : 'Put an existing Lit or Custom Element through Router’s DSD and lazy-hydration lane.',
-      pageLink(zh ? 'Lit 与 DSD' : 'Styling and DSD', (zh ? '/zh' : '') + '/guides/styling/'),
+      pageLink(
+        zh ? 'Lit 与独立互操作' : 'Lit and standalone interop',
+        (zh ? '/zh' : '') + '/guides/interop/',
+      ),
     ) +
     card(
       zh ? '修正文档示例' : 'Fix a documentation example',
@@ -304,139 +307,6 @@ function referenceIndexHtml(lang: string): string {
   );
 }
 
-const EXAMPLE_CARD = 'card gap-2 rounded-xl border border-border bg-card p-5 ring-0';
-const EXAMPLE_CODE =
-  'my-2 overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed text-[var(--site-code-foreground)]';
-
-function exampleCard(id: string, title: string, body: string, run: string, links: string): string {
-  return (
-    '<article class="' +
-    EXAMPLE_CARD +
-    '" id="' +
-    id +
-    '"><h3 class="text-base leading-snug font-semibold">' +
-    title +
-    '</h3><p class="m-0 text-sm leading-relaxed text-muted-foreground">' +
-    body +
-    '</p><pre class="' +
-    EXAMPLE_CODE +
-    '"><code>' +
-    run +
-    '</code></pre><p class="m-0 text-xs leading-relaxed text-muted-foreground">' +
-    links +
-    '</p></article>'
-  );
-}
-
-function examplesHtml(lang: string): string {
-  const zh = isZhLang(lang);
-  const ex = (name: string) => REPO + '/tree/main/examples/' + name;
-  const cards = [
-    exampleCard(
-      'order-editor',
-      zh
-        ? 'Order editor · 跨岛共享状态与无 JS 表单'
-        : 'Order editor · shared islands and no-JS forms',
-      zh
-        ? '同一个订单与定价模块被两个交互岛复用：TSX 与 JSX 组件、context、slot 与原生表单并存。禁用 JavaScript 后，原生表单仍可提交并回到服务端渲染结果。'
-        : 'Two editable islands share one pricing module and currency context across TSX and JSX components, slots and a native form. With JavaScript disabled, the native form still submits and returns to server-rendered HTML.',
-      'cd examples/order-editor && npm install\nnpm run typecheck && npm run dev',
-      pageLink(
-        zh ? 'GitHub 源码：examples/order-editor' : 'GitHub source: examples/order-editor',
-        ex('order-editor'),
-      ),
-    ),
-    exampleCard(
-      'worker-orders',
-      zh
-        ? 'Worker orders · Cloudflare Workers 边缘部署'
-        : 'Worker orders · Cloudflare Workers edge deployment',
-      zh
-        ? '原生表单完成登录、下单与私有附件下载；普通 WinterCG fetch 处理器拥有 HTTP 边界，数据与附件通过 Supabase 行级策略保护，并直接部署到 Cloudflare Workers。'
-        : 'Native forms handle sign-in, orders and private note downloads. A plain WinterCG fetch handler owns the HTTP boundary, Supabase row-level policies guard data and storage, and the app deploys directly to Cloudflare Workers.',
-      'cd examples/worker-orders && npm install\nnpm run build && npm run local',
-      pageLink(
-        zh ? 'GitHub 源码：examples/worker-orders' : 'GitHub source: examples/worker-orders',
-        ex('worker-orders'),
-      ),
-    ),
-    exampleCard(
-      'standalone-vite',
-      zh ? 'Standalone Vite · 独立组件，无需 Router' : 'Standalone Vite · one component, no Router',
-      zh
-        ? '只安装 @openelement/element 和 Vite，把一个 TSX 函数组件编译为原生 Custom Element，直接嵌入任何普通页面。适合渐进替换现有站点。'
-        : 'Install only @openelement/element and Vite, compile one TSX function component to a native Custom Element and drop it into any ordinary page — a low-risk path for existing sites.',
-      'cd examples/standalone-vite && npm install\nnpm run build && npm run preview',
-      pageLink(
-        zh ? 'GitHub 源码：examples/standalone-vite' : 'GitHub source: examples/standalone-vite',
-        ex('standalone-vite'),
-      ),
-    ),
-    exampleCard(
-      'lit-quote',
-      zh ? 'Lit quote + Mixed quote · Lit 互操作' : 'Lit quote + Mixed quote · Lit interop',
-      zh
-        ? '服务端渲染 Lit 表单并在浏览器渐进水合；Mixed quote 把 Lit 行项目嵌进原生编辑器，也把原生按钮嵌进 Lit 组件。两个方向都支持无 JS 回退链接。'
-        : 'A server-rendered Lit form hydrates progressively. Mixed quote nests Lit line items inside a Native editor and a Native button inside Lit — both directions keep working fallback links without JavaScript.',
-      'cd examples/lit-quote && npm install\nnpm run dev\n# also see examples/mixed-quote',
-      pageLink(
-        zh ? 'GitHub 源码：examples/lit-quote' : 'GitHub source: examples/lit-quote',
-        ex('lit-quote'),
-      ) +
-        ' · ' +
-        pageLink(zh ? 'examples/mixed-quote' : 'examples/mixed-quote', ex('mixed-quote')),
-    ),
-    exampleCard(
-      'cloudbase-orders',
-      zh ? 'CloudBase orders · Node 容器部署' : 'CloudBase orders · Node container deployment',
-      zh
-        ? '在 Node 24 容器中运行服务端渲染订单表单、登录会话与私有文本附件；同一个 WinterCG 处理器可以部署到 CloudBase Run，替换存储前可离线运行完整测试。'
-        : 'Server-rendered order forms, sessions and private text attachments on a Node 24 container. The same WinterCG handler deploys to CloudBase Run, and its checks run offline before swapping storage providers.',
-      'cd examples/cloudbase-orders && npm install\nnpm run build && npm test',
-      pageLink(
-        zh ? 'GitHub 源码：examples/cloudbase-orders' : 'GitHub source: examples/cloudbase-orders',
-        ex('cloudbase-orders'),
-      ),
-    ),
-    exampleCard(
-      'quote',
-      zh
-        ? 'Quote · 原生 POST 表单、校验与无 JS 降级'
-        : 'Quote · native POST form, validation and no-JS fallback',
-      zh
-        ? '只读页面零客户端脚本；/edit 的原生表单 POST 到服务端校验并返回 303/422，脚本禁用时仍能完成报价计算与重试。'
-        : 'A read-only page ships no client scripts; the /edit native form POSTs to the server for validation and 303/422 responses, and still calculates and retries with JavaScript disabled.',
-      'cd examples/quote && npm install\nnpm run build && npm start',
-      pageLink(zh ? 'GitHub 源码：examples/quote' : 'GitHub source: examples/quote', ex('quote')),
-    ),
-  ].join('');
-  return (
-    '<section id="showcase"><h2 class="' +
-    H2 +
-    ' mb-3">' +
-    (zh ? '可以直接运行的示例' : 'Runnable examples') +
-    '</h2><p class="max-w-[70ch] text-[15px] leading-relaxed">' +
-    (zh
-      ? '每个示例都有完整源码与本地运行命令。把它们复制到仓库外，按 README 安装依赖即可体验；也可以直接阅读源码，看普通 TSX 如何同时承担静态页面、交互岛与全栈路由。'
-      : 'Every example carries full source and local commands. Copy one outside the checkout and follow its README to try it, or read the source to see how ordinary TSX covers static pages, islands and full-stack routing.') +
-    '</p></section><section id="showcase-cards" class="mt-8"><div class="grid grid-cols-1 gap-4 lg:grid-cols-2">' +
-    cards +
-    '</div></section><section id="next-steps" class="mt-10"><h2 class="' +
-    H2 +
-    ' mb-3">' +
-    (zh ? '接下来' : 'Next steps') +
-    '</h2><p class="max-w-[70ch] text-[15px] leading-relaxed">' +
-    pageLink(zh ? '快速开始' : 'Getting started', (zh ? '/zh' : '') + '/start/getting-started/') +
-    ' · ' +
-    pageLink(zh ? '完整示例清单' : 'Full example index', REPO + '/blob/main/examples/README.md') +
-    ' · ' +
-    pageLink(zh ? '组件模型' : 'Components', (zh ? '/zh' : '') + '/core/components/') +
-    ' · ' +
-    pageLink(zh ? '表单与 Action' : 'Forms and actions', (zh ? '/zh' : '') + '/guides/forms/') +
-    '</p></section>'
-  );
-}
-
 function errorsHubHtml(lang: string): string {
   const zh = isZhLang(lang);
   const sections = groupedErrorCodes([...elementErrors, ...routerErrors])
@@ -459,7 +329,7 @@ function errorsHubHtml(lang: string): string {
   return (
     '<p class="mb-6 max-w-[70ch] text-[15px] leading-relaxed text-muted-foreground">' +
     (zh
-      ? '完整的分组清单见下方；带类型签名的参考也在 <a class="' +
+      ? '完整的分组清单见下方；相同错误代码的参考视图见 <a class="' +
         LINK +
         '" href="/zh/reference/errors/">参考 · 错误代码</a>。'
       : 'The grouped list is below; the reference view with the same codes lives at <a class="' +
@@ -485,25 +355,6 @@ const PAGES: readonly PageSpec[] = [
     sectionLabel: { en: 'Blog', zh: '博客' },
     html: { en: blogHtml('en'), zh: blogHtml('zh') },
     outline: [],
-  },
-  {
-    route: '/examples',
-    title: { en: 'Examples', zh: '示例展示' },
-    description: {
-      en: 'Runnable openElement examples: order-editor islands, Cloudflare Workers orders, standalone Vite components, Lit interop and CloudBase deployment.',
-      zh: '可直接运行的 openElement 示例：order-editor 交互岛、Cloudflare Workers 订单应用、独立 Vite 组件、Lit 互操作与 CloudBase 部署。',
-    },
-    lede: {
-      en: 'Real applications built with ordinary TSX: zero-JavaScript static pages, native Custom Elements islands, forms, actions and WinterCG deployment.',
-      zh: '用普通 TSX 写出的真实应用：零 JavaScript 静态页、原生 Custom Elements 交互岛、表单与 Action，以及 WinterCG 部署。',
-    },
-    sectionLabel: { en: 'Docs', zh: '文档' },
-    html: { en: examplesHtml('en'), zh: examplesHtml('zh') },
-    outline: [
-      { id: 'showcase', label: 'Runnable examples', level: 2 },
-      { id: 'showcase-cards', label: 'Showcase', level: 2 },
-      { id: 'next-steps', label: 'Next steps', level: 2 },
-    ],
   },
   {
     route: '/changelog',
@@ -585,7 +436,7 @@ const PAGES: readonly PageSpec[] = [
     },
     lede: {
       en: 'Structured error codes for build-time and runtime diagnostics.',
-      zh: '构建期与运行期诊断使用的结构化错误代码；带签名的参考见参考 · 错误代码。',
+      zh: '构建期与运行期诊断使用的结构化错误代码。',
     },
     sectionLabel: { en: 'Reference', zh: '参考' },
     html: { en: errorsHubHtml('en'), zh: errorsHubHtml('zh') },
@@ -618,9 +469,6 @@ export function sitePages(): OpenElementAdapter {
             project: '项目',
             'browse-the-api': '浏览 API',
             'public-surface': '公开表面',
-            showcase: '可直接运行的示例',
-            'showcase-cards': '示例展示',
-            'next-steps': '接下来',
             today: '现在可用',
             'how-we-build': '设计取舍',
             'out-of-scope': '当前不在范围内',
@@ -640,7 +488,7 @@ export function sitePages(): OpenElementAdapter {
             lede,
             metaLine: zh ? '版本 1.0.0-beta.3' : 'Version 1.0.0-beta.3',
             sectionLabel: page.sectionLabel[zh ? 'zh' : 'en'],
-            sectionHref: sectionHref('/docs/', lang),
+            sectionHref: sectionHref(page.route + '/', lang),
             navGroups: groups,
             html: page.html[zh ? 'zh' : 'en'],
             outline,

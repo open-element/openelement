@@ -64,7 +64,7 @@ summary: Locked disposition and unique owner per capability under beta3-spec D1-
   `publicShapeSha256` 与逐符号 shape 摘要（`publicSymbolDigests`），当前约 27 KB，
   在 ≤ 60 KB 参考量级内。
 - `docs/release/internal-abi-snapshot.json`（schema 1）只含 `./internal/*`
-  内部 ABI 入口及其完整 `publicSymbols`，当前约 148 KB。
+  内部 ABI 入口及其完整 `publicSymbols`，当前约 177 KB / 236 symbols。
 
 当前字节数以每次运行检查脚本输出的分账统计为准。作者公开入口已按 ADR-0205 及
 明确例外收口：element 7 个（`.`、`./html`、`./vite`、`./package`、
@@ -88,7 +88,7 @@ router 9 个（`.`、`./vite`、`./client`、`./http`、`./middleware`、`./lit`
 （`definePage` 等、Hono 类型泄漏）、不报体积；锁稿 ≤60 KB 仅为审查
 参考量级，当前无任何门禁计量。seams 已在 Checkpoint 0 冻结并随 CP3 同步
 迁移/退役行（见 [seams.md](./seams.md)）；`check-seams.ts` 仍在 `source` 与
-`release` 门禁中执行，当前 178 行全部 guarded，不要从门禁移除。
+`release` 门禁中执行，当前 181 行全部 guarded，不要从门禁移除。
 
 轻量补法（文档流程，不做大工程）：每次候选快照更新必须附 Diff 说明——
 先 `node tools/repo/check-public-interface-snapshot.ts` 确认漂移，

@@ -100,7 +100,7 @@ the Basecoat base layer and the component modules actually used (`button`,
 (`oros/src/theme/nova.css`), `tokens.css` (the Oros palette, reading
 dimensions and code surface), `shell.css` (layout, header, navigation, mobile
 and print), `prose.css` (Markdown, tables, code samples/copy, Pagefind
-`--pf-*` variables) and `highlight.css`. Oros-site's `site.css` (~255 lines) keeps only
+`--pf-*` variables) and `highlight.css`. Oros-site's `site.css` (~267 lines) keeps only
 oros.openelement.org-specific rules: local font faces, the brand mark and
 theme control, the home handbook pseudo-element, lazy-search and enhanced
 outline refinements, and the 404/footer composition. `decorateHtml` (trusted
@@ -128,9 +128,11 @@ the public names: `--background`
 `#a8b2ff`), `--ring` (`#3845cf` / `#a8b2ff`), `--card` (code surface
 `#f7f8fc` / `#181a23`) and `--radius: 0.5rem` (Nova's `rounded-lg`/`md`/`sm`
 then land on 8/6/4px). Oros-specific aliases (`--paper`, `--ink`, `--text`,
-`--line`, `--chrome`, `--caption`, `--edge`, `--key`, `--on-key`, `--wash`,
+`--line`, `--chrome`, `--caption`, `--key`, `--on-key`, `--wash`,
 `--surface-code`, `--gutter`, `--rail`, `--anchor-offset`) remain for the
-prose layer and the Pagefind `--pf-*` map. Indigo is reserved for the brand
+prose layer and the Pagefind `--pf-*` map. `--edge` is also defined in
+`tokens.css` but is not referenced by the shipped theme; code-sample borders
+use Basecoat's `--input`. Indigo is reserved for the brand
 mark, links, focus and active navigation; `--accent` is the hover wash while
 `--accent-foreground` is the link/outline indigo.
 
@@ -186,8 +188,9 @@ the old hairline columns (no rings/surfaces/numbering).
 
 Basecoat components are used directly where the site owns or decorates the
 markup: header theme/source `.btn` ghost icon controls, the lazy search pill
-(`.btn` + `.kbd`), search-help/retry `.btn` link buttons and `.alert`
-failure state, home `.btn` default/primary and link-variant CTAs, home
+(`.btn` + `.kbd`), search-help/retry `.btn` link buttons and the
+`.search-failure` box with `role="alert"` for the failure state, home `.btn`
+default/primary and link-variant CTAs, home
 feature `.card`s, Markdown `.table-container` + `.table` (12px cell rhythm
 overrides), the 404 `.card` + `.btn` actions, and the footer. **Exceptions
 owned by other libraries:** the Pagefind dialog input/buttons are rendered by
@@ -227,7 +230,7 @@ Chapter links are 8px × 12px padded, 6px radius, 14px; hover is `--wash` with
 `--accent` text, and the current page is a solid `--key` pill with `--on-key`
 600-weight text. Outline links are 4px × 8px padded; depth-3 entries indent
 24px; the active section uses `--accent` 600 weight. Code samples are 8px
-rounded, `--edge` bordered blocks on `--surface-code`, with a 44px `--caption`
+rounded, `border-input` (`--input`) bordered blocks on `--surface-code`, with a 44px `--caption`
 bar carrying the accent `</>` (or `›_` for terminal) glyph and a 44×40 copy
 button with a 16px icon and localized “Copied” / “Copy manually” feedback.
 Inline code is 14px on `--chrome` with a 4px radius. Headings carry the `#`
@@ -287,5 +290,4 @@ focus retention while Pagefind loads, first click/tap, a press held across the
 load, Ctrl/Cmd+K, Escape/close-button/backdrop focus restoration, the hidden
 native trigger and zero layout shift.
 Lighthouse 13.9.1 (mobile & desktop, 3 runs each, simulated, gzip) on home /
-guide / reference is recorded in `findings/oros-final.md`; the article CLS is
-0 and Agentic Browsing is 100.
+guide / reference measured the article CLS at 0 and Agentic Browsing at 100.

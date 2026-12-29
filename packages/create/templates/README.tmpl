@@ -28,7 +28,7 @@ The separate Oros documentation template uses `oros manual` to **write** one.
 1. In `app/routes/index.tsx`, replace everything inside the outer `<div>` of `HomePage` with your own static markup. Update `head.title` and `head.description` in the exported `head` object.
 2. In `app/components/`, delete the `.tsx` and `.css` files for both `my-counter` and `live-timer`. Keep the other routes and navigation. The shared layout and About page link to `/api/ping`.
 
-Edit `app/styles/theme.css` for the palette and Tailwind utilities. Shared metadata lives in `app/head.tsx` and `openelement.config.ts`. Configure Vite in `vite.config.ts`.
+Edit `app/styles/theme.css` for the palette and Tailwind utilities. Shared metadata lives in `app/head.tsx` and `openelement.config.ts` (which holds the starter's `tailwind.theme` entry and default `head` title, description and favicon). Configure Vite in `vite.config.ts`.
 
 ## Check and preview
 

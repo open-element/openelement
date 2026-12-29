@@ -50,20 +50,6 @@ const rootNames: Record<string, Set<string>> = {
     'ErrorTelemetryHook',
     'RenderError',
   ]),
-  '@openelement/router': new Set([
-    'Form',
-    'redirect',
-    'fail',
-    'notFound',
-    'json',
-    'PageProps',
-    'LoaderContext',
-    'ActionContext',
-    'RouteRequestContext',
-    'ActionData',
-    'LoaderData',
-    'errorCodes',
-  ]),
 };
 
 interface SymbolRecord {
@@ -409,7 +395,9 @@ export function siteReference(): OpenElementAdapter {
         '- [Guides: styling and DSD](https://openelement.org/guides/styling/)',
         '- [Guides: forms](https://openelement.org/guides/forms/)',
         '- [Guides: security](https://openelement.org/guides/security/)',
-        '- [Examples](https://openelement.org/examples/)',
+        '- [Guides: deployment and runtimes](https://openelement.org/guides/deployment/)',
+        '- [Guides: Lit and standalone interop](https://openelement.org/guides/interop/)',
+        '- [Guides: CLI, configuration and testing](https://openelement.org/guides/cli-and-config/)',
         '- [Element API](https://openelement.org/reference/element/)',
         '- [Router API](https://openelement.org/reference/router/)',
         '- [Error codes](https://openelement.org/reference/errors/)',

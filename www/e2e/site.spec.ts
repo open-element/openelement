@@ -1,8 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', async ({
   page,
 }) => {
+  const issues: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' || /hydration|mismatch/i.test(message.text())) {
+      issues.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => issues.push(String(error)));
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
 
@@ -23,9 +30,16 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   );
   await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="ssr"]')).toContainText('<oe-hero-island');
+  await expect(
+    page.locator('[data-xray-panel="ssr"] .shiki.css-variables .hc-k').first(),
+  ).toBeVisible();
+  await expect(page.locator('#hero-source-code .hc-k').first()).toBeVisible();
   await page.getByRole('tab', { name: /02 DSD/ }).click();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="dsd"]')).toContainText('shadowrootmode="open"');
+  await expect(
+    page.locator('[data-xray-panel="dsd"] .shiki.css-variables .hc-k').first(),
+  ).toBeVisible();
   await page.getByRole('tab', { name: /03 Island JS/ }).click();
   await expect(page.locator('[data-xray-panel="js"] [data-island="oe-hero-island"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="js"]')).toContainText('gzip');
@@ -50,16 +64,59 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   });
   const leftTotal = page.locator('oe-quote-lane [data-quote-total]');
   const rightTotal = page.locator('oe-lit-quote [data-lit-total]');
+  const leftRange = page.locator('oe-quote-lane [data-quote-range]');
+  const rightRange = page.locator('oe-lit-quote [data-lit-range]');
+  const leftQty = page.locator('oe-quote-lane .oe-quote-qty');
+  const rightQty = page.locator('oe-lit-quote .lit-qty');
+  expect(issues, 'hydration warnings').toEqual([]);
   await expect(leftTotal).toHaveText('$72');
   await expect(rightTotal).toHaveText('$72');
+  await expect(leftRange).toHaveValue('3');
+  await expect(rightRange).toHaveValue('3');
 
   await page.locator('oe-quote-lane [data-quote-step="1"]').click();
   await expect(leftTotal).toHaveText('$96');
   await expect(rightTotal).toHaveText('$96');
+  await expect(leftRange).toHaveValue('4');
+  await expect(rightRange).toHaveValue('4');
+  await expect(leftQty).toContainText('× 4');
+  await expect(rightQty).toContainText('× 4');
 
   await page.locator('oe-lit-quote [data-lit-step="1"]').click();
   await expect(rightTotal).toHaveText('$120');
   await expect(leftTotal).toHaveText('$120');
+  await expect(leftRange).toHaveValue('5');
+  await expect(rightRange).toHaveValue('5');
+  await expect(leftQty).toContainText('× 5');
+  await expect(rightQty).toContainText('× 5');
+
+  const dragRange = async (locator: Locator, fraction: number): Promise<string> => {
+    const box = await locator.boundingBox();
+    expect(box).not.toBeNull();
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(box!.x + box!.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width * fraction, y, { steps: 6 });
+    await page.mouse.up();
+    return locator.inputValue();
+  };
+
+  // Dragging either lane's range slider updates both lanes through the shared event.
+  const leftDragged = await dragRange(leftRange, 0.85);
+  expect(Number(leftDragged)).toBeGreaterThan(5);
+  await expect(rightRange).toHaveValue(leftDragged);
+  await expect(leftQty).toContainText(`× ${leftDragged}`);
+  await expect(rightQty).toContainText(`× ${leftDragged}`);
+  await expect(leftTotal).toHaveText('$' + Number(leftDragged) * 24);
+  await expect(rightTotal).toHaveText('$' + Number(leftDragged) * 24);
+
+  const rightDragged = await dragRange(rightRange, 0.15);
+  expect(Number(rightDragged)).toBeLessThan(Number(leftDragged));
+  await expect(leftRange).toHaveValue(rightDragged);
+  await expect(leftQty).toContainText(`× ${rightDragged}`);
+  await expect(rightQty).toContainText(`× ${rightDragged}`);
+  await expect(leftTotal).toHaveText('$' + Number(rightDragged) * 24);
+  await expect(rightTotal).toHaveText('$' + Number(rightDragged) * 24);
 
   // Theme Sync: one header switch flips both shadow trees through :root tokens.
   const laneColors = () =>
@@ -334,6 +391,11 @@ test('reference filter narrows the symbol list and the mobile menu exposes the s
   await page.locator('.oe-menu-trigger').click();
   await expect(page.locator('.oe-menu-panel a[href="/docs/"]')).toBeVisible();
   await expect(page.locator('.oe-menu-panel a[href="/blog/"]')).toBeVisible();
+
+  await page.goto('/reference/router/');
+  for (const symbol of ['openelementuserconfig', 'errorboundaryprops', 'pagehead']) {
+    await expect(page.locator(`.oe-ref-item[data-symbol="${symbol}"]`)).toHaveCount(1);
+  }
 });
 
 test('the system theme button follows the OS preference and the toggle overrides it', async ({
@@ -356,12 +418,12 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
 }) => {
   await page.goto('/');
   const header = page.locator('header.oe-header');
-  await expect(header.locator('.oe-header-nav a')).toHaveText(['Docs', 'Examples', 'Blog']);
+  await expect(header.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
   expect(
     await header
       .locator('.oe-header-nav a')
       .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-  ).toEqual(['/docs/', '/examples/', '/blog/']);
+  ).toEqual(['/docs/', '/blog/']);
   // Right-side visual order from the old screenshots:
   // locale → search(⌘K) → theme controls → GitHub → mobile menu.
   const order = await header.evaluate((element) => {
@@ -394,7 +456,6 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
   await expect(footer.locator('nav').first().locator('a')).toHaveText([
     'Documentation',
     'Getting Started',
-    'Examples',
     'API Reference',
     'Error Codes',
   ]);
@@ -413,7 +474,6 @@ test('the old IA pages render and the docs sidebar has Project but no Blog group
     '/docs/',
     '/blog/',
     '/blog/a-clearer-open-element-site/',
-    '/examples/',
     '/changelog/',
     '/contributing/',
     '/roadmap/',
@@ -444,14 +504,15 @@ test('the old IA pages render and the docs sidebar has Project but no Blog group
   await expect(page.locator('.oe-doc-sidebar a[href*="/guides/migration/"]')).toHaveCount(0);
   await expect(page.locator('.archive-notice')).toHaveCount(0);
   await expect(page.locator('.oe-doc-sidebar a[href="/roadmap/"]')).toHaveText('Roadmap');
-  const examples = await page.goto('/examples/');
-  expect(examples?.status()).toBe(200);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examples');
-  await expect(page.locator('#order-editor')).toContainText('Order editor');
-  await expect(page.locator('#worker-orders')).toContainText('Cloudflare Workers');
-  await expect(page.locator('#standalone-vite')).toContainText('Standalone Vite');
-  await expect(page.locator('#lit-quote')).toContainText('Lit');
-  await expect(page.locator('#cloudbase-orders')).toContainText('CloudBase');
+  await page.goto('/zh/docs/');
+  const zhSidebar = page.locator('.oe-doc-sidebar');
+  await expect(zhSidebar.locator('a[href="/zh/docs/"]')).toHaveCount(0);
+  await expect(zhSidebar.locator('.oe-nav-group').first().locator('a')).toHaveText([
+    '快速开始',
+    '教程',
+  ]);
+  const missingExamples = await page.goto('/examples/');
+  expect(missingExamples?.status()).toBe(404);
 });
 
 test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly one dialog', async ({
@@ -463,7 +524,7 @@ test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly 
   await expect(page.locator('header.oe-header')).toBeVisible();
   await expect(page.locator('footer.oe-footer')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
-  await expect(page.locator('.oe-header-nav a')).toHaveText(['Docs', 'Examples', 'Blog']);
+  await expect(page.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
   await expect(page.locator('.oe-lang')).toHaveAttribute('href', '/zh/');
   // The two doc-search instances use distinct ids and each input points at its
   // own status/results nodes.
@@ -560,7 +621,6 @@ test('320px pages do not overflow and the X-Ray window contains its own scrollin
 test('docs and error pages do not overflow at intermediate widths', async ({ page }) => {
   const routes = [
     '/core/components/',
-    '/examples/',
     '/errors/',
     '/guides/forms/',
     '/guides/security/',

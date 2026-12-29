@@ -121,8 +121,8 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
   // #1411: framework options live in openelement.config.ts; the starter ships
-  // it near-empty, so every option comes from a file convention until the user
-  // overrides one.
+  // it populated with tailwind.theme and the default head (title, description,
+  // favicon), while omitted options still come from file conventions.
   ['openelement.config.ts.tmpl', 'openelement.config.ts'],
   // The @theme role sheet — the ONE styling source (dev serves it directly,
   // build compiles it through the router's Tailwind entry). Every

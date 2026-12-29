@@ -29,70 +29,193 @@ An interactive component default-exports a function and exports a plain `openEle
 // app/components/quote-editor.tsx
 import { computed, signal } from '@openelement/element';
 
-export const openElement = { root: 'shadow', hydrate: 'load', ssr: true, dsd: true, properties: { price: { default: 25 } } };
+export const openElement = {
+  root: 'shadow',
+  hydrate: 'load',
+  ssr: true,
+  dsd: true,
+  styles: ['./quote-editor.css'],
+  properties: { price: { default: 25 } },
+};
 
 export default function QuoteEditor(props: { price: number }) {
   const quantity = signal(1);
   const total = computed(() => quantity.value * props.price);
   return (
     <div>
-      <button type="button" onClick={() => quantity.value--}>-</button>
+      <button type="button" aria-label="Decrease quantity" onClick={() => quantity.value--}>-</button>
       <output>{quantity.value} × {props.price} = {total.value}</output>
-      <button type="button" onClick={() => quantity.value++}>+</button>
+      <button type="button" aria-label="Increase quantity" onClick={() => quantity.value++}>+</button>
     </div>
   );
 }
 ```
 
-The filename derives the `<quote-editor>` tag, so a page can use `<quote-editor price={25}></quote-editor>` without importing or registering it. If a component lives outside the configured directory or needs another tag, declare `tag` in the sidecar.
+The filename derives the `<quote-editor>` tag, so a page can use `<quote-editor price={25}></quote-editor>` without importing or registering it.
+
+### Sidecar options
+
+The sidecar object must be a static literal so the build can read it without executing the module. Its public fields are:
 
 | Field | Meaning |
 | --- | --- |
-| `tag` | Explicit custom-element tag. Usually omitted because the filename derives it; set it when a component lives outside the configured directory or needs another tag. |
-| `root` | `light` (default) renders into the document tree; `shadow` creates an open Shadow Root; `closed` creates a closed one. |
-| `hydrate` | When the browser loads the module: `load`, `idle`, `visible`, `media`, `only` or `none`. Omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`. `media` requires a `media` query in the sidecar. |
-| `ssr` / `dsd` | Local components render on the server by default: `ssr: true` emits HTML, and `root: 'shadow'` with `dsd: true` emits a Declarative Shadow DOM template. `ssr: false` renders only in the browser; `hydrate: 'only'` also forces both `ssr` and `dsd` off. |
-| `styles` | An array of `.css` paths relative to the component module. Server-rendered shadow components deliver the sheet with their template; client-only shadow components import it when the module loads. A light-root component may also declare `styles`; its sheet reaches the document wrapped in `@scope (<tag>)`. |
-| `properties` | One entry per reactive prop: `default` initial value, `attribute` name or `false`, and `reflect` for writing back to an attribute. Primitives map to attributes by default; arrays, objects and `trustedHtml` must use `attribute: false` and an explicit default. |
+| `tag` | Explicit custom-element tag. Usually omitted because the filename derives it; set it when a component lives outside the configured directory or needs another tag. A module the path convention already owns may declare `tag` only when it agrees with the derived tag. |
+| `root` | `light` (default) renders into the document tree; `shadow` creates an open Shadow Root; `closed` creates a closed one. With server rendering enabled, both shadow modes use Declarative Shadow DOM. |
+| `hydrate` | When the browser loads the module: `load`, `idle`, `visible`, `media`, `only` or `none`. Omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`. `media` requires `media` in the sidecar. `only` is browser-only and forces `ssr` and `dsd` off; `none` emits no client chunk (server-rendered markup only). |
+| `media` | Media query required by the `media` delivery strategy. |
+| `ssr` | Whether the server renders the island's content. Local islands render on the server by default; `ssr: false` renders only in the browser. |
+| `dsd` | Whether a shadow root is emitted as Declarative Shadow DOM when server-rendered. `root: 'shadow'` or `'closed'` with SSR uses DSD; `dsd` has no effect on a light root. |
+| `styles` | A static array of `.css` paths resolved relative to the component module. Server-rendered shadow components deliver the sheet inside the DSD template; client-only shadow components import it when the module loads. A light-root component may also declare `styles`; its sheet reaches the document wrapped in `@scope (<tag>)`. Concatenated strings and spread expressions are rejected. |
+| `properties` | One entry per reactive prop: `default` initial value, `attribute` name or `false`, and `reflect` for writing property changes back to an attribute. Primitives have an attribute channel by default (omitted `attribute` derives the kebab-case name); arrays, objects and `trustedHtml` require `attribute: false` and an explicit default. `reflect: true` requires an attribute channel. |
+| `formAssociated` | Associate the host with its surrounding native form (`static formAssociated = true` and `ElementInternals`). The form value is the declared string property named `value`; optional boolean `required` and `disabled` properties enable validation and fieldset-disabled mirroring. |
+| `delegatesFocus` | Delegate focus to the shadow root (`shadowrootdelegatesfocus` in DSD and `attachShadow({ delegatesFocus: true })` for a client-created root). Requires `root: 'shadow'`. |
+| `scopedElements` | Imported, registration-free constructors local to this shadow island (a per-shadow custom element registry). |
+| `tags`, `tagNames`, `exportNames` | Delivery metadata used by generated artifact producers and package components; local components normally need none of them. `tags` lists custom-element tags delivered by one capability module, `tagNames` is an accepted alias, and `exportNames` maps a tag to a named constructor export. |
 
 ## Signals, lifecycle and DOM references
 
-`signal` is writable state and `computed` derives a value from other signals. Reads in the template compile to individual update points rather than re-running the whole component. `effect` runs a side effect for values that are not written directly in markup and returns a stop function; `onConnect` runs whenever the element connects, and its returned function runs when that connection ends:
+`signal` is writable state and `computed` derives a value from other signals. Reads in the template compile to individual update points rather than re-running the whole component. The reactive primitives exported by `@openelement/element` are:
+
+| Primitive | Contract |
+| --- | --- |
+| `signal<T>(initialValue)` | Creates a `WritableSignal<T>`. Read and write `.value`; `.subscribe(fn)` calls `fn` on later changes and returns an unsubscribe function. The public types are `WritableSignal`, `ReadonlySignal` and the `Signal` union. |
+| `computed<T>(fn)` | Creates a `ReadonlySignal<T>` that derives its `.value` from the signals read inside `fn`. |
+| `effect(fn)` | Runs a tracking side effect and reruns it when signals read inside change; returns a stop function (`Unsubscribe`). In a compiled component, start browser effects inside `onConnect` or a client-only island so server rendering skips them. |
+| `batch(fn)` | Runs `fn` and publishes all signal writes inside as one reactive transaction. Returns the value returned by `fn`. |
+| `untrack(fn)` | Runs `fn` without recording the signal reads inside as dependencies of the surrounding effect or computed. Returns the value returned by `fn`. |
+
+### Lifecycle and host hooks
+
+The lifecycle, error and DOM hooks are compiler intrinsics imported from `@openelement/element`. They are erased into the compiled element; calling the runtime placeholder outside the compiler pipeline fails closed.
+
+- `onConnect(callback)` runs on every connection of the element (initial mount and each reconnect). `callback` receives an optional `env` argument `{ host, signal, states }` and may return a cleanup function; the cleanup runs when that connection ends, and `env.signal` aborts at the start of disconnection before cleanups run. A reconnect receives a fresh signal.
+- `onDispose(callback)` runs exactly once when the element instance is torn down, after that connection's cleanup. Its `env.signal` is the instance-lifetime teardown signal and is already aborted inside the callback.
+- `onPropertyChange(callback)` runs after a **declared** property of the component commits a new value from an attribute write or a property write, never during setup. The event carries `{ host, signal, name, value }`.
+- `onError(callback)` is the per-element error boundary. It catches values escaping from the element's own work — the connect/claim pass and update-phase writes or DOM event handlers — and receives `{ host, signal, states, error }`, with `error` exactly as thrown. Handling the error prevents it from escaping, but does not undo partial DOM state; a handler that throws replaces the original error. It is client-owned and never runs during server rendering.
+- `ref<T>(callback?)` creates a stable handle for one native element in the template. Pass the handle to JSX as `ref={input}`; its `.current` points at the element while attached and is cleared on detach. The optional callback runs with the element on attach and `null` on detach (after the cleanup it returned). The handle is not reactive: reading `.current` does not track updates, and the handle must be used only as a template `ref`.
+- `useHost()` returns the owning `HTMLElement` of the component instance. The read is not reactive and needs no cleanup; use it when an expression needs the host instead of a callback parameter.
 
 ```tsx
-import { effect, onConnect, signal } from '@openelement/element';
+import { effect, onConnect, onDispose, onPropertyChange, ref, signal, useHost } from '@openelement/element';
 
-export const openElement = { root: 'shadow', hydrate: 'load', ssr: false };
+export const openElement = {
+  root: 'shadow', hydrate: 'load', ssr: false,
+  properties: { step: { default: 1, reflect: true } },
+};
 
-export default function DraftRecorder() {
+export default function DraftRecorder(props: { step: number }) {
   const quantity = signal(1);
+  const input = ref<HTMLInputElement>((element) => element?.focus());
+  const host = useHost();
+
   onConnect(() => {
+    host.dataset.ready = 'true';
     const stop = effect(() =>
       globalThis.localStorage.setItem('quote:quantity', String(quantity.value)));
-    return stop;
+    return () => {
+      stop();
+      delete host.dataset.ready;
+    };
   });
-  return <button type="button" onClick={() => quantity.value++}>Quantity: {quantity.value}</button>;
+
+  onPropertyChange((event) => {
+    if (event.name === 'step') quantity.value += Number(event.value) - 1;
+  });
+
+  onDispose(() => host.removeAttribute('data-ready'));
+
+  return (
+    <div>
+      <input ref={input} type="number" min="1" step={props.step} aria-label="Quantity" />
+      <button type="button" onClick={() => quantity.value++}>Quantity: {quantity.value}</button>
+    </div>
+  );
 }
 ```
 
-`effect` and `onConnect` run only in the browser; server rendering skips them. `onDispose` runs once when the element instance is torn down, after that connection's cleanup, which makes it the place for resources kept across reconnects. `ref` holds a stable handle to a native element in the template; the same handle survives a reconnect, and `current` is cleared on detach:
+Use local state for values that change frequently, and declared `properties` for values the host page passes in from markup or script. Values crossing a component boundary should be serializable plain data; use events or context for functions and object graphs.
+
+### Context
+
+Element's context API uses the Community Context Protocol: a `context-request` event that bubbles and is composed, keyed by a `Symbol`, so providers and consumers find each other through ordinary DOM propagation even across shadow boundaries.
+
+- `createContext<T>(key, defaultValue)` creates a frozen token `{ key, defaultValue }` from a `Symbol` and its fallback value.
+- `provideContext(context, read)` is the compiler intrinsic for a component provider. The second argument is a value thunk; the compiler re-reads it on connect and after a declared property commit, so the provider follows property changes without a second reactivity model. The nearest provider wins; registration and cleanup follow connect and disconnect.
+- `useContext(context)` is the compiler intrinsic for a consumer. It returns a persistent `ReadonlySignal<T>` bound to the nearest provider (or the context default when none exists). Reading `.value` in a template updates when the provider changes; reading it in an event handler also sees the live value.
+- `attachContextProvider(host, context, value)` is the runtime helper (also exported from the root entry) for imperative elements that are not compiled components. It attaches the same protocol listener to `host` and returns an unsubscribe function.
+
+```ts
+// app/theme-context.ts
+import { createContext } from '@openelement/element';
+export const ThemeContext = createContext(Symbol('theme'), 'light');
+```
 
 ```tsx
-import { ref } from '@openelement/element';
+// app/components/theme-provider.tsx
+import { provideContext } from '@openelement/element';
+import { ThemeContext } from '../theme-context.ts';
 
-export const openElement = { root: 'shadow', hydrate: 'load', ssr: true, dsd: true };
+export const openElement = {
+  root: 'shadow', hydrate: 'idle', ssr: true, dsd: true,
+  properties: { theme: { default: 'light' } },
+};
 
-export default function SearchBox() {
-  const input = ref<HTMLInputElement>((element) => { element?.focus(); });
-  return <input ref={input} type="search" aria-label="Search" />;
+export default function ThemeProvider(props: { theme: string }) {
+  provideContext(ThemeContext, () => props.theme);
+  return <slot></slot>;
 }
 ```
 
-Use a handle only as a template `ref` value; it is not reactive and reading `current` does not trigger updates. `trustedHtml()` marks HTML you have already reviewed and belongs only on an `innerHTML` sink carrying the `trustedHtml` marker; see [Security](/guides/security/).
+```tsx
+// app/components/theme-pill.tsx
+import { useContext } from '@openelement/element';
+import { ThemeContext } from '../theme-context.ts';
+
+export const openElement = { root: 'shadow', hydrate: 'idle', ssr: true, dsd: true };
+
+export default function ThemePill() {
+  const theme = useContext(ThemeContext);
+  return <span>{theme.value}</span>;
+}
+```
+
+Use the provider element around consumers: `<theme-provider theme="dark"><theme-pill></theme-pill></theme-provider>`.
+
+### Error telemetry
+
+`setErrorTelemetryHook(hook)` installs a process-wide runtime error hook. It is a single-owner slot: a later install replaces the current hook rather than stacking, and the returned unsubscribe removes only its own registration. Without a hook, `reportError(error)` falls back to `console.error`. The hook receives a `RuntimeErrorEvent` with `code`, `phase` (`ssr`, `claim`, `mount`, `update` or `navigation`), `message`, optional `cause` and `recoverable`. `formatError(error)` renders an error and its cause chain, and `OpenElementError` is the error class shared across the framework.
+
+```ts
+import { setErrorTelemetryHook } from '@openelement/element';
+
+const stop = setErrorTelemetryHook((event) => {
+  console.error('[client error]', event.code, event.phase, event.message);
+});
+
+// Remove this registration later, for example during hot reload cleanup.
+stop();
+```
+
+### Trusted HTML
+
+Ordinary JSX text and attributes are escaped automatically. When an HTML string has already been reviewed or sanitized and must be emitted as markup, wrap it with `trustedHtml()` and render it only through an `innerHTML` sink carrying the `trustedHtml` marker:
+
+```tsx
+import { trustedHtml } from '@openelement/element';
+
+// Only pass HTML that has already been reviewed or sanitized.
+const reviewed = trustedHtml('<strong>Reviewed</strong>');
+
+export default function ReviewedNote() {
+  return <p innerHTML={reviewed} trustedHtml></p>;
+}
+```
+
+`trustedHtml()` is a trust boundary, not a sanitizer: plain strings and unbranded `{ html: '…' }` objects fail with `OE_UNTRUSTED_HTML_SINK`, and the brand does not survive JSON serialization. See [Security](/guides/security/) for the full boundary.
 
 ## Light DOM, Shadow DOM and slots
 
-The default Light DOM component renders directly into the document tree, inherits document styles and fits native form controls. Choose a Shadow Root when you need style isolation or want to keep selectors from leaking in: shadow styles come from the sidecar's `styles`, external stylesheets do not enter the root, CSS custom properties and inherited properties still cross the boundary, and elements carrying a `part` attribute can be targeted with `::part()`.
+The default Light DOM component renders directly into the document tree, inherits document styles and fits native form controls. Choose a Shadow Root when you need style isolation or want to keep selectors from leaking in: shadow styles come from the sidecar's `styles`, external stylesheets do not enter the root, and CSS custom properties and inherited properties still cross the boundary. Elements carrying a `part` attribute can be targeted from outside with `::part()`.
 
 A native `<slot>` projects light-DOM children supplied by the caller; a named `<slot name="footer">` matches `slot="footer"` on the child:
 
@@ -105,7 +228,7 @@ export default function InfoCard() {
 }
 ```
 
-Use it with children between the tags: `<info-card><p>Body</p><span slot="footer">Tax included</span></info-card>`. From outside, `info-card::part(card) { border: 1px solid var(--color-line); }` styles the card, and the component can accept `padding: var(--card-padding, 1rem)` on the inside. A `closed` root hides `shadowRoot` and internal nodes from script, but `::part()` still styles elements that explicitly expose a `part` attribute.
+Use it with children between the tags: `<info-card><p>Body</p><span slot="footer">Tax included</span></info-card>`. From outside, `info-card::part(card) { border: 1px solid var(--color-line); }` styles the card, and the component can accept `padding: var(--card-padding, 1rem)` on the inside. Both `root: 'shadow'` (open) and `root: 'closed'` expose `part` elements to `::part()` and inherited custom properties; `closed` only hides `element.shadowRoot` and internal nodes from JavaScript. Custom events that need to cross a shadow boundary in either mode must set `composed: true` (and usually `bubbles: true`).
 
 ## Using Element outside Router
 
@@ -119,7 +242,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({ plugins: [element()] });
 ```
 
-In a standalone project, declare the host and its properties with `defineElement(Component, options)`, the second entry point outside Router's compiled-component scan:
+In a standalone project, declare the host and its properties with `defineElement(Component, options)`. It always takes **two arguments**: the component function and an options object (pass `{}` when no options are needed):
 
 ```tsx
 // counter.tsx
@@ -137,11 +260,19 @@ export const CounterElement = defineElement(Counter, {
 });
 ```
 
-Import `CounterElement` from the browser entry; the module registers the element under its `tag` and reflects `label` as an attribute. These snippets build with `@openelement/element/vite` and Vite alone. In a Router application, prefer the sidecar so the build discovers tags and client chunks together.
+Import `CounterElement` from the browser entry; the compiled module registers the element under its `tag` and reflects `label` as an attribute. The second argument is a static literal object and accepts:
 
-The standalone `defineElement` public options do not include `styles`: any explicit `styles` literal — including an empty array — fails the build with `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` instead of being ignored or silently dropping CSS. `styles` belongs only to the Router `openElement` sidecar. For standalone elements, import the stylesheet explicitly in that module (`import './counter.css'`): the compiler inlines the module's CSS imports and adopts the resulting stylesheets into the element root (the document for a light root, or the open/closed shadow root otherwise), preserving non-CSS side-effect imports. You can also style through platform CSS such as `::part()` and CSS custom properties.
+| Option | Meaning |
+| --- | --- |
+| `tag` | Custom-element tag (lowercase ASCII with a hyphen, not reserved). If omitted, the compiler synthesizes a deterministic `oe-<module-stem>-<hash>` tag; declare an explicit tag for a stable public name. |
+| `shadow` | `boolean` or `{ mode?: 'open' \| 'closed'; delegatesFocus?: boolean }`. Defaults to light DOM (`false`); `true` creates an open Shadow Root. |
+| `formAssociated` | Associate the host with a surrounding form via `ElementInternals`. |
+| `island` | Explicit liveness marker accepted as a static boolean. A standalone `defineElement` module already emits a live custom element, so it does not change delivery policy. |
+| `props` | Per-property `{ attribute?: string \| false; reflect?: boolean }` declarations. Only strings, numbers and booleans map to attributes; the component's props type must be a local interface or type literal, and defaults are derived from its declarations. |
 
-In a mixed module that also default-exports a page, render the defined element by its custom-element tag (`<proof-counter>`). A JSX `<Counter />` reference to the function promoted by `defineElement` fails with a located diagnostic that names the tag; use the tag string in JSX. `island` is accepted as an explicit liveness marker, but a standalone `defineElement` module already emits a live custom element, so it does not change its delivery policy.
+The component must be a local named function declaration and the options must be static literals; the compiler reports a located diagnostic for dynamic options, namespace/bridge imports or multiple declarations in one module. The standalone `defineElement` public options do not include `styles`: any explicit `styles` literal — including an empty array — fails the build with `OEIR_DEFINED_ELEMENT_STYLES_UNSUPPORTED` instead of being ignored or silently dropping CSS. `styles` belongs only to the Router `openElement` sidecar. For standalone elements, import the stylesheet explicitly in that module (`import './counter.css'`): the compiler inlines the module's CSS imports and adopts the resulting stylesheets into the element root (the document for a light root, or the open/closed shadow root otherwise), preserving non-CSS side-effect imports. You can also style through platform CSS such as `::part()` and CSS custom properties; [Styling and DSD](/guides/styling/) covers the type-only `@openelement/element/css-modules` entry.
+
+Importing the module registers the element automatically; importing a module whose tag is already registered by a different constructor throws at registration time. In a mixed module that also default-exports a page, render the defined element by its custom-element tag (`<proof-counter>`). A JSX `<Counter />` reference to the function promoted by `defineElement` fails with a located diagnostic that names the tag; use the tag string in JSX.
 
 ## Compiled components versus server components
 

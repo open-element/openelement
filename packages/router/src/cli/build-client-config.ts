@@ -213,13 +213,24 @@ export function createClientBuildConfig(
                 priority: 100,
               },
               {
-                // Keep every shared Element runtime module in ONE chunk (the
-                // lazy claim-recovery entry stays its own dynamic chunk). One
+                // Keep every shared Element runtime module in ONE chunk while
+                // leaving optional per-feature Element modules outside it: the
+                // lazy claim-recovery entry stays its own dynamic chunk, and
+                // context/keyed-list support loads only for islands that use
+                // it, so unrelated islands never pay for those features. One
                 // stream shares compression context across the class/property
                 // runtime, claim helpers and delivery guards, and lazy island
                 // closures depend on one small runtime file.
                 name(id: string) {
-                  if (id.includes('/generated-element/claim-recovery.')) return null;
+                  if (
+                    id.includes('/generated-element/claim-recovery.') ||
+                    id.includes('/generated-element/context.') ||
+                    id.includes('/runtime/context.') ||
+                    id.includes('/internal/core/signal-context.') ||
+                    id.includes('/runtime/each-reconcile.')
+                  ) {
+                    return null;
+                  }
                   return isElementRuntimeModule(id, runtimeState.identity)
                     ? 'element-runtime'
                     : null;

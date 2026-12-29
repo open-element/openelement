@@ -9,6 +9,16 @@
     "generator",
     "starter"
   ],
+  "license": "MIT",
+  "homepage": "https://openelement.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-element/openelement.git",
+    "directory": "packages/create"
+  },
+  "bugs": {
+    "url": "https://github.com/open-element/openelement/issues"
+  },
   "type": "module",
   "bin": {
     "openelement-create": "./src/cli.ts",

@@ -19,6 +19,7 @@
  * the narrow runtime reads mirror the generated helpers exactly.
  */
 
+import { PAGE_ROOT_ATTRIBUTE } from '@openelement/protocol/part-program';
 import { PageErrorCode, serveError } from './error-codes.ts';
 
 /** The internal page descriptor a direct page route module carries on its default export. */
@@ -175,12 +176,32 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
+ * A direct function page whose root is a custom element renders that host as
+ * the page root: the enhanced-form morph must preserve it (with its nested
+ * island state) and update its DSD shadow tree in place. The generated-element
+ * page lane already marks its host through the route classifier; a direct page
+ * returns HTML from the compiled constructor, so mark the leading top-level
+ * custom-element host here. Plain document roots (`<main>`, `<article>`, …)
+ * have no hyphen and are untouched.
+ */
+function markFunctionPageRoot(html: string): string {
+  const root = /^(<!--[\s\S]*?-->\s*)*<([a-z][a-z0-9._-]*-[a-z0-9._-]*)(?=[\s/>])/.exec(html);
+  if (root === null) return html;
+  const insertAt = root[0].length;
+  const openEnd = html.indexOf('>', insertAt);
+  if (openEnd === -1) return html;
+  const openTag = html.slice(insertAt, openEnd);
+  if (new RegExp(`(?:^|\\s)${PAGE_ROOT_ATTRIBUTE}(?:\\s|=|$)`).test(openTag)) return html;
+  return `${html.slice(0, insertAt)} ${PAGE_ROOT_ATTRIBUTE}=""${html.slice(insertAt)}`;
+}
+
+/**
  * Synchronous server function page render. A sync render returns its HTML
  * string on this turn. A thenable is still `String`'d, matching the previous
  * contract; production routes do not use this function for async components.
  */
 export function renderFunctionPage(page: unknown, props: ProjectedProps): string {
-  return String(readFunctionPageRender(page, props));
+  return markFunctionPageRoot(String(readFunctionPageRender(page, props)));
 }
 
 /**
@@ -194,8 +215,10 @@ export function renderFunctionPage(page: unknown, props: ProjectedProps): string
  */
 export function renderFunctionPageAwaited(page: unknown, props: ProjectedProps): Promise<string> {
   const value = readFunctionPageRender(page, props);
-  if (isThenable(value)) return Promise.resolve(value).then((settled) => String(settled));
-  return Promise.resolve(String(value));
+  if (isThenable(value)) {
+    return Promise.resolve(value).then((settled) => markFunctionPageRoot(String(settled)));
+  }
+  return Promise.resolve(markFunctionPageRoot(String(value)));
 }
 
 /**

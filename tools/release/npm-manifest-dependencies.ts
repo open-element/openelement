@@ -339,7 +339,10 @@ export function applyPackageJsonOverrides(
 ): void {
   const metadata = packedMetadata(pkg.name);
   pkgJson.type = 'module';
-  pkgJson.repository = REPOSITORY;
+  pkgJson.repository = {
+    ...REPOSITORY,
+    directory: `packages/${pkg.name.replace(/^@openelement\//, '')}`,
+  };
   pkgJson.homepage = metadata.homepage;
   pkgJson.bugs = BUGS;
   pkgJson.license = 'MIT';

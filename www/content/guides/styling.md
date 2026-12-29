@@ -13,7 +13,11 @@ import type { OpenElementUserConfig } from '@openelement/router';
 
 export default {
   tailwind: { theme: ['app/styles/theme.css'] },
-  head: { title: 'Example site', favicon: '/favicon.svg' },
+  head: {
+    title: 'Example site',
+    description: 'A small HTML-first site.',
+    favicon: '/favicon.svg',
+  },
 } satisfies OpenElementUserConfig;
 ```
 
@@ -27,20 +31,29 @@ export default {
   --color-brand: light-dark(#151515, #f2f2f2);
   --font-sans: Inter, system-ui, sans-serif;
 }
+
 :root {
   --radius-l: 8px;
   --content-width: 80rem;
   color-scheme: light;
 }
+
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+  }
 }
-[data-theme="dark"] { color-scheme: dark; }
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
 ```
 
-`@theme static` keeps tokens emitted as CSS variables even when no utility currently uses them; utilities such as `bg-paper`, `text-brand` and `rounded-(--radius-l)` read those variables. `light-dark()` needs an effective `color-scheme` on the element, which is why the root declares a light value and a dark media query.
+`@theme static` keeps tokens emitted as CSS variables even when no utility currently uses them; utilities such as `bg-paper`, `text-brand` and `rounded-(--radius-l)` read those variables. `light-dark()` needs an effective `color-scheme` on the element, which is why the root declares a light value and a dark media query. Router's `tailwind` option accepts `true`, `{ theme: [...] }` or `false`. If omitted, Tailwind runs only when a component package supplies style sources or requires compilation; setting `false` disables automatic compilation, and the build fails if a package requires it.
 
-## Plain CSS and Shadow Root styles
+Without Tailwind, design tokens follow the `app/styles/tokens.css` convention and are included in the document head automatically. Setting `styles.tokens` in `openelement.config.ts` moves that path; including the same file in `tailwind.theme` skips automatic inlining because the Tailwind entry already owns it.
+
+## Plain CSS, CSS modules and Shadow Root styles
 
 Light DOM pages and server components can import CSS directly; Vite processes it and adds it to the document stylesheet:
 
@@ -58,8 +71,13 @@ A Shadow Root does not inherit document stylesheets. Declare its CSS in the side
 ```tsx
 // app/components/my-counter.tsx
 export const openElement = {
-  root: 'shadow', hydrate: 'idle', ssr: true, dsd: true, styles: ['./my-counter.css'],
+  root: 'shadow',
+  hydrate: 'idle',
+  ssr: true,
+  dsd: true,
+  styles: ['./my-counter.css'],
 };
+
 export default function MyCounter() {
   // ...
 }
@@ -67,15 +85,63 @@ export default function MyCounter() {
 
 ```css
 /* app/components/my-counter.css */
-:host { display: inline-block; }
-:host(:not(:defined)) button { display: none; }
+:host {
+  display: inline-block;
+}
+
+:host(:not(:defined)) button {
+  display: none;
+}
 ```
 
 `styles` must be a static array of `.css` paths; concatenated strings and spread expressions are rejected. A server-rendered shadow component delivers its sheets with the Declarative Shadow DOM template. A client-only shadow component (`ssr: false` or `hydrate: 'only'`) imports them with its module and applies them to its root. A light-root component may also declare `styles`, in which case its sheet reaches the document wrapped in `@scope (<tag>)`; plain CSS imports from pages and server components are unscoped document CSS.
 
-## CSS custom properties and ::part
+For standalone `defineElement` modules (outside Router), `styles` is not an option. Import the stylesheet as a side-effect in the module (`import './counter.css'`) and the compiler inlines and adopts it into the element root. The `@openelement/element/css-modules` export is a **types-only** ambient declaration for `*.css`: it declares that the default export of an imported stylesheet is a `StyleSheetLike` (the browser `CSSStyleSheet` or the SSR stylesheet shim). Load it through tsconfig `compilerOptions.types` when TypeScript should use that sheet shape; it resolves no runtime module and emits nothing to the bundle.
 
-The most stable contract across a shadow boundary is CSS custom properties plus `::part()`. Custom properties inherit, so the component reads `var(--card-padding, 1rem)`; a `part="card"` attribute in an open Shadow Root lets the outside target it:
+## DSD first-paint inlining
+
+With `root: 'shadow'` (open), `ssr: true` and `dsd: true`, the server places the component markup and styles in a `<template shadowrootmode="open">`; `root: 'closed'` emits the same structure with `shadowrootmode="closed"`. The browser builds the shadow tree while parsing the HTML, so the first screen paints before the island script loads. For a server-rendered shadow component, Router emits its declared sheets inside the template as marked external links:
+
+```html
+<template shadowrootmode="open">
+  <link rel="stylesheet" href="/client/assets/my-counter-abc123.css" data-oe-static-styles />
+  <div class="counter">...</div>
+</template>
+```
+
+The `data-oe-static-styles` marker identifies the framework's canonical style-delivery node. The external link can still cost a secondary stylesheet request before the styled first paint completes. The framework's claim walk and static-sibling parser accept both the marked `<link>` form and an inline marked `<style data-oe-static-styles>` node with the same bytes, so a build can inline the small critical component CSS into the DSD template and drop the duplicate document link:
+
+```html
+<template shadowrootmode="open">
+  <style data-oe-static-styles>:host{display:inline-block}...</style>
+  <div class="counter">...</div>
+</template>
+```
+
+This site's own build performs that post-pass for first-screen DSD hosts (see the coverage in [Getting started](/start/getting-started/) for what ships without JavaScript). In your application, inline only small component sheets that are on the first screen; larger sheets benefit from the content-hashed external link and long-lived caching, and the publish manifest already marks hashed `/client/assets/*` files immutable. Inline `<style>` also needs `style-src` allowance in a strict Content Security Policy; external links work with a normal stylesheet policy. Standalone `defineElement` shadow modules have no host stylesheet URL resolver, so their SSR output writes the imported CSS inline as `<style data-oe-static-styles>` directly.
+
+## `:root` custom properties and `::part()`
+
+The most stable contract across a shadow boundary is CSS custom properties plus `::part()`. Custom properties inherit, so a token defined on `:root` reaches into every open and closed shadow tree without piercing the boundary:
+
+```css
+/* app/styles/theme.css */
+:root {
+  --card-padding: 1rem;
+  --color-line: #d0d5dd;
+  --radius-l: 8px;
+}
+```
+
+```css
+/* Inside a shadow-root component */
+article {
+  padding: var(--card-padding, 1rem);
+  border: 1px solid var(--color-line, #ddd);
+}
+```
+
+A `part="card"` attribute exposes a styling hook to the outside. `::part()` works on **both open and closed shadow roots**; closing a shadow root only hides `element.shadowRoot` and internal nodes from JavaScript, not the CSS part contract:
 
 ```tsx
 // Inside the component
@@ -83,28 +149,67 @@ return <article part="card"><slot></slot></article>;
 ```
 
 ```css
-/* Inside the component */
-article {
-  padding: var(--card-padding, 1rem);
-  border: 1px solid var(--color-line, #ddd);
+/* In the document, for /open and closed shadow roots */
+info-card::part(card) {
+  border-radius: var(--radius-l);
 }
-
-/* In the document, only for root: 'shadow' */
-info-card::part(card) { border-radius: var(--radius-l); }
 ```
 
-`part` is a public styling hook and internal class names are not; a `closed` root cannot be styled through `::part()`. When spacing or color needs to vary often, expose a custom property instead of adding many variant attributes.
+`part` is a public styling hook and internal class names are not. When spacing or color needs to vary often, expose a custom property instead of adding many variant attributes. Both custom properties and `::part()` keep their full behavior in DSD: the shadow tree is parsed and styled during HTML parsing, before any JavaScript runs.
+
+## Dark mode with light-dark() and color-scheme
+
+Use the CSS system color scheme together with `light-dark()`:
+
+1. Declare `{ meta: { name: 'color-scheme', content: 'light dark' } }` in `app/head.tsx` so native controls and scrollbars negotiate light and dark before styles load.
+2. Set `color-scheme` on `:root` (usually `light` by default and `dark` under `prefers-color-scheme: dark`), and add explicit overrides for a manual switch such as `[data-theme='dark']` and `[data-theme='light']`.
+3. Define theme tokens with `light-dark(lightValue, darkValue)` inside `@theme static` or ordinary custom properties. `light-dark()` resolves against the computed `color-scheme` of the element, so the same token works in document CSS and inside shadow roots that inherit it from `:root`.
+
+```css
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+```
+
+Because custom properties inherit, flipping `data-theme` or the OS preference updates document components, Element shadow components and Lit shadow components together; the two lanes on the homepage demonstrate one header control changing both shadow trees through `:root` tokens.
+
+For a manual toggle, persist the choice and apply it before first paint to avoid a flash of the wrong theme. `openelement.config.ts` accepts external head scripts through `head.scripts` (structured descriptors only; inline code is not accepted):
+
+```ts
+// openelement.config.ts (excerpt)
+export default {
+  head: {
+    scripts: [{ src: '/theme-init.js', injectsIslands: false }],
+  },
+} satisfies OpenElementUserConfig;
+```
+
+Place `theme-init.js` in `public/`; it reads stored preference and sets `data-theme` / `class` on `<html>` before paint. `injectsIslands: false` marks it as static chrome that never adds custom elements, so zero-island pages remain zero-JS. See [CLI, configuration and testing](/guides/cli-and-config/) for the `head` option and script descriptor fields.
 
 ## DSD, SSR and form boundaries
 
-With `root: 'shadow'`, `ssr: true` and `dsd: true`, the server places content and styles in a Declarative Shadow DOM template. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. `hydrate` only decides when the script loads: `idle` waits for browser idle time, `visible` waits for the viewport, `load` loads with the page, and `media` waits for a media query. With `ssr: false` or `hydrate: 'only'`, the server emits no component content and `styles` arrives from the client module; `dsd` only applies to shadow roots.
+With `root: 'shadow'`, `ssr: true` and `dsd: true`, the server places content and styles in a Declarative Shadow DOM template. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. `hydrate` only decides when the script loads: `idle` waits for browser idle time, `visible` waits for the viewport, `load` loads with the page, `media` waits for a media query, and `none` emits no client chunk. With `ssr: false` or `hydrate: 'only'`, the server emits no component content and `styles` arrives from the client module; `dsd` only applies to shadow roots. A closed shadow root still receives DSD markup and `::part()` styling; only its `shadowRoot` property is hidden from script.
 
-Forms need separate attention. When a complete `<form>` and its native controls live inside the same Shadow Root, the declarative template still submits natively without JavaScript; the repository's quote example uses this shape. But if a Light DOM `<form>` surrounds a custom element whose control is inside its shadow root, the value will not join that form automatically: the component must declare `formAssociated: true` and implement value participation through `ElementInternals` after upgrade. An ElementInternals control cannot associate before its script loads. When a form must submit reliably without JavaScript, keep the `<form>` and native inputs in the Light DOM.
+Forms need separate attention. When a complete `<form>` and its native controls live inside the same Shadow Root, the declarative template still submits natively without JavaScript. But if a Light DOM `<form>` surrounds a custom element whose control is inside its shadow root, the value will not join that form automatically: the component must declare `formAssociated: true` and implement value participation through `ElementInternals` after upgrade. In the sidecar, `formAssociated: true` makes the generated host form-associated; the form value is the declared string property named `value`, and optional boolean `required` and `disabled` properties mirror validation and the fieldset disabled state. An `ElementInternals` control cannot associate before its script loads. When a form must submit reliably without JavaScript, keep the `<form>` and native inputs in the Light DOM. `<Form>` note: the enhancement layer scans open shadow roots, so forms inside open shadow components are enhanced too, while native submission remains the fallback.
 
-## No JavaScript and color scheme
+## No JavaScript and progressive enhancement
 
 What a reader sees without JavaScript is whatever the server already emitted. Static pages and server-rendered shadow components have complete HTML and styles: the document stylesheet is linked in `<head>` and the DSD template carries its own shadow styles. Do not hide the whole page with a script and wait for it to reveal content, and do not put essential content only in a client component.
 
-Progressive enhancement can be expressed with selectors: `:host(:not(:defined))` matches before the element upgrades and can hide controls that are not yet interactive or keep read-only text; `:defined` matches after upgrade; `@media (scripting: none)` can hide a "loading script" message. The starter's `my-counter.css` uses `:host(:not(:defined))`; the `timer-note` rules live in `app/styles/theme.css` with the `<noscript>` fallback in `app/routes/index.tsx`. Disabling scripts still leaves a readable count and an understandable page.
+Progressive enhancement can be expressed with selectors: `:host(:not(:defined))` matches before the element upgrades and can hide controls that are not yet interactive or keep read-only text; `:defined` matches after upgrade; `@media (scripting: none)` can hide a loading message; `@media (prefers-reduced-motion: reduce)` should disable non-essential motion. The starter's `my-counter.css` uses `:host(:not(:defined))` to hide its buttons until hydration, while the server-rendered count remains visible. The starter's `theme.css` also uses `@media (scripting: none)` and `live-timer:defined` to keep the timer's explanatory note readable without scripts.
 
-Color scheme also belongs to the no-script path: `<meta name="color-scheme" content="light dark">` in `app/head.tsx`, together with `color-scheme` in the theme CSS, makes native controls, scrollbars and `light-dark()` match the system preference on first paint. For a manual light/dark switch, override `color-scheme` with an attribute such as `data-theme` and persist the choice; read the stored value before first paint, for example from a small script referenced by the site's head, to avoid a flash of the wrong theme.
+Color scheme belongs to the no-script path too: the `color-scheme` meta in `app/head.tsx`, together with `color-scheme` declarations in the theme CSS, makes native controls, scrollbars and `light-dark()` match the system preference on first paint, before any script or stored preference is read.

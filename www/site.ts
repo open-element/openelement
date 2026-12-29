@@ -41,7 +41,7 @@ export function classifySitePath(path: string): {
   if (slug === 'docs') return { group: 'Start', destination: 'docs' };
   const first = slug.split('/')[0];
   if (first && groups[first]) return { group: groups[first]!, destination: slug };
-  // Blog articles live in the shared ../content/blog collection and keep
+  // Blog articles live in the content/blog collection and keep
   // their /blog/<slug>/ URL.
   if (!slug.includes('/')) return { group: 'Blog', destination: 'blog/' + slug };
   return { group: 'Guides', destination: slug };
@@ -63,13 +63,30 @@ export function siteNavigation() {
     en: [],
     zh: [],
   };
+  const readingOrder: Record<Group, readonly string[]> = {
+    Start: ['/start/getting-started/', '/start/tutorial/'],
+    Core: ['/core/components/', '/core/routing/'],
+    Guides: [
+      '/guides/forms/',
+      '/guides/styling/',
+      '/guides/security/',
+      '/guides/deployment/',
+      '/guides/interop/',
+      '/guides/cli-and-config/',
+    ],
+    Blog: [],
+    Reference: ['/reference/', '/reference/element/', '/reference/router/', '/errors/'],
+    Project: ['/roadmap/', '/changelog/', '/contributing/'],
+  };
+  const bareHref = (href: string): string => (href.startsWith('/zh/') ? href.slice(3) : href);
   for (const directory of [join(root, 'content')] as const) {
     for (const file of walk(directory).sort()) {
       const lang = file.endsWith('.zh.md') ? 'zh' : 'en';
       const path = '/' + relative(directory, file).split(sep).join('/').replace(/\.md$/, '');
       // The /docs/ manual landing is reachable from the top nav; keep it out
-      // of the chapter sidebar (the old sidebar had no Documentation row).
-      if (path === '/docs') continue;
+      // of the chapter sidebar in both locales (the old sidebar had no
+      // Documentation row).
+      if (path === '/docs' || path === '/docs.zh') continue;
       const { group } = classifySitePath(path);
       const source = readFileSync(file, 'utf8');
       const title = /^title:\s*['"]?(.+?)['"]?\s*$/m.exec(source)?.[1] ?? file;
@@ -117,20 +134,24 @@ export function siteNavigation() {
     );
     const order = Object.values(labels[lang]);
     const rank = (group: string) => (order.includes(group) ? order.indexOf(group) : order.length);
-    const projectRank = (href: string) =>
-      href.endsWith('/roadmap/')
-        ? 0
-        : href.endsWith('/changelog/')
-          ? 1
-          : href.endsWith('/contributing/')
-            ? 2
-            : 9;
+    const groupByLabel = new Map<string, Group>(
+      (Object.entries(labels[lang]) as [Group, string][]).map(([key, label]) => [label, key]),
+    );
+    const readingRank = (group: Group, href: string) => {
+      const items = readingOrder[group];
+      const index = items.indexOf(bareHref(href));
+      return index === -1 ? items.length : index;
+    };
     result[lang].sort(
       (a, b) =>
         rank(a.group) - rank(b.group) ||
-        (a.group === labels[lang].Project
-          ? projectRank(a.href) - projectRank(b.href)
-          : a.label.localeCompare(b.label, lang)),
+        (() => {
+          const group = groupByLabel.get(a.group);
+          const other = groupByLabel.get(b.group);
+          if (!group || group !== other) return 0;
+          return readingRank(group, a.href) - readingRank(group, b.href);
+        })() ||
+        a.label.localeCompare(b.label, lang),
     );
   }
   return result;

@@ -301,3 +301,6 @@ export const CLAIM_REHEARSAL_PROPERTY = '__oeClaimRehearsal';
  * package is its ONE owner (S3-11); every writer and reader imports it.
  */
 export const GENERATED_PROP_SEED = 'data-oe-prop-seed';
+
+/** Host marker on a route's top-level generated-element page root. */
+export const PAGE_ROOT_ATTRIBUTE = 'data-oe-page-root';

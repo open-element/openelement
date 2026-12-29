@@ -48,7 +48,6 @@ export const SECTIONS = [
 /** The old site's top-level navigation: Docs and Blog only. */
 export const HEADER_NAV = [
   { key: 'docs', href: '/docs/', label: { en: 'Docs', zh: '文档' } },
-  { key: 'examples', href: '/examples/', label: { en: 'Examples', zh: '示例' } },
   { key: 'blog', href: '/blog/', label: { en: 'Blog', zh: '博客' } },
 ] as const;
 
@@ -109,12 +108,6 @@ export function isBlogPath(path: string): boolean {
   return bare === '/blog/' || bare.startsWith('/blog/');
 }
 
-/** True for the examples showcase route. */
-export function isExamplesPath(path: string): boolean {
-  const bare = publicUrlPath(path.startsWith('/zh/') ? path.slice(3) : path);
-  return bare === '/examples/' || bare.startsWith('/examples/');
-}
-
 /**
  * Header section links as trusted HTML. The old site's header carried only
  * Docs and Blog; their active state spans the whole documentation or blog
@@ -125,12 +118,7 @@ export function headerNavHtml(lang: string, path?: string): string {
   const zh = isZhLang(lang);
   const current = path ?? '';
   return HEADER_NAV.map((item) => {
-    const active =
-      item.key === 'docs'
-        ? isDocsPath(current)
-        : item.key === 'examples'
-          ? isExamplesPath(current)
-          : isBlogPath(current);
+    const active = item.key === 'docs' ? isDocsPath(current) : isBlogPath(current);
     return (
       '<a class="oe-nav-link inline-flex min-h-11 items-center rounded-md px-3 py-2 font-mono text-[13px] leading-none tracking-[0.01em] text-foreground no-underline transition-colors hover:bg-foreground/5' +
       (active ? ' font-bold underline decoration-1 underline-offset-[6px]' : ' font-medium') +

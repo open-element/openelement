@@ -14,12 +14,15 @@ import type { BuildLedger } from '@openelement/router/vite';
 import {
   EMPTY_LANE,
   EMPTY_SITE_METRICS,
+  EMPTY_SITE_HIGHLIGHTS,
+  INTEROP_CODE,
   type HeroSnippet,
   type HomepageJsMetric,
   type IslandMetric,
   type LaneMetric,
   type SiteMetrics,
 } from './site-metrics-format.ts';
+import { highlightSiteCode, readHeroSource } from './site-highlight.ts';
 
 interface ViteManifestEntry {
   readonly file?: string;
@@ -63,12 +66,19 @@ export async function refreshHeroMetrics(outDir: string): Promise<void> {
   }
   const enHtml = (await readOptional(join(outDir, 'index.html'))) ?? '';
   const zhHtml = (await readOptional(join(outDir, 'zh/index.html'))) ?? '';
+  const hero = {
+    en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
+    zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+  };
+  const highlights = await highlightSiteCode({
+    hero,
+    heroSource: await readHeroSource(),
+    interopCode: INTEROP_CODE,
+  });
   metrics = {
     ...metrics,
-    hero: {
-      en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
-      zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
-    },
+    hero,
+    highlights,
   };
   await writeFile(file, JSON.stringify(metrics, null, 2) + '\n');
 }
@@ -226,6 +236,16 @@ export async function measureSite(
     eagerIslandGzipBytes: eagerGzip,
   });
 
+  const hero = {
+    en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
+    zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
+  };
+  const highlights = await highlightSiteCode({
+    hero,
+    heroSource: await readHeroSource(),
+    interopCode: INTEROP_CODE,
+  });
+
   return {
     homepage: {
       pages: home.pages,
@@ -240,10 +260,8 @@ export async function measureSite(
     homepageZhJs: homepageJsFor(zhPage?.javascriptBytes ?? 0, zhPage?.javascriptGzipBytes ?? 0),
     islands: islandMetrics,
     lanes: { element: laneFor('oe-quote-lane'), lit: laneFor('oe-lit-quote') },
-    hero: {
-      en: enHtml ? extractHero(enHtml) : EMPTY_HERO,
-      zh: zhHtml ? extractHero(zhHtml) : EMPTY_HERO,
-    },
+    hero,
+    highlights,
   };
 }
 
@@ -262,6 +280,18 @@ export function ledgerModuleSource(metrics: SiteMetrics): string {
     islands: metrics.islands ?? [],
     lanes: metrics.lanes ?? EMPTY_SITE_METRICS.lanes,
     hero: metrics.hero ?? EMPTY_SITE_METRICS.hero,
+    highlights: {
+      ...EMPTY_SITE_HIGHLIGHTS,
+      ...(metrics.highlights ?? {}),
+      en: {
+        ...EMPTY_SITE_HIGHLIGHTS.en,
+        ...(metrics.highlights?.en ?? {}),
+      },
+      zh: {
+        ...EMPTY_SITE_HIGHLIGHTS.zh,
+        ...(metrics.highlights?.zh ?? {}),
+      },
+    },
   };
   const homepageMetrics = {
     pages: normalized.homepage.pages,

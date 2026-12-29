@@ -44,11 +44,12 @@ slate `#343743` prose, muted `#585e70` navigation; indigo `#404fe2` for the
 selected chapter and pill CTA, `#3845cf` for links and active outline entries;
 8px rounded code samples and search field, 6px rounded navigation rows and copy
 buttons, 4px inline code, fully rounded pills; Inter Variable + JetBrains Mono
-Variable; light borders `#e1e4ed` and code edge `#cbd0df`; matching dark world
+Variable; light borders `#e1e4ed` and code/input border `#7d859c`; matching dark world
 on `#111219` paper and `#191b25` chrome. Basecoat Nova's `--radius: 0.5rem`
-and semantic tokens carry these values; `.btn`, `.kbd`, `.card`, `.alert`,
+and semantic tokens carry these values; `.btn`, `.kbd`, `.card`,
 `.table`/`.table-container` are used where markup allows, with Tailwind
-utilities for the Oros-generated shell.
+utilities for the Oros-generated shell; the search failure box uses
+`.search-failure` with `role="alert"` rather than Basecoat `.alert`.
 
 STORY: The reader recognises Oros immediately, sees the Node.js 22.18
 requirement and the two ways to start on the first viewport, then reads or

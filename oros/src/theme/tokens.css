@@ -1,6 +1,6 @@
 /* Oros default theme tokens: the Oros palette mapped onto Basecoat Nova's
-   semantic tokens. Basecoat supplies the component layer (buttons, badges,
-   alerts, cards, kbd, tables); this file defines the palette, reading shell
+   semantic tokens. Basecoat supplies the component layer (buttons, alerts,
+   cards, kbd, tables); this file defines the palette, reading shell
    dimensions and code surface. Sites override these variables in their own
    theme entry after importing `@openelement/oros/theme.css`. */
 
@@ -65,7 +65,7 @@
   --sidebar-ring: var(--accent-fg);
 }
 
-/* Between 50rem and 70rem the default theme keeps the outline sticky under
+/* Up to 70rem the default theme keeps the outline sticky under
    the header. Offset anchors and focus targets clear it as well; keep this
    unlayered and more specific than :root so every site importing the default
    theme gets the larger offset without extra site CSS. */

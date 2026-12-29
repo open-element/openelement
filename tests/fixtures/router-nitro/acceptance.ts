@@ -156,7 +156,9 @@ export async function assertRuntime(
   assert.match(await notFound.text(), /404 Not Found/);
   const error = await get('/generated-boom');
   assert.equal(error.status, 500);
-  assert.match(await error.text(), /error projector rendered/);
+  const errorHtml = await error.text();
+  assert.match(errorHtml, /500 Internal Server Error/);
+  assert.doesNotMatch(errorHtml, /error projector rendered/);
 
   for (const path of [
     '/server/index.js',

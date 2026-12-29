@@ -1,12 +1,12 @@
 ---
 title: 'A clearer openElement site'
-lede: 'The docs have a simpler structure, error codes can be looked up from a log, and the site makes language and appearance easier to control.'
+lede: 'The manual is organized into five clear groups, error codes have one lookup index, and the site makes language and appearance easier to control.'
 order: 1
 ---
 
 ## Find your way through the docs
 
-The manual is organized into Learn, Guides, Reference and Project. New readers can start with the quickstart, tutorial and core concepts. The same groups and destinations are available in English and Chinese, and the language switch takes you to the equivalent page.
+The manual is organized into five groups: Start, Core, Guides, Reference and Project. New readers can start with Getting started, the tutorial and the core concepts. The same groups and destinations are available in English and Chinese, and the language switch takes you to the equivalent page.
 
 [Browse the documentation](/docs/)
 
@@ -16,7 +16,7 @@ The API reference groups public exports by package. Filter by an export name, th
 
 [Browse the API reference](/reference/)
 
-On the error codes page, paste a line or several lines of build output. If the log contains multiple recognized codes, you can choose which diagnostic to read.
+The error-code index lists every build-time and runtime diagnostic grouped by family, and the reference keeps the same list for lookup alongside the APIs.
 
 [Look up an error code](/errors/)
 

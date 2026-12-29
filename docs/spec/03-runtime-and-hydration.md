@@ -13,7 +13,7 @@ gzip 上限；账本另报整页可达 JS、HTML raw/gzip 与 DOM 节点数。
 （如 `<oe-counter>`），Light DOM 宿主默认 `display: contents`，直接复用
 浏览器原生 `customElements.define` 升级；彻底放弃 `<oe-c is="...">`
 统一宿主方案（D7），不再保留为比较对象。Shadow Root 可选 open/closed，
-仅经 `defineElement({ shadow: true })` 显式开启（D2 唯一逃生舱）。
+仅经 `defineElement(Component, { shadow: true })` 显式开启（D2 唯一逃生舱）。
 
 ## 调度
 

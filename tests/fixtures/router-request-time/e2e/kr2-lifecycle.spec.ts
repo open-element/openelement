@@ -17,7 +17,6 @@ import {
   lightIslandStyle,
   hrefSignature,
   defineEveryIsland,
-  waitForPageClaim,
 } from './kr2-testlib.ts';
 
 /**
@@ -207,9 +206,9 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
     undefined,
     { timeout: GATE_TIMEOUT_MS },
   );
-  // The row mutates the page's claimed shadow tree below: wait for the page
-  // root's own claim so the mutation cannot race it.
-  await waitForPageClaim(page, 'decoupled-page');
+  // Under the direct-page contract `decoupled-page` is a static server
+  // component with no client claim; the nested `decoupled-view` island above
+  // is the activated host this row drives.
 
   // Driven BEFORE the transition: a live attribute write must reach the DOM
   // (this also proves the island activated before the move). The attribute is
@@ -322,7 +321,9 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
 
   await page.goto('/combobox', { waitUntil: 'load' });
   await defineEveryIsland(page);
-  await waitForPageClaim(page, 'combobox-page');
+  // Under the direct-page contract `combobox-page` is a static server
+  // component with no client claim; `defineEveryIsland` already waited for
+  // the nested combobox islands that this row mutates.
 
   const cleared = await page.evaluate(() => {
     const frame = document.querySelector('combobox-page')?.shadowRoot;
