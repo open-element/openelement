@@ -87,8 +87,8 @@ const REFUSED_WITH_STYLES = `export const openElement = ({
   root: 'light',
   styles: ['./refused.css'],
 });
-function Refused(props: { label: string }) {
-  return <div>{props.label}</div>;
+function Refused(props: { rows: string[] }) {
+  return <div>{props.rows.length}</div>;
 }
 export default Refused;
 `;

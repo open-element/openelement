@@ -185,7 +185,7 @@ export interface GeneratedElementPlatformProperty {
 export const GENERATED_ELEMENT_DIAGNOSTIC = {
   /** A site module default-exports a function that is not an admitted component. */
   NOT_A_COMPONENT: 'OEIR_GENERATED_ELEMENT_NOT_A_COMPONENT',
-  /** The root component takes props without a declared properties table. */
+  /** The root component takes props the lane cannot infer or declare. */
   UNDECLARED_PROPS: 'OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS',
   /** The generated body reads `host.bindings[*]` and no binding source exists. */
   UNBOUND_BINDING: 'OEIR_GENERATED_ELEMENT_UNBOUND_BINDING',
@@ -227,9 +227,9 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   PROPS_TYPE_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
   /**
    * The sidecar `properties` table and the typed props member list disagree
-   * (a declared key with no typed member or a typed member with no entry, or a
-   * declaration without a props parameter). The two declarations are
-   * cross-checked, never inferred one from the other.
+   * (a declared key with no typed member, a non-primitive typed member with no
+   * explicit entry, or a declaration without a props parameter). Primitive
+   * typed members without an entry are inferred; explicit entries still win.
    */
   PROPERTY_MISMATCH: 'OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH',
   /**

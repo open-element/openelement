@@ -137,8 +137,8 @@ export default class ShadowClass extends HTMLElement {
 `;
 
 const SHADOW_REFUSED = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
-function Refused(props: { label: string }) {
-  return <div>{props.label}</div>;
+function Refused(props: { rows: string[] }) {
+  return <div>{props.rows.length}</div>;
 }
 export default Refused;
 `;

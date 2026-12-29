@@ -1,4 +1,4 @@
-import { computed, onConnect, signal } from '@openelement/element';
+import { computed, emit, onConnect, signal } from '@openelement/element';
 
 /**
  * The left lane of "Two Lanes, One DOM": a compiled light-DOM `oe element`
@@ -32,15 +32,13 @@ export default function QuoteLane(props: { price: number; lang: string }) {
     if (host.dataset.quoteWired === 'true') return;
     host.dataset.quoteWired = 'true';
 
-    const emit = (next: number) => {
+    const notify = (next: number) => {
       quantity.value = next;
-      host.dispatchEvent(
-        new globalThis.CustomEvent('oe-quote-change', {
-          detail: { quantity: next, total: total.value, source: 'element' } satisfies QuoteDetail,
-          bubbles: true,
-          composed: true,
-        }),
-      );
+      emit('oe-quote-change', {
+        quantity: next,
+        total: total.value,
+        source: 'element',
+      } satisfies QuoteDetail);
     };
     // The Lit lane is a sibling, so its bubbling event reaches document — not
     // this host. One document-level listener closes the loop; `source` stops
@@ -55,12 +53,12 @@ export default function QuoteLane(props: { price: number; lang: string }) {
     for (const button of buttons) {
       button.addEventListener('click', () => {
         const delta = globalThis.Number(button.dataset.quoteStep ?? '0');
-        emit(globalThis.Math.min(12, globalThis.Math.max(1, quantity.value + delta)));
+        notify(globalThis.Math.min(12, globalThis.Math.max(1, quantity.value + delta)));
       });
     }
     const range = host.querySelector<HTMLInputElement>('[data-quote-range]');
     range?.addEventListener('input', () => {
-      emit(globalThis.Math.min(12, globalThis.Math.max(1, globalThis.Number(range.value))));
+      notify(globalThis.Math.min(12, globalThis.Math.max(1, globalThis.Number(range.value))));
     });
   });
 

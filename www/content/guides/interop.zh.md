@@ -241,12 +241,12 @@ function Counter(props: { label: string }) {
 
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
-  shadow: true,
+  root: 'shadow',
   props: { label: { attribute: 'label', reflect: true } },
 });
 ```
 
-模块求值时编译器会注册 `proof-counter`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`shadow`（`boolean` 或 `{ mode: 'open' | 'closed', delegatesFocus?: boolean }`）、`formAssociated`、`island` 与 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
+模块求值时编译器会注册 `proof-counter`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`root`（`'light' | 'shadow' | 'closed'`，默认 `'light'`）、`formAssociated`、`island` 与 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
 
 在普通静态 HTML 中，从浏览器入口脚本导入一次模块，然后使用标签：
 

@@ -88,8 +88,8 @@ test('standalone light-root modules keep native CSS imports while shadow/closed 
     expect(finalized.code).toContain(`customElements.define(${JSON.stringify(site.tag)}`);
   }
   for (const [options, root] of [
-    ['{ shadow: true }', 'shadow'],
-    ["{ shadow: { mode: 'closed' } }", 'closed'],
+    ["{ root: 'shadow' }", 'shadow'],
+    ["{ root: 'closed' }", 'closed'],
   ] as const) {
     const { definition, generated } = compileFixture(widget(options));
     expect(definition.root, root).toBe(root);
@@ -136,8 +136,8 @@ test('standalone light-root modules keep native CSS imports while shadow/closed 
 
 test('standalone shadow and closed SSR wrappers deliver marked inline DSD styles', () => {
   for (const [options, mode] of [
-    ['{ shadow: true }', 'open'],
-    ["{ shadow: { mode: 'closed' } }", 'closed'],
+    ["{ root: 'shadow' }", 'open'],
+    ["{ root: 'closed' }", 'closed'],
   ] as const) {
     const { generated } = compileFixture(widget(options));
     expect(generated.code, options).toContain('serializeGeneratedElementHtml({');
@@ -215,7 +215,7 @@ function Widget() {
   const count = signal(0);
   return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
 }
-export const WidgetElement = defineElement(Widget, { tag: 'mixed-shadow-widget', shadow: true });
+export const WidgetElement = defineElement(Widget, { tag: 'mixed-shadow-widget', root: 'shadow' });
 export default function Page() { return <main>Hello</main>; }
 `;
   const definition = normalizeDefinedElement(source, 'app/routes/mixed-shadow.tsx');
@@ -245,7 +245,7 @@ import './reset.css';
 import './setup.js';
 import { defineElement } from '@openelement/element';
 function Widget() { return <p>hi</p>; }
-export const WidgetElement = defineElement(Widget, { tag: 'compiled-base-widget', shadow: true });
+export const WidgetElement = defineElement(Widget, { tag: 'compiled-base-widget', root: 'shadow' });
 export const HELPER = 'h';
 `;
   const definition = normalizeDefinedElement(source, 'app/components/mixed.tsx');
@@ -274,8 +274,8 @@ export const HELPER = 'h';
 
 test('a compiled mixed base that dropped CSS side effects gets the page CSS import re-attached once', () => {
   for (const [root, rootOption, inlineImports] of [
-    ['shadow', 'shadow: true', 1],
-    ['closed', "shadow: { mode: 'closed' }", 1],
+    ['shadow', "root: 'shadow'", 1],
+    ['closed', "root: 'closed'", 1],
     ['light', '', 0],
   ] as const) {
     const source = `
@@ -333,7 +333,7 @@ import './counter.css?inline';
 import './tokens.css?RAW';
 import { defineElement } from '@openelement/element';
 function Widget() { return <p>hi</p>; }
-export default defineElement(Widget, { tag: 'dedupe-widget', shadow: true });
+export default defineElement(Widget, { tag: 'dedupe-widget', root: 'shadow' });
 `);
   expect(definition.sideEffectImports).toEqual({
     styles: ['./counter.css'],
@@ -359,7 +359,7 @@ function Widget() {
   const ${identifier} = 'leaf';
   return <p>{${identifier}}</p>;
 }
-export default defineElement(Widget, { tag: 'collision-widget', shadow: true });
+export default defineElement(Widget, { tag: 'collision-widget', root: 'shadow' });
 `;
     const definition = normalizeDefinedElement(source, 'app/components/collision.tsx');
     if (definition === null) throw new Error('collision fixture was not normalized');
@@ -379,7 +379,7 @@ export default defineElement(Widget, { tag: 'collision-widget', shadow: true });
 });
 
 test('production browser bundle keeps standalone style adoption on the direct shadow lane', () => {
-  const { definition } = compileFixture(widget('{ shadow: true }'));
+  const { definition } = compileFixture(widget("{ root: 'shadow' }"));
   const generated = compileGeneratedElementCrossModuleIfAdmitted(
     definition.source,
     'app/components/widget.tsx',

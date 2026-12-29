@@ -125,12 +125,11 @@ const STYLES_UNSUPPORTED_MESSAGE =
 
 const DEFINE_ELEMENT_OPTION_KEYS: ReadonlySet<string> = new Set([
   'tag',
-  'shadow',
+  'root',
   'formAssociated',
   'island',
   'props',
 ]);
-const SHADOW_OPTION_KEYS: ReadonlySet<string> = new Set(['mode', 'delegatesFocus']);
 const PROPERTY_OPTION_KEYS: ReadonlySet<string> = new Set(['attribute', 'reflect']);
 const PROPERTY_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -199,7 +198,7 @@ export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record
           file,
           property.name,
           DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
-          `defineElement option "${name}" is not supported; use one of tag, shadow, formAssociated, island or props`,
+          `defineElement option "${name}" is not supported; use one of tag, root, formAssociated, island or props`,
         );
       }
       result[name] = literal(property.initializer, file);
@@ -300,39 +299,12 @@ export function validateDefinedElementOptions(
     invalidOptions(file, node, 'defineElement island must be a boolean literal');
   }
   let root: 'light' | 'shadow' | 'closed' = 'light';
-  let delegatesFocus = false;
-  if (has('shadow')) {
-    const shadow = options.shadow;
-    if (typeof shadow === 'boolean') {
-      root = shadow ? 'shadow' : 'light';
-    } else if (isPlainRecord(shadow)) {
-      for (const key of Object.keys(shadow)) {
-        if (!SHADOW_OPTION_KEYS.has(key)) {
-          invalidOptions(
-            file,
-            node,
-            `defineElement shadow option "${key}" is not supported; use mode and delegatesFocus`,
-          );
-        }
-      }
-      if (Object.hasOwn(shadow, 'mode')) {
-        const mode = shadow.mode;
-        if (mode !== 'open' && mode !== 'closed') {
-          invalidOptions(file, node, 'defineElement shadow.mode must be "open" or "closed"');
-        }
-      }
-      if (Object.hasOwn(shadow, 'delegatesFocus') && typeof shadow.delegatesFocus !== 'boolean') {
-        invalidOptions(file, node, 'defineElement shadow.delegatesFocus must be a boolean literal');
-      }
-      root = shadow.mode === 'closed' ? 'closed' : 'shadow';
-      delegatesFocus = shadow.delegatesFocus === true;
-    } else {
-      invalidOptions(
-        file,
-        node,
-        'defineElement shadow must be a boolean or an object with static mode/delegatesFocus',
-      );
+  if (has('root')) {
+    const value = options.root;
+    if (value !== 'light' && value !== 'shadow' && value !== 'closed') {
+      invalidOptions(file, node, 'defineElement root must be "light", "shadow" or "closed"');
     }
+    root = value;
   }
   if (has('props')) {
     const props = options.props;
@@ -375,7 +347,7 @@ export function validateDefinedElementOptions(
   }
   return {
     root,
-    delegatesFocus,
+    delegatesFocus: false,
     formAssociated: options.formAssociated === true,
   };
 }
@@ -430,9 +402,8 @@ function propertyDefaults(
         'Invalid defineElement property',
       );
     const type = member.type;
-    if (type.kind === ts.SyntaxKind.StringKeyword) result[name] = '';
-    else if (type.kind === ts.SyntaxKind.NumberKeyword) result[name] = 0;
-    else if (type.kind === ts.SyntaxKind.BooleanKeyword) result[name] = false;
+    const primitive = primitiveTypeDefault(type);
+    if (primitive !== undefined) result[name] = primitive;
     else if (
       ts.isArrayTypeNode(type) ||
       (ts.isTypeReferenceNode(type) && type.typeName.getText() === 'Array')
@@ -452,6 +423,21 @@ function propertyDefaults(
       );
   }
   return result;
+}
+
+/** The zero value for a primitive keyword, allowing a `T | undefined` union. */
+function primitiveTypeDefault(type: ts.TypeNode): string | number | boolean | undefined {
+  let candidates: readonly ts.TypeNode[] = [type];
+  if (ts.isUnionTypeNode(type)) {
+    const defined = type.types.filter((part) => part.kind !== ts.SyntaxKind.UndefinedKeyword);
+    if (defined.length !== 1 || defined.length === type.types.length) return undefined;
+    candidates = defined;
+  }
+  const node = candidates[0]!;
+  if (node.kind === ts.SyntaxKind.StringKeyword) return '';
+  if (node.kind === ts.SyntaxKind.NumberKeyword) return 0;
+  if (node.kind === ts.SyntaxKind.BooleanKeyword) return false;
+  return undefined;
 }
 
 export function isDefaultExportStatement(statement: ts.Statement): boolean {

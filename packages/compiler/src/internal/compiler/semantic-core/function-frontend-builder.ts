@@ -86,6 +86,7 @@ export class FunctionFrontendBuilder {
   declare refIntrinsicImport: ExpressionMethods['refIntrinsicImport'];
   declare admitsLifecycle: LifecycleMethods['admitsLifecycle'];
   declare buildLifecycleHook: LifecycleMethods['buildLifecycleHook'];
+  declare buildEffectHook: LifecycleMethods['buildEffectHook'];
   declare contextIntrinsicImport: LifecycleMethods['contextIntrinsicImport'];
   declare buildContextProvider: LifecycleMethods['buildContextProvider'];
   declare useContextIntrinsicImport: LifecycleMethods['useContextIntrinsicImport'];
@@ -203,6 +204,8 @@ export class FunctionFrontendBuilder {
    * the read site can emit the `=== void 0` fallback without a resolver.
    */
   currentPropsMemberDefaults: ReadonlyMap<string, PropsMemberDefault> | null = null;
+  /** Set when any lowered expression in the current component uses `emit`. */
+  currentComponentUsesHostElement = false;
   /** The component whose subtree is being built (spread key facts come from it). */
   currentComponentNode: ts.FunctionLikeDeclaration | null = null;
   eventBindings: ReadonlyMap<number, 'sync' | 'async'> = new Map();
@@ -242,6 +245,7 @@ export class FunctionFrontendBuilder {
     this.currentPropsRecord = null;
     this.currentPropsMemberPaths = null;
     this.currentPropsMemberDefaults = null;
+    this.currentComponentUsesHostElement = false;
     const propsParameter = classifyPropsParameter(parameter);
     if (propsParameter.kind === 'refused') {
       this.fail(
@@ -357,6 +361,7 @@ export class FunctionFrontendBuilder {
       roots,
       lifecycle,
       contextProviders,
+      ...(this.currentComponentUsesHostElement ? { usesHostElement: true } : {}),
       span: spanOf(this.sourceFile, node),
     };
   }
@@ -385,6 +390,12 @@ export class FunctionFrontendBuilder {
       if (lifecycleHook === 'refused') return true;
       if (lifecycleHook !== null) {
         lifecycle.push(lifecycleHook);
+        return true;
+      }
+      const effectHook = this.buildEffectHook(statement, candidate.name);
+      if (effectHook === 'refused') return true;
+      if (effectHook !== null) {
+        lifecycle.push(effectHook);
         return true;
       }
       // `16b-CTX`: a direct top-level `provideContext(token, () => value)`.

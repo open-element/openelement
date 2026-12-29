@@ -190,7 +190,7 @@ my-app/
 
 ### 3. Light DOM 与 DSD / Tailwind v4
 - **普通业务（默认 Light DOM）**：显式 `import './counter.css'`；Tailwind v4 直接使用官方 `@tailwindcss/vite`，编译器零 PostCSS / 候选扫描代码。
-- **设计系统 / 微前端（`defineElement(Component, { shadow: true })`）**：
+- **设计系统 / 微前端（`defineElement(Component, { root: 'shadow' })`）**：
   - **候选方案（待 Checkpoint 2 三引擎原型实测定案）**：宿主引入含 `@property` 注册的 token 样式 + Vite 生成的共享样式资源 URL 预加载，DSD 内 `<link rel="stylesheet">` 外链引用且永不内联、多组件去重；实测覆盖 SSR 首绘、冷缓存、慢网、动态挂载、子路径部署（如 `/docs/`）与严格 CSP。
   - **表单与无 JS 边界**：静态 DSD `0 B JS` 仅保证纯展示组件；**无 JS 原生表单提交仅保证 Light DOM 成立**，Shadow Root 内自定义输入控件（如 `OpenInput`）依赖客户端升级与完整 `ElementInternals` 生命周期（`setFormValue`、`required`、`reset`、`disabled`、状态恢复）。
   - 公开样式协议包含 `::part`、CSS Custom Properties 与原生 `<slot>`。
@@ -207,7 +207,7 @@ my-app/
 
 #### `.`（主入口）
 ```ts
-export type RootMode = 'light' | 'open' | 'closed';
+export type RootMode = 'light' | 'shadow' | 'closed';
 
 // 编译期品牌 + 运行时 WeakSet 身份校验（信任声明，非消毒器；跨 JSON 不自动恢复）
 export type TrustedHtml = { readonly __trustedHtml: unique symbol; readonly html: string };
@@ -264,7 +264,7 @@ export interface ElementPropertyOption {
 }
 export interface DefineElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
   tag?: string;
-  shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+  root?: RootMode;
   formAssociated?: boolean;
   island?: boolean;
   props?: Partial<Record<keyof P, ElementPropertyOption>>;

@@ -279,7 +279,7 @@ describe('destructured props parameter — source-located refusals', () => {
     expect(error.diagnostics[0]!.message).toContain('"ghost"');
   });
 
-  test('an island root without a declared table still refuses as undeclared props', () => {
+  test('an island root with typed destructured props infers rows without a declared table', () => {
     const source =
       '\n' +
       "export const openElement = ({ tag: 'page-destructured-bare', root: 'shadow' });\n" +
@@ -287,10 +287,14 @@ describe('destructured props parameter — source-located refusals', () => {
       '  return <p>{label}</p>;\n' +
       '}\n' +
       'export default BarePage;\n';
-    const error = compileError(source, 'page-destructured-bare');
-    expect(error.diagnostics[0]!.code).toBe('OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS');
-    // The message names the AUTHORED pattern, not the merged record alias.
-    expect(error.diagnostics[0]!.message).toContain('{ label }');
+    const artifact = compileGeneratedElementIfAdmitted(source, 'page-destructured-bare.tsx', {
+      site: { tag: 'page-destructured-bare', root: 'shadow' },
+    });
+    expect(artifact).not.toBeNull();
+    expect(artifact!.code).toContain(
+      '{ name: "label", attribute: "label", type: "string", reflect: false, default: "" },',
+    );
+    expect(artifact!.code).not.toContain('OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS');
   });
 
   test('the pattern is refused when the parameter shape is not a props record', () => {

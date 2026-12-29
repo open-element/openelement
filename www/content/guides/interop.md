@@ -241,12 +241,12 @@ function Counter(props: { label: string }) {
 
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
-  shadow: true,
+  root: 'shadow',
   props: { label: { attribute: 'label', reflect: true } },
 });
 ```
 
-The compiler registers `proof-counter` when the module is evaluated. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `shadow` (`boolean` or `{ mode: 'open' | 'closed', delegatesFocus?: boolean }`), `formAssociated`, `island` and `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
+The compiler registers `proof-counter` when the module is evaluated. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `root` (`'light' | 'shadow' | 'closed'`, default `'light'`), `formAssociated`, `island` and `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
 
 In plain static HTML, import the module from a browser entry script once and then use the tag:
 

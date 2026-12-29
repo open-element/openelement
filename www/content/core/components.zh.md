@@ -252,7 +252,7 @@ function Counter(props: { label: string }) {
 }
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
-  shadow: true,
+  root: 'shadow',
   props: { label: { reflect: true } },
 });
 ```
@@ -262,7 +262,7 @@ export const CounterElement = defineElement(Counter, {
 | 选项 | 作用 |
 | --- | --- |
 | `tag` | 自定义元素标签（小写 ASCII、带连字符、不能是保留名）。省略时编译器会合成确定性的 `oe-<模块名>-<hash>` 标签；需要稳定的公开名称时请显式声明。 |
-| `shadow` | `boolean` 或 `{ mode?: 'open' \| 'closed'; delegatesFocus?: boolean }`。默认 Light DOM（`false`）；`true` 创建开放 Shadow Root。 |
+| `root` | `'light' \| 'shadow' \| 'closed'`。默认 `'light'`；`'shadow'` 创建开放 Shadow Root，`'closed'` 创建封闭 Shadow Root。 |
 | `formAssociated` | 通过 `ElementInternals` 把宿主关联到外层表单。 |
 | `island` | 显式存活标记，只接受静态布尔值。独立 `defineElement` 模块本来就会生成活的 custom element，因此它不会改变交付策略。 |
 | `props` | 每个属性的 `{ attribute?: string \| false; reflect?: boolean }` 声明。只有字符串、数字和布尔值映射到 attribute；组件的 props 类型必须是本地 interface 或 type literal，默认值从声明推导。 |

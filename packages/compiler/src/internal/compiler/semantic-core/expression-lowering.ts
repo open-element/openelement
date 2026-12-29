@@ -100,6 +100,12 @@ export interface LowerExpressionTextOptions {
    */
   readonly rewriteIdentifier?: (identifier: ts.Identifier) => ts.Expression | undefined;
   /**
+   * Rewrites one authored call expression (for example the compiler-erased
+   * `emit` intrinsic). Returning `undefined` leaves the call untouched; a
+   * returned expression keeps the authored range for source-map anchors.
+   */
+  readonly rewriteCall?: (call: ts.CallExpression) => ts.Expression | undefined;
+  /**
    * Internal test seam: observes the `TransformationResult` lifecycle. The
    * production registry never passes it. `created`/`disposed` are called exactly
    * once per transform when the pipeline reached the transform at all.
@@ -227,6 +233,12 @@ function replaceJsxReferences(
             return node;
           }
           return ts.setTextRange(rewritten, node);
+        }
+      }
+      if (options.rewriteCall !== undefined && ts.isCallExpression(node)) {
+        const rewritten = options.rewriteCall(node);
+        if (rewritten !== undefined) {
+          return ts.visitEachChild(ts.setTextRange(rewritten, node), visit, context);
         }
       }
       // Erasure runs in the same traversal/print as the JSX substitution, so

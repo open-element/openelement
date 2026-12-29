@@ -84,6 +84,8 @@ export interface LoweredExpressionRecord {
   readonly inlineArrow?: true;
   readonly asyncEvent?: true;
   readonly declarationForm?: 'function';
+  /** True when the lowered text dispatches on `__oe_host.__oe_hostElement`. */
+  readonly usesHostElement?: true;
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -212,6 +214,68 @@ function filterResolution(
   };
 }
 
+/** Drop reads of the compiler-erased `emit` import from a resolved expression. */
+function withoutIntrinsicReads(
+  resolution: FilteredResolution,
+  intrinsicKeys: ReadonlySet<string>,
+): FilteredResolution {
+  const reads = resolution.reads.filter((read) => !intrinsicKeys.has(bindingKey(read.binding)));
+  return {
+    reads,
+    captures: resolution.captures.filter((id) => !intrinsicKeys.has(bindingKey(id))),
+    dependencies: resolution.dependencies.filter((id) => !intrinsicKeys.has(bindingKey(id))),
+    unresolvedReads: resolution.unresolvedReads,
+    diagnostics: resolution.diagnostics,
+  };
+}
+
+/**
+ * Rewrite a canonical `emit(name, detail?, options?)` call (a named import of
+ * `@openelement/element`, aliases followed) to one native dispatch on the
+ * owning host element. The emitted expression adds no shared runtime helper.
+ */
+function emitDispatchExpression(
+  call: ts.CallExpression,
+  module: ResolvedModule,
+): ts.Expression | undefined {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isIdentifier(callee)) return undefined;
+  const binding = module.resolveIdentifier(callee);
+  const origin = binding?.origin;
+  if (
+    binding === undefined ||
+    binding.role === 'type' ||
+    origin?.form !== 'import' ||
+    origin.specifier !== '@openelement/element' ||
+    origin.importedName !== 'emit'
+  ) {
+    return undefined;
+  }
+  if (call.typeArguments !== undefined || call.arguments.length < 1 || call.arguments.length > 3) {
+    return undefined;
+  }
+  const [name, detail, options] = call.arguments;
+  const properties: ts.ObjectLiteralElementLike[] = [
+    ts.factory.createPropertyAssignment('detail', detail ?? ts.factory.createVoidZero()),
+    ts.factory.createPropertyAssignment('bubbles', ts.factory.createTrue()),
+    ts.factory.createPropertyAssignment('composed', ts.factory.createTrue()),
+    ...(options === undefined ? [] : [ts.factory.createSpreadAssignment(options)]),
+  ];
+  const event = ts.factory.createNewExpression(
+    ts.factory.createIdentifier('CustomEvent'),
+    undefined,
+    [name!, ts.factory.createObjectLiteralExpression(properties, false)],
+  );
+  const host = ts.factory.createPropertyAccessExpression(
+    ts.factory.createPropertyAccessExpression(
+      ts.factory.createIdentifier('__oe_host'),
+      ts.factory.createIdentifier('__oe_hostElement'),
+    ),
+    ts.factory.createIdentifier('dispatchEvent'),
+  );
+  return ts.factory.createCallExpression(host, undefined, [event]);
+}
+
 /** One identifier spelling that can appear after the props-record dot. */
 const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -298,6 +362,16 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
   const records: LoweredExpressionRecord[] = [];
   const byId = new Map<ExprId, LoweredExpressionRecord>();
   let ordinal = 0;
+  const emitIntrinsicKeys = new Set<string>();
+  for (const binding of module.bindings) {
+    if (
+      binding.origin.form === 'import' &&
+      binding.origin.specifier === '@openelement/element' &&
+      binding.origin.importedName === 'emit'
+    ) {
+      emitIntrinsicKeys.add(bindingKey(binding.id));
+    }
+  }
 
   const foreign = (): ScopeDiagnostic => ({
     severity: 'error',
@@ -343,30 +417,46 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
         ],
       };
     }
+    let rewroteEmit = false;
     const lowered = lowerExpressionText(sourceFile, node, {
       recipeReference: options.recipeReference,
+      ...(emitIntrinsicKeys.size === 0
+        ? {}
+        : {
+            rewriteCall: (call: ts.CallExpression) => {
+              const rewritten = emitDispatchExpression(call, module);
+              if (rewritten !== undefined) rewroteEmit = true;
+              return rewritten;
+            },
+          }),
       ...(lowerOptions.asyncEvent === true ? { asyncEventRoot: asyncEventFunction(node) } : {}),
       ...(lowerOptions.propsRecord === undefined
         ? {}
         : {
             rewriteIdentifier: (identifier: ts.Identifier) =>
-              rewritePropsMemberRead(
-                module,
-                lowerOptions.propsRecord!,
-                identifier,
-                lowerOptions.propsMemberPaths,
-                lowerOptions.propsMemberDefaults,
-              ),
+              identifier.pos < 0
+                ? undefined
+                : rewritePropsMemberRead(
+                    module,
+                    lowerOptions.propsRecord!,
+                    identifier,
+                    lowerOptions.propsMemberPaths,
+                    lowerOptions.propsMemberDefaults,
+                  ),
           }),
     });
     if (lowered.diagnostics.length > 0) {
       return { record: null, diagnostics: lowered.diagnostics };
     }
     // A1 is the authority for reads/captures/dependencies; never re-derive it.
-    const resolved = filterResolution(
+    const rawResolved = filterResolution(
       module.resolveExpression(node, mode, lowerOptions.eventRoot),
       lowered.replacedJsxSpans,
     );
+    const resolved =
+      rewroteEmit && emitIntrinsicKeys.size > 0
+        ? withoutIntrinsicReads(rawResolved, emitIntrinsicKeys)
+        : rawResolved;
     if (resolved.diagnostics.length > 0) {
       return { record: null, diagnostics: resolved.diagnostics };
     }
@@ -402,6 +492,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       ...(ts.isArrowFunction(unwrapExpression(node)) ? { inlineArrow: true } : {}),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
+      ...(rewroteEmit ? { usesHostElement: true } : {}),
       unresolvedReads: resolved.unresolvedReads,
       anchors,
       segments,

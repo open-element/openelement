@@ -255,7 +255,13 @@ export function emitComponent(
       );
       continue;
     }
-    admittedHooks.push({ kind: hook.kind, record, receivesEnv: hook.receivesEnv, span: hook.span });
+    admittedHooks.push({
+      kind: hook.kind,
+      record,
+      receivesEnv: hook.receivesEnv,
+      ...(hook.wrapsEffect === true ? { wrapsEffect: true as const } : {}),
+      span: hook.span,
+    });
   }
   if (state.diagnostics.length > 0) {
     return refusedComponent(state.diagnostics);

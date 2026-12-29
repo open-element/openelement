@@ -9,14 +9,14 @@
 目标入口为 `.`、`./html`、`./vite`、`./package`、`./jsx-runtime`、`./jsx-dev-runtime`，以及 types-only 的 `./css-modules`。根入口只提供干净的作者 API：信号（`signal`、`computed`、`effect`、`batch`、`untrack` 与 `Signal`/`ReadonlySignal`/`WritableSignal`）、生命周期与 DOM（`onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost` 与 `LifecycleEnv`）、Context（`createContext`、`provideContext`、`useContext`、`attachContextProvider` 与 `Context`）、组件逃生舱与安全 HTML（`defineElement` 及相关类型、`trustedHtml` 与 `TrustedHtml`）、错误与遥测（`setErrorTelemetryHook`、`OpenElementError`、`formatError`、`reportError`、`errorCodes` 与 `RuntimeErrorEvent`/`ErrorTelemetryHook`/`RenderError`）。`html` 提供服务端 HTML 工具（`renderToString`、`wrapInDocument`、`escapeHtml`、`escapeAttr` 等）。`StyleSheet`/`StyleSheetLike`、logger、tag/安全谓词以及协议常量、Router/SSG 类型属于内部 ABI，不再从根入口导出；生成代码与 Router 构建需要的能力统一放在 `./internal/*`（`./internal/server`、`./internal/document-services`、`./internal/build-utils`、`./internal/logger`、`./internal/security`、`./internal/style-sheet`、`./internal/compiled/*`）并纳入打包/ABI 验证，不视为作者公开 API。
 
 ```ts
-export type RootMode = 'light' | 'open' | 'closed';
+export type RootMode = 'light' | 'shadow' | 'closed';
 export interface ElementPropertyOption {
   attribute?: string | false;
   reflect?: boolean;
 }
 export interface DefineElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
   tag?: string;
-  shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+  root?: RootMode;
   formAssociated?: boolean;
   island?: boolean;
   props?: Partial<Record<keyof P, ElementPropertyOption>>;
@@ -36,7 +36,7 @@ export function defineElement<P extends Record<string, unknown>>(
 
 `island` 在独立 `defineElement` 模块中作为显式存活标记被接受；独立 `defineElement` 产物本来就是活的 custom element，因此该字段不改变产物策略。Router 场景请使用 `openElement` sidecar 的 `hydrate` 等字段。
 
-`signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`。
+`signal`、`computed`、`effect`、`batch`、`untrack` 提供响应式能力。生命周期包括 `onConnect`、`onDispose`、`onError`、`onPropertyChange`、`ref`、`useHost`；`emit(name, detail?, options?)` 是编译器擦除的原生 `CustomEvent` 派发 intrinsic，默认 `bubbles: true, composed: true`。编译组件顶层的 `effect(fn)` 会自动收窄为连接期注册（SSR 不运行，断开清理，重连重启）。
 
 ```ts
 export function createContext<T>(key: symbol, defaultValue: T): Context<T>;

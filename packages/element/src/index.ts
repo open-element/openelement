@@ -3,6 +3,7 @@ export { batch, computed, effect, signal, untrack } from './internal/signal/inde
 export type { ReadonlySignal, Signal, WritableSignal } from '@openelement/protocol/signal';
 
 export {
+  emit,
   onConnect,
   onDispose,
   onError,
@@ -12,7 +13,7 @@ export {
   useContext,
   useHost,
 } from './internal/core/compile-lifecycle.ts';
-export type { LifecycleEnv } from './internal/core/compile-lifecycle.ts';
+export type { EmitOptions, LifecycleEnv } from './internal/core/compile-lifecycle.ts';
 
 export { createContext } from './internal/core/signal-context.ts';
 export { provideContext as attachContextProvider } from './internal/core/signal-context.ts';

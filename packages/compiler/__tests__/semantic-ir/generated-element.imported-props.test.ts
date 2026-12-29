@@ -92,6 +92,12 @@ async function transformedPropertyType(environment: DevEnvironment) {
   )?.[1];
 }
 
+async function transformedPropertyTypeOf(environment: DevEnvironment, name: string) {
+  return (await environment.transformRequest('/counter.tsx'))?.code.match(
+    new RegExp(`name: "${name}",\\s*attribute: "${name}",\\s*type: "(\\w+)"`, 'u'),
+  )?.[1];
+}
+
 function expectTransformedType(environment: DevEnvironment, type: string, timeout = 2_000) {
   return vi.waitFor(async () => expect(await transformedPropertyType(environment)).toBe(type), {
     timeout,
@@ -524,9 +530,8 @@ test('editing a declaration-only props dependency invalidates the cached Vite tr
     writeFileSync(typeModule, 'export interface Input { label: string; added: number }');
     await vi.waitFor(
       async () => {
-        await expect(server.transformRequest('/counter.tsx')).rejects.toThrow(
-          'typed member(s) without a sidecar entry: "added"',
-        );
+        const code = (await server.transformRequest('/counter.tsx'))?.code ?? '';
+        expect(code).toMatch(/name: "added",\s*attribute: "added",\s*type: "number"/u);
       },
       { timeout: 5_000, interval: 30 },
     );
@@ -929,6 +934,8 @@ test.each([
     const environments = [server.environments.client, server.environments.ssr];
     // Both watcher delivery and the instrumented TypeScript transforms need time under coverage.
     const types = () => Promise.all(environments.map(transformedPropertyType));
+    const typesFor = (name: string) =>
+      Promise.all(environments.map((environment) => transformedPropertyTypeOf(environment, name)));
     const refuse = (message: string) =>
       Promise.all(
         environments.map((environment) =>
@@ -961,9 +968,12 @@ test.each([
       await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
 
       writeFileSync(added, declare('added: string'));
-      await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
+      await waitForWatch(async () => expect(await typesFor('added')).toEqual(['string', 'string']));
       rmSync(added);
-      await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
+      await waitForWatch(async () => {
+        expect(await types()).toEqual(['number', 'number']);
+        expect(await typesFor('added')).toEqual([undefined, undefined]);
+      });
 
       rmSync(global);
       await waitForWatch(() => refuse('the props type "CounterProps" is not declared'));
@@ -972,9 +982,14 @@ test.each([
 
       if (augmentation) {
         writeFileSync(unrelated, declare('added: string'));
-        await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
+        await waitForWatch(async () =>
+          expect(await typesFor('added')).toEqual(['string', 'string']),
+        );
         writeFileSync(unrelated, 'const unrelated = 2;');
-        await waitForWatch(async () => expect(await types()).toEqual(['string', 'string']));
+        await waitForWatch(async () => {
+          expect(await types()).toEqual(['string', 'string']);
+          expect(await typesFor('added')).toEqual([undefined, undefined]);
+        });
       }
     } finally {
       await server.close();

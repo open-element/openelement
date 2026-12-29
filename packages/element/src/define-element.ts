@@ -1,15 +1,15 @@
 import { FacadeErrorCode, frameworkError } from './internal/core/errors.ts';
 import type { JSX } from './jsx-runtime.ts';
 
-/** Root rendering mode: Light DOM, open Shadow DOM, or closed Shadow DOM. */
-export type RootMode = 'light' | 'open' | 'closed';
+/** Root rendering mode: Light DOM, open Shadow DOM (`shadow`), or closed Shadow DOM. */
+export type RootMode = 'light' | 'shadow' | 'closed';
 /** Per-property attribute mapping and reflection options for `defineElement`. */
 export interface ElementPropertyOption {
   attribute?: string | false;
   reflect?: boolean;
 }
 /**
- * Options for the `defineElement` escape hatch (tag, shadow, form association,
+ * Options for the `defineElement` escape hatch (tag, root, form association,
  * island, props). Standalone `defineElement` does not accept a `styles` field
  * (not even an empty array): declare `styles` on the Router `openElement`
  * sidecar, import CSS explicitly, or use platform CSS (`::part()`, custom
@@ -17,7 +17,8 @@ export interface ElementPropertyOption {
  */
 export interface DefineElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
   tag?: string;
-  shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+  /** Root rendering mode; defaults to `'light'`. */
+  root?: RootMode;
   formAssociated?: boolean;
   /** Explicit liveness marker; a standalone `defineElement` module is already a live custom element. */
   island?: boolean;

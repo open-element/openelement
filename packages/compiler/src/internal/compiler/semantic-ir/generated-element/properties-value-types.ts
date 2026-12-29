@@ -361,6 +361,16 @@ export function resolveValueMemberType(
 }
 
 function primitiveType(node: ts.TypeNode): GeneratedElementPrimitiveType | undefined {
+  if (ts.isParenthesizedTypeNode(node)) return primitiveType(node.type);
+  if (ts.isUnionTypeNode(node)) {
+    const defined = node.types.filter(
+      (part) =>
+        part.kind !== ts.SyntaxKind.UndefinedKeyword &&
+        !(ts.isParenthesizedTypeNode(part) && part.type.kind === ts.SyntaxKind.UndefinedKeyword),
+    );
+    if (defined.length !== 1 || defined.length === node.types.length) return undefined;
+    return primitiveType(defined[0]!);
+  }
   switch (node.kind) {
     case ts.SyntaxKind.StringKeyword:
       return 'string';

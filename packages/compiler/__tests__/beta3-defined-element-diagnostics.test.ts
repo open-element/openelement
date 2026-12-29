@@ -60,7 +60,7 @@ test('styles-adjacent option shapes use STYLES_UNSUPPORTED and literal options s
     'dynamic tag value': attempt(base('{ tag: WIDGET_TAG }', "const WIDGET_TAG = 'x-w';")),
     'valid literal options': attempt(
       base(
-        "{ tag: 'valid-widget', shadow: { mode: 'closed', delegatesFocus: true }, formAssociated: true, props: { label: { reflect: true } } }",
+        "{ tag: 'valid-widget', root: 'closed', formAssociated: true, props: { label: { reflect: true } } }",
       ),
     ),
   };
@@ -362,12 +362,13 @@ test('defineElement options enforce a strict whitelist and field value types', (
     ['{ bogus: true }', 'unknown key'],
     ["{ tag: 'x-w', bogus: true }", 'unknown key with tag'],
     ['{ tag: 1 }', 'non-string tag'],
-    ["{ tag: 'x-w', shadow: 'yes' }", 'string shadow'],
-    ["{ tag: 'x-w', shadow: null }", 'null shadow'],
-    ["{ tag: 'x-w', shadow: [] }", 'array shadow'],
-    ["{ tag: 'x-w', shadow: { mode: 'shadow' } }", 'invalid shadow mode'],
-    ["{ tag: 'x-w', shadow: { mode: 'closed', extra: true } }", 'unknown shadow key'],
-    ["{ tag: 'x-w', shadow: { delegatesFocus: 'yes' } }", 'non-boolean delegatesFocus'],
+    ["{ tag: 'x-w', shadow: true }", 'removed shadow option'],
+    ["{ tag: 'x-w', root: 'yes' }", 'invalid root value'],
+    ["{ tag: 'x-w', root: 'open' }", 'legacy open root alias'],
+    ["{ tag: 'x-w', root: null }", 'null root'],
+    ["{ tag: 'x-w', root: [] }", 'array root'],
+    ["{ tag: 'x-w', root: { mode: 'closed' } }", 'object root'],
+    ["{ tag: 'x-w', root: 1 }", 'non-string root'],
     ["{ tag: 'x-w', formAssociated: 1 }", 'non-boolean formAssociated'],
     ["{ tag: 'x-w', island: 'yes' }", 'non-boolean island'],
     ["{ tag: 'x-w', props: [] }", 'array props'],
@@ -387,13 +388,14 @@ test('defineElement options enforce a strict whitelist and field value types', (
 
 test('defineElement options accept valid field values and TS as-const wrappers', () => {
   const valid = [
-    ["{ tag: 'as-const-widget' as const, shadow: true as const }"],
+    ["{ tag: 'as-const-widget' as const, root: 'shadow' as const }"],
     [
-      "{ tag: 'as-const-closed' as const, shadow: { mode: 'closed' as const, delegatesFocus: true as const } as const, formAssociated: true as const, island: true as const, props: { label: { reflect: true as const } } }",
+      "{ tag: 'as-const-closed' as const, root: 'closed' as const, formAssociated: true as const, island: true as const, props: { label: { reflect: true as const } } }",
     ],
     ["{ tag: 'valid-island', island: false }"],
-    ["{ tag: 'valid-shadow-false', shadow: false }"],
-    ["{ tag: 'valid-shadow-empty', shadow: {} }"],
+    ["{ tag: 'valid-root-light', root: 'light' }"],
+    ["{ tag: 'valid-root-default', root: 'shadow' }"],
+    ["{ tag: 'valid-root-omitted' }"],
     ["{ tag: 'valid-props', props: { label: { attribute: 'data-label', reflect: true } } }"],
   ];
   for (const [options] of valid) {

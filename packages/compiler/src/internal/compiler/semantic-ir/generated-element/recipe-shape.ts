@@ -159,6 +159,11 @@ function recipeBodyRefusal(
       'it declares lifecycle intrinsics; lifecycle placement across a module boundary is outside the B2 slice',
     );
   }
+  if (component.usesHostElement === true) {
+    return unsupported(
+      'it uses host-element operations (emit/useHost); a cross-module recipe child has no owning element channel',
+    );
+  }
   if (component.contextProviders.length > 0) {
     return unsupported(
       'it provides context; the provider/owner scope across a module boundary is outside the B2 slice',

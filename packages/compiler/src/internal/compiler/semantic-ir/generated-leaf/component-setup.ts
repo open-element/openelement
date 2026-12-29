@@ -341,7 +341,13 @@ export function finishSetup(
         recordFields.push(field);
         declared = true;
       }
-      pushParts(setupState, [`${field}.push((`, { record: hook.record }, '));'], hook.span);
+      pushParts(
+        setupState,
+        hook.wrapsEffect === true
+          ? [`${field}.push(() => (`, { record: hook.record }, '));']
+          : [`${field}.push((`, { record: hook.record }, '));'],
+        hook.span,
+      );
     }
   }
   prepareDisposeHooks(setupState, lateDisposeHooks);

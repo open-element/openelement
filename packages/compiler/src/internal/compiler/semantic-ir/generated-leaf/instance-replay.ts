@@ -40,6 +40,8 @@ export interface AdmittedLifecycleHook {
   readonly record: LoweredExpressionRecord;
   /** `true` when the authored callback declares the one admitted env parameter. */
   readonly receivesEnv: boolean;
+  /** `true` for an auto-scoped top-level `effect(fn)` lowered to a connect hook. */
+  readonly wrapsEffect?: true;
   readonly span: SpanLike;
 }
 

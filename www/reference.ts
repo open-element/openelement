@@ -26,6 +26,8 @@ const rootNames: Record<string, Set<string>> = {
     'onDispose',
     'onError',
     'onPropertyChange',
+    'emit',
+    'EmitOptions',
     'ref',
     'useHost',
     'LifecycleEnv',

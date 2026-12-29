@@ -47,7 +47,7 @@ function staticDefaultValue(node: ts.Expression): string | number | boolean | un
   return undefined;
 }
 
-type TypedPropsRead =
+export type TypedPropsRead =
   | { readonly kind: 'none' }
   | {
       readonly kind: 'read';

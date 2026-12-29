@@ -94,6 +94,13 @@ export interface GeneratedElementSiteAdmission {
    */
   readonly propertiesDeclared: boolean;
   /**
+   * True when at least one declared property row was inferred automatically
+   * from a typed primitive props member that `openElement.properties` omitted.
+   * The M09-1a undeclared-props gate accepts such a component because the
+   * props type itself established the attribute channel.
+   */
+  readonly propertiesInferred: boolean;
+  /**
    * The resolved primitive property rows the emitter writes into the
    * descriptor, in sidecar authored order. Empty when no table is declared or
    * the declared table is empty.
@@ -284,7 +291,8 @@ export function admitGeneratedElementSite(
       formAssociated: facts.formAssociated,
       declaresStyles: facts.declaresStyles,
       styles: facts.styles,
-      propertiesDeclared: propertiesAdmission.kind === 'admitted',
+      propertiesDeclared: propertiesAdmission.kind === 'admitted' && facts.properties !== undefined,
+      propertiesInferred: propertiesAdmission.kind === 'admitted' && propertiesAdmission.inferred,
       properties,
       propsParameter: propsParameterOf(fact.node),
     },
@@ -382,7 +390,7 @@ export function gateGeneratedElementRootProps(
   component: FunctionModelComponent,
 ): readonly IrDiagnostic[] {
   // Admission already cross-checked the declared table against the typed parameter.
-  if (admission.propertiesDeclared) return [];
+  if (admission.propertiesDeclared || admission.propertiesInferred) return [];
   if (admission.propsParameter === null && component.propsParam === null) return [];
   // Prefer the AUTHORED spelling (the AST fact) so a destructured parameter is
   // reported as authored; the model name is only the merged-record alias.

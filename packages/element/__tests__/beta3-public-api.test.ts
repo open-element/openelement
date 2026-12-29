@@ -7,6 +7,7 @@ import {
   createContext,
   defineElement,
   effect,
+  emit,
   errorCodes,
   formatError,
   onConnect,
@@ -26,6 +27,7 @@ import {
   type Context,
   type DefineElementOptions,
   type DefinedElementComponent,
+  type EmitOptions,
   type ElementPropertyOption,
   type ErrorTelemetryHook,
   type LifecycleEnv,
@@ -79,7 +81,7 @@ describe('Beta 3 public API surface (spec 05)', () => {
   });
 
   test('defineElement options, brand and generic signature match spec 05 and fail closed with a coded error', () => {
-    expectTypeOf<RootMode>().toEqualTypeOf<'light' | 'open' | 'closed'>();
+    expectTypeOf<RootMode>().toEqualTypeOf<'light' | 'shadow' | 'closed'>();
     expectTypeOf<ElementPropertyOption>().toEqualTypeOf<{
       attribute?: string | false;
       reflect?: boolean;
@@ -87,7 +89,7 @@ describe('Beta 3 public API surface (spec 05)', () => {
     type Props = { label: string; count: number };
     expectTypeOf<DefineElementOptions<Props>>().toEqualTypeOf<{
       tag?: string;
-      shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+      root?: RootMode;
       formAssociated?: boolean;
       island?: boolean;
       props?: Partial<Record<keyof Props, ElementPropertyOption>>;
@@ -96,7 +98,7 @@ describe('Beta 3 public API surface (spec 05)', () => {
     // the bare type is usable without an explicit props type.
     expectTypeOf<DefineElementOptions>().toEqualTypeOf<{
       tag?: string;
-      shadow?: boolean | { mode?: 'open' | 'closed'; delegatesFocus?: boolean };
+      root?: RootMode;
       formAssociated?: boolean;
       island?: boolean;
       props?: Partial<Record<string, ElementPropertyOption>>;
@@ -135,6 +137,7 @@ describe('Beta 3 public API surface (spec 05)', () => {
       'createContext',
       'defineElement',
       'effect',
+      'emit',
       'errorCodes',
       'formatError',
       'onConnect',
@@ -260,6 +263,14 @@ describe('Beta 3 public API surface (spec 05)', () => {
       cb: (env: LifecycleEnv & { readonly name: string; readonly value: unknown }) => void,
     ) => void = onPropertyChange;
     const useHostCheck: () => HTMLElement = useHost;
+    expectTypeOf<EmitOptions>().toEqualTypeOf<{
+      readonly bubbles?: boolean;
+      readonly composed?: boolean;
+      readonly cancelable?: boolean;
+    }>();
+    const emitCheck: <T = undefined>(name: string, detail?: T, options?: EmitOptions) => boolean =
+      emit;
+    expect(emitCheck).toBe(emit);
     const refCheck: <T extends Element = Element>(
       cb?: (el: T | null) => void | (() => void),
     ) => ((el: Element | null) => void) & { readonly current: T | null } = ref;
@@ -270,9 +281,19 @@ describe('Beta 3 public API surface (spec 05)', () => {
         onErrorCheck,
         onPropertyChangeCheck,
         useHostCheck,
+        emitCheck,
         refCheck,
       ].every((value) => typeof value === 'function'),
     ).toBe(true);
+    let emitError: unknown;
+    try {
+      emit('seat-change', { count: 2 });
+    } catch (error) {
+      emitError = error;
+    }
+    expect(emitError).toBeInstanceOf(OpenElementError);
+    expect((emitError as OpenElementError).code).toBe(FacadeErrorCode.JSX_OUTSIDE_COMPILER);
+    expect((emitError as OpenElementError).message).toContain('emit(...)');
   });
 
   test('Context signatures, provider replacement/idempotency and cross-copy symbol identity', () => {

@@ -393,7 +393,7 @@ test('reference filter narrows the symbol list and the mobile menu exposes the s
   await expect(page.locator('.oe-menu-panel a[href="/blog/"]')).toBeVisible();
 
   await page.goto('/reference/router/');
-  for (const symbol of ['openelementuserconfig', 'errorboundaryprops', 'pagehead']) {
+  for (const symbol of ['openelementoptions', 'errorboundaryprops', 'pagehead']) {
     await expect(page.locator(`.oe-ref-item[data-symbol="${symbol}"]`)).toHaveCount(1);
   }
 });

@@ -75,14 +75,22 @@ export function moduleUsesPropertyChange(state: EmitState): boolean {
  */
 export function moduleUsesHostAccess(state: EmitState): boolean {
   for (const component of state.componentByName.values()) {
-    if (component.resources.some((resource) => resource.kind === 'host')) return true;
+    if (
+      component.resources.some((resource) => resource.kind === 'host') ||
+      component.usesHostElement === true
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
 /** True when `component` itself declares a `useHost()` accessor. */
 function componentUsesHostAccess(component: FunctionModelComponent): boolean {
-  return component.resources.some((resource) => resource.kind === 'host');
+  return (
+    component.resources.some((resource) => resource.kind === 'host') ||
+    component.usesHostElement === true
+  );
 }
 
 export function moduleUsesLifecycleEnv(state: EmitState): boolean {

@@ -255,7 +255,7 @@ function Counter(props: { label: string }) {
 
 export const CounterElement = defineElement(Counter, {
   tag: 'proof-counter',
-  shadow: true,
+  root: 'shadow',
   props: { label: { reflect: true } },
 });
 ```
@@ -265,7 +265,7 @@ Import `CounterElement` from the browser entry; the compiled module registers th
 | Option | Meaning |
 | --- | --- |
 | `tag` | Custom-element tag (lowercase ASCII with a hyphen, not reserved). If omitted, the compiler synthesizes a deterministic `oe-<module-stem>-<hash>` tag; declare an explicit tag for a stable public name. |
-| `shadow` | `boolean` or `{ mode?: 'open' \| 'closed'; delegatesFocus?: boolean }`. Defaults to light DOM (`false`); `true` creates an open Shadow Root. |
+| `root` | `'light' \| 'shadow' \| 'closed'`. Defaults to `'light'`; `'shadow'` creates an open Shadow Root and `'closed'` a closed one. |
 | `formAssociated` | Associate the host with a surrounding form via `ElementInternals`. |
 | `island` | Explicit liveness marker accepted as a static boolean. A standalone `defineElement` module already emits a live custom element, so it does not change delivery policy. |
 | `props` | Per-property `{ attribute?: string \| false; reflect?: boolean }` declarations. Only strings, numbers and booleans map to attributes; the component's props type must be a local interface or type literal, and defaults are derived from its declarations. |

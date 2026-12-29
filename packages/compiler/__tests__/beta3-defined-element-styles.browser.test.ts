@@ -67,11 +67,11 @@ test('standalone defineElement CSS imports deliver to light, shadow and closed r
     );
     await writeFile(
       join(root, 'shadow.tsx'),
-      widget('adv-styles-shadow', 'shadow: true', 'ShadowWidget'),
+      widget('adv-styles-shadow', "root: 'shadow'", 'ShadowWidget'),
     );
     await writeFile(
       join(root, 'closed.tsx'),
-      widget('adv-styles-closed', "shadow: { mode: 'closed' }", 'ClosedWidget'),
+      widget('adv-styles-closed', "root: 'closed'", 'ClosedWidget'),
     );
     await writeFile(
       join(root, 'entry.ts'),
@@ -232,7 +232,7 @@ function Widget() {
   const count = signal(0);
   return <button type="button" onClick={() => { count.value += 1; }}>Count {count.value}</button>;
 }
-export default defineElement(Widget, { tag: 'ssr-style-widget', shadow: true });
+export default defineElement(Widget, { tag: 'ssr-style-widget', root: 'shadow' });
 `,
     );
     await writeFile(
@@ -292,7 +292,7 @@ function Widget() {
   const count = signal(0);
   return <button type="button" onClick={() => { count.value += 1; }}>Mixed {count.value}</button>;
 }
-export const WidgetElement = defineElement(Widget, { tag: 'adv-styles-mixed', shadow: true });
+export const WidgetElement = defineElement(Widget, { tag: 'adv-styles-mixed', root: 'shadow' });
 export default function Page() { return <main>Hello page</main>; }
 `,
     );
@@ -386,19 +386,22 @@ test('standalone shadow and closed DSD SSR deliver marked styles and hydrate wit
       join(root, 'counter.css'),
       'button { color: rgb(31, 32, 33); background-color: rgb(41, 42, 43); }\n',
     );
-    const fixture = (name: string, tag: string, shadow: string) => `
+    const fixture = (name: string, tag: string, rootOptions: string) => `
 import './counter.css';
 import { defineElement, signal } from '@openelement/element';
 function ${name}() {
   const count = signal(0);
   return <button type="button" onClick={() => { count.value += 1; }}>${name} {count.value}</button>;
 }
-export default defineElement(${name}, { tag: '${tag}', ${shadow} });
+export default defineElement(${name}, { tag: '${tag}', ${rootOptions} });
 `;
-    await writeFile(join(root, 'open.tsx'), fixture('OpenCounter', 'adv-dsd-open', 'shadow: true'));
+    await writeFile(
+      join(root, 'open.tsx'),
+      fixture('OpenCounter', 'adv-dsd-open', "root: 'shadow'"),
+    );
     await writeFile(
       join(root, 'closed.tsx'),
-      fixture('ClosedCounter', 'adv-dsd-closed', "shadow: { mode: 'closed' }"),
+      fixture('ClosedCounter', 'adv-dsd-closed', "root: 'closed'"),
     );
     await writeFile(
       join(root, 'ssr-entry.ts'),

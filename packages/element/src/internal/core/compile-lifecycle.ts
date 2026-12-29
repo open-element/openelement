@@ -15,6 +15,11 @@
  * compiler-owned `__oe_rootInstance` factory, and the emitted module never
  * imports or calls these functions.
  *
+ * `emit` is the event-dispatch intrinsic in the same family: the compiler
+ * lowers each call inside a compiled component to a native `CustomEvent`
+ * dispatch on the owning host element, and erases the public import. Outside
+ * compilation it fails closed like the other intrinsics.
+ *
  * These implementations carry no lifecycle semantics. A call that reaches them
  * means the module was evaluated outside the compiler pipeline, where silently
  * dropping an author's connection cleanup would be a lie, so they fail closed —
@@ -47,6 +52,13 @@ export function jsxOutsideCompiler(): never {
       'Compile this module with the OpenElement Vite plugin.',
     { code: FACADE_JSX_OUTSIDE_COMPILER_CODE, phase: 'build' },
   );
+}
+
+/** Options for the compiler-erased `emit` intrinsic. */
+export interface EmitOptions {
+  readonly bubbles?: boolean;
+  readonly composed?: boolean;
+  readonly cancelable?: boolean;
 }
 
 function outsideCompiler(intrinsic: string): never {
@@ -207,6 +219,22 @@ export function ref<T extends globalThis.Element = globalThis.Element>(
  */
 export function useHost(): HTMLElement {
   outsideCompiler('useHost');
+}
+
+/**
+ * Compiler-recognized EVENT-DISPATCH intrinsic: dispatches a native
+ * `CustomEvent` on this compiled component's host element. The compiler lowers
+ * the call directly to `host.dispatchEvent(new CustomEvent(name, { detail,
+ * bubbles: true, composed: true, ...options }))` and returns that
+ * `dispatchEvent` boolean, so the author import is erased and no shared
+ * runtime bytes are added. Calling it outside the compiler pipeline fails
+ * closed.
+ */
+export function emit<T = undefined>(name: string, detail?: T, options?: EmitOptions): boolean {
+  void name;
+  void detail;
+  void options;
+  outsideCompiler('emit');
 }
 
 /**

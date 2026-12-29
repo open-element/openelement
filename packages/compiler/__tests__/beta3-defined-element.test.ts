@@ -25,7 +25,7 @@ test('declarations retain explicit root and property options', () => {
   const result = normalizeDefinedElement(
     "import { defineElement as declare } from '@openelement/element'; " +
       'function Widget(props: { label: string }) { return <p>{props.label}</p> } ' +
-      "export const WidgetElement = declare(Widget, {tag:'test-widget', shadow:{mode:'closed'}, props:{label:{reflect:true}}});",
+      "export const WidgetElement = declare(Widget, {tag:'test-widget', root:'closed', props:{label:{reflect:true}}});",
     'widget.tsx',
   );
   expect(result).toMatchObject({ tag: 'test-widget', root: 'closed', named: 'WidgetElement' });
@@ -176,7 +176,7 @@ function Counter() {
   const count = signal(0);
   return <section><input name="draft" value="server" /><button type="button" onClick={() => count.value++}>Save{count.value}</button><output>{count.value}</output></section>;
 }
-export default defineElement(Counter, { tag: 'beta3-direct-counter', shadow: true });
+export default defineElement(Counter, { tag: 'beta3-direct-counter', root: 'shadow' });
 `,
     );
     await writeFile(
@@ -575,21 +575,21 @@ test('standalone defineElement rejects any explicit styles option at build time 
   // declared", because the option itself is unsupported. Router sidecar
   // `styles` remains the supported stylesheet-asset path.
   const cases = [
-    { shadow: true, styles: "['./widget.css']" },
-    { shadow: false, styles: "['./widget.css']" },
-    { shadow: false, styles: '[]' },
-    { shadow: true, styles: '[]' },
-    { shadow: true, styles: 'null' },
-    { shadow: false, styles: "'./widget.css'" },
+    { root: 'shadow', styles: "['./widget.css']" },
+    { root: 'light', styles: "['./widget.css']" },
+    { root: 'light', styles: '[]' },
+    { root: 'shadow', styles: '[]' },
+    { root: 'shadow', styles: 'null' },
+    { root: 'light', styles: "'./widget.css'" },
   ] as const;
-  for (const { shadow, styles } of cases) {
+  for (const { root, styles } of cases) {
     let thrown: unknown;
     try {
       normalizeDefinedElement(
         `
 import { defineElement } from '@openelement/element';
 function Widget() { return <p>hi</p>; }
-export default defineElement(Widget, { tag: 'style-widget', shadow: ${shadow}, styles: ${styles} });
+export default defineElement(Widget, { tag: 'style-widget', root: '${root}', styles: ${styles} });
 `,
         'app/components/style-widget.tsx',
       );
