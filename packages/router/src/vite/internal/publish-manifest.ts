@@ -76,6 +76,13 @@ interface PublishManifestRecord {
    * use it to map public request paths onto the base-less public output tree.
    */
   base?: string;
+  /**
+   * Whether the build-time resolved `middleware.corsOrigin` was configured.
+   * `oe start` reads this recorded fact instead of loading
+   * `openelement.config.ts` in production. Legacy v3 records written before
+   * this field existed omit it; verification preserves the omission.
+   */
+  corsOriginConfigured?: boolean;
   files: PublishFile[];
 }
 
@@ -173,12 +180,14 @@ function serialize(
   files: readonly PublishFile[],
   owner: string,
   base?: string,
+  corsOriginConfigured?: boolean,
 ): string {
   const record: PublishManifestRecord = {
     version: PUBLISH_MANIFEST_VERSION,
     complete,
     owner,
     ...(base ? { base } : {}),
+    ...(corsOriginConfigured === undefined ? {} : { corsOriginConfigured }),
     files: [...files],
   };
   return `${JSON.stringify(record, null, 2)}\n`;
@@ -236,6 +245,12 @@ function parsePublishManifest(text: string, manifestPath: string): PublishManife
   ) {
     throw new Error('Invalid publish manifest deployment base');
   }
+  if (
+    manifest.corsOriginConfigured !== undefined &&
+    typeof manifest.corsOriginConfigured !== 'boolean'
+  ) {
+    throw new Error('Invalid publish manifest corsOriginConfigured flag');
+  }
   return manifest;
 }
 
@@ -282,10 +297,13 @@ export function writePublishOutput(
     rememberOutput?: boolean;
     /** Build-time Vite base; normalized and recorded only when non-root. */
     base?: string;
+    /** Whether build-time `middleware.corsOrigin` was configured. */
+    corsOriginConfigured?: boolean;
   } = {},
 ): void {
   const complete = options.complete ?? true;
   const base = deploymentBasePath(options.base);
+  const corsOriginConfigured = options.corsOriginConfigured ?? false;
   const sourcePath = resolve(outDir);
   if (!lstatSync(sourcePath).isDirectory()) throw new Error(`Expected a directory at ${outDir}`);
   const source = normalize(realpathSync(sourcePath));
@@ -312,8 +330,16 @@ export function writePublishOutput(
       writeFileSync(target, bytes, { flag: 'wx', mode });
       return entry;
     });
-    const expected = serialize(complete, files, owner, base);
-    if (serialize(complete, inventory(stage, revalidated(files)), owner, base) !== expected) {
+    const expected = serialize(complete, files, owner, base, corsOriginConfigured);
+    if (
+      serialize(
+        complete,
+        inventory(stage, revalidated(files)),
+        owner,
+        base,
+        corsOriginConfigured,
+      ) !== expected
+    ) {
       throw new Error('The public files changed while staging the build output');
     }
     rmSync(publicDir, { recursive: true, force: true });
@@ -424,7 +450,7 @@ export function invalidatePublishOutput(outDir: string): boolean {
 export function checkPublishOutput(
   outDir: string,
   options: { allowIncomplete?: boolean | 'only' } = {},
-): { root: string; files: PublicFiles; base?: string } {
+): { root: string; files: PublicFiles; base?: string; corsOriginConfigured?: boolean } {
   const root = publicOutputDir(outDir);
   const manifest = join(outDir, MANIFEST_FILE);
   try {
@@ -450,13 +476,19 @@ export function checkPublishOutput(
       );
     }
     const files = inventory(root, revalidated(record.files));
-    if (serialize(record.complete, files, record.owner, record.base) !== text) {
+    if (
+      serialize(record.complete, files, record.owner, record.base, record.corsOriginConfigured) !==
+      text
+    ) {
       throw new Error('Manifest differs from public output');
     }
     return {
       root,
       files: new Map(files.map((file) => [file.path, file])),
       ...(record.base ? { base: record.base } : {}),
+      ...(record.corsOriginConfigured === undefined
+        ? {}
+        : { corsOriginConfigured: record.corsOriginConfigured }),
     };
   } catch (cause) {
     throw new Error(`Cannot verify ${manifest} against ${root}. Run \x60oe build\x60 first.`, {
@@ -487,7 +519,9 @@ export function finalizeStaticOutput(
   outDir: string,
   produce: (files: ReadonlyMap<string, { readonly cacheControl: string }>) => readonly string[],
 ): string {
-  const { files, base } = checkPublishOutput(outDir, { allowIncomplete: 'only' });
+  const { files, base, corsOriginConfigured } = checkPublishOutput(outDir, {
+    allowIncomplete: 'only',
+  });
   const paths = [...files.keys()];
   // A second producer can replace the host file with its cache policy.
   // Compose only the exact Router fragment verified in the partial snapshot.
@@ -520,6 +554,7 @@ export function finalizeStaticOutput(
   writePublishOutput(outDir, [...paths, ...additions], {
     stable: new Set([...revalidated(files.values()), ...additions]),
     ...(base ? { base } : {}),
+    ...(corsOriginConfigured === undefined ? {} : { corsOriginConfigured }),
   });
   return checkPublishOutput(outDir).root;
 }

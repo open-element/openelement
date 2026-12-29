@@ -6,7 +6,11 @@
  */
 
 import type { SignalLike } from '@openelement/protocol/signal';
-import { raiseFrameworkError, SUBSCRIPTION_INVALID_ERROR_CODE } from '@openelement/protocol/errors';
+import {
+  raiseFrameworkError,
+  RUNTIME_MESSAGES_ENABLED as verbose,
+  SUBSCRIPTION_INVALID_ERROR_CODE,
+} from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { runUntracked } from '../../signal/preact-engine.ts';
 import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
@@ -37,7 +41,9 @@ export function bindSignalWrites(
     raiseFrameworkError(
       'render',
       SUBSCRIPTION_INVALID_ERROR_CODE,
-      `[compiled-runtime] signal "${name}" returned an invalid unsubscribe`,
+      verbose
+        ? `[compiled-runtime] signal "${name}" returned an invalid unsubscribe`
+        : SUBSCRIPTION_INVALID_ERROR_CODE,
     );
   }
   recordSubscriptionOpened();

@@ -7,11 +7,12 @@ import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import { projectOwnGeneratedLeaf, type Projection, type Recipe } from '../runtime/recipe.ts';
 import { removeNodes } from '../runtime/values.ts';
+import { recoverGeneratedClaim } from './claim-recovery.ts';
 import {
   assertGeneratedElementTag,
   assertGeneratedLightFocus,
   normalizeGeneratedStyles,
-} from './descriptor.ts';
+} from './descriptor-core.ts';
 import {
   generatedClientStyles,
   deferGeneratedDisconnect,
@@ -121,6 +122,7 @@ function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | S
     return projectGeneratedRegion(state, owner, recipe, root, {
       allowRecovery: projection.allowRecovery,
       instance: projection.instance,
+      recover: recoverGeneratedClaim,
     });
   };
 }
@@ -201,7 +203,11 @@ function buildProjectionClass(
           claim: (claimOwner, target) => leafProjection(claimOwner, target, false),
           mount: (mountOwner, target) => leafProjection(mountOwner, target, true),
         },
-        { allowRecovery: projection.allowRecovery, instance: projection.instance },
+        {
+          allowRecovery: projection.allowRecovery,
+          instance: projection.instance,
+          recover: recoverGeneratedClaim,
+        },
       );
     },
     styles,

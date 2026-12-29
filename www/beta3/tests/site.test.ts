@@ -112,13 +112,34 @@ function fileNames(directory: string): string[] {
 }
 
 test('the production ledger describes the published bilingual site', () => {
-  expect(ledger.pages.length).toBeGreaterThanOrEqual(70);
+  expect(ledger.pages.length).toBeGreaterThanOrEqual(40);
   for (const page of ledger.pages)
     expect(existsSync(join(output, page.path, 'index.html')), page.path).toBe(true);
   expect(ledger.homepage.javascriptBytes).toBeGreaterThan(0);
   expect(read('index.html')).toContain(String(ledger.homepage.gzipBytes));
   expect(read('zh/index.html')).toContain('lang="zh"');
   expect(ledger.pages.find((page) => page.path === '/zh')).toBeTruthy();
+});
+
+test('the retired Beta 2 archive is gone while the blog collection stays published', () => {
+  expect(ledger.pages.some((page) => page.path.includes('/guides/migration/beta2'))).toBe(false);
+  expect(existsSync(join(output, 'guides/migration/beta2'))).toBe(false);
+  expect(existsSync(join(repo, 'www/content/docs'))).toBe(false);
+  expect(existsSync(join(repo, 'www/content/blog/a-clearer-open-element-site.md'))).toBe(true);
+  expect(ledger.pages.some((page) => page.path === '/blog/a-clearer-open-element-site')).toBe(true);
+  expect(ledger.pages.some((page) => page.path === '/zh/blog/a-clearer-open-element-site')).toBe(
+    true,
+  );
+  for (const page of ledger.pages) {
+    const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
+    expect(html, page.path).not.toContain('/guides/migration/beta2/');
+    expect(html, page.path).not.toContain('Beta 2 archive');
+    expect(html, page.path).not.toContain('Beta 2 归档');
+  }
+  const search = read('search.js');
+  expect(search).not.toContain('isBeta2Archive');
+  expect(search).not.toContain('Beta 2 archive');
+  expect(read('_redirects')).not.toContain('/guides/migration/beta2/');
 });
 
 test('public reference and search artifacts are generated', () => {
@@ -411,9 +432,10 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
   expect(css).toContain('@font-face');
   // The on-demand Basecoat subset keeps the used components and drops the
   // unused heavyweight packs.
-  expect(css).toContain('.alert');
   expect(css).toContain('.input');
   expect(css).toContain('.kbd');
+  expect(css).not.toContain('.alert');
+  expect(css).not.toContain('.oe-search-result-badge');
   expect(css).not.toContain('.calendar');
   expect(css).not.toContain('.carousel');
   expect(css).not.toContain('.sidebar');
@@ -673,11 +695,14 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(groups.slice(0, 5)).toEqual(['Start', 'Core', 'Guides', 'Reference', 'Project']);
   expect(groups).not.toContain('Blog');
   // Project group order: Roadmap, Changelog, Contributing.
-  const project = doc.slice(doc.indexOf('>Project<'), doc.indexOf('Beta 2 archive'));
+  const projectStart = doc.indexOf('>Project<');
+  const project = doc.slice(projectStart, doc.indexOf('</nav>', projectStart));
   expect(project.indexOf('href="/roadmap/"')).toBeLessThan(project.indexOf('href="/changelog/"'));
   expect(project.indexOf('href="/changelog/"')).toBeLessThan(
     project.indexOf('href="/contributing/"'),
   );
+  expect(doc).not.toContain('oe-nav-archive');
+  expect(doc).not.toContain('/guides/migration/beta2/');
   // The blog article is not a docs sidebar entry.
   expect(doc).not.toContain('href="/blog/a-clearer-open-element-site/"');
   const zhDoc = read('zh/core/components/index.html');
@@ -921,10 +946,11 @@ test('_headers covers immutable fonts/client assets, brand caching and security,
     '/reference/compiler/ /reference/ 301',
     '/reference/create /reference/ 301',
     '/zh/reference/ui/ /zh/reference/ 301',
+    '/getting-started /start/getting-started/ 301',
     '/guide/core-concepts/ /core/components/ 301',
     '/guide/routing-and-data/ /core/routing/ 301',
-    '/guide/lit-and-interop/ /guides/migration/beta2/guide/lit-and-interop/ 301',
-    '/architecture/ /guides/migration/beta2/architecture/architecture/ 301',
+    '/guide/lit-and-interop/ /reference/router/ 301',
+    '/architecture/ /docs/ 301',
     '/zh/guide/getting-started/ /zh/start/getting-started/ 301',
   ]) {
     expect(redirects).toContain(path);

@@ -1,6 +1,6 @@
 import { STYLE_SHEET_URL, type StyleSheetLike } from '@openelement/protocol/style-sheet';
 import type { CompiledStyleScope } from '../../../open-element-styles.ts';
-import { recoverGeneratedClaim, type ClaimRecoveryLedger } from './claim-recovery.ts';
+import type { ClaimRecoveryLedger, GeneratedClaimRecoveryRequest } from './claim-recovery.ts';
 import { getClaimMismatchInfo, LEAF_CLAIM_MISMATCH } from '../runtime/claim-invariants.ts';
 import { isNestedClaimRegionError } from '../runtime/recipe.ts';
 import { hasMarkedInlineStyleNode } from '../style-link-tags.ts';
@@ -127,6 +127,11 @@ export interface GeneratedRegionProjectionOptions {
   readonly allowRecovery?: boolean;
   readonly instance?: LifetimeScope | null;
   readonly ledger?: ClaimRecoveryLedger;
+  readonly recover?: (
+    root: HTMLElement | ShadowRoot,
+    cause: unknown,
+    request: GeneratedClaimRecoveryRequest,
+  ) => Projection<Record<string, unknown>>;
 }
 
 export interface RecoveringRegionAttempt {
@@ -184,6 +189,7 @@ export function projectRecoveringRegion(
         options?.allowRecovery !== true ||
         state.regionState !== 'present' ||
         !attempt.canClaim ||
+        options.recover === undefined ||
         everProjectedStates.has(state) ||
         !parent.isConnected ||
         !isRecoverableInitialClaimMismatch(error)
@@ -191,7 +197,7 @@ export function projectRecoveringRegion(
         throw error;
       }
       const info = getClaimMismatchInfo(error);
-      const projection = recoverGeneratedClaim(parent, error, {
+      const projection = options.recover(parent, error, {
         owner,
         instance: options.instance ?? null,
         ledger: options.ledger,

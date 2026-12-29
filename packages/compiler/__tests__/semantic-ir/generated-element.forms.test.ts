@@ -54,7 +54,7 @@ describe('bounded formAssociated admission', () => {
     expect(compiled).not.toBeNull();
     expect(compiled!.code).toContain('formAssociated: true,');
     expect(compiled!.code).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { form: __oe_formFeature, properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { form: __oe_formFeature, internals: __oe_internalsFeature, properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(compiled!.code).toContain(
       '    { name: "value", attribute: "value", type: "string", reflect: false, default: "" },',
@@ -83,7 +83,7 @@ describe('bounded formAssociated admission', () => {
       'createGeneratedElementClassWithFeatures as __oe_createElementClass',
     );
     expect(absent!.code).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(explicitFalse!.code).toBe(absent!.code);
   });

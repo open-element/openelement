@@ -251,7 +251,7 @@ export function isExpandedLightRootHost(element: Element): boolean {
       'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION',
       RUNTIME_MESSAGES_ENABLED
         ? 'caller content under a generated light root cannot be claimed interactively because the projected nodes cross parent and child ownership; use a shadow-root child with native slots or keep this composition non-interactive'
-        : 'light-root slot projection is unsupported',
+        : 'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION',
     );
   }
   return element.hasAttribute(DATA_OE_LIGHT);

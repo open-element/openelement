@@ -5,6 +5,8 @@ import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isMarkedStyleDeliveryNode } from '../style-link-tags.ts';
 import { asciiLower } from '../runtime/claim-invariants.ts';
 import type { Projection } from '../runtime/recipe.ts';
+import type { GeneratedElementRecoveryFeature } from './shell-state.ts';
+import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -363,3 +365,13 @@ export function recoverGeneratedClaim(
     throw cause;
   }
 }
+
+/** Runtime feature token for generated elements whose recipe carries a claim. */
+export const generatedElementClaimRecovery: GeneratedElementRecoveryFeature =
+  recoverGeneratedClaim as unknown as GeneratedElementRecoveryFeature;
+
+(generatedElementClaimRecovery as unknown as GeneratedElementFeatureHooks).recoverClaim = (
+  root,
+  cause,
+  request,
+) => recoverGeneratedClaim(root, cause, request);

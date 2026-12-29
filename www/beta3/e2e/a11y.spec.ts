@@ -59,14 +59,16 @@ test('representative page templates and interactive states have zero axe violati
     '/contributing/',
     '/roadmap/',
     '/guides/migration/',
-    '/guides/migration/beta2/guide/api/',
-    '/guides/migration/beta2/architecture/architecture/',
+    '/guides/styling/',
+    '/guides/security/',
+    '/guides/forms/',
     '/404.html',
     '/zh/',
     '/zh/docs/',
     '/zh/core/components/',
     '/zh/reference/element/',
-    '/zh/guides/migration/beta2/guide/api/',
+    '/zh/guides/migration/',
+    '/zh/guides/styling/',
   ];
   for (const route of routes) {
     await page.goto(route);
@@ -143,6 +145,10 @@ test('heading anchors are clickable, hover-visible and visible while focused', a
 });
 
 test('sticky header focus and Tab keep the reading position', async ({ page }) => {
+  // At 390px the native mobile-menu disclosure is visible, so WebKit's
+  // default Tab order (which skips bare links and buttons) still lands on a
+  // sticky header control instead of jumping into the article.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/core/components/');
   await page.evaluate(() => window.scrollTo({ top: 1500, behavior: 'instant' }));
   await page.locator('.oe-header .oe-search-trigger').focus();
@@ -150,6 +156,9 @@ test('sticky header focus and Tab keep the reading position', async ({ page }) =
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
   await page.keyboard.press('Tab');
   await page.waitForTimeout(250);
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.oe-header')))).toBe(
+    true,
+  );
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
 });
 
@@ -546,7 +555,7 @@ test('native dialog keeps IME composition Escape/Enter inside the search field',
 test('search excerpts render only text and mark from Pagefind HTML', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /^Search docs/ }).click();
-  await page.getByRole('searchbox').fill('shadowrootmode');
+  await page.getByRole('searchbox').fill('info-card');
   await expect(page.locator('dialog li').first()).toBeVisible({ timeout: 30_000 });
   const excerpt = await page
     .locator('dialog .oe-search-result-excerpt')
@@ -560,7 +569,8 @@ test('search excerpts render only text and mark from Pagefind HTML', async ({ pa
   expect(excerpt.html).not.toContain('<template');
   expect(excerpt.html).not.toContain('<script');
   expect(excerpt.html).not.toContain('<img');
-  expect(excerpt.text).toContain('<template');
+  expect(excerpt.html).not.toContain('<info-card');
+  expect(excerpt.text).toContain('<info-card');
 });
 
 test('theme controls restore System at 320px, sync OS changes, meta and other tabs', async ({

@@ -579,7 +579,7 @@ test('deriveDependencies materializes external packages imported via bare subpat
   });
 });
 
-test('packed Router keeps @openelement/element and Vite as hard dependencies', () => {
+test('packed Router keeps @openelement/element hard and Vite as an optional peer', () => {
   const router = pkg('router', '1.0.0-beta.3');
   const element = pkg('element', '1.0.0-beta.3');
   const dependencies = deriveDependencies(router, [element, router], {
@@ -599,16 +599,21 @@ test('packed Router keeps @openelement/element and Vite as hard dependencies', (
   // Source imports derive the workspace runtime dependency; private packages
   // (compiler/protocol) are inlined into Element and never become Router deps.
   expect(dependencies['@openelement/element']).toEqual('>=1.0.0-beta.3');
-  expect(dependencies.vite).toEqual('>=8.1.7');
+  // Router imports Vite only in build/dev tooling; its optional peer metadata
+  // supplies the consumer-side install instead of a hard runtime dependency.
+  expect(dependencies.vite).toBeUndefined();
   expect(dependencies['@openelement/compiler']).toBeUndefined();
   expect(dependencies['@openelement/protocol']).toBeUndefined();
 
   const sourceManifest = readPackageSourceManifest(
     fileURLToPath(new URL('../../packages/router', import.meta.url)),
   );
-  // Vite is an explicit runtime dependency of Router: `oe start`/`preview`
-  // load `openelement.config.ts` through Vite's bundle loader on Node 22.12.
-  expect(sourceManifest.dependencies?.vite).toEqual('8.1.7');
+  // Vite is an optional peer of Router; `oe start` reads the recorded
+  // corsOriginConfigured flag from the build manifest instead of loading the
+  // app config through Vite.
+  expect(sourceManifest.dependencies?.vite).toBeUndefined();
+  expect(sourceManifest.peerDependencies?.vite).toEqual('>=8.1.7');
+  expect(sourceManifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
   const packed: Record<string, unknown> = { name: '@openelement/router' };
   applyPackedDependencyPolicy(packed, dependencies, sourceManifest);
   const manifest = packed as {
@@ -625,12 +630,12 @@ test('packed Router keeps @openelement/element and Vite as hard dependencies', (
   expect(manifest.dependencies['@openelement/compiler']).toBeUndefined();
   expect(manifest.dependencies['@openelement/protocol']).toBeUndefined();
 
-  // Vite is a required runtime dependency (not an optional peer): the packed
-  // manifest installs it with Router so a production-only `npm install
-  // --omit=dev` can start a project with a TypeScript app config on Node 22.
-  expect(manifest.dependencies.vite).toEqual('>=8.1.7');
-  expect(manifest.peerDependencies?.vite).toBeUndefined();
-  expect(manifest.peerDependenciesMeta?.vite).toBeUndefined();
+  // Vite is an optional peer: the packed manifest keeps it out of
+  // dependencies so a production-only install can `oe start` static output
+  // without Vite, while build/dev consumers still declare it alongside Router.
+  expect(manifest.dependencies.vite).toBeUndefined();
+  expect(manifest.peerDependencies?.vite).toEqual('>=8.1.7');
+  expect(manifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
   // Source-declared optional peers that are not explicit runtime dependencies
   // are still pruned from hard dependencies and remain optional peer metadata.
   expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);

@@ -351,6 +351,7 @@ export function httpApp(options: HttpAppOptions): Plugin {
         invokingProject: project ?? config.root,
         rememberOutput: project !== undefined,
         base: config.base,
+        corsOriginConfigured: false,
       });
     },
   };

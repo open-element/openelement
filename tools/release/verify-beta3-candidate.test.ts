@@ -121,6 +121,14 @@ test('the packed-consumer verifier reads version/pins dynamically and has a clea
   expect(source).not.toContain("'@types/node@26.5.0'");
 });
 
+test('the packed-consumer verifier checks Router optional vite peer and oe start without vite', async () => {
+  const source = await readFile(new URL('./verify-beta3-candidate.mjs', import.meta.url), 'utf8');
+  expect(source).toContain('manifest.dependencies?.vite');
+  expect(source).toContain('manifest.peerDependenciesMeta?.vite?.optional');
+  expect(source).toContain("'--omit=dev'");
+  expect(source).toContain('verifyStartWithoutVite');
+});
+
 test('the Windows packed-consumer workflow packs, checks and consumes tarballs without a browser', () => {
   const workflow = readFileSync(
     new URL('../../.github/workflows/windows-packed-consumer.yml', import.meta.url),

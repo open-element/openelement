@@ -4,15 +4,21 @@
 > 部分已被 [ADR-0205](./ADR-0205-beta3-three-package-topology.md) 取代；
 > 内置 dev listener 与 Vite floor 继续有效。
 >
-> **Vite runtime dependency amendment（2026-12-29）**：Router 的 Vite floor
-> `>=8.1.7` 继续有效，但 `@openelement/router` 现在把 Vite 声明为**显式运行时
-> dependency**（并移除其 optional peer 元数据）：`oe start`/`preview` 在
-> Node 22.12（没有默认 TypeScript stripping）和 Node 24 遇到非可擦除 TS 语法
-> （例如 `enum`）时，通过 Vite 的 bundle loader 读取 `openelement.config.ts`。
-> 打包策略因此只在包没有显式 runtime dependency 时才把 optional peer 从
-> `dependencies` 中移除；Router 的 Vite 不会再被静默裁掉。Compiler 的 Vite
-> 仍按构建期 peer 处理。下方 "Vite floor" 的历史措辞（把 Router 与 Compiler
-> 一并称为 optional peer）由本修正取代。
+> **Vite optional peer amendment（2026-12-29）**：Router 的 Vite floor
+> `>=8.1.7` 继续有效，但 Router 不再需要 Vite 作为运行时依赖。
+> `@openelement/router` 将 Vite 声明回 **optional peer**（`peerDependencies`
+> `>=8.1.7` + `peerDependenciesMeta.vite.optional = true`，并保留在
+> `devDependencies` 供 monorepo 开发测试）：`oe dev`/`oe build` 和 TS
+> app-config 加载在项目拥有 Vite 时使用它，而生产启动 `oe start` 不再执行
+> `openelement.config.ts` 或 `import('vite')`。`oe build` 在
+> `publish-manifest.json` 中记录布尔字段 `corsOriginConfigured`（由构建期
+> 已解析的 `middleware.corsOrigin !== undefined` 得出），`oe start` 优先读取
+> 该字段决定是否输出 `middleware.corsOrigin` 告警；只有旧 manifest 缺少该字段
+> 时才做尽力而为的兼容检查，运行时缺少 Vite 也不崩溃。打包策略只在包没有显式
+> runtime dependency 时才把 optional peer 从 `dependencies` 中裁掉，因此打包后的
+> Router manifest 中 Vite 位于 optional peer 而非 `dependencies`；Compiler 的
+> Vite 仍按构建期 optional peer 处理。下方 "Vite floor" 的历史措辞（把 Router
+> 与 Compiler 一并称为 optional peer）继续有效。
 
 - Status: ACCEPTED
 - Date: 2026-12-22

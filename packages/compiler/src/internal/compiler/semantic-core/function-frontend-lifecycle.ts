@@ -29,6 +29,68 @@ const LIFECYCLE_HOOK_INTRINSICS: ReadonlySet<string> = new Set([
   'onError',
 ]);
 
+/**
+ * Whether one authored lifecycle callback reads the env/event `states`
+ * property. The detection is syntactic and conservative:
+ * - a destructured `states` property or a rest element counts;
+ * - `env.states` / `env['states']` counts;
+ * - using the `env` identifier anywhere except reading a different property
+ *   (for example `env.host` or `env.signal`) counts, because passing the
+ *   object onward may read states.
+ */
+function callbackUsesStates(
+  callback: ts.ArrowFunction | ts.FunctionExpression,
+  parameter: ts.ParameterDeclaration,
+): boolean {
+  if (ts.isObjectBindingPattern(parameter.name)) {
+    for (const element of parameter.name.elements) {
+      if (element.dotDotDotToken !== undefined) return true;
+      if (!ts.isIdentifier(element.name)) return true;
+      const propertyName =
+        element.propertyName === undefined
+          ? element.name.text
+          : ts.isIdentifier(element.propertyName) || ts.isStringLiteral(element.propertyName)
+            ? element.propertyName.text
+            : element.name.text;
+      if (propertyName === 'states') return true;
+    }
+    return false;
+  }
+  if (!ts.isIdentifier(parameter.name)) return false;
+  const name = parameter.name.text;
+  let uses = false;
+  const visit = (node: ts.Node): void => {
+    if (uses) return;
+    if (ts.isPropertyAccessExpression(node)) {
+      if (ts.isIdentifier(node.expression) && node.expression.text === name) {
+        if (node.name.text === 'states') uses = true;
+        return;
+      }
+    } else if (
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === name
+    ) {
+      uses = true;
+      return;
+    } else if (ts.isIdentifier(node) && node.text === name) {
+      const parent = node.parent;
+      if (
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        ts.isParameter(parent)
+      ) {
+        return;
+      }
+      uses = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(callback.body);
+  return uses;
+}
+
 export const lifecycleMethods = {
   /**
    * `16b-LC` option 1a — admit one direct top-level lifecycle intrinsic
@@ -163,6 +225,7 @@ export const lifecycleMethods = {
               : 'property-change',
       callback: lowered,
       receivesEnv: parameter !== undefined,
+      usesStates: parameter !== undefined && callbackUsesStates(callback, parameter),
       span: spanOf(this.sourceFile, statement),
     };
   },

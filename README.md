@@ -114,7 +114,7 @@ Every production build measures the homepage's shipped JavaScript, island chunks
 - **vs. Astro**: Both default to 0-JS HTML and islands; openElement builds directly on browser-native Custom Elements, Declarative Shadow DOM, and native PRG forms rather than framework adapters for React/Vue/Svelte trees.
 - **vs. Fresh**: Both favor minimal, standards-first server HTML and selective islands; openElement runs on Node.js 22.12+ + Vite 8 with WinterCG Fetch handlers and first-party Lit / Web Awesome DSD SSR.
 - **vs. standalone Lit**: Lit shines for authoring Web Components; openElement adds file-based SSR/SSG routing, per-tag lazy hydration, external-CSS strict-CSP DSD delivery (`@openelement/router/lit`), and optional compiled TSX signal islands.
-- **When not to pick openElement**: Heavy client-side SPAs (canvas editors, dense real-time dashboards) or teams tightly coupled to React UI ecosystems are better served by a dedicated SPA framework. See the [Architecture Comparison (Beta 2 archive)](https://openelement.org/guides/migration/beta2/architecture/architecture/).
+- **When not to pick openElement**: Heavy client-side SPAs (canvas editors, dense real-time dashboards) or teams tightly coupled to React UI ecosystems are better served by a dedicated SPA framework. See the [documentation](https://openelement.org/docs/) for how openElement is put together.
 
 ## Build and Deploy
 

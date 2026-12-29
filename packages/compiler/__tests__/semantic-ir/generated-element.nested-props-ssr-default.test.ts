@@ -44,6 +44,8 @@ function writeShellShim(dir: string): void {
       'export const createGeneratedElementClassWithFeatures = stubClass;',
       'export const createDirectShadowElementClassWithProjection = stubClass;',
       'export const generatedElementProperties = {};',
+      'export const generatedElementClaimRecovery = {};',
+      'export const generatedElementStyles = {};',
       'export const serializeGeneratedElementHtml = () => { throw new Error("this test renders the content-only <Name>__ssr producer, not the shadow host wrapper"); };',
       '',
     ].join('\n'),

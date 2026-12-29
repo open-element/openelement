@@ -35,7 +35,7 @@ const SHADOW = `${SIDECAR_SHADOW}${BODY}`;
 const M09_1A_LIGHT_TAIL = [
   '',
   '// ---- generated native element (M09-1) ----',
-  `import { createGeneratedElementClassWithFeatures as __oe_createElementClass } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
+  `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, generatedElementClaimRecovery as __oe_recoveryFeature, generatedElementStyles as __oe_stylesFeature } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
   '',
   'const __oeElementDescriptor = {',
   '  tag: "profile-card",',
@@ -49,7 +49,7 @@ const M09_1A_LIGHT_TAIL = [
   '  ssrProducer: Profile__ssr,',
   '};',
   '',
-  'const __oeProfileElement = __oe_createElementClass(__oeElementDescriptor, {});',
+  'const __oeProfileElement = __oe_createElementClass(__oeElementDescriptor, { recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
   '',
   'export default __oeProfileElement;',
   'export { __oeProfileElement as ProfileElement };',
@@ -102,7 +102,7 @@ describe('M09-2a generated shadow host producer', () => {
     expect(tail.match(/__ssrHost/g)?.length).toBe(1);
     expect(tail.match(/export function Profile__ssrHost\(/g)?.length).toBe(1);
     expect(tail).toContain(
-      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, serializeGeneratedElementHtml, seedGeneratedElementHostPropertiesWithoutRows as seedGeneratedElementHostProperties } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
+      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, generatedElementClaimRecovery as __oe_recoveryFeature, generatedElementStyles as __oe_stylesFeature, serializeGeneratedElementHtml, seedGeneratedElementHostPropertiesWithoutRows as seedGeneratedElementHostProperties } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
     );
     expect(tail).toContain('root: "shadow-open"');
     expect(tail).toContain(

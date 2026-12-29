@@ -1,10 +1,27 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { build } from 'vite';
 import { expect, test } from 'vitest';
 import { element } from '../src/vite.ts';
+
+/** Parse the SSR fragment with the browser HTML parser and drop marked static style nodes. */
+function withoutMarkedStaticStyles(page: Page, html: string): Promise<string> {
+  return page.evaluate((source) => {
+    const parsed = new DOMParser().parseFromString(source, 'text/html');
+    const removeMarkedStyles = (root: ParentNode): void => {
+      for (const style of root.querySelectorAll('style[data-oe-static-styles]')) {
+        style.remove();
+      }
+      for (const template of root.querySelectorAll('template')) {
+        removeMarkedStyles(template.content);
+      }
+    };
+    removeMarkedStyles(parsed);
+    return parsed.body.innerHTML;
+  }, html);
+}
 
 const widget = (tag: string, rootOptions: string, component: string, named?: string) => `
 import './a.css';
@@ -450,8 +467,6 @@ export default defineElement(${name}, { tag: '${tag}', ${shadow} });
       .filter((entry) => entry.type === 'chunk')
       .map((entry) => entry.code)
       .join('\n');
-    const stripStyles = (html: string) =>
-      html.replace(/<style[^>]*data-oe-static-styles[^>]*>[\s\S]*?<\/style>/g, '');
 
     const openPage = await browser.newPage();
     try {
@@ -506,11 +521,12 @@ export default defineElement(${name}, { tag: '${tag}', ${shadow} });
     const fallbackPage = await browser.newPage();
     try {
       await fallbackPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      const fallbackHtml = await withoutMarkedStaticStyles(fallbackPage, openHtml);
       await fallbackPage.evaluate((html) => {
         const frame = document.createElement('div');
         frame.setHTMLUnsafe(html);
         document.body.append(frame);
-      }, stripStyles(openHtml));
+      }, fallbackHtml);
       await fallbackPage.addScriptTag({ content: code });
       const fallback = await fallbackPage.evaluate(async () => {
         const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -588,6 +604,7 @@ export default defineElement(${name}, { tag: '${tag}', ${shadow} });
     const closedFallbackPage = await browser.newPage();
     try {
       await closedFallbackPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      const closedFallbackHtml = await withoutMarkedStaticStyles(closedFallbackPage, closedHtml);
       await closedFallbackPage.evaluate((html) => {
         const frame = document.createElement('div');
         frame.setHTMLUnsafe(html);
@@ -604,7 +621,7 @@ export default defineElement(${name}, { tag: '${tag}', ${shadow} });
         });
         (window as unknown as { __closedRoot: () => ShadowRoot | null }).__closedRoot = () =>
           captured;
-      }, stripStyles(closedHtml));
+      }, closedFallbackHtml);
       await closedFallbackPage.addScriptTag({ content: code });
       const result = await closedFallbackPage.evaluate(async () => {
         const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

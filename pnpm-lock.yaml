@@ -468,9 +468,6 @@ importers:
       urlpattern-polyfill:
         specifier: 10.1.0
         version: 10.1.0
-      vite:
-        specifier: 8.1.7
-        version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
     devDependencies:
       '@jridgewell/trace-mapping':
         specifier: 0.3.31
@@ -493,6 +490,9 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      vite:
+        specifier: 8.1.7
+        version: 8.1.7(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/ui:
     dependencies:

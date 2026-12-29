@@ -136,6 +136,14 @@ function canonicalAuthority(authority: string, scheme: 'http' | 'https'): string
   return origin.slice(origin.indexOf('://') + 3);
 }
 
+/** Normalize and validate one forwarded protocol value independently of every other header. */
+function parseForwardedProto(raw: string | undefined): 'http' | 'https' | undefined {
+  if (raw === undefined) return undefined;
+  const proto = raw.toLowerCase();
+  if (proto !== 'http' && proto !== 'https') throw new Error('Invalid forwarded protocol');
+  return proto;
+}
+
 /** Reconstruct the request origin under the declared policy. */
 function requestOrigin(
   req: IncomingMessage,
@@ -147,10 +155,18 @@ function requestOrigin(
   if (policy.trustProxy !== true) return parseBareOrigin(`http://${host}`);
 
   const forwarded = rightmostForwarded(req.headers.forwarded);
-  const forwardedProto = forwarded?.proto?.toLowerCase();
-  const forwardedHost = forwarded?.host;
-  const xForwardedProto = lastHeaderValue(req.headers['x-forwarded-proto'])?.toLowerCase();
-  const xForwardedHost = lastHeaderValue(req.headers['x-forwarded-host']);
+  // Normalize and validate every non-empty proxy header unconditionally before
+  // any conflict comparison or selection, so validation can never be skipped
+  // by omitting a sibling header.
+  const forwardedProto = parseForwardedProto(forwarded?.proto);
+  const xForwardedProto = parseForwardedProto(lastHeaderValue(req.headers['x-forwarded-proto']));
+  const proto = forwardedProto ?? xForwardedProto;
+  const scheme = proto === 'https' ? 'https' : 'http';
+  const forwardedHost =
+    forwarded?.host === undefined ? undefined : canonicalAuthority(forwarded.host, scheme);
+  const xForwardedHostRaw = lastHeaderValue(req.headers['x-forwarded-host']);
+  const xForwardedHost =
+    xForwardedHostRaw === undefined ? undefined : canonicalAuthority(xForwardedHostRaw, scheme);
 
   // A proxy that only rewrites X-Forwarded-* leaves a client-supplied
   // Forwarded header in place. If the two disagree, fail closed instead of
@@ -162,18 +178,14 @@ function requestOrigin(
   ) {
     throw new Error('Conflicting Forwarded and X-Forwarded-Proto headers');
   }
-  const proto = forwardedProto ?? xForwardedProto;
-  if (forwardedHost !== undefined && xForwardedHost !== undefined) {
-    const schemeForHosts = proto === 'https' ? 'https' : 'http';
-    if (
-      canonicalAuthority(forwardedHost, schemeForHosts) !==
-      canonicalAuthority(xForwardedHost, schemeForHosts)
-    ) {
-      throw new Error('Conflicting Forwarded and X-Forwarded-Host headers');
-    }
+  if (
+    forwardedHost !== undefined &&
+    xForwardedHost !== undefined &&
+    forwardedHost !== xForwardedHost
+  ) {
+    throw new Error('Conflicting Forwarded and X-Forwarded-Host headers');
   }
   const authority = forwardedHost ?? xForwardedHost ?? host;
-  const scheme = proto === 'https' ? 'https' : 'http';
   return parseBareOrigin(`${scheme}://${authority}`);
 }
 

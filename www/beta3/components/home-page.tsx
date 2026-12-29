@@ -8,8 +8,8 @@ import { formatKb } from '../site-metrics-format.ts';
  * tabs and the real source; the evidence strip; "From source to browser"; the
  * two-lane Element/Lit showcase; proof links; and the closing band.
  *
- * Styling is Tailwind v4 + Basecoat: `.btn`, `.badge`, `.card`, `.kbd`,
- * `.tabs` and `.alert` carry the components, utilities carry layout and type,
+ * Styling is Tailwind v4 + Basecoat: `.btn`, `.badge`, `.card`, `.kbd`
+ * and `.tabs` carry the components, utilities carry layout and type,
  * and `oe-tokens.css` maps Basecoat's semantic variables onto the old palette.
  * Every interactive piece is a real site island (`oe-hero-island`,
  * `oe-xray-tabs`, `oe-quote-lane`, `oe-lit-quote`); no Basecoat JavaScript is
@@ -52,16 +52,12 @@ export default function HomePage(props: HomePageProps) {
   const startHref = zh ? '/zh/start/getting-started/' : '/start/getting-started/';
   const docsHref = zh ? '/zh/core/components/' : '/core/components/';
   const releaseHref = zh ? '/zh/changelog/' : '/changelog/';
-  const comparisonHref = zh
-    ? '/zh/guides/migration/beta2/architecture/architecture/'
-    : '/guides/migration/beta2/architecture/architecture/';
+  const comparisonHref = zh ? '/zh/docs/' : '/docs/';
   const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
   const glossDsdHref = zh
     ? '/zh/guides/styling/#dsdssr-与表单边界'
     : '/guides/styling/#dsd-ssr-and-form-boundaries';
-  const glossHydrationHref = zh
-    ? '/zh/guides/migration/beta2/guide/islands-and-ssr/'
-    : '/guides/migration/beta2/guide/islands-and-ssr/';
+  const glossHydrationHref = zh ? '/zh/core/components/' : '/core/components/';
   return (
     <div class='oe-shell flex min-h-dvh flex-col bg-background text-foreground'>
       <a class='skip-link' href='#main-content'>

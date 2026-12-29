@@ -2,7 +2,7 @@
  * Long-form documentation typography. The Oros generator emits sanitized
  * article HTML; the reading shell itself (three columns, sidebar, rail,
  * pager, breadcrumb) is Tailwind markup in `site-html.ts`, and Basecoat
- * components carry the cards, buttons, alerts and inputs. Only the generated
+ * components carry the cards, buttons and inputs. Only the generated
  * prose needs selectors, so this sheet stays small and sits in the components
  * layer — markup utilities still win where a page overrides a rule.
  */

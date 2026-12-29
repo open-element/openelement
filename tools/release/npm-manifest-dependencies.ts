@@ -261,11 +261,15 @@ export function deriveDependencies(
   // stays in `dependencies` (replaceable in the future — product source never
   // imports it directly).
   for (const specifier of sourceSpecifiers) {
-    // The inlined compiler imports `vite` type-only; Element's ./vite
-    // consumer supplies Vite from its own project (Router declares `vite`
-    // directly in dependencies), so it must not become an Element runtime
-    // dependency.
-    if (pkg.name === '@openelement/element' && specifier === 'vite') continue;
+    // Vite is an optional peer for both Element's build-time compiler/plugin
+    // surface and Router's ./vite tooling; the consuming project supplies its
+    // own Vite, so it must not become a hard runtime dependency.
+    if (
+      (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') &&
+      specifier === 'vite'
+    ) {
+      continue;
+    }
     let lookupKey = specifier;
     let value = rootImports[lookupKey];
     if (typeof value !== 'string') {

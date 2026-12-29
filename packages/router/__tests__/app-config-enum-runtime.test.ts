@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { build, createLogger, createServer } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import { openElement } from '../src/vite/index.ts';
+import { checkPublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import { listenDevServer, type ServerHandle } from './request-time-parity-testlib.ts';
 
 const roots: string[] = [];
@@ -28,6 +29,9 @@ const CONFIG = `enum Title {
 export default {
   head: {
     title: Title.Name,
+  },
+  middleware: {
+    corsOrigin: 'https://enum.example',
   },
 };
 `;
@@ -77,6 +81,7 @@ test('non-erasable enum app config builds with the configured title', async () =
   const html = await readFile(join(root, 'dist-public/index.html'), 'utf8');
   expect(html).toContain('<title>enum-title-from-config</title>');
   expect(html).toContain('data-enum-config-home');
+  expect(checkPublishOutput(join(root, 'dist')).corsOriginConfigured).toBe(true);
 }, 120_000);
 
 test('non-erasable enum app config serves in dev with the configured title', async () => {

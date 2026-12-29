@@ -1,7 +1,7 @@
 /**
  * Which module-level features need a host channel forwarded: the context,
- * property-change, error-boundary, host-access and env-form lifecycle gates,
- * and the per-reference-site literal fields a retained child needs.
+ * states, property-change, error-boundary, host-access and env-form lifecycle
+ * gates, and the per-reference-site literal fields a retained child needs.
  */
 
 import type {
@@ -28,6 +28,18 @@ export function moduleUsesContext(state: Pick<EmitState, 'componentByName'>): bo
   for (const component of state.componentByName.values()) {
     if (component.contextProviders.length > 0) return true;
     if (component.resources.some((resource) => resource.kind === 'context')) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether any component in the module reads the lifecycle `states` channel.
+ * Such a module needs the ElementInternals capability injected; every other
+ * module keeps the production bundle free of the internals subsystem.
+ */
+export function moduleUsesStates(state: Pick<EmitState, 'componentByName'>): boolean {
+  for (const component of state.componentByName.values()) {
+    if (component.lifecycle.some((hook) => hook.usesStates)) return true;
   }
   return false;
 }

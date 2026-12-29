@@ -805,10 +805,9 @@ test('generated starter floats the OpenElement dependencies from the current min
 test('starter pins the Vite tree directly, aligned with the router', async () => {
   const raw = JSON.parse(readTemplate('package.json.tmpl'));
   // The direct-pin form (alpha.15): `vite` is a plain devDependency at the
-  // exact version the router itself resolves (its own `vite` dependency), so
-  // a single Vite copy is guaranteed by the pin plus the router's aligned
-  // dependency — no workspace catalog, no `vite@*` override, and no Vite+
-  // build to alias onto.
+  // exact version the router itself dev-pins (its optional peer stays the
+  // floor), so a single Vite copy is guaranteed by the starter pin — no
+  // workspace catalog, no `vite@*` override, and no Vite+ build to alias onto.
   const generated = JSON.parse(
     (await buildTemplates(resolveVersions(), 'sample-app'))['package.json'],
   );
@@ -816,8 +815,10 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   const compilerManifest = JSON.parse(
     readFileSync(join(packageDir, '..', 'compiler', 'package.json')),
   );
-  expect(raw.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
-  expect(generated.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
+  expect(routerManifest.peerDependencies.vite).toEqual('>=8.1.7');
+  expect(routerManifest.dependencies.vite).toBeUndefined();
+  expect(raw.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
+  expect(generated.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
   expect(raw.devDependencies['vite-plus']).toEqual(undefined);
   expect(generated.devDependencies['vite-plus']).toEqual(undefined);
   // The build-time TypeScript pin stays aligned with @openelement/compiler.

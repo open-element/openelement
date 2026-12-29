@@ -83,6 +83,7 @@ test('pure-static oe start and preview serve the build under base /sub/', async 
   );
   const published = checkPublishOutput(join(root, 'dist'));
   expect(published.base).toBe('/sub');
+  expect(published.corsOriginConfigured).toBe(false);
   expect(await readFile(join(root, 'dist-public/index.html'), 'utf8')).toContain('data-home');
 
   const startPort = await reservePort();

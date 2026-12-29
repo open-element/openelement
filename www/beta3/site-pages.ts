@@ -149,8 +149,8 @@ function contributingHtml(lang: string): string {
     (zh ? '提交 PR 之前' : 'Before a pull request') +
     '</h2><ul class="max-w-[70ch] text-[15px] leading-relaxed"><li>' +
     (zh
-      ? '站点改动：编辑 <code>www/beta3</code> 与 <code>www/content</code>，然后运行 <code>pnpm exec vp run site:build</code>、<code>@openelement/www</code> 测试任务与 <code>pnpm --filter @openelement/www run e2e:chromium</code>。'
-      : 'Website changes: edit <code>www/beta3</code> and shared content in <code>www/content</code>, then run <code>pnpm exec vp run site:build</code>, the <code>@openelement/www</code> test task and <code>pnpm --filter @openelement/www run e2e:chromium</code>.') +
+      ? '站点改动：编辑 <code>www/beta3</code>（文档位于 <code>www/beta3/content</code>）与 <code>www/content</code> 中的共享博客内容，然后运行 <code>pnpm exec vp run site:build</code>、<code>@openelement/www</code> 测试任务与 <code>pnpm --filter @openelement/www run e2e:chromium</code>。'
+      : 'Website changes: edit <code>www/beta3</code> (docs under <code>www/beta3/content</code>) and shared blog content in <code>www/content</code>, then run <code>pnpm exec vp run site:build</code>, the <code>@openelement/www</code> test task and <code>pnpm --filter @openelement/www run e2e:chromium</code>.') +
     '</li><li>' +
     (zh
       ? '跨包改动：运行 <code>pnpm run check</code>，并对受影响的包运行对应测试；新增或变更所有权边界时同步更新 seams 登记。'
@@ -185,8 +185,8 @@ function contributingHtml(lang: string): string {
     card(
       zh ? '修正文档示例' : 'Fix a documentation example',
       zh
-        ? '文档示例来自可运行源码；发现不一致时直接更新对应的 <code>www/content</code> 或 <code>www/beta3/content</code>。'
-        : 'Docs examples come from runnable sources; update the matching <code>www/content</code> or <code>www/beta3/content</code> when they drift.',
+        ? '文档示例来自可运行源码；发现不一致时直接更新对应的 <code>www/beta3/content</code>。'
+        : 'Docs examples come from runnable sources; update the matching <code>www/beta3/content</code> when they drift.',
       pageLink(zh ? '查看文档首页' : 'Open Documentation', (zh ? '/zh' : '') + '/docs/'),
     ) +
     '</div></section>'

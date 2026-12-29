@@ -19,7 +19,6 @@
   // Several pages (the 404, for example) can host more than one doc-search:
   // the header's is the primary one and owns the global Cmd/Ctrl+K chord.
   let searchInstances = 0;
-  const isBeta2Archive = (url) => String(url || '').includes('/guides/migration/beta2/');
 
   const announce = (message) => {
     let region = document.querySelector('[data-site-status]');
@@ -460,12 +459,6 @@
             title.className = 'oe-search-result-title';
             title.textContent = item.meta?.title || item.url;
             link.append(title);
-            if (isBeta2Archive(item.url)) {
-              const badge = document.createElement('span');
-              badge.className = 'oe-search-result-badge';
-              badge.textContent = t('Beta 2 archive', 'Beta 2 归档');
-              link.append(badge);
-            }
             if (item.excerpt) {
               const excerpt = document.createElement('span');
               excerpt.className = 'oe-search-result-excerpt';
@@ -542,10 +535,6 @@
           return;
         }
         if (current !== sequence) return;
-        // Current documentation leads; archived Beta 2 pages follow.
-        data = [...data].sort(
-          (a, b) => Number(isBeta2Archive(a.url)) - Number(isBeta2Archive(b.url)),
-        );
         render(data, query);
       });
       input.addEventListener('keydown', (event) => {

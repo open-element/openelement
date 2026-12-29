@@ -95,13 +95,3 @@ export default { head: { title: 'My site', favicon: '/favicon.svg' } } satisfies
 `openPipeline()` (including the default export of `@openelement/router/vite`) is also removed; configure Vite with the named `openElement()`. Old options `routes.dir`, `island.dir` and `output.outDir` become `routesDir`, `islandsDir` and `build.outDir`. Framework options have one home: when `openelement.config.ts` is non-empty, `openElement()` no longer accepts inline framework options; merge both into one place.
 
 If the site generates documentation with Oros, note the Oros 0.2.2 theme contract: Oros compiles its built-in Basecoat Nova documentation theme into `oros-theme.css` and links it on every page by default. A site can override it by declaring `theme: './theme.css'` (import `@openelement/oros/theme.css` first to extend it), or opt out with `theme: false` to emit semantic, unstyled HTML without the default stylesheet or its `color-scheme` meta. A theme entry can import Tailwind or prebuilt CSS directly, and the old `@reference "oros-theme"` form is gone. `@openelement/oros/highlight.css` remains available for standalone syntax-highlight tokens. Oros's default `buildSite` shell, navigation and templates still exist for sites that use them; this site renders its documentation through `buildArticles` and its own TSX documentation shell.
-
-## Archived Beta 2 guides
-
-The old manual remains in the site archive with a Beta 2 notice stating that it describes the old API. Consult it while migrating, but do not copy its examples directly into a new project:
-
-- [Beta 2 getting started](/guides/migration/beta2/guide/getting-started/)
-- [Compiled grammar and component model](/guides/migration/beta2/guide/compiled-grammar/)
-- [Routing and data](/guides/migration/beta2/guide/routing-and-data/)
-- [Configuration](/guides/migration/beta2/guide/configuration/)
-- [Security](/guides/migration/beta2/guide/security/)

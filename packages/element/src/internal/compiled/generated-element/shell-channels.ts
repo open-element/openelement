@@ -5,15 +5,11 @@
  * the compiler's setup/recipe receive, the retained instance scope, the one
  * ElementInternals record, and the element's root resolution.
  *
- * `shell-properties.ts` imports the internals attach point from here,
- * never the other way around.
  */
 import { propDependencyChannel } from '../runtime/props.ts';
-import type { ContextScopeChannel } from '../runtime/context.ts';
 import { FirstErrorSink } from '../first-error.ts';
 import { frameworkError, RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
-import { signal } from '../../signal/preact-engine.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
 import {
@@ -23,52 +19,16 @@ import {
   resolveGeneratedElementRoot,
   SHELL_ROOT_MODE_MISMATCH,
 } from './root.ts';
-import { descriptorError } from './descriptor.ts';
+import { descriptorError } from './descriptor-contract.ts';
 import type { GeneratedElementHost, GeneratedElementInstanceHost } from './descriptor.ts';
-import { FORM_INTERNALS_UNAVAILABLE } from './shell-state.ts';
 import type { ElementState, ErrorHandler, PropertyChangeListener } from './shell-state.ts';
+import { featureHook, statesForFeature } from './feature-hooks.ts';
 
 function inClaimRehearsal(state: ElementState): boolean {
   return (
     (state.instance as unknown as Record<string, unknown> | null)?.[CLAIM_REHEARSAL_PROPERTY] ===
     true
   );
-}
-
-function createRehearsalContextChannel(): ContextScopeChannel {
-  const channel: ContextScopeChannel = {
-    use: (token) => signal(token.defaultValue),
-    provider: () => {},
-    owner: () => channel,
-  };
-  return channel;
-}
-
-const REHEARSAL_CONTEXT_CHANNEL: ContextScopeChannel = createRehearsalContextChannel();
-
-const stateContextChannels = new WeakMap<ElementState, ContextScopeChannel>();
-
-function contextChannelForState(state: ElementState, element: HTMLElement): ContextScopeChannel {
-  const cached = stateContextChannels.get(state);
-  if (cached !== undefined) return cached;
-  const liveChannel = (): ContextScopeChannel => {
-    const createContext = state.features.context;
-    if (createContext === undefined) {
-      descriptorError(verbose && 'the generated context channel requires context support');
-    }
-    return (state.context ??= createContext(element)).channel;
-  };
-  const channel: ContextScopeChannel = {
-    use: (token) =>
-      inClaimRehearsal(state) ? REHEARSAL_CONTEXT_CHANNEL.use(token) : liveChannel().use(token),
-    provider: (token, read) => {
-      if (inClaimRehearsal(state)) return;
-      liveChannel().provider(token, read);
-    },
-    owner: () => (inClaimRehearsal(state) ? REHEARSAL_CONTEXT_CHANNEL : liveChannel().owner()),
-  };
-  stateContextChannels.set(state, channel);
-  return channel;
 }
 
 /**
@@ -80,7 +40,7 @@ function attachHostChannels<T extends object>(
   element: HTMLElement,
   state: ElementState,
 ): T {
-  return Object.defineProperties(record, {
+  const attached = Object.defineProperties(record, {
     __oe_hostElement: { value: element },
     customElementRegistry: { value: state.root?.customElementRegistry },
     __oe_onPropertyChange: {
@@ -98,13 +58,9 @@ function attachHostChannels<T extends object>(
     __oe_reportError: {
       get: () => (state.errorReporter ??= errorReporterFor(element, state)),
     },
-    __oe_states: {
-      get: () => ensureElementInternals(element, state).states,
-    },
-    __oe_context: {
-      get: () => contextChannelForState(state, element),
-    },
   });
+  for (const hook of state.hooks) hook.attachHostChannels?.(attached, element, state);
+  return attached;
 }
 
 /**
@@ -125,7 +81,7 @@ export function runErrorHandlers(
     signal,
     error,
     get states(): CustomStateSet {
-      return ensureElementInternals(element, state).states;
+      return statesForFeature(state, element);
     },
   };
   // Snapshot: a handler that registers another handler must not run it for the
@@ -213,46 +169,6 @@ export function ensureInstance(state: ElementState, element: HTMLElement): Lifet
   );
 }
 
-/**
- * Attach the one element-lifetime ElementInternals record, failing closed with
- * a coded error when the platform cannot provide the channel. The record is
- * shared with closed-root discovery; a second attach is impossible by
- * construction (the record is checked first and the controller caches its
- * injected result).
- */
-export function ensureElementInternals(
-  element: HTMLElement,
-  state: ElementState,
-): ElementInternals {
-  const existing = state.internalsRecord.internals;
-  if (existing !== null) return existing;
-  const attachInternals = (element as { attachInternals?: () => ElementInternals }).attachInternals;
-  if (typeof attachInternals !== 'function') {
-    throw frameworkError(
-      FORM_INTERNALS_UNAVAILABLE,
-      '[generated-element] formAssociated requires ElementInternals.attachInternals(), which this ' +
-        'platform does not provide; form support is not claimed',
-      { phase: 'csr' },
-    );
-  }
-  let internals: ElementInternals;
-  try {
-    internals = attachInternals.call(element);
-  } catch (error) {
-    throw frameworkError(
-      FORM_INTERNALS_UNAVAILABLE,
-      '[generated-element] formAssociated could not attach ElementInternals; the one-shot ' +
-        'channel was already consumed or the platform refused it',
-      {
-        phase: 'csr',
-        cause: error instanceof Error ? error : new Error(String(error)),
-      },
-    );
-  }
-  state.internalsRecord.internals = internals;
-  return internals;
-}
-
 /** A light host is its own root. Check for a conflicting shadow root only on first resolution. */
 export function lightRootFor(element: HTMLElement, state: ElementState): HTMLElement {
   if (state.descriptor.rootMode !== 'light')
@@ -275,7 +191,9 @@ export function rootFor(element: HTMLElement, state: ElementState): HTMLElement 
     if (state.rootKind !== expected) {
       throw frameworkError(
         SHELL_ROOT_MODE_MISMATCH,
-        `[generated-element] retained root kind ${String(state.rootKind)} does not match descriptor root ${JSON.stringify(state.descriptor.rootMode)}`,
+        verbose
+          ? `[generated-element] retained root kind ${String(state.rootKind)} does not match descriptor root ${JSON.stringify(state.descriptor.rootMode)}`
+          : SHELL_ROOT_MODE_MISMATCH,
         { phase: 'csr' },
       );
     }
@@ -293,6 +211,7 @@ export function rootFor(element: HTMLElement, state: ElementState): HTMLElement 
     state.descriptor.rootMode,
     state.descriptor.delegatesFocus,
     state.internalsRecord,
+    featureHook(state, 'discoverClosedRoot'),
   );
   state.root = resolved.root;
   state.rootKind = resolved.kind;

@@ -232,8 +232,6 @@ export interface FormMapping {
 export interface NormalizedDescriptor {
   readonly rootMode: RootMode;
   readonly delegatesFocus: boolean;
-  readonly formAssociated: boolean;
-  readonly form: FormMapping | null;
   readonly properties: readonly NormalizedProperty[];
   readonly byAttribute: ReadonlyMap<string, NormalizedProperty>;
   /**

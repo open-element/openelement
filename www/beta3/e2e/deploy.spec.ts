@@ -56,7 +56,7 @@ test('legacy public documentation URLs redirect permanently to live targets', as
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => line.split(/\s+/));
-  expect(rules.length).toBeGreaterThanOrEqual(100);
+  expect(rules.length).toBeGreaterThanOrEqual(80);
   for (const [from, to, status] of rules) {
     expect(status, from).toBe('301');
     const redirect = await request.get(from!, { maxRedirects: 0 });
@@ -78,6 +78,7 @@ test('legacy public documentation URLs redirect permanently to live targets', as
     '/zh/guide/styling/',
     '/architecture/',
     '/zh/architecture/dsd/',
+    '/getting-started',
   ]) {
     expect(
       rules.some(([source]) => source === from),

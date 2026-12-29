@@ -10,7 +10,7 @@
  * Styling is Tailwind v4 + Basecoat (Nova). The old site's visual world is
  * carried by (a) the semantic tokens in `oe-tokens.css`, (b) Tailwind utilities
  * for layout, spacing and type, and (c) Basecoat components (`btn`, `badge`,
- * `card`, `kbd`, `input`, `tabs`, `alert`) — this file only adds semantic hook
+ * `card`, `kbd`, `input`, `tabs`) — this file only adds semantic hook
  * classes, not a second component stylesheet.
  */
 import {
@@ -260,7 +260,6 @@ export interface DocShellInput {
   /** Sanitized Oros article HTML or generated page markup. */
   html: string;
   outline?: readonly OutlineItem[];
-  notice?: string;
   prev?: PagerLink;
   next?: PagerLink;
 }
@@ -333,13 +332,6 @@ export function renderDocShell(input: DocShellInput): string {
   const zh = isZhLang(input.lang);
   const nav = sidebarNavHtml(input.navGroups, input.path, input.lang);
   const outline = input.outline ?? [];
-  const notice = input.notice
-    ? '<aside class="archive-notice alert mb-5 border-dashed bg-transparent text-[13px] text-muted-foreground" aria-label="' +
-      (zh ? '归档文档说明' : 'Archive notice') +
-      '">' +
-      escapeHtml(input.notice) +
-      '</aside>'
-    : '';
   const lede = input.lede
     ? '<p class="oe-doc-lede mt-4 max-w-[40rem] text-lg leading-relaxed text-muted-foreground">' +
       escapeHtml(input.lede) +
@@ -422,7 +414,6 @@ export function renderDocShell(input: DocShellInput): string {
     '</header>' +
     mobileRailHtml(outline, input.lang) +
     '<div class="docs-prose">' +
-    notice +
     '<article data-pagefind-body="">' +
     input.html +
     '</article></div>' +

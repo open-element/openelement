@@ -19,7 +19,7 @@ import { isZhLang, publicUrlPath, SECTIONS, sectionHref, type PagerLink } from '
 import { pageHead } from './head.ts';
 import { renderDocShell } from './site-html.ts';
 import { navGroups, writeHtmlPageModule } from './site-module.ts';
-import { classifySitePath, historicalText, mapSitePath, siteNavigation } from './site.ts';
+import { classifySitePath, mapSitePath, siteNavigation } from './site.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 
@@ -75,26 +75,10 @@ function resolveSiteHref(
     lang = 'zh';
     key = key.slice(0, -3);
   }
-  // Older docs linked the configuration section as `#middleware-use`; the
-  // generated heading id is `middlewareuse` (and zh uses the same id).
-  const hash =
-    url.hash === '#middleware-use' && key.endsWith('/configuration') ? '#middlewareuse' : url.hash;
-  // Links inside archived Beta 2 guides that pointed at the retired site's
-  // index routes; keep them useful instead of dead.
-  const aliases: Record<string, string> = {
-    '/docs': '/docs/',
-    '/errors': '/errors/',
-    '/changelog': '/changelog/',
-    '/architecture': '/guides/migration/beta2/architecture/architecture/',
-    '/reference': '/reference/',
-    '/guides/updates/a-clearer-open-element-site': '/blog/a-clearer-open-element-site/',
-  };
-  const alias = aliases[key];
-  if (alias) return (lang === 'zh' ? '/zh' : '') + alias + url.search + hash;
   if (key && key !== '/') {
     const articlePath = (key.startsWith('/') ? key : '/' + key) + (lang === 'zh' ? '.zh' : '');
     const target = publicUrlPath(mapSitePath(articlePath, lang));
-    if (knownRoutes.has(target)) return target + url.search + hash;
+    if (knownRoutes.has(target)) return target + url.search + url.hash;
   }
   // Any other site-root link is a page link: use the canonical trailing slash
   // so it never takes a redirect on the static host.
@@ -102,13 +86,6 @@ function resolveSiteHref(
     return publicUrlPath(url.pathname) + url.search + url.hash;
   }
   return href;
-}
-
-function noticeFor(article: Article): string | undefined {
-  if (!classifySitePath(article.path).archived) return undefined;
-  return isZhLang(article.lang)
-    ? 'Beta 2 历史文档。请先阅读 /zh/guides/migration。'
-    : 'Archived Beta 2 documentation. See /guides/migration before using these examples.';
 }
 
 export function siteDocs(): OpenElementAdapter {
@@ -154,11 +131,9 @@ export function siteDocs(): OpenElementAdapter {
       ];
     },
     async virtualRoutes(ctx) {
-      const inputs = [
-        join(root, 'content/**/*.md'),
-        join(root, '../content/docs/**/*.md'),
-        join(root, '../content/blog/**/*.md'),
-      ].map((pattern) => (isAbsolute(pattern) ? pattern : resolve(ctx.root, pattern)));
+      const inputs = [join(root, 'content/**/*.md'), join(root, '../content/blog/**/*.md')].map(
+        (pattern) => (isAbsolute(pattern) ? pattern : resolve(ctx.root, pattern)),
+      );
       for (const pattern of inputs) {
         const prefix = pattern.split(/[*?{[]/, 1)[0]!;
         ctx.addWatchFile(prefix.endsWith('/') ? prefix : dirname(prefix));
@@ -170,7 +145,6 @@ export function siteDocs(): OpenElementAdapter {
         mdx: false,
         reservedIds: ['page-outline'],
         language: (path) => (path.endsWith('.zh') ? 'zh' : 'en'),
-        transformText: historicalText,
         sectionAnchor: (lang, heading) =>
           lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`,
         normalizeHref: (href, context) => resolveSiteHref(href, context, knownRoutes),
@@ -194,13 +168,11 @@ export function siteDocs(): OpenElementAdapter {
         const name = createHash('sha256').update(article.path).digest('hex').slice(0, 20);
         const moduleId = join(folder, name + '.tsx');
         const groups = groupsByLang.get(article.lang) ?? navGroups(article.lang);
-        const { group, archived } = classifySitePath(article.path);
-        const sectionKey = archived ? 'guides' : group.toLowerCase();
-        const section = SECTIONS.find((item) => item.key === sectionKey);
+        const { group } = classifySitePath(article.path);
+        const section = SECTIONS.find((item) => item.key === group.toLowerCase());
         // The manual landing is the root of the documentation itself, not a
         // child of "Start": its breadcrumb links back to /docs/.
-        const isDocsLanding =
-          !archived && article.path.replace(/\.zh$/, '').replace(/^\//, '') === 'docs';
+        const isDocsLanding = article.path.replace(/\.zh$/, '').replace(/^\//, '') === 'docs';
         const sectionLabel = isDocsLanding
           ? isZhLang(article.lang)
             ? '手册'
@@ -209,11 +181,7 @@ export function siteDocs(): OpenElementAdapter {
             ? isZhLang(article.lang)
               ? '博客'
               : 'Blog'
-            : archived
-              ? isZhLang(article.lang)
-                ? '指南'
-                : 'Guides'
-              : section!.label[article.lang === 'zh' ? 'zh' : 'en'];
+            : section!.label[article.lang === 'zh' ? 'zh' : 'en'];
         const sectionLink = isDocsLanding
           ? sectionHref('/docs/', article.lang)
           : group === 'Blog'
@@ -227,7 +195,13 @@ export function siteDocs(): OpenElementAdapter {
         const metaLine = isZhLang(article.lang)
           ? '适用于 1.0.0-beta.3 · 仓库基线'
           : 'Applies to 1.0.0-beta.3 · repository baseline';
-        const data = {
+        const head = pageHead({
+          title: article.title,
+          lang: article.lang,
+          description: article.description || article.title,
+          path,
+        });
+        const body = renderDocShell({
           lang: article.lang,
           path,
           alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh/'),
@@ -236,39 +210,11 @@ export function siteDocs(): OpenElementAdapter {
           metaLine,
           sectionLabel,
           sectionHref: sectionLink,
+          navGroups: groups,
           html: article.html,
           outline: article.outline,
-          ...(noticeFor(article) ? { notice: noticeFor(article) } : {}),
           ...(pager.prev ? { prev: pager.prev } : {}),
           ...(pager.next ? { next: pager.next } : {}),
-        };
-        // Archived Beta 2 pages share their titles with current chapters;
-        // suffix only the document title so every <title> is unique while the
-        // page H1 keeps the reader-facing chapter name.
-        const headTitle = archived
-          ? article.title + (isZhLang(article.lang) ? '（Beta 2 归档）' : ' (Beta 2 archive)')
-          : article.title;
-        const head = pageHead({
-          title: headTitle,
-          lang: article.lang,
-          description: article.description || article.title,
-          path,
-        });
-        const body = renderDocShell({
-          lang: article.lang,
-          path,
-          alternate: data.alternate,
-          title: article.title,
-          ...(lede ? { lede } : {}),
-          metaLine,
-          sectionLabel: data.sectionLabel,
-          sectionHref: data.sectionHref,
-          navGroups: groups,
-          html: data.html,
-          outline: article.outline,
-          ...(data.notice ? { notice: data.notice } : {}),
-          ...(data.prev ? { prev: data.prev } : {}),
-          ...(data.next ? { next: data.next } : {}),
         });
         await writeHtmlPageModule(moduleId, body, head, 'DocumentPage');
         routes.push({ path: routePath, moduleId });

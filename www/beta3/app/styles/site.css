@@ -3,7 +3,7 @@
  * pre-Beta-3 openElement site world.
  *
  * Layout, spacing, type and colour live in the markup as Tailwind utilities;
- * buttons, badges, cards, inputs, tabs, kbd keys and alerts are Basecoat
+ * buttons, badges, cards, inputs, tabs and kbd keys are Basecoat
  * components (the on-demand base layer, component structure and Nova visual
  * subset below); `oe-tokens.css` maps Basecoat's semantic variables onto the
  * flat #f7f7f7 / #0e0e0e, near-black ink, hairline world. This file keeps only
@@ -18,7 +18,6 @@
 @import "basecoat-css/components/badge.css";
 @import "basecoat-css/components/card.css";
 @import "basecoat-css/components/kbd.css";
-@import "basecoat-css/components/alert.css";
 @import "basecoat-css/components/input.css";
 @import "basecoat-css/components/tabs.css";
 @import "./basecoat-nova.css";
@@ -362,18 +361,6 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--site-ink) 14%, transparent);
   color: var(--site-ink);
-}
-
-.oe-search-result-badge {
-  display: inline-block;
-  margin-top: 0.25rem;
-  border: 1px solid var(--site-hairline);
-  border-radius: 999px;
-  padding: 0.05rem 0.4rem;
-  color: var(--site-muted);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  line-height: 1.5;
 }
 
 .oe-search-empty {

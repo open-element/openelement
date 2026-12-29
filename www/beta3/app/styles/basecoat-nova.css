@@ -1,6 +1,6 @@
 /*
  * Basecoat Nova v1.5.2 visual layer for the components used by www/beta3:
- * button, tabs, input, alert, badge, card, kbd.
+ * button, tabs, input, badge, card, kbd.
  *
  * Extracted from basecoat-css/dist/styles/nova.css (MIT) because the package
  * exposes the whole theme as one file; structural rules are imported separately
@@ -150,41 +150,6 @@
   .field > input:is([type='email'], [type='password'], [type='number'], [type='file'], [type='tel'], [type='url'], [type='date'], [type='datetime-local'], [type='month'], [type='week'], [type='time'], :not([type])),
   .input:is([type='text'], [type='email'], [type='password'], [type='number'], [type='file'], [type='tel'], [type='url'], [type='search'], [type='date'], [type='datetime-local'], [type='month'], [type='week'], [type='time'], :not([type])) {
     @apply dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 h-8 rounded-lg border bg-transparent px-2.5 py-1 text-base transition-colors file:h-6 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 md:text-sm;
-  }
-
-  /* Alert */
-  .alert {
-    @apply grid gap-0.5 rounded-lg border px-2.5 py-2 text-start text-sm has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 [&>svg]:row-span-2 [&>svg]:translate-y-0.5 [&>svg]:text-current [&>svg:not([class*='size-'])]:size-4;
-  }
-
-  .alert {
-    @apply bg-card text-card-foreground;
-  }
-
-  .alert[data-variant='destructive'] {
-    @apply text-destructive bg-card [&>svg]:text-current;
-  }
-
-  .alert > :is(h2, h3, h4, h5, h6, strong, [data-title]),
-  .alert[data-variant='destructive'] > :is(h2, h3, h4, h5, h6, strong, [data-title]) {
-    @apply font-medium;
-  }
-
-
-  .alert > svg ~ :is(h2, h3, h4, h5, h6, strong, [data-title]) {
-    @apply col-start-2;
-  }
-  .alert > :is(section, div, p):not([data-title]) {
-    @apply text-muted-foreground text-sm text-balance md:text-pretty [&_p:not(:last-child)]:mb-4;
-  }
-
-  .alert[data-variant='destructive'] > :is(section, div, p):not([data-title]) {
-    @apply text-destructive/90 text-sm text-balance md:text-pretty [&_p:not(:last-child)]:mb-4;
-  }
-
-  .alert > footer,
-  .alert[data-variant='destructive'] > footer {
-    @apply top-2 end-2;
   }
 
   /* Badge */

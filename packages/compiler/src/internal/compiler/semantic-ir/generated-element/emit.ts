@@ -316,13 +316,24 @@ export function generateElementModule(
   const delegatesFocus = options.delegatesFocus === true;
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
-  const direct = directElementFactory(
-    module,
-    leaf,
-    options,
-    clientStyles.length !== 0 || inlineStandaloneStyles.length !== 0,
-  );
+  const hasClientStyles = clientStyles.length !== 0 || inlineStandaloneStyles.length !== 0;
+  const direct = directElementFactory(module, leaf, options, hasClientStyles);
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
+  const scalarProperties =
+    options.clientBundle === true &&
+    (options.properties?.length ?? 0) > 0 &&
+    (options.properties ?? []).every(
+      (property) =>
+        (property.type === 'string' || property.type === 'number' || property.type === 'boolean') &&
+        property.attribute !== null,
+    );
+  const propertiesFeatureExport = scalarProperties
+    ? 'generatedElementScalarProperties'
+    : 'generatedElementProperties';
+  const needsInternals =
+    formAssociated || supports?.states === true || options.root === 'shadow-closed';
+  const needsStyles =
+    direct === null && supports !== null && (options.clientBundle !== true || hasClientStyles);
   const rowless = supports !== null && !hasDeclaredProperties;
   const hostPropsSeedImport = rowless
     ? `seedGeneratedElementHostPropertiesWithoutRows as ${names.hostPropsSeed}`
@@ -331,11 +342,14 @@ export function generateElementModule(
     ? 'props, attributes'
     : `${names.descriptor}.properties, props, attributes`;
   const hostFeatures: readonly (readonly [field: string, exported: string, local: string])[] =
-    supports === null
+    supports === null || direct !== null
       ? []
       : [
           ...(formAssociated
             ? [['form', 'GeneratedElementForm', '__oe_formFeature'] as const]
+            : []),
+          ...(needsInternals
+            ? [['internals', 'generatedElementInternals', '__oe_internalsFeature'] as const]
             : []),
           ...(supports.context
             ? [['context', 'createGeneratedElementContext', '__oe_contextFeature'] as const]
@@ -344,7 +358,13 @@ export function generateElementModule(
             ? [['ledger', 'generatedElementLedger', '__oe_ledgerFeature'] as const]
             : []),
           ...(hasDeclaredProperties
-            ? [['properties', 'generatedElementProperties', '__oe_propertiesFeature'] as const]
+            ? [['properties', propertiesFeatureExport, '__oe_propertiesFeature'] as const]
+            : []),
+          ...(supports.rootClaim
+            ? [['recovery', 'generatedElementClaimRecovery', '__oe_recoveryFeature'] as const]
+            : []),
+          ...(needsStyles
+            ? [['styles', 'generatedElementStyles', '__oe_stylesFeature'] as const]
             : []),
         ];
   const fields = hostFeatures.map(([key, , local]) => `${key}: ${local}`).join(', ');

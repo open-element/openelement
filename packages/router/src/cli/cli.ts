@@ -30,9 +30,9 @@ import { isMainModule } from './is-main-module.ts';
  * The dispatcher body runs only as the process's main module, so importing
  * this file (should a caller ever do that) has no effect. Each subcommand is
  * loaded lazily: `dev` and `build` pull the Vite tooling graph; `start` touches
- * no Vite code on modern Node or JavaScript configs (a Node 22.12 TypeScript
- * config lazily falls back to Vite's config bundle loader in the config
- * reader), so version/usage paths load none of them.
+ * no Vite or app-config code (its publish manifest records the build-time
+ * CORS configuration; only a legacy manifest without that field attempts a
+ * best-effort compatibility read), so version/usage paths load none of them.
  */
 
 import process from 'node:process';

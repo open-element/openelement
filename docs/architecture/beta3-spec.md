@@ -179,7 +179,7 @@ my-app/
 
 ### 1. 运行时体积与自主标签（D7）
 - **共享核心运行时**：目标 **4–6 KB gzip 上限**；`ElementInternals` 表单桥、WCCG Context、`Form` 增强按需 tree-shake。
-  - **实测基线与差异（2026-12-29，Batch 3a 生产客户端构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`）**：`www/beta3/dist-public/client/islands/shell-class-*.js` 单块 **38,846 B raw / 12,985 B gzip -9**；共享运行时闭包（`shell-class` + `shared-contracts` + `document-shared` + `claim-markers`）共 **52,693 B raw / 18,090 B gzip -9**（逐文件 gzip 合计 18,921 B），**仍高于 4–6 KB 目标**。本次已把生产客户端生成代码中的开发期源码文件/行列来源（`__oe_file` / `__oe_loc` / `{ file, line, column }`）在 `clientBundle: true` 下经 `omitClaimOrigins` 路径安全裁剪（`www` 三个岛 chunk 分别减少 465 B / 507 B / 368 B raw，gzip 减少 276 B / 246 B / 16 B），但共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、属性/样式采纳、实例台账以及文档调度服务，无法在不破坏 §6.2 自愈与三引擎契约的前提下安全压到 6 KB；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳或按需化时必须重新计量并收敛此预算。
+  - **实测基线与差异（2026-12-29，Slice 3 生产客户端构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`，`www/beta3/dist-public/client/islands/`）**：`shell-class-*.js` 单块 **26,379 B raw / 9,227 B gzip -9**（Slice 1/2 基线为 38,846 B raw / 12,985 B gzip -9，减少 12,467 B raw / 3,758 B gzip，-32.1% raw / -28.9% gzip）；共享运行时闭包（`shell-class` + `shell-scalar-properties` + `shared-contracts` + `document-shared`，原独立 `claim-markers` 已并入共享运行时）共 **44,211 B raw / 15,537 B gzip -9**（逐文件 gzip 合计 16,681 B；原 `shell-class` + `shared-contracts` + `document-shared` + `claim-markers` 为 52,693 B raw / 18,090 B gzip -9，逐文件合计 18,921 B；raw -16.1%，合并 gzip -14.1%）。生产包中 `shell-class` 与标量属性 chunk 的 `attachInternals` / `ElementInternals` / `formAssociated` / `context` / `MutationObserver` / `adoptedStyleSheets` / `CompiledStyleScope` / `themeHosts` / `trustedHtml` / `OEIR_SHELL_PROP_SEED_MISMATCH` / `lightSsrProducerWithoutRows` / `ssrPropertyOnlyNames` 均为 **0 处**。首页初始 JS 83,262 B raw / 28,397 B gzip -9 降至 74,780 B raw / 26,156 B gzip -9；Element lane 闭包 70,013 B raw / 23,766 B gzip -9 降至 61,565 B raw / 21,539 B gzip -9（Lit lane 维持 26,550 B raw / 10,361 B gzip -9，对应 2.29× → 2.08× gzip）。剩余共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、实例台账以及文档调度服务，**仍高于 4–6 KB 目标**；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳时必须重新计量并收敛此预算。
 - **自主标签**：活组件输出独立自主 Custom Element 标签（如 `<oe-counter>`），Light DOM 宿主默认 `display: contents`，直接复用浏览器原生 `customElements.define` 升级；静态组件无宿主标签、0 B JS。
 - **水合前交互与降级**：保留早期点击捕获回放机制，确保原生表单与链接在 JS 到达前始终可用；缺 `requestIdleCallback` 自动回退 `setTimeout`。
 
@@ -478,7 +478,7 @@ export function openElement(options?: OpenElementPluginOptions): Plugin[];
 | 验收维度 | 硬标准 |
 |---|---|
 | **对外发包与闭包** | 严格 3 包（`element` / `router` / `create`）；仓外独立 tarball 安装 + typecheck + Vite + HTTP 全通 |
-| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 KB gzip——**当前实测基线 18,090 B gzip -9（共享闭包；`shell-class` 单块 12,985 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 KB 作审查参考 |
+| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 KB gzip——**当前实测基线 15,537 B gzip -9（共享闭包，逐文件合计 16,681 B；`shell-class` 单块 9,227 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 KB 作审查参考 |
 | **水合与安全** | 三引擎全绿（含无 JS、慢网、HMR 恢复、干扰节点 Prod 自愈与草稿/焦点保留）；CSRF 全矩阵 403 拦截；`trustedHtml` 运行时 `WeakSet` 校验通过 |
 | **环境矩阵** | 精确最低支持版 `Node 22.12.x` 与 `Node 24.x` 双绿 |
 | **生态与文档闭环** | Oros 独立安装构建双语站全绿；`www/` 旧词清零、0 内联脚本 CSP、`/llms.txt` 校验全绿 |

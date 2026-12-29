@@ -160,14 +160,6 @@ export function sidebarNavHtml(
             );
           })
           .join('');
-        if (group.group.startsWith('Beta 2'))
-          return (
-            '<details class="oe-nav-archive group mb-6"><summary class="mb-1.5 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase [&::-webkit-details-marker]:hidden"><span>' +
-            escapeHtml(group.group) +
-            '</span><span aria-hidden="true" class="pr-1 text-xs transition-transform group-open:rotate-90">›</span></summary>' +
-            links +
-            '</details>'
-          );
         return (
           '<section class="oe-nav-group mb-6"><p class="oe-nav-group-label mb-1.5 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase">' +
           escapeHtml(group.group) +

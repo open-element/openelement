@@ -91,8 +91,8 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
 - Docs: sidebar `clamp(12.5rem, 18vw, 16.5rem)`, reading column up to 47.5rem,
   outline rail `clamp(12rem, 15vw, 13.5rem)`; navigation and rail collapse to
   native `<details>` below 1024px. Sidebar groups are Start / Core / Guides /
-  Reference / Project plus the Beta 2 archive disclosure; Blog lives in the
-  header and footer, not the docs sidebar.
+  Reference / Project; Blog lives in the header and footer, not the docs
+  sidebar.
 - Header nav has only **Docs** (`/docs/`) and **Blog** (`/blog/`), with active
   state spanning the documentation or blog subtree. The footer carries Docs
   (Documentation, Getting Started, API Reference, Error Codes) and Project
@@ -122,7 +122,7 @@ not a bespoke component stylesheet:
   menu trigger; `.badge` for the release chip and lane tags; `.card` for the
   product window, evidence cells, lane cards and proof items; `.input` for the
   reference filter and range; `.kbd` for `⌘K`; `.tabs`/`[role=tablist]`
-  `data-variant="line"` for X-Ray; `.alert` for the archive notice.
+  `data-variant="line"` for X-Ray.
 
 The product window carries the layer strip, live seat quote, X-Ray tabs and
 source reader; tabs use `role=tablist`, arrow keys, Home/End, a visible

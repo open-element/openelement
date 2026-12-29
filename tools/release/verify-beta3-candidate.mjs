@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import {
@@ -6,11 +6,13 @@ import {
   mkdtemp,
   writeFile,
   copyFile,
+  cp,
   readdir,
   readFile,
   rm,
   symlink,
 } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -56,6 +58,11 @@ for (const tarball of tarballs) {
 const consumerDependencies = await readConsumerDependencySpecs(repoRoot);
 // npm accepts file: URL specs and they avoid Windows drive/shell quoting.
 const tarballSpecs = tarballs.map((tarball) => pathToFileURL(tarball).href);
+const tarballSpecFor = (name) => pathToFileURL(tarballs[CANDIDATE_PACKAGES.indexOf(name)]).href;
+const rootVitePin = consumerDependencies
+  .find((spec) => spec.startsWith('vite@'))
+  ?.slice('vite@'.length);
+assert.ok(rootVitePin, 'root package.json must pin vite');
 
 /** Resolve the npm CLI entry so Windows never depends on a .cmd shell shim. */
 function resolveNpmCli() {
@@ -130,6 +137,11 @@ for (const name of ['element', 'router', 'create']) {
   );
   assert.ok(!JSON.stringify(manifest).includes('workspace:'));
   if (name === 'element') assert.ok(!manifest.dependencies?.['@openelement/router']);
+  if (name === 'router') {
+    assert.ok(!manifest.dependencies?.vite, 'packed Router must not depend on vite at runtime');
+    assert.equal(manifest.peerDependencies?.vite, `>=${rootVitePin}`);
+    assert.equal(manifest.peerDependenciesMeta?.vite?.optional, true);
+  }
 }
 runNodeEntry(join(app, 'node_modules/@openelement/create/src/cli.js'), ['--help'], {
   cwd: app,
@@ -233,6 +245,89 @@ runNodeEntry(join(app, 'node_modules/@openelement/router/src/cli/cli.js'), ['bui
   stdio: 'inherit',
 });
 assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
+
+async function verifyStartWithoutVite() {
+  const prod = await mkdtemp(join(tmpdir(), 'oe-beta3-prod-start-'));
+  const port = await new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => resolve(address.port));
+    });
+  });
+  await writeFile(
+    join(prod, 'package.json'),
+    JSON.stringify({
+      private: true,
+      type: 'module',
+      dependencies: {
+        '@openelement/element': tarballSpecFor('element'),
+        '@openelement/router': tarballSpecFor('router'),
+      },
+    }),
+  );
+  try {
+    runNpm(['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: prod,
+      stdio: 'inherit',
+    });
+    assert.ok(
+      !existsSync(join(prod, 'node_modules/vite')),
+      'production install must not receive vite from Router',
+    );
+    await cp(join(full, 'dist'), join(prod, 'dist'), { recursive: true });
+    await cp(join(full, 'dist-public'), join(prod, 'dist-public'), { recursive: true });
+    const child = spawn(
+      process.execPath,
+      [join(prod, 'node_modules/@openelement/router/src/cli/cli.js'), 'start'],
+      {
+        cwd: prod,
+        env: {
+          ...process.env,
+          OPEN_ELEMENT_HOST: '127.0.0.1',
+          OPEN_ELEMENT_PORT: String(port),
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += String(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      output += String(chunk);
+    });
+    const exited = new Promise((resolve) => {
+      child.once('exit', (code) => resolve(code ?? -1));
+    });
+    try {
+      let response;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try {
+          response = await fetch(`http://127.0.0.1:${port}/`);
+          if (response.status === 200) break;
+        } catch {
+          // Server is still starting.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.equal(
+        response?.status,
+        200,
+        `oe start without a runtime vite dependency failed:\n${output}`,
+      );
+      assert.match(await response.text(), /Beta 3 probe/);
+    } finally {
+      child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
+    }
+  } finally {
+    await rm(prod, { recursive: true, force: true });
+  }
+}
+
+await verifyStartWithoutVite();
 if (process.argv.includes('--node22')) {
   await rm(join(full, 'dist/index.html'));
   runNode22(app, ['node_modules/vite/bin/vite.js', 'build']);

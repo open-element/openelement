@@ -196,7 +196,9 @@ describe('compiled context admission and server render ownership', () => {
       '}\n';
     const module = compileIsland('ctx-author-binding', source);
     expect(module).toContain('createGeneratedElementContext as __oe_contextFeature');
-    expect(module).toContain('{ context: __oe_contextFeature }');
+    expect(module).toContain(
+      '{ context: __oe_contextFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature }',
+    );
     expect(module).toMatch(/createGeneratedElementContext\s*\.\s*value/);
     expect(
       attempt(source.replaceAll('createGeneratedElementContext', '__oe_contextFeature')),

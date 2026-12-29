@@ -1,22 +1,20 @@
 /**
  * @openelement/router - `openelement.config.ts` loader (host tooling, #1411).
  *
- * One resolution path, three consumers:
+ * One resolution path, two production consumers:
  *   - the Vite plugin (src/vite/plugin.ts) — loads the file through
  *     {@linkcode loadAppConfigFromFile} (Vite's own TS config loader with a
  *     bundle-loader retry for non-erasable syntax), so dev, `cli/build` and
  *     the SSG phases all read the same options object;
  *   - `cli/build` — reaches the same code through the plugin it configures;
- *   - `cli/start` — loads the file through the same
- *     {@linkcode loadAppConfigFromFile} helper, preferring the host runtime's
- *     native import on modern Node and JavaScript configs and falling back to
- *     Vite's standard bundle loader when the host cannot execute the config
- *     (Node 22.12 has no default TypeScript stripping; Node 24's strip-only
- *     loader rejects non-erasable syntax such as enums). Vite is a Router
- *     runtime dependency, so this fallback is available in production-only
- *     installs too.
+ *   - `cli/start` no longer reads the config file in production: `oe build`
+ *     records `corsOriginConfigured` in `publish-manifest.json`, and only a
+ *     legacy manifest missing that field attempts a best-effort compatibility
+ *     read through the same {@linkcode loadAppConfigFromFile} helper (host
+ *     import first, then Vite's bundle loader when the optional Vite peer is
+ *     installed).
  *
- * The module's top level deliberately imports no Vite: both entry paths go
+ * The module's top level deliberately imports no Vite: the entry paths go
  * through {@linkcode loadAppConfigFromFile}, which dynamically imports Vite
  * only when its loader path runs. File conventions (`app/styles/tokens.css`,
  * `app/layout.tsx`, the package.json `name`) are resolved here so every
@@ -244,10 +242,10 @@ async function loadThroughHostWithFallback(
 
 /**
  * The ONE loader for `openelement.config.ts` across the Vite plugin and the
- * runtime CLI. The plugin uses Vite's loader first (the runtime-selected
- * native loader, then the bundle loader on non-erasable syntax); `cli/start`
- * opts into the host import first and uses the same Vite bundle fallback when
- * the host cannot execute the file.
+ * legacy `cli/start` compatibility path. The plugin uses Vite's loader first
+ * (the runtime-selected native loader, then the bundle loader on non-erasable
+ * syntax); the compatibility path opts into the host import first and uses the
+ * same Vite bundle fallback when the host cannot execute the file.
  */
 export function loadAppConfigFromFile(
   filePath: string,
@@ -261,10 +259,10 @@ export function loadAppConfigFromFile(
  * Import the config file through the host runtime when Node can execute
  * TypeScript directly. Node 22.12 (before default TypeScript stripping) cannot
  * import a `.ts` config natively, so that case lazily uses Vite's standard
- * bundle loader; Vite is already a Router dependency. Node 24 and JavaScript
- * configs keep the direct import, and the cache-busting query makes a dev
- * edit observable (the plugin path uses Vite's loader instead, which does its
- * own invalidation).
+ * bundle loader when the optional Vite peer is available. Node 24 and
+ * JavaScript configs keep the direct import, and the cache-busting query makes
+ * a dev edit observable (the plugin path uses Vite's loader instead, which
+ * does its own invalidation).
  */
 export function importAppConfigModule(filePath: string): Promise<unknown> {
   return loadAppConfigFromFile(filePath, { preferHostImport: true });

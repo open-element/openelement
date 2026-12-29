@@ -10,8 +10,6 @@
  * `createGeneratedElementClass` call reaches.
  */
 import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
-import { OpenElementBase } from '../../../open-element-base.ts';
-import { themeHosts } from '../../../open-element-styles.ts';
 import { bindSignalWrites } from '../runtime/bindings.ts';
 import { runAllKeepingFirstError } from '../first-error.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
@@ -19,7 +17,6 @@ import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import { ssrPropertyOnlyNames } from '../server/host-attributes.ts';
 import { removeNodes } from '../runtime/values.ts';
 import {
-  adoptGeneratedClientStyles,
   deferGeneratedDisconnect,
   finishGeneratedConnection,
   forgetMountOnlyRegion,
@@ -28,11 +25,13 @@ import {
   releaseIgnoringErrors,
   replayFirstGeneratedConnection,
 } from './driver-ownership.ts';
-import { descriptorError, normalizeRowlessDescriptor } from './descriptor.ts';
-import type { GeneratedElementDescriptor } from './descriptor.ts';
+import { descriptorError } from './descriptor-contract.ts';
+import { normalizeRowlessDescriptor } from './descriptor-core.ts';
+import type { GeneratedElementDescriptor } from './descriptor-contract.ts';
+import { featureHook, runFeatureHooks } from './feature-hooks.ts';
+import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
 import { createState, type PropertyRuntime } from './shell-properties.ts';
 import {
-  ensureElementInternals,
   hostFor,
   snapshotProps,
   ensureInstance,
@@ -41,7 +40,7 @@ import {
   runErrorHandlers,
   NO_LIVE_SCOPE_SIGNAL,
 } from './shell-channels.ts';
-import { type ElementState, stateOf, states } from './shell-state.ts';
+import { stateOf, states, type ElementState } from './shell-state.ts';
 import type {
   GeneratedElement,
   GeneratedElementConstructor,
@@ -52,12 +51,6 @@ import { lightSsrProducerWithoutRows } from './shell-light-ssr.ts';
 // Router defines this only in its production document client build; SSR, tests,
 // and dev keep the light-root `__ssr` static attached.
 declare const OE_DOCUMENT_CLIENT_BUILD: boolean | undefined;
-
-function disposeGeneratedContext(state: ElementState): void {
-  const context = state.context;
-  state.context = null;
-  context?.scope.dispose();
-}
 
 /** The compiler supplies the features its emitted module needs. */
 export function createGeneratedElementClassWithFeatures<P extends object = Record<string, unknown>>(
@@ -83,13 +76,31 @@ function buildGeneratedElementClass<P extends object>(
   resolveRoot: typeof rootFor,
 ): GeneratedElementConstructor {
   const Form = features.form;
+  const formFeature = Form as unknown as GeneratedElementFeatureHooks | undefined;
   const properties = features.properties as PropertyRuntime | undefined;
   const normalize = properties?.normalize ?? normalizeRowlessDescriptor;
   const normalized = normalize(descriptor as GeneratedElementDescriptor);
-  const formMapping = normalized.form;
-  if (formMapping !== null && Form === undefined) {
-    descriptorError(verbose && 'formAssociated requires the form-enabled class factory');
+  const formMapping =
+    formFeature?.normalizeForm?.(descriptor as GeneratedElementDescriptor, normalized.properties) ??
+    null;
+  if (verbose && Form === undefined) {
+    const candidate = descriptor as { formAssociated?: unknown };
+    if (candidate.formAssociated !== undefined) {
+      descriptorError(verbose && 'formAssociated requires the form-enabled class factory');
+    }
   }
+  const internals = features.internals as unknown as
+    | { attach(element: HTMLElement, state: ElementState): ElementInternals }
+    | undefined;
+  if (verbose && formMapping !== null && internals === undefined) {
+    descriptorError(verbose && 'form support requires the internals feature');
+  }
+  const styles = features.styles;
+  const ShellBase: typeof HTMLElement =
+    styles?.base ??
+    (typeof HTMLElement === 'undefined'
+      ? (class {} as unknown as typeof HTMLElement)
+      : HTMLElement);
   const serverMetadata =
     typeof OE_DOCUMENT_CLIENT_BUILD === 'undefined' || OE_DOCUMENT_CLIENT_BUILD !== true;
   const observedAttributes: string[] = [];
@@ -101,14 +112,19 @@ function buildGeneratedElementClass<P extends object>(
     }
   }
 
-  class GeneratedElementShell extends OpenElementBase implements GeneratedElement {
+  class GeneratedElementShell extends ShellBase implements GeneratedElement {
     constructor() {
       super();
       const state = createState(normalized, features, properties);
       states.set(this, state);
       if (formMapping !== null && Form !== undefined) {
         state.form = new Form(this, formMapping, {
-          getInternals: () => ensureElementInternals(this, state),
+          getInternals: () => {
+            if (internals === undefined) {
+              descriptorError(verbose && 'form support requires the internals feature');
+            }
+            return internals.attach(this, state);
+          },
           getValidationRoot: () => (state.rootKind === 'light' ? null : state.root),
           readProperty: (name) => state.tracked.read(name),
           writeValue: (next) => {
@@ -135,7 +151,7 @@ function buildGeneratedElementClass<P extends object>(
       // component sheet carries `:root, :host` light defaults, and its dark
       // overrides key off `[data-theme]` on the host. Without the mirror a
       // generated shadow root would pin the light tokens in either theme.
-      themeHosts.connect(this);
+      styles?.connectTheme(this);
       // The one-shot ElementInternals record must exist before closed-root
       // discovery; attach it before any property reconciliation so a form value
       // write during reconciliation can publish immediately. A coded failure
@@ -167,7 +183,7 @@ function buildGeneratedElementClass<P extends object>(
       // carrying `OEIR_SHELL_PROP_SEED_MISMATCH`), the same pre-try input-
       // validation posture as pre-upgrade reconciliation above.
       properties?.applySeed(this, state);
-      state.propSeedOverrides = null;
+      state.seedOverrides = null;
       state.connecting = true;
       // A retained instance is what makes reconnect a re-arm rather than a
       // re-setup. It is resolved inside the try so a root failure allocates no
@@ -186,13 +202,15 @@ function buildGeneratedElementClass<P extends object>(
         // declared sheets have a target. The scope is element-lifetime and
         // idempotent; the catch below releases it on a failed connect and
         // `disconnectedCallback` removes a shadow root's adoption.
-        adoptGeneratedClientStyles(
-          state.styleScope,
-          parent,
-          this.constructor,
-          state.descriptor.styles,
-          state.rootKind === 'light' || state.rootCreatedByShell,
-        );
+        if (styles !== undefined && state.styleScope !== null) {
+          styles.adopt(
+            state.styleScope,
+            parent,
+            this.constructor,
+            state.descriptor.styles,
+            state.rootKind === 'light' || state.rootCreatedByShell,
+          );
+        }
         // Publish the reconciled initial value/validity/state once the root (and
         // the shared internals record used by closed discovery) is resolved.
         state.form?.syncAll();
@@ -217,7 +235,7 @@ function buildGeneratedElementClass<P extends object>(
         // `connect()` publishes those intents and bridges the consumers, which is
         // exactly the engine's own "registration then connect" order. A
         // descriptor that never touches the channel never created a scope.
-        state.context?.scope.connect();
+        runFeatureHooks(state, 'connectState');
         // Re-arm against the props that produced the retained DOM. The setup
         // instance and the platform accessors continue to read live props.
         const claimProps = retainedProps === null ? undefined : Object.create(null);
@@ -237,6 +255,9 @@ function buildGeneratedElementClass<P extends object>(
           allowRecovery: !hadInstance,
           instance,
           ledger: features.ledger,
+          ...(featureHook(state, 'recoverClaim') === undefined
+            ? {}
+            : { recover: featureHook(state, 'recoverClaim')! }),
         });
         if (normalized.properties.length > 0) {
           // Capture delivered updates after the projection's subscriptions.
@@ -303,10 +324,10 @@ function buildGeneratedElementClass<P extends object>(
           // A failed attempt must not leave a client-only island's sheets
           // adopted on a root whose connect never completed: the retry
           // re-adopts through the same element-lifetime scope.
-          () => state.styleScope.disconnect(),
+          () => state.styleScope?.disconnect(),
           // Release the failed connection's providers and bridges. A reconnect
           // keeps its setup intents; a failed first activation discards them too.
-          () => state.context?.scope.disconnect(),
+          () => runFeatureHooks(state, 'disconnectState'),
           () => {
             if (detach) projected?.dispose(true);
           },
@@ -332,7 +353,7 @@ function buildGeneratedElementClass<P extends object>(
           release.push(() => features.ledger?.releaseRetainedChildren(instance));
           release.push(() => instance.dispose(true));
         }
-        if (!hadInstance) release.push(() => disposeGeneratedContext(state));
+        if (!hadInstance) release.push(() => runFeatureHooks(state, 'disposeState'));
         releaseIgnoringErrors(release);
         // No handler: the pre-`16b-EB` rethrow, unchanged. With a handler the
         // boundary owns the error. A handler that itself throws REPLACES the
@@ -360,7 +381,7 @@ function buildGeneratedElementClass<P extends object>(
 
     disconnectedCallback(): void {
       const state = stateOf(this);
-      themeHosts.disconnect(this);
+      styles?.disconnectTheme(this);
       if (deferGeneratedDisconnect(state)) return;
       const projection = state.projection;
       const connection = state.connection;
@@ -380,8 +401,8 @@ function buildGeneratedElementClass<P extends object>(
         // client-only island's shadow root keeps its sheets the same way — the
         // scope removes them here and the reconnect adopts them again, so no
         // second copy accumulates.
-        () => state.styleScope.disconnect(),
-        () => state.context?.scope.disconnect(),
+        () => state.styleScope?.disconnect(),
+        () => runFeatureHooks(state, 'disconnectState'),
         () => projection?.dispose(detach),
         () => connection?.dispose(false),
       ]);
@@ -394,24 +415,6 @@ function buildGeneratedElementClass<P extends object>(
     ): void {
       const state = stateOf(this);
       properties?.applyAttribute(this, state, name, newValue);
-    }
-
-    /** Platform form hook: class parity no-op. */
-    formAssociatedCallback(_form: HTMLFormElement | null): void {}
-
-    /** Platform form reset hook: reset the declared value source only. */
-    formResetCallback(): void {
-      stateOf(this).form?.reset();
-    }
-
-    /** Platform form restore hook: only a string state is mapped onto `value`. */
-    formStateRestoreCallback(restored: File | string | FormData | null, _mode: string): void {
-      stateOf(this).form?.restore(restored);
-    }
-
-    /** Platform fieldset-disabled hook: effective state, separate from the author property. */
-    formDisabledCallback(disabled: boolean): void {
-      stateOf(this).form?.setDisabled(disabled);
     }
 
     /** Explicit teardown; internal escape hatch, not author API. */
@@ -452,7 +455,7 @@ function buildGeneratedElementClass<P extends object>(
           // The client-only island's style owner dies with the element: a later
           // connect after `dispose` re-runs setup and re-arms adoption from the
           // descriptor's sheets.
-          () => state.styleScope.disconnect(),
+          () => state.styleScope?.disconnect(),
           () => projection?.dispose(false),
           () => connection?.dispose(false),
           () => {
@@ -463,7 +466,7 @@ function buildGeneratedElementClass<P extends object>(
           // drops the owner tree, the provider records and the consumer
           // bridges; a later connect creates a NEW scope, which is what
           // "dispose is not disconnect" means for context too.
-          () => disposeGeneratedContext(state),
+          () => runFeatureHooks(state, 'disposeState'),
         ]);
         return;
       }
@@ -474,9 +477,9 @@ function buildGeneratedElementClass<P extends object>(
       // content is still there and the next connect must still claim it.
       if (hadOwnedRegion) state.regionState = 'absent';
       runAllKeepingFirstError([
-        () => state.styleScope.disconnect(),
+        () => state.styleScope?.disconnect(),
         () => projection?.dispose(true),
-        () => disposeGeneratedContext(state),
+        () => runFeatureHooks(state, 'disposeState'),
         // The projection's range cleanup normally removes the region; remove
         // the recorded owned range explicitly as well so a throwing cleanup
         // cannot leave it behind. This is still only the owned range: never
@@ -526,13 +529,9 @@ function buildGeneratedElementClass<P extends object>(
     });
   }
 
-  if (normalized.formAssociated) {
-    // The platform reads the constructor static, not the descriptor; set it
-    // before the outer entry calls customElements.define.
-    Object.defineProperty(GeneratedElementShell, 'formAssociated', {
-      configurable: true,
-      value: true,
-    });
+  if (formMapping !== null) {
+    // The form feature installs the platform static and lifecycle hooks.
+    formFeature?.installClass?.(GeneratedElementShell, formMapping);
   }
 
   if (serverMetadata && propertyOnlyNames !== undefined) {

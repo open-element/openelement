@@ -432,6 +432,9 @@ test('the old IA pages render and the docs sidebar has Project but no Blog group
   await expect(
     page.locator('.oe-doc-sidebar a[href="/blog/a-clearer-open-element-site/"]'),
   ).toHaveCount(0);
+  await expect(page.locator('.oe-doc-sidebar .oe-nav-archive')).toHaveCount(0);
+  await expect(page.locator('.oe-doc-sidebar a[href*="/guides/migration/beta2/"]')).toHaveCount(0);
+  await expect(page.locator('.archive-notice')).toHaveCount(0);
   await expect(page.locator('.oe-doc-sidebar a[href="/roadmap/"]')).toHaveText('Roadmap');
   // The old /guides/updates URL redirects permanently to the blog.
   const redirect = await page.request.get('/guides/updates/a-clearer-open-element-site/', {
@@ -551,7 +554,7 @@ test('docs and error pages do not overflow at intermediate widths', async ({ pag
     '/guides/forms/',
     '/guides/security/',
     '/reference/errors/',
-    '/guides/migration/beta2/guide/core-concepts/',
+    '/guides/migration/',
   ];
   for (const width of [390, 600, 768, 800, 1024, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });

@@ -256,7 +256,10 @@ export async function stageShowcaseStarter(
   const router = JSON.parse(
     await readFile(new URL('../../packages/router/package.json', import.meta.url), 'utf8'),
   );
-  assert.equal(router.dependencies.vite, ROOT_DEV_PINS.vite);
+  assert.equal(router.dependencies?.vite, undefined);
+  assert.equal(router.peerDependencies.vite, `>=${ROOT_DEV_PINS.vite}`);
+  assert.equal(router.peerDependenciesMeta.vite.optional, true);
+  assert.equal(router.devDependencies.vite, ROOT_DEV_PINS.vite);
   for (const [name, pin] of Object.entries({
     vite: ROOT_DEV_PINS.vite,
     tailwindcss: TAILWIND_STARTER_PIN,

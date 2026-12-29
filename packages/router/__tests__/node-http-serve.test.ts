@@ -584,6 +584,28 @@ test('node-http: malformed Forwarded and X-Forwarded authorities are rejected wi
   }
 });
 
+test('node-http: a standalone malformed X-Forwarded-Host without Forwarded is rejected with 400', async () => {
+  const { server, port } = await bootActionServer({ trustProxy: true });
+  const baseHeaders = {
+    'content-type': 'application/x-www-form-urlencoded',
+    host: '127.0.0.1',
+    origin: 'https://app.example',
+    'sec-fetch-site': 'same-origin',
+  } as const;
+  try {
+    for (const host of ['app.example/admin?', 'user@app.example', 'app.example?x=1']) {
+      const answered = await postRaw(port, {
+        ...baseHeaders,
+        'x-forwarded-host': host,
+      });
+      expect(answered.status, host).toEqual(400);
+      expect(answered.body, host).toEqual('Bad Request');
+    }
+  } finally {
+    await close(server);
+  }
+});
+
 test('node-http: OPEN_ELEMENT_PUBLIC_ORIGIN policy rejects paths, query, hash and userinfo', async () => {
   for (const publicOrigin of [
     'https://example.test/sub',

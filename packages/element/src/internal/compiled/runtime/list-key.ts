@@ -19,7 +19,7 @@
  * @module ./list-key.ts
  */
 
-import { frameworkError } from '@openelement/protocol/errors';
+import { frameworkError, RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import { encodeAsciiHex, encodeUtf8Hex, isCanonicalUtf8HexFrom } from './utf8-hex.ts';
 
 /** Internal identity of an unsupported list key; never a public runtime code. */
@@ -36,7 +36,9 @@ export const LIST_KEY_UNSUPPORTED = 'u';
 function unsupported(): never {
   throw frameworkError(
     LEAF_UNSUPPORTED_KEY,
-    'list key must be a string without lone surrogates, a finite number or a boolean',
+    verbose
+      ? 'list key must be a string without lone surrogates, a finite number or a boolean'
+      : LEAF_UNSUPPORTED_KEY,
     { phase: 'render' },
   );
 }

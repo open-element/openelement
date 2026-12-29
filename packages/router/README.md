@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/core/routing/) · [Lit & Web Awesome Interop (Beta 2 archive)](https://openelement.org/guides/migration/beta2/guide/lit-and-interop/) · [API Reference](https://openelement.org/reference/router/)
+[Documentation](https://openelement.org/core/routing/) · [Styling and DSD](https://openelement.org/guides/styling/) · [API Reference](https://openelement.org/reference/router/)
 
 ## Choose your mode
 
@@ -15,7 +15,7 @@
 | **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | No Hono/Vite/Nitro/Node-only host imports in the runtime module graph; shared Protocol helpers are inlined in the Element runtime dependency (`./client` is Element-free) |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
 
-> **Boundary**: Element is a runtime dependency of Router — Router imports it for the Native renderer and the shared inlined Protocol helpers; there is no separate Compiler or Protocol package to install. Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ with `vite@>=8.1.7`, installed as a Router runtime dependency; request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
+> **Boundary**: Element is a runtime dependency of Router — Router imports it for the Native renderer and the shared inlined Protocol helpers; there is no separate Compiler or Protocol package to install. Router works with plain HTML, Lit, Web Awesome, or any `.fetch` app. Build tooling (`./vite` and the `openelement` / `oe` bin) runs on Node.js 22.12+ and requires Vite `>=8.1.7` as an optional peer; production `oe start` serves built output without Vite. Request-time output is WinterCG-pure (verified on Node and Cloudflare Workers). `preview` is `start --mode=preview`; `dev` is bin-only. Install `nitro` directly in your app when using the internal Nitro mount.
 
 The generated runtime ABI is intentionally **internal**, not author API:
 `@openelement/router/internal/server-runtime`,
@@ -74,13 +74,15 @@ entry includes the lazy imports for all admitted islands once. Each island
 keeps its activation strategy. With no global script, the Router selects
 the catalogue for each response so unrelated islands can stay out of it.
 
-Vite `>=8.1.7` is a runtime dependency of Router, so the facade, dev, build,
-`start`/`preview`, and TypeScript app-config loading work from a
-production-only install. Vite serves the application assets. Remaining
-requests run through the generated fetch handler, including any configured
-middleware. A project whose `vite.config.ts` imports `vite` directly (for
-example `defineConfig`) keeps its own `vite` dev dependency; the Starter
-pins `8.1.7`.
+Vite `>=8.1.7` is an optional peer of Router: the facade, dev, build and
+TypeScript app-config loading use the project's Vite installation. The build
+records whether `middleware.corsOrigin` was configured in
+`publish-manifest.json`; `oe start` reads that manifest and serves the built
+output without loading `openelement.config.ts` or requiring Vite. Vite serves
+the application assets during dev and build. Remaining requests run through
+the generated fetch handler, including any configured middleware. A project
+whose `vite.config.ts` imports `vite` directly (for example `defineConfig`)
+keeps its own `vite` dev dependency; the Starter pins `8.1.7`.
 
 The generated server entry composes on Hono, a regular dependency of Router,
 behind a thin WinterCG facade. Generated code keeps the dialect-free author
@@ -290,13 +292,13 @@ npm install @openelement/router
 ```
 
 The package root, explicit HTTP entries and Route Mode work with this
-installation; Element and Vite are installed as Router's runtime
-dependencies, so Native applications using `@openelement/router/vite` and the
-`openelement` / `oe` CLI need no separate Vite peer. The Starter still pins
-`vite` in its `devDependencies` because its `vite.config.ts` imports `vite`
-directly. The compiler capability is carried by `@openelement/element/vite`
-and `@openelement/element/package`; there is no separate Compiler or Protocol
-package to install.
+installation; Element is installed as Router's runtime dependency. Vite
+`>=8.1.7` is an optional peer: dev and build consumers install Vite alongside
+Router (the Starter pins it in `devDependencies` because its `vite.config.ts`
+imports `vite` directly), while production serving of an existing build with
+`oe start` needs no Vite. The compiler capability is carried by
+`@openelement/element/vite` and `@openelement/element/package`; there is no
+separate Compiler or Protocol package to install.
 
 ### Upgrading from Alpha 20
 
@@ -338,11 +340,11 @@ Exporting a Hono app (or any object with `.fetch`) directly as the
 default is still supported as an escape hatch. Install Router and declare Hono
 in the application's dependencies when it imports `hono` directly (Hono is
 also a Router dependency; the direct declaration keeps pnpm's strict
-`node_modules` resolution happy). Plain WinterCG handlers need no Hono. Vite is
-installed as a Router runtime dependency; because this section's
-`vite.config.ts` imports `vite` directly, an application that type-checks or
-runs that file keeps `vite` in its own `devDependencies` (the Starter pins
-it).
+`node_modules` resolution happy). Plain WinterCG handlers need no Hono. Vite
+`>=8.1.7` is Router's optional peer for build and dev tooling; because this
+section's `vite.config.ts` imports `vite` directly, an application that
+type-checks or runs that file keeps `vite` in its own `devDependencies` (the
+Starter pins it). Production `oe start` needs no Vite.
 
 ```bash
 npm install @openelement/router hono

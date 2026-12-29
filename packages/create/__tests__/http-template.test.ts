@@ -183,7 +183,7 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
       'typescript',
       'vite',
     ]);
-    expect(manifest.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
+    expect(manifest.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
     expect(manifest.devDependencies.typescript).toEqual(compilerManifest.dependencies.typescript);
     expect(manifest.devDependencies.oxfmt).toEqual(repoManifest.devDependencies.oxfmt);
     expect(manifest.devDependencies.oxlint).toEqual(repoManifest.devDependencies.oxlint);

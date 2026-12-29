@@ -134,14 +134,14 @@ export function readPackageSourceManifest(dir: string): {
  * Only peers the SOURCE manifest explicitly declares optional are pruned from
  * dependencies, and only when the source manifest does not ALSO declare that
  * package as an explicit runtime dependency. An explicit dependency is the
- * stronger statement: it means the package is required at runtime (Router's
- * `oe start`/`preview` load `openelement.config.ts` through Vite's bundle
- * loader on Node 22.12), so optional-peer metadata must not silently remove
- * it from the installed graph. A workspace runtime dependency is never
- * downgraded to an optional peer here either: ADR-0205 keeps Router's runtime
- * import of `@openelement/element` as a hard dependency, so a standalone
- * `npm install @openelement/router` installs Element instead of failing on
- * its first `@openelement/element` import.
+ * stronger statement: it means the package is required at runtime, so
+ * optional-peer metadata must not silently remove it from the installed graph.
+ * A workspace runtime dependency is never downgraded to an optional peer here
+ * either: ADR-0205 keeps Router's runtime import of `@openelement/element` as
+ * a hard dependency, so a standalone `npm install @openelement/router`
+ * installs Element instead of failing on its first `@openelement/element`
+ * import. Router's build/dev-only `vite` import is declared as an optional
+ * peer and therefore stays out of `dependencies`.
  */
 export function applyPackedDependencyPolicy(
   pkgJson: Record<string, unknown>,
@@ -292,9 +292,9 @@ export async function packPackage(
       ...sourceManifest.peerDependenciesMeta,
     };
     // ADR-0205: Router imports @openelement/element at runtime, so packed
-    // Router keeps Element as a hard dependency. Router's `vite` is a direct
-    // dependency, not a peer; only optional peers declared by the source
-    // manifest (lit, @lit-labs/ssr, @tailwindcss/vite, ...) are pruned from
+    // Router keeps Element as a hard dependency. Router's build/dev-only
+    // `vite` is an optional peer, so the source-declared optional peers
+    // (vite, lit, @lit-labs/ssr, @tailwindcss/vite, ...) are pruned from
     // dependencies.
     applyPackedDependencyPolicy(pkgJson, dependencies, sourceManifest);
     // Declaration integrity proof: every public types target exists and the

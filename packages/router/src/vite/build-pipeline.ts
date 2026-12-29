@@ -276,6 +276,7 @@ export function finalizeBuildOutput(
     invokingProject: invokingProject ?? phase1.config.root,
     rememberOutput: invokingProject !== undefined,
     base: ctx.phase3.base,
+    corsOriginConfigured: phase1.options.middleware?.corsOrigin !== undefined,
   });
 }
 

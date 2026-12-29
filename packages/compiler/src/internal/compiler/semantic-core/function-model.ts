@@ -278,6 +278,13 @@ export interface FunctionModelLifecycleHook {
   readonly callback: FunctionExpressionRef;
   /** `true` when the authored callback declares the one admitted env parameter. */
   readonly receivesEnv: boolean;
+  /**
+   * `true` when the callback reads the env/event `states` property (directly,
+   * via an element access, destructured, or by passing the env object along).
+   * The generated-element emitter forwards this fact so the shell injects the
+   * ElementInternals capability only for modules that actually read states.
+   */
+  readonly usesStates: boolean;
   readonly span: SourceSpan;
 }
 

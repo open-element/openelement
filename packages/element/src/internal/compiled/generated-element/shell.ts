@@ -27,11 +27,22 @@ import { GeneratedElementForm } from './form.ts';
 import { createGeneratedElementContext } from './context.ts';
 import { generatedElementLedger } from './shell-state.ts';
 import { generatedElementProperties } from './shell-properties.ts';
+import { generatedElementScalarProperties } from './shell-scalar-properties.ts';
+import { generatedElementStyles } from './shell-styles.ts';
+import { generatedElementInternals } from './shell-internals.ts';
+import { generatedElementClaimRecovery } from './claim-recovery.ts';
 import { createGeneratedElementClassWithFeatures } from './shell-class.ts';
 import type { GeneratedElementConstructor } from './shell-state.ts';
 import type { GeneratedElementDescriptor } from './descriptor.ts';
 
-export { createGeneratedElementContext, GeneratedElementForm };
+export {
+  createGeneratedElementContext,
+  GeneratedElementForm,
+  generatedElementInternals,
+  generatedElementClaimRecovery,
+  generatedElementScalarProperties,
+  generatedElementStyles,
+};
 export {
   createDirectLightElementClass,
   createDirectShadowElementClass,
@@ -79,6 +90,9 @@ export function createGeneratedElementClass<P extends object = Record<string, un
     context: createGeneratedElementContext,
     ledger: generatedElementLedger,
     properties: generatedElementProperties,
+    styles: generatedElementStyles,
+    internals: generatedElementInternals,
+    recovery: generatedElementClaimRecovery,
   });
 }
 

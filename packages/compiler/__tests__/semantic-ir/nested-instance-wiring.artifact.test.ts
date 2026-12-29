@@ -278,7 +278,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
       expect(occurrences(body, 'retainChildInstance(')).toBe(1);
     }
     expect(module).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { ledger: __oe_ledgerFeature, properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { ledger: __oe_ledgerFeature, properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(occurrences(module, 'beginInstancePass(')).toBe(2);
     expect(occurrences(module, 'endInstancePass(')).toBe(2);

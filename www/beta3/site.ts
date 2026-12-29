@@ -27,10 +27,8 @@ type Group = keyof typeof labels.en;
 export function classifySitePath(path: string): {
   group: Group;
   destination: string;
-  archived: boolean;
 } {
   const slug = path.replace(/\.zh$/, '').replace(/^\//, '');
-  const first = slug.split('/')[0];
   const groups: Record<string, Group> = {
     start: 'Start',
     core: 'Core',
@@ -40,15 +38,13 @@ export function classifySitePath(path: string): {
   };
   // The manual landing at /docs/ is authored as Markdown and rendered through
   // Oros, like every other documentation page.
-  if (slug === 'docs') return { group: 'Start', destination: 'docs', archived: false };
-  // The blog's historical `/guides/updates/...` URL moved to `/blog/...` in
-  // the old-site IA; keep the article in the Blog sidebar group.
-  if (slug === 'a-clearer-open-element-site')
-    return { group: 'Blog', destination: 'blog/a-clearer-open-element-site', archived: false };
-  if (first && groups[first]) return { group: groups[first]!, destination: slug, archived: false };
-  if (!slug.includes('/'))
-    return { group: 'Guides', destination: 'guides/updates/' + slug, archived: false };
-  return { group: 'Guides', destination: 'guides/migration/beta2/' + slug, archived: true };
+  if (slug === 'docs') return { group: 'Start', destination: 'docs' };
+  const first = slug.split('/')[0];
+  if (first && groups[first]) return { group: groups[first]!, destination: slug };
+  // Blog articles live in the shared ../content/blog collection and keep
+  // their /blog/<slug>/ URL.
+  if (!slug.includes('/')) return { group: 'Blog', destination: 'blog/' + slug };
+  return { group: 'Guides', destination: slug };
 }
 
 export function mapSitePath(path: string, lang: string): string {
@@ -67,22 +63,18 @@ export function siteNavigation() {
     en: [],
     zh: [],
   };
-  for (const [directory, archived] of [
-    [join(root, 'content'), false],
-    [join(root, '../content/docs'), true],
-    [join(root, '../content/blog'), false],
-  ] as const) {
+  for (const directory of [join(root, 'content'), join(root, '../content/blog')] as const) {
     for (const file of walk(directory).sort()) {
       const lang = file.endsWith('.zh.md') ? 'zh' : 'en';
       const path = '/' + relative(directory, file).split(sep).join('/').replace(/\.md$/, '');
       // The /docs/ manual landing is reachable from the top nav; keep it out
       // of the chapter sidebar (the old sidebar had no Documentation row).
-      if (!archived && path === '/docs') continue;
+      if (path === '/docs') continue;
       const { group } = classifySitePath(path);
       const source = readFileSync(file, 'utf8');
       const title = /^title:\s*['"]?(.+?)['"]?\s*$/m.exec(source)?.[1] ?? file;
       result[lang]!.push({
-        group: archived ? (lang === 'zh' ? 'Beta 2 归档' : 'Beta 2 archive') : labels[lang][group],
+        group: labels[lang][group],
         label: title,
         href: publicUrlPath(mapSitePath(path, lang)),
       });
@@ -142,19 +134,4 @@ export function siteNavigation() {
     );
   }
   return result;
-}
-
-export function historicalText(text: string): string {
-  const values: Record<string, string> = {
-    OPENELEMENT_VERSION: '1.0.0-beta.2',
-    INSTALL_COMMAND: 'npm create @openelement@1.0.0-beta.2 my-app',
-    SOURCE_LINE_NOTE: 'Archived Beta 2 instructions. See the Beta 3 migration guide.',
-    QUICKSTART_COMMAND_COUNT: '3',
-    PACKAGE_COUNT: '6',
-    UI_COMPONENT_COUNT: 'the Beta 2 component library',
-    HOME_COUNTER_DATE: 'the Beta 2 release',
-    HOME_COUNTER_RAW: 'historical',
-    HOME_COUNTER_GZIP: 'historical',
-  };
-  return text.replace(/\{\{([A-Z_]+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
