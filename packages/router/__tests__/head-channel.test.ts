@@ -44,6 +44,15 @@ test('head channel: scripts map onto the validated script shape', () => {
       { src: '/p.js', defer: true, integrity: 'sha384-x', crossOrigin: 'anonymous' },
     ]),
   ).toEqual([{ src: '/p.js', defer: true, integrity: 'sha384-x', crossorigin: 'anonymous' }]);
+  expect(
+    headScriptsToInject([
+      { src: '/preference.js', injectsIslands: false },
+      { src: '/search.js', defer: true, injectsIslands: true },
+    ]),
+  ).toEqual([
+    { src: '/preference.js', injectsIslands: false },
+    { src: '/search.js', defer: true, injectsIslands: true },
+  ]);
   // `defer: false` is a real choice (parser-blocking external script) and must
   // survive, not be dropped as falsy.
   expect(headScriptsToInject([{ src: '/x.js', defer: false }])).toEqual([
@@ -58,6 +67,7 @@ test('head channel: an invalid script descriptor fails closed', () => {
     [{ src: '/a.js', defer: 'yes' }, 'defer'],
     [{ src: '/a.js', crossOrigin: 'sometimes' }, 'crossOrigin'],
     [{ src: '/a.js', integrity: 42 }, 'integrity'],
+    [{ src: '/a.js', injectsIslands: 'no' }, 'injectsIslands'],
     [{ src: '/a.js', type: 'module' }, 'type'],
     ['/a.js', 'object'],
   ];

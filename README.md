@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg" />
-    <img src="./docs/assets/architecture-light.svg" alt="openElement three-tier progressive architecture: 0-JS HTML, Lit and Web Awesome T2 DSD islands, and compiled Element T3 Shadow DOM islands over a shared WinterCG HTTP and Vite 8 base" width="880" />
+    <img src="./docs/assets/architecture-light.svg" alt="openElement progressive architecture: zero-JS HTML and forms, Lit and Web Awesome declarative Shadow DOM islands, and compiled Element Shadow DOM islands over a shared WinterCG HTTP and Vite 8 base" width="880" />
   </picture>
 </p>
 
@@ -46,7 +46,7 @@ Pick the lightest rendering tier each UI region needs:
 | Tier | Stack | Client JS | Best for |
 | --- | --- | --- | --- |
 | **0 JS · HTML & Forms** | `@openelement/router` + `@openelement/oros` | `0 B` | Content pages, documentation, catalogs, native PRG forms |
-| **Light & Ecosystem Islands** | Lit (T0) · `@openelement/router/lit` (T2 DSD SSR) · Web Awesome | Per-tag lazy chunk | Lightweight widgets, design-system components (`<wa-*>`) |
+| **Light & Ecosystem Islands** | Lit · `@openelement/router/lit` (DSD SSR) · Web Awesome | Per-tag lazy chunk | Lightweight widgets, design-system components (`<wa-*>`) |
 | **Compiled DSD** | `@openelement/element` (compiler capability included through `vite`) | Per-island (`idle` / `visible` / `load`) | Stateful interactive islands with fine-grained signals & Shadow DOM |
 
 ## Quick Start
@@ -91,7 +91,7 @@ Adopt the full stack or pick individual packages:
 
 | Package | Role | Standalone |
 | --- | --- | --- |
-| [`@openelement/router`](./packages/router) | File-based SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and `@openelement/router/lit` T2 DSD SSR adapter | Works with HTML, Lit, Web Awesome, or any renderer |
+| [`@openelement/router`](./packages/router) | File-based SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and `@openelement/router/lit` DSD SSR adapter | Works with HTML, Lit, Web Awesome, or any renderer |
 | [`@openelement/element`](./packages/element) | Signals, reactive runtime, Custom Element primitives, and the carried compiler capability (TSX → Declarative Shadow DOM / Custom Elements with compile-time diagnostics) | Works in any Vite or browser app without Router |
 | [`@openelement/create`](./packages/create) | Interactive project scaffolder (`showcase` default, `http`, `oros`) | CLI initializer |
 | [`@openelement/oros`](./oros) | Content pipeline & offline package manual generator (Markdown, Markdoc, MDX, Pagefind) | Independently versioned ([changelog](./oros/CHANGELOG.md)) |

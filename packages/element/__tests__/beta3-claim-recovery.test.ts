@@ -12,6 +12,9 @@ const engines = process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, w
 
 const PANEL_TAG = 'oe-rec-panel';
 const CLOSED_TAG = 'oe-rec-closed';
+const PROBE_TAG = 'oe-rec-probe';
+const FRAGMENT_TAG = 'oe-rec-fragment';
+const REHEARSAL_TAG = 'oe-reh-hooked';
 
 interface RecipeLike {
   readonly definitionOwner: unknown;
@@ -25,8 +28,27 @@ interface ScopeLike {
 interface RecModuleShape {
   PanelElement: CustomElementConstructor;
   ClosedElement: CustomElementConstructor;
+  ProbeElement: CustomElementConstructor;
+  FragmentElement: CustomElementConstructor;
+  HookedElement: CustomElementConstructor;
   panelSsrHost(props?: unknown): string;
   closedSsrHost(props?: unknown): string;
+  probeSsr(): string;
+  fragmentSsrHost(props?: unknown): string;
+  hookedSsr(): string;
+  probeStates: WeakMap<
+    object,
+    {
+      instance: ScopeLike | null;
+      propertyChangeCallbacks: unknown[];
+      errorHandlers: unknown[];
+      context: unknown;
+    }
+  >;
+  probeLedgers: WeakMap<
+    ScopeLike,
+    { pass: number; marks: Set<string> | null; entries: Map<string, unknown> }
+  >;
   setErrorTelemetryHook(hook: (event: Record<string, unknown>) => void): () => void;
   LifetimeScope: new () => ScopeLike;
   createRecipe(definition: Record<string, unknown>): RecipeLike;
@@ -66,6 +88,67 @@ function componentSource(tag: string, root: 'shadow' | 'closed'): string {
   ].join('\n');
 }
 
+function probeSource(): string {
+  return [
+    "import { onConnect } from '@openelement/element';",
+    'function Child() {',
+    "  const childSnapshot = 'child';",
+    '  return <i className="child">{childSnapshot}</i>;',
+    '}',
+    'function Probe() {',
+    "  const rootSnapshot = 'root';",
+    '  onConnect(() => {',
+    '    const world = globalThis as unknown as { __oeProbeConnects?: number };',
+    '    world.__oeProbeConnects = (world.__oeProbeConnects ?? 0) + 1;',
+    '  });',
+    '  return (<section><Child /><button type="button" ref={(element) => {',
+    '    if (element) {',
+    '      const root = element.getRootNode();',
+    '      const world = globalThis as unknown as { __oeProbeRefs?: Array<{ connected: boolean; root: string }> };',
+    '      (world.__oeProbeRefs ??= []).push({ connected: element.isConnected, root: root === element.ownerDocument ? "document" : "detached" });',
+    '    }',
+    '  }}>Probe {rootSnapshot}</button></section>);',
+    '}',
+    'export default Probe;',
+    `export const openElement = { tag: ${JSON.stringify(PROBE_TAG)}, root: 'light' };`,
+    '',
+  ].join('\n');
+}
+
+function fragmentSource(): string {
+  return [
+    'function FragPanel() {',
+    '  return (<><section><button type="button">Save</button><output>0</output></section></>);',
+    '}',
+    'export default FragPanel;',
+    `export const openElement = { tag: ${JSON.stringify(FRAGMENT_TAG)}, root: 'shadow' };`,
+    '',
+  ].join('\n');
+}
+
+function hookedSource(): string {
+  return [
+    "import { onDispose, onError, onPropertyChange, provideContext, useContext } from '@openelement/element';",
+    "import { HookToken } from './token.js';",
+    'function HookedChild() {',
+    '  const value = useContext(HookToken);',
+    '  onPropertyChange(() => { const world = globalThis as unknown as { __oeHookChange?: number }; world.__oeHookChange = (world.__oeHookChange ?? 0) + 1; });',
+    '  onError(() => { const world = globalThis as unknown as { __oeHookError?: number }; world.__oeHookError = (world.__oeHookError ?? 0) + 1; });',
+    '  onDispose(() => { const world = globalThis as unknown as { __oeHookDispose?: number }; world.__oeHookDispose = (world.__oeHookDispose ?? 0) + 1; });',
+    "  provideContext(HookToken, () => { const world = globalThis as unknown as { __oeHookProviderReads?: number }; world.__oeHookProviderReads = (world.__oeHookProviderReads ?? 0) + 1; return 'child-provided'; });",
+    '  return <i className="hooked-child">{value.value}</i>;',
+    '}',
+    'function Hooked() {',
+    "  provideContext(HookToken, () => 'root-provided');",
+    "  const label = 'hooked';",
+    '  return (<section><button type="button">First</button><HookedChild /><output>{label}</output></section>);',
+    '}',
+    'export default Hooked;',
+    `export const openElement = { tag: ${JSON.stringify(REHEARSAL_TAG)}, root: 'light' };`,
+    '',
+  ].join('\n');
+}
+
 async function buildBundle(dir: string, name: string, prod: boolean): Promise<string> {
   await mkdir(dir, { recursive: true });
   const panel = compileGeneratedElementIfAdmitted(
@@ -78,18 +161,43 @@ async function buildBundle(dir: string, name: string, prod: boolean): Promise<st
     `/proj/${CLOSED_TAG}.tsx`,
     { site: { tag: CLOSED_TAG, root: 'closed' } },
   );
-  if (panel === null || closed === null) throw new Error('fixture compilation was not admitted');
+  const probe = compileGeneratedElementIfAdmitted(probeSource(), `/proj/${PROBE_TAG}.tsx`, {
+    site: { tag: PROBE_TAG, root: 'light' },
+  });
+  const fragment = compileGeneratedElementIfAdmitted(
+    fragmentSource(),
+    `/proj/${FRAGMENT_TAG}.tsx`,
+    { site: { tag: FRAGMENT_TAG, root: 'shadow' } },
+  );
+  const hooked = compileGeneratedElementIfAdmitted(hookedSource(), `/proj/${REHEARSAL_TAG}.tsx`, {
+    site: { tag: REHEARSAL_TAG, root: 'light' },
+  });
+  if (panel === null || closed === null || probe === null || fragment === null || hooked === null) {
+    throw new Error('fixture compilation was not admitted');
+  }
   if (!panel.code.includes('createGeneratedElementClass') || panel.code.includes('createDirect')) {
     throw new Error('fixture must compile through the full shell class factory');
   }
   await writeFile(join(dir, 'panel.js'), panel.code);
   await writeFile(join(dir, 'closed.js'), closed.code);
+  await writeFile(join(dir, 'probe.js'), probe.code);
+  await writeFile(join(dir, 'fragment.js'), fragment.code);
+  await writeFile(
+    join(dir, 'token.js'),
+    "export const HookToken = Object.freeze({ key: Symbol('hook-token'), defaultValue: 'default' });\n",
+  );
+  await writeFile(join(dir, 'hooked.js'), hooked.code);
   const entry = join(dir, 'entry.ts');
   await writeFile(
     entry,
     [
       `export { default as PanelElement, ${panel.ssrHostExport} as panelSsrHost } from './panel.js';`,
       `export { default as ClosedElement, ${closed.ssrHostExport} as closedSsrHost } from './closed.js';`,
+      `export { default as ProbeElement, Probe__ssr as probeSsr } from './probe.js';`,
+      `export { default as FragmentElement, ${fragment.ssrHostExport} as fragmentSsrHost } from './fragment.js';`,
+      `export { default as HookedElement, Hooked__ssr as hookedSsr } from './hooked.js';`,
+      `export { states as probeStates } from ${JSON.stringify(join(elementSrc, 'internal/compiled/generated-element/shell-state.ts'))};`,
+      `export { ledgers as probeLedgers } from ${JSON.stringify(join(elementSrc, 'internal/compiled/runtime/instance-ledger-core.ts'))};`,
       `export { setErrorTelemetryHook } from ${JSON.stringify(join(elementSrc, 'internal/core/errors.ts'))};`,
       `export { recoverGeneratedClaim } from ${JSON.stringify(join(elementSrc, 'internal/compiled/generated-element/claim-recovery.ts'))};`,
       `export { projectGeneratedRegion } from ${JSON.stringify(join(elementSrc, 'internal/compiled/generated-element/driver-ownership.ts'))};`,
@@ -588,7 +696,223 @@ describe.each(engines.map((engine) => ({ engineName: engine.name(), engine })))(
       }
     });
 
-    test('closed ShadowRoot recovers through the shell internal root reference while host.shadowRoot stays null', async () => {
+    test('local recovery rehearsal is pure validation: plain staging div, no duplicate CE construction, connect replay, ref callback or live ledger pass commit', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const world = globalThis as unknown as {
+            __oeProbeConnects?: number;
+            __oeProbeRefs?: Array<{ connected: boolean; root: string }>;
+          };
+          world.__oeProbeConnects = 0;
+          world.__oeProbeRefs = [];
+          let constructed = 0;
+          class CountingProbe extends mod.ProbeElement {
+            constructor() {
+              super();
+              constructed += 1;
+            }
+          }
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(`<${tag} data-oe-light>${mod.probeSsr()}</${tag}>`);
+          const host = frame.firstElementChild as HTMLElement;
+          document.body.append(frame);
+          const section = host.querySelector('section')!;
+          const foreign = document.createElement('span');
+          foreign.setAttribute('data-foreign', '1');
+          section.insertBefore(foreign, section.querySelector('button'));
+          customElements.define(tag, CountingProbe);
+          await tick();
+          const state = mod.probeStates.get(host) as { instance: ScopeLike | null } | undefined;
+          const ledger =
+            state?.instance === null || state?.instance === undefined
+              ? undefined
+              : mod.probeLedgers.get(state.instance);
+          const button = host.querySelector('button')!;
+          return {
+            constructed,
+            foreignLeft: host.querySelectorAll('[data-foreign]').length,
+            buttonText: button.textContent,
+            connects: world.__oeProbeConnects,
+            refs: world.__oeProbeRefs,
+            pass: ledger?.pass,
+            marks: ledger?.marks ?? null,
+            entries: ledger?.entries.size,
+          };
+        }, PROBE_TAG);
+        expect(result).toEqual({
+          constructed: 1,
+          foreignLeft: 0,
+          buttonText: 'Probe root',
+          connects: 2,
+          refs: [{ connected: true, root: 'document' }],
+          pass: 2,
+          marks: null,
+          entries: 1,
+        });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('local recovery rehearsal does not leak live lifecycle channels or run retained child onDispose early', async () => {
+      const page = await openPage(browser, devCode);
+      try {
+        const result = await page.evaluate(async (tag) => {
+          const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+          const world = globalThis as unknown as {
+            __oeHookChange?: number;
+            __oeHookError?: number;
+            __oeHookDispose?: number;
+            __oeHookProviderReads?: number;
+          };
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(`<${tag} data-oe-light>${mod.hookedSsr()}</${tag}>`);
+          // The SSR producer runs a render-scope provider registration; reset
+          // the counters after it so only client-side setup is observed.
+          world.__oeHookChange = 0;
+          world.__oeHookError = 0;
+          world.__oeHookDispose = 0;
+          world.__oeHookProviderReads = 0;
+          const host = frame.firstElementChild as HTMLElement;
+          const section = host.querySelector('section')!;
+          const foreign = document.createElement('span');
+          foreign.setAttribute('data-foreign', '1');
+          // The mismatch sits at the FIRST child, before the retained child
+          // reference: the failed live claim never retains it, while the local
+          // recovery rehearsal candidate does.
+          section.insertBefore(foreign, section.querySelector('button'));
+          document.body.append(frame);
+          customElements.define(tag, mod.HookedElement);
+          await tick();
+          const state = mod.probeStates.get(host);
+          const beforeDispose = {
+            foreignLeft: host.querySelectorAll('[data-foreign]').length,
+            buttonText: host.querySelector('button')?.textContent ?? null,
+            childText: host.querySelector('i')?.textContent ?? null,
+            propertyChangeCallbacks: state?.propertyChangeCallbacks.length ?? -1,
+            errorHandlers: state?.errorHandlers.length ?? -1,
+            providerReads: world.__oeHookProviderReads ?? 0,
+            disposeRuns: world.__oeHookDispose ?? 0,
+            hookChangeRuns: world.__oeHookChange ?? 0,
+            hookErrorRuns: world.__oeHookError ?? 0,
+          };
+          (host as unknown as { dispose(): void }).dispose();
+          return {
+            beforeDispose,
+            afterDispose: {
+              disposeRuns: world.__oeHookDispose ?? 0,
+            },
+          };
+        }, REHEARSAL_TAG);
+        expect(result.beforeDispose).toEqual({
+          foreignLeft: 0,
+          buttonText: 'First',
+          childText: 'child-provided',
+          propertyChangeCallbacks: 1,
+          errorHandlers: 1,
+          providerReads: 1,
+          disposeRuns: 0,
+          hookChangeRuns: 0,
+          hookErrorRuns: 0,
+        });
+        expect(result.afterDispose).toEqual({ disposeRuns: 1 });
+      } finally {
+        await page.close();
+      }
+    });
+
+    test('fragment-root top-level element mismatch and root-leading extra nodes fail closed at the root position', async () => {
+      for (const scenario of ['root-tag-mismatch', 'leading-same-tag'] as const) {
+        const page = await openPage(browser, devCode);
+        try {
+          const result = await page.evaluate(
+            async ({ tag, scenario }) => {
+              const mod = (window as unknown as { __oeRec: RecModuleShape }).__oeRec;
+              const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+              const errors: Array<{ code?: string; message?: string }> = [];
+              const events: Array<Record<string, unknown>> = [];
+              const onError = (event: ErrorEvent) => {
+                event.preventDefault();
+                const value = event.error as { code?: string; message?: string } | null;
+                errors.push({ code: value?.code, message: value?.message?.slice(0, 240) });
+              };
+              window.addEventListener('error', onError);
+              const unhook = mod.setErrorTelemetryHook((event: Record<string, unknown>) => {
+                events.push({
+                  code: event.code,
+                  phase: event.phase,
+                  recoverable: event.recoverable,
+                });
+              });
+              const frame = document.createElement('div');
+              frame.setHTMLUnsafe(mod.fragmentSsrHost(undefined));
+              const host = frame.firstElementChild as HTMLElement;
+              const shadow = host.shadowRoot!;
+              const oldSection = shadow.querySelector('section')!;
+              let insertedExtra: Element | null = null;
+              if (scenario === 'root-tag-mismatch') {
+                const article = document.createElement('article');
+                article.textContent = 'foreign root';
+                oldSection.replaceWith(article);
+              } else {
+                const extra = document.createElement('section');
+                shadow.prepend(extra);
+                insertedExtra = extra;
+              }
+              document.body.append(frame);
+              customElements.define(tag, mod.FragmentElement);
+              await tick();
+              window.removeEventListener('error', onError);
+              unhook();
+              return {
+                sameSection: shadow.contains(oldSection),
+                articleCount: shadow.querySelectorAll('article').length,
+                sectionCount: shadow.querySelectorAll('section').length,
+                extraKept: insertedExtra !== null && shadow.contains(insertedExtra),
+                outputCount: shadow.querySelectorAll('output').length,
+                errors,
+                events,
+              };
+            },
+            { tag: FRAGMENT_TAG, scenario },
+          );
+          expect(result.errors, scenario).toHaveLength(1);
+          expect(result.errors[0], scenario).toMatchObject({
+            code: 'OEIR_LEAF_CLAIM_MISMATCH',
+          });
+          if (scenario === 'root-tag-mismatch') {
+            expect(result.errors[0]!.message, scenario).toContain(
+              "expected element 'section' at /0",
+            );
+            expect(result.errors[0]!.message, scenario).not.toContain('/0/0');
+            expect(result).toMatchObject({
+              sameSection: false,
+              articleCount: 1,
+              sectionCount: 0,
+              outputCount: 0,
+              events: [],
+            });
+          } else {
+            expect(result.errors[0]!.message, scenario).toContain('extra node at /');
+            expect(result).toMatchObject({
+              sameSection: true,
+              sectionCount: 2,
+              extraKept: true,
+              outputCount: 1,
+              events: [],
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    });
+
+    test('closed ShadowRoot recovers via the captured ElementInternals root while host.shadowRoot stays null', async () => {
       const page = await openPage(browser, devCode);
       try {
         const result = await page.evaluate(async (tag) => {

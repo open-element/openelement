@@ -166,6 +166,104 @@ test('Ctrl+K then Escape at mid-page keeps the scroll position', async ({ page }
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(280);
 });
 
+test('Cmd/Ctrl+K ignores editable fields and modifiers and never stacks dialogs', async ({
+  page,
+}) => {
+  await page.goto('/reference/element/');
+  const openDialogs = page.locator('dialog.oe-search-dialog[open]');
+  const filter = page.locator('[data-ref-input]');
+  await filter.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(openDialogs).toHaveCount(0);
+
+  // Alt/Shift chords and contenteditable targets are ignored; dispatch on a
+  // non-editable target so only the modifier guard can reject them.
+  await filter.evaluate((element) => {
+    for (const init of [
+      { key: 'k', ctrlKey: true, altKey: true },
+      { key: 'k', metaKey: true, shiftKey: true },
+    ]) {
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+      );
+    }
+  });
+  await expect(openDialogs).toHaveCount(0);
+  await page.evaluate(() => {
+    for (const init of [
+      { key: 'k', ctrlKey: true, altKey: true },
+      { key: 'k', metaKey: true, shiftKey: true },
+    ]) {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+      );
+    }
+    const editable = document.createElement('div');
+    editable.id = 'shortcut-probe';
+    editable.contentEditable = 'true';
+    editable.textContent = 'draft';
+    document.body.append(editable);
+    editable.focus();
+    editable.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(openDialogs).toHaveCount(0);
+  await page.locator('#shortcut-probe').evaluate((element) => element.remove());
+
+  await page.locator('.oe-doc-title').click();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(openDialogs).toHaveCount(1);
+  await page.locator('dialog.oe-search-dialog[open] .oe-search-close').focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(openDialogs).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(openDialogs).toHaveCount(0);
+
+  // /404.html hosts two doc-search instances. Opening the body dialog and
+  // pressing the chord must not stack the header dialog on top.
+  await page.goto('/404.html');
+  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
+  await expect(openDialogs).toHaveCount(1);
+  const dialogId = await page
+    .locator('dialog.oe-search-dialog[open]')
+    .evaluate((element) => element.id);
+  await page.locator('dialog.oe-search-dialog[open] .oe-search-close').focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(openDialogs).toHaveCount(1);
+  expect(
+    await page.locator('dialog.oe-search-dialog[open]').evaluate((element) => element.id),
+  ).toBe(dialogId);
+});
+
+test('mobile navigation menu closes on Escape with focus return and on outside click', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/core/components/');
+  const menu = page.locator('.oe-site-menu');
+  const trigger = page.locator('.oe-menu-trigger');
+  await expect(trigger).toHaveAttribute('aria-label', 'Navigation menu');
+  await trigger.click();
+  await expect
+    .poll(() => menu.evaluate((element) => (element as HTMLDetailsElement).open))
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() => menu.evaluate((element) => (element as HTMLDetailsElement).open))
+    .toBe(false);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expect
+    .poll(() => menu.evaluate((element) => (element as HTMLDetailsElement).open))
+    .toBe(true);
+  await page.mouse.click(5, 500);
+  await expect
+    .poll(() => menu.evaluate((element) => (element as HTMLDetailsElement).open))
+    .toBe(false);
+});
+
 test('search dialog keeps scroll, restores native focus and contains backdrop gestures', async ({
   page,
 }) => {
@@ -258,9 +356,9 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
     await expect(dialog).toBeVisible();
     await expect(page.getByRole('searchbox')).toBeFocused();
   };
-  const sendImeEscape = (legacyKeyCode: boolean) =>
+  const sendImeEscape = (mode: 'composing' | 'keyCode' | 'process') =>
     page.getByRole('searchbox').evaluate(
-      (element, useLegacyKeyCode) =>
+      (element, useMode) =>
         new Promise<{ defaultPrevented: boolean; cancels: boolean[] }>((resolve) => {
           const owner = element.closest('dialog');
           const cancels: boolean[] = [];
@@ -269,14 +367,22 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
           };
           owner?.addEventListener('cancel', onCancel);
           const event = new KeyboardEvent('keydown', {
-            key: 'Escape',
+            key: useMode === 'process' ? 'Process' : 'Escape',
+            code: useMode === 'process' ? 'Escape' : '',
             bubbles: true,
             cancelable: true,
-            isComposing: !useLegacyKeyCode,
+            isComposing: useMode === 'composing',
           });
-          if (useLegacyKeyCode) Object.defineProperty(event, 'keyCode', { value: 229 });
+          if (useMode !== 'composing') Object.defineProperty(event, 'keyCode', { value: 229 });
           element.dispatchEvent(event);
           const defaultPrevented = event.defaultPrevented;
+          if (useMode === 'process') {
+            // Synthetic WebKit only emits its native close request for an
+            // Escape key; explicitly probe the cancel shield armed by Process.
+            const cancel = new Event('cancel', { bubbles: true, cancelable: true });
+            owner?.dispatchEvent(cancel);
+            cancels.push(cancel.defaultPrevented);
+          }
           // WebKit dispatches its native close request after the keydown
           // dispatch; wait one task so the shield's preventDefault is visible.
           window.setTimeout(() => {
@@ -284,13 +390,19 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
             resolve({ defaultPrevented, cancels });
           }, 100);
         }),
-      legacyKeyCode,
+      mode,
     );
-  const expectComposingEscape = (result: { defaultPrevented: boolean; cancels: boolean[] }) => {
+  const expectComposingEscape = (
+    result: { defaultPrevented: boolean; cancels: boolean[] },
+    mode: 'composing' | 'keyCode' | 'process',
+  ) => {
     // The composing Escape belongs to the IME: the keydown must stay
     // unprevented so the input method can cancel its composition.
     expect(result.defaultPrevented, 'composing Escape must reach the IME').toBe(false);
-    if (browserName === 'webkit') {
+    if (mode === 'process') {
+      expect(result.cancels.length, 'Process Escape arms the cancel shield').toBeGreaterThan(0);
+      expect(result.cancels.every(Boolean), 'Process close request prevented').toBe(true);
+    } else if (browserName === 'webkit') {
       // WebKit turns it into a native close request; the dialog's cancel
       // shield must prevent that dismissal while keeping the dialog open.
       expect(result.cancels.length, 'WebKit native close request').toBeGreaterThan(0);
@@ -308,13 +420,20 @@ test('IME-composing Escape does not dismiss the search dialog or navigate', asyn
   // WebKit turns a synthetic composing Escape into a native dialog close
   // request after the keydown handler returns; the IME must be allowed to
   // cancel its composition without dismissing the dialog or navigating.
-  expectComposingEscape(await sendImeEscape(false));
+  expectComposingEscape(await sendImeEscape('composing'), 'composing');
   await page.waitForTimeout(200);
   await expect(dialog).toBeVisible();
   expect(page.url()).toBe(before);
 
   // Safari can report the composing keydown only through keyCode 229.
-  expectComposingEscape(await sendImeEscape(true));
+  expectComposingEscape(await sendImeEscape('keyCode'), 'keyCode');
+  await page.waitForTimeout(200);
+  await expect(dialog).toBeVisible();
+  expect(page.url()).toBe(before);
+
+  // Safari can report a composing Escape only as key "Process" with keyCode
+  // 229 and code "Escape"; it must still arm the cancel shield.
+  expectComposingEscape(await sendImeEscape('process'), 'process');
   await page.waitForTimeout(200);
   await expect(dialog).toBeVisible();
   expect(page.url()).toBe(before);

@@ -180,6 +180,7 @@
 
   .docs-prose .sample figcaption::before {
     content: "</>";
+    content: "</>" / "";
     margin-inline-end: 0.45rem;
     color: var(--site-ink);
     font-family: var(--font-mono);
@@ -190,6 +191,7 @@
 
   .docs-prose .sample.terminal figcaption::before {
     content: "›_";
+    content: "›_" / "";
   }
 
   .docs-prose .sample pre {

@@ -54,6 +54,27 @@ test('buildEntryDescriptor: middleware.use rejects function values with a migrat
   );
 });
 
+test('buildEntryDescriptor: head scripts carry their island-injection permission', () => {
+  const staticChrome = buildEntryDescriptor(sampleRoutes, {
+    headExtras: '<script src="/preference.js"></script>',
+    allowHeadExtrasScripts: true,
+    headExtrasMayInjectIslands: false,
+  });
+  expect(staticChrome.document).toMatchObject({
+    allowHeadExtrasScripts: true,
+    headExtrasMayInjectIslands: false,
+  });
+  // Callers that only state the script serialization opt-in keep the
+  // conservative full-catalogue decision.
+  const conservative = buildEntryDescriptor(sampleRoutes, {
+    headExtras: '<script src="/late.js"></script>',
+    allowHeadExtrasScripts: true,
+  });
+  expect(conservative.document.headExtrasMayInjectIslands).toBe(true);
+  const noScripts = buildEntryDescriptor(sampleRoutes, {});
+  expect(noScripts.document.headExtrasMayInjectIslands).toBe(false);
+});
+
 test('the SSR entry uses the scanned path of a nested island', () => {
   const descriptor = buildEntryDescriptor(sampleRoutes, {
     islandTagNames: ['posts-index'],

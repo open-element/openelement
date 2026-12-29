@@ -1,4 +1,5 @@
 import { RUNTIME_MESSAGES_ENABLED, RuntimeErrorCode } from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 import { reportRuntimeErrorEvent } from '../../core/errors.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isMarkedStyleDeliveryNode } from '../style-link-tags.ts';
@@ -167,9 +168,31 @@ function resolveNodePath(root: Node, path: readonly number[]): Node | null {
 
 function createStagingRoot(root: HTMLElement | ShadowRoot, snapshot: readonly Node[]): HTMLElement {
   const doc = root.ownerDocument;
-  const staging = doc.createElement(root.nodeType === 1 ? (root as HTMLElement).localName : 'div');
+  // Always a plain HTML container: constructing the light-root custom
+  // element's own tag here would create a second live CE instance and run its
+  // constructor/upgrade side effects during recovery validation.
+  const staging = doc.createElement('div');
   for (const node of snapshot) staging.appendChild(node.cloneNode(true));
+  markRehearsalTree(staging);
   return staging;
+}
+
+/** Non-enumerable marker consumed by emitted claim bodies to stay pure. */
+function markRehearsal(target: object): void {
+  Object.defineProperty(target, CLAIM_REHEARSAL_PROPERTY, {
+    configurable: true,
+    enumerable: false,
+    value: true,
+  });
+}
+
+function unmarkRehearsal(target: object): void {
+  Reflect.deleteProperty(target, CLAIM_REHEARSAL_PROPERTY);
+}
+
+function markRehearsalTree(root: Element): void {
+  markRehearsal(root);
+  for (const element of root.querySelectorAll('*')) markRehearsal(element);
 }
 
 function localCandidatePaths(staging: HTMLElement, expectedTag: string): number[][] {
@@ -191,6 +214,9 @@ function rehearseLocalCandidate(
 ): boolean {
   abortLedgerPass(request.ledger, request.instance);
   const rehearsalOwner = request.owner.child();
+  const instance = request.instance;
+  markRehearsal(rehearsalOwner);
+  if (instance !== null) markRehearsal(instance);
   let rehearsed = false;
   try {
     request.claim(rehearsalOwner, staging);
@@ -198,6 +224,8 @@ function rehearseLocalCandidate(
   } catch {
     rehearsed = false;
   } finally {
+    if (instance !== null) unmarkRehearsal(instance);
+    unmarkRehearsal(rehearsalOwner);
     abortLedgerPass(request.ledger, request.instance);
     disposeScope(rehearsalOwner);
     abortLedgerPass(request.ledger, request.instance);

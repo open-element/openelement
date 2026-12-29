@@ -198,6 +198,15 @@ class Phase3Meta {
   /** Whether headExtras scripts were produced by structured injection APIs. */
   allowHeadExtrasScripts: boolean = false;
 
+  /**
+   * Whether the structured head scripts can dynamically create island hosts.
+   * Static chrome scripts (`head.scripts[].injectsIslands: false`) keep
+   * `allowHeadExtrasScripts` true for serialization while leaving this false,
+   * so zero-island documents stay zero-JS and the client keeps the smaller
+   * document catalogue.
+   */
+  headExtrasMayInjectIslands: boolean = false;
+
   /** Layout rendered around routes. */
   layout: FrameworkOptions['layout'] = undefined;
 
@@ -349,7 +358,11 @@ export class OpenElementBuildContext {
 
   /** Populate Phase 3 invariants from resolved Vite config and framework options. */
   populatePhase3(
-    options: FrameworkOptions & { headExtras?: string; allowHeadExtrasScripts?: boolean },
+    options: FrameworkOptions & {
+      headExtras?: string;
+      allowHeadExtrasScripts?: boolean;
+      headExtrasMayInjectIslands?: boolean;
+    },
     config: ResolvedConfig,
     ssrNoExternal: (string | { __type: 'RegExp'; source: string; flags: string })[],
   ): void {
@@ -370,6 +383,10 @@ export class OpenElementBuildContext {
     this.phase3.headExtras = options.headExtras || '';
     this.phase3.manifestBudget = options.build?.manifestBudget;
     this.phase3.allowHeadExtrasScripts = options.allowHeadExtrasScripts || false;
+    // Existing callers that only pass `allowHeadExtrasScripts` keep the
+    // conservative full catalogue; explicit static chrome scripts pass false.
+    this.phase3.headExtrasMayInjectIslands =
+      options.headExtrasMayInjectIslands ?? this.phase3.allowHeadExtrasScripts;
     this.phase3.layout = options.layout;
     this.phase3.layouts = options.layouts;
   }

@@ -23,6 +23,8 @@
     const dark = preference === 'dark' || (preference !== 'light' && system.matches);
     root.dataset.theme = dark ? 'dark' : 'light';
     root.classList.toggle('dark', dark);
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.content = preference ?? 'light dark';
     const toggle = document.querySelector('[data-theme-toggle]');
     if (!toggle) return;
     toggle.title = themeLabel;
@@ -46,6 +48,7 @@
     document.querySelector('.oros-pages')?.classList.add('enhanced');
     const modal = document.querySelector('pagefind-modal');
     const lazy = document.querySelector('[data-search-lazy]');
+    let searchAlert = document.querySelector('[data-search-alert]');
 
     // The lazy pill is the sole visible search trigger in enhanced mode. Mark
     // the document before Pagefind can define its native trigger so site.css
@@ -58,6 +61,7 @@
     const modifier = document.querySelector('[data-search-mod]');
     if (modifier) modifier.textContent = mac ? '⌘' : 'Ctrl';
     if (lazy) {
+      lazy.setAttribute('aria-expanded', 'false');
       lazy.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
       const label = lazy.querySelector('.oe-search-lazy-text')?.textContent?.trim();
       // Keep the shortcut in the accessible name at every viewport. The
@@ -168,6 +172,71 @@
     let loading = null;
     let pendingOpen = false;
 
+    const failureMessage = () =>
+      root.lang.startsWith('zh')
+        ? '搜索加载失败，点击重试'
+        : 'Search failed to load — click to retry';
+
+    const ensureSearchAlert = () => {
+      if (searchAlert || typeof document.createElement !== 'function' || !document.body) {
+        return searchAlert;
+      }
+      searchAlert = document.createElement('span');
+      searchAlert.className = 'oe-search-alert';
+      searchAlert.setAttribute('role', 'alert');
+      searchAlert.dataset.searchAlert = '';
+      document.body.append(searchAlert);
+      return searchAlert;
+    };
+
+    const clearSearchFailure = () => {
+      if (!lazy) return;
+      delete lazy.dataset.searchFailed;
+      lazy.removeAttribute('title');
+      if (searchAlert) searchAlert.textContent = '';
+    };
+
+    const markSearchFailure = () => {
+      if (!lazy) return;
+      lazy.dataset.searchFailed = '';
+      lazy.title = failureMessage();
+      const alert = ensureSearchAlert();
+      if (!alert) return;
+      alert.textContent = '';
+      requestAnimationFrame(() => {
+        alert.textContent = failureMessage();
+      });
+    };
+
+    // A slow search load must not steal focus after the reader cancelled it
+    // with Escape or a click outside the trigger.
+    let stopPendingOpenCancel = null;
+    const disarmPendingOpenCancel = () => {
+      stopPendingOpenCancel?.();
+      stopPendingOpenCancel = null;
+    };
+    const armPendingOpenCancel = () => {
+      if (stopPendingOpenCancel) return;
+      const cancel = (event) => {
+        if (event.type === 'keydown') {
+          if (event.key !== 'Escape' && event.code !== 'Escape') return;
+        } else {
+          const target = event.target;
+          if (lazy && target instanceof Node && lazy.contains(target)) return;
+        }
+        pendingOpen = false;
+        disarmPendingOpenCancel();
+      };
+      document.addEventListener('keydown', cancel, true);
+      document.addEventListener('pointerdown', cancel, true);
+      document.addEventListener('click', cancel, true);
+      stopPendingOpenCancel = () => {
+        document.removeEventListener('keydown', cancel, true);
+        document.removeEventListener('pointerdown', cancel, true);
+        document.removeEventListener('click', cancel, true);
+      };
+    };
+
     // On first intent only: no Pagefind CSS/JS on the critical path.
     const loadSearch = () => {
       if (ready) return Promise.resolve();
@@ -215,19 +284,19 @@
 
     const requestOpen = () => {
       pendingOpen = true;
+      clearSearchFailure();
+      armPendingOpenCancel();
       loadSearch()
         .then(() => {
+          disarmPendingOpenCancel();
           if (!pendingOpen) return;
           pendingOpen = false;
           openModal();
         })
         .catch(() => {
+          disarmPendingOpenCancel();
           pendingOpen = false;
-          if (!lazy) return;
-          lazy.dataset.searchFailed = '';
-          lazy.title = root.lang.startsWith('zh')
-            ? '搜索加载失败，点击重试'
-            : 'Search failed to load — click to retry';
+          markSearchFailure();
         });
     };
 
@@ -267,6 +336,62 @@
       // <pagefind-modal> element; this keeps working if Pagefind re-renders its
       // inner dialog.
       modal.addEventListener('close', onDialogClose, true);
+      // Pagefind re-renders its dialog when translations change, wiping the
+      // injected help and replacing the dialog id. Re-run both hooks on every
+      // direct child change of the persistent host. Pagefind leaves its
+      // internal open flag set without reopening the new dialog, so restore
+      // an open modal that was visible before the re-render.
+      new MutationObserver(() => {
+        const wasExpanded = lazy?.getAttribute('aria-expanded') === 'true';
+        injectHelp();
+        const dialog = getDialog();
+        if (wasExpanded && dialog && !dialog.open) {
+          try {
+            dialog.showModal();
+            dialog.querySelector('input[type="search"], input')?.focus();
+          } catch {
+            // The dialog may have been removed by another re-render.
+          }
+        }
+        syncExpanded(dialog?.open ?? false);
+      }).observe(modal, { childList: true });
+
+      // Pagefind's dialog-level capture listener calls preventDefault() for
+      // Escape before the IME can cancel a composition. Intercept composing
+      // Escape at the host capture phase without preventing its default, and
+      // shield the native cancel request WebKit dispatches right after it.
+      let imeCancelArmed = false;
+      let imeCancelTimer = 0;
+      const disarmImeCancel = () => {
+        imeCancelArmed = false;
+        clearTimeout(imeCancelTimer);
+      };
+      modal.addEventListener(
+        'keydown',
+        (event) => {
+          if (
+            (event.isComposing || event.keyCode === 229) &&
+            (event.key === 'Escape' || event.code === 'Escape')
+          ) {
+            event.stopImmediatePropagation();
+            imeCancelArmed = true;
+            clearTimeout(imeCancelTimer);
+            imeCancelTimer = setTimeout(disarmImeCancel, 50);
+            return;
+          }
+          if (!event.isComposing && event.keyCode !== 229) disarmImeCancel();
+        },
+        true,
+      );
+      modal.addEventListener(
+        'cancel',
+        (event) => {
+          if (!imeCancelArmed) return;
+          event.preventDefault();
+          disarmImeCancel();
+        },
+        true,
+      );
       modal.addEventListener('focusin', (event) => {
         const input = event.target.closest?.('pagefind-input');
         const search = input?.instance;
@@ -327,30 +452,4 @@
       }
     });
   });
-
-  // Browsers that do not yet honor `overscroll-behavior` on a non-scrollable
-  // dialog/backdrop (Firefox < 150, Safari) would chain a wheel/touch gesture
-  // over Pagefind's backdrop into the document. Block only gestures that start
-  // outside the dialog box; interactions inside still scroll its results.
-  const blockBackdropScroll = (event) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const dialog = target.matches('dialog.pf-modal[open]')
-      ? target
-      : (target.closest('dialog.pf-modal[open]') ??
-        target.closest('pagefind-modal')?.querySelector('dialog.pf-modal[open]'));
-    if (!dialog) return;
-    const point = event.touches?.[0] ?? event;
-    if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
-    const rect = dialog.getBoundingClientRect();
-    if (
-      point.clientX < rect.left ||
-      point.clientX > rect.right ||
-      point.clientY < rect.top ||
-      point.clientY > rect.bottom
-    )
-      event.preventDefault();
-  };
-  document.addEventListener('wheel', blockBackdropScroll, { passive: false });
-  document.addEventListener('touchmove', blockBackdropScroll, { passive: false });
 }

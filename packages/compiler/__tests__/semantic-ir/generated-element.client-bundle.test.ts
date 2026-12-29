@@ -283,7 +283,7 @@ describe('cross-phase AST & component analysis cache', () => {
 });
 
 describe('compact leaf claim codegen', () => {
-  test('emits __oe_claimEl, __oe_loc, and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
+  test('emits __oe_claimEl and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
     const multiSource = [
       "import { signal } from '@openelement/element';",
       'export const openElement = ({',
@@ -331,16 +331,29 @@ describe('compact leaf claim codegen', () => {
       'app/components/open-search.tsx',
       { site: { tag: 'open-search', root: 'shadow' }, componentModules: null, clientBundle: true },
     )!;
-    expect(compiled.code).toContain('const __oe_file = "app/components/open-search.tsx";');
-    expect(compiled.code).toContain('const __oe_loc = (line, column) =>');
+    const dev = compileGeneratedElementCrossModuleIfAdmitted(
+      multiSource,
+      'app/components/open-search.tsx',
+      { site: { tag: 'open-search', root: 'shadow' }, componentModules: null },
+    )!;
+    // Production client bundles carry no dev source positions or locations.
+    expect(compiled.code).not.toContain('const __oe_file =');
+    expect(compiled.code).not.toContain('const __oe_loc =');
+    expect(compiled.code).not.toContain('__oe_loc(');
+    expect(compiled.code).not.toContain('{ file: "app/components/open-search.tsx"');
     expect(compiled.code).toContain('const __oe_empty = [];');
     expect(compiled.code).toContain(
-      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column, ns, retained)',
+      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, ns, retained)',
     );
     expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
-    expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
+    expect(compiled.code).toContain(
+      'if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw leafClaimMismatch("expected element \'" + tag + "\' at " + where);',
+    );
     expect(compiled.code).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
-    expect(compiled.code).not.toContain('{ file: "app/components/open-search.tsx"');
+    // The dev / SSR / package emission keeps the authored origin literals.
+    expect(dev.code).toContain('const __oe_file = "app/components/open-search.tsx";');
+    expect(dev.code).toContain('const __oe_loc = (line, column) =>');
+    expect(dev.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
   });
 
   test('server-component OEC9000 flattens chained TypeScript DiagnosticMessageChain objects instead of [object Object]', () => {

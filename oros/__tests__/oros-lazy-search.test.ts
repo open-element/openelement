@@ -451,6 +451,276 @@ for (const [engineName] of engines) {
       }, 60_000);
     }
 
+    test('default theme anchor offset clears the sticky outline at 900px', async () => {
+      const browser = browsers.get(engineName)!;
+      const { context, page } = await freshGuide(browser, 900);
+      try {
+        await page.evaluate(() => {
+          document.body.style.paddingBlockEnd = '60rem';
+          document
+            .getElementById('create-a-page')
+            ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        });
+        await page.waitForTimeout(150);
+        const geometry = await page.evaluate(() => {
+          const root = getComputedStyle(document.documentElement);
+          const outline = document.querySelector<HTMLElement>('.oros-outline')!;
+          const heading = document.getElementById('create-a-page')!;
+          const neighbor = document.querySelector<HTMLElement>('.oros-neighbors a');
+          neighbor?.focus({ preventScroll: true });
+          return {
+            position: getComputedStyle(outline).position,
+            anchorOffset: root.getPropertyValue('--anchor-offset').trim(),
+            outlineBottom: outline.getBoundingClientRect().bottom,
+            headingTop: heading.getBoundingClientRect().top,
+            focusMargin: neighbor ? getComputedStyle(neighbor).scrollMarginTop : null,
+          };
+        });
+        expect(geometry.position).toBe('sticky');
+        expect(geometry.anchorOffset).toBe('8rem');
+        expect(geometry.focusMargin).toBe('128px');
+        expect(geometry.headingTop).toBeGreaterThanOrEqual(geometry.outlineBottom - 1);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test('a failed lazy search load shows a retry state and a persistent alert', async () => {
+      const browser = browsers.get(engineName)!;
+      const { context, page } = await freshGuide(browser, 1280);
+      try {
+        await page.route('**/pagefind/pagefind-component-ui.js', (route) => route.abort());
+        await page.locator('[data-search-lazy]').click();
+        await page.waitForFunction(
+          () => document.querySelector('[data-search-lazy]')?.hasAttribute('data-search-failed'),
+          undefined,
+          { timeout: 10_000 },
+        );
+        await page.waitForFunction(
+          () => Boolean(document.querySelector('[data-search-alert]')?.textContent),
+          undefined,
+          { timeout: 5_000 },
+        );
+        // Basecoat buttons transition colors; wait for the error state to settle.
+        await page.waitForTimeout(250);
+        const failed = await page.evaluate(() => {
+          const lazy = document.querySelector<HTMLElement>('[data-search-lazy]')!;
+          const alert = document.querySelector('[data-search-alert]');
+          return {
+            failed: lazy.hasAttribute('data-search-failed'),
+            borderColor: getComputedStyle(lazy).borderTopColor,
+            color: getComputedStyle(lazy).color,
+            alertRole: alert?.getAttribute('role'),
+            alertText: alert?.textContent ?? '',
+          };
+        });
+        expect(failed.failed).toBe(true);
+        expect(failed.borderColor).toBe('rgb(198, 40, 40)');
+        expect(failed.color).toBe('rgb(198, 40, 40)');
+        expect(failed.alertRole).toBe('alert');
+        expect(failed.alertText).toMatch(/Search failed to load|搜索加载失败/);
+
+        await page.unroute('**/pagefind/pagefind-component-ui.js');
+        const cleared = await page.evaluate(() => {
+          const lazy = document.querySelector<HTMLElement>('[data-search-lazy]')!;
+          lazy.click();
+          return !lazy.hasAttribute('data-search-failed');
+        });
+        expect(cleared, 'clicking retry clears the failed marker').toBe(true);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test('cancelling a slow search load with Escape or an outside click does not steal focus', async () => {
+      const browser = browsers.get(engineName)!;
+      for (const mode of ['escape', 'outside'] as const) {
+        const { context, page } = await freshGuide(browser, 1280);
+        try {
+          await page.route('**/pagefind/pagefind-component-ui.js', async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            await route.continue();
+          });
+          await page.locator('[data-search-lazy]').click();
+          await page.waitForTimeout(50);
+          if (mode === 'escape') await page.keyboard.press('Escape');
+          else await page.locator('header').click({ position: { x: 2, y: 2 } });
+          await waitForSearchLoaded(page);
+          await page.waitForTimeout(150);
+          const state = await readState(page);
+          expect(state.dialogOpen, mode).toBe(false);
+          expect(state.activeInDialog, mode).toBe(false);
+          expect(state.activeTag, mode).not.toBe('INPUT');
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
+    test('IME Escape guard and translations re-render keep help and aria-controls in sync', async () => {
+      const browser = browsers.get(engineName)!;
+      const { context, page } = await freshGuide(browser, 1280);
+      try {
+        const copy = await page.evaluate(() => {
+          const host = document.querySelector('oros-code-copy');
+          if (!host) return null;
+          const button = host.querySelector('button.oros-copy');
+          const status = host.querySelector(':scope > [role=status]');
+          return {
+            button: Boolean(button),
+            status: Boolean(status),
+            statusInsideButton: Boolean(button?.querySelector('[role=status]')),
+            statusParent: status?.parentElement?.tagName ?? null,
+          };
+        });
+        expect(copy).toEqual({
+          button: true,
+          status: true,
+          statusInsideButton: false,
+          statusParent: 'OROS-CODE-COPY',
+        });
+
+        await page.locator('[data-search-lazy]').click();
+        await waitForDialogOpen(page);
+        await page.waitForFunction(
+          () => document.querySelectorAll('pagefind-modal-body .search-help').length === 1,
+          undefined,
+          { timeout: 10_000 },
+        );
+        const before = await page.evaluate(() => {
+          const lazy = document.querySelector('[data-search-lazy]');
+          const dialog = document.querySelector('pagefind-modal dialog.pf-modal');
+          return {
+            controls: lazy?.getAttribute('aria-controls') ?? null,
+            id: dialog?.id ?? null,
+            help: document.querySelectorAll('pagefind-modal-body .search-help').length,
+          };
+        });
+        expect(before.controls).toBeTruthy();
+        expect(before.controls).toBe(before.id);
+        expect(before.help).toBe(1);
+
+        for (const variant of [
+          { key: 'Escape', code: 'Escape', isComposing: true, legacy: false },
+          { key: 'Process', code: 'Escape', isComposing: false, legacy: true },
+        ]) {
+          const result = await page.evaluate(
+            (probe) => {
+              const dialog = document.querySelector<HTMLDialogElement>(
+                'pagefind-modal dialog.pf-modal',
+              )!;
+              const input = dialog.querySelector<HTMLInputElement>('input')!;
+              let reachedDialog = false;
+              const spy = () => {
+                reachedDialog = true;
+              };
+              dialog.addEventListener('keydown', spy, true);
+              const event = new KeyboardEvent('keydown', {
+                key: probe.key,
+                code: probe.code,
+                bubbles: true,
+                cancelable: true,
+                isComposing: probe.isComposing,
+              });
+              if (probe.legacy) Object.defineProperty(event, 'keyCode', { value: 229 });
+              input.dispatchEvent(event);
+              let cancelPrevented: boolean | null = null;
+              if (probe.engine !== 'webkit') {
+                const cancel = new Event('cancel', { bubbles: true, cancelable: true });
+                dialog.dispatchEvent(cancel);
+                cancelPrevented = cancel.defaultPrevented;
+              }
+              dialog.removeEventListener('keydown', spy, true);
+              return {
+                prevented: event.defaultPrevented,
+                cancelPrevented,
+                reachedDialog,
+                open: dialog.open,
+              };
+            },
+            { ...variant, engine: engineName },
+          );
+          expect(result.reachedDialog).toBe(false);
+          expect(result.prevented).toBe(false);
+          if (engineName === 'webkit') {
+            // WebKit dispatches its native cancel request after the keydown;
+            // the armed shield must keep the dialog open.
+            await page.waitForTimeout(120);
+            expect(
+              await page.evaluate(
+                () =>
+                  document.querySelector<HTMLDialogElement>('pagefind-modal dialog.pf-modal')!.open,
+              ),
+            ).toBe(true);
+          } else {
+            expect(result.cancelPrevented).toBe(true);
+            expect(result.open).toBe(true);
+            await page.waitForTimeout(80);
+          }
+        }
+        await page.waitForTimeout(80);
+        const expired = await page.evaluate(() => {
+          const host = document.querySelector('pagefind-modal')!;
+          const cancel = new Event('cancel', { bubbles: true, cancelable: true });
+          host.dispatchEvent(cancel);
+          return cancel.defaultPrevented;
+        });
+        expect(expired).toBe(false);
+
+        await page.evaluate(() => {
+          const api = (
+            window as unknown as {
+              PagefindComponents: {
+                getInstanceManager: () => {
+                  getInstance: (name: string) => {
+                    setTranslations: (values: Record<string, string>) => void;
+                  };
+                };
+              };
+            }
+          ).PagefindComponents;
+          api.getInstanceManager().getInstance('default').setTranslations({
+            keyboard_search: 'Find documentation',
+          });
+        });
+        await page.waitForFunction(
+          () => {
+            const lazy = document.querySelector('[data-search-lazy]');
+            const dialog = document.querySelector('pagefind-modal dialog.pf-modal');
+            return Boolean(dialog && lazy?.getAttribute('aria-controls') === dialog.id);
+          },
+          undefined,
+          { timeout: 10_000 },
+        );
+        const after = await page.evaluate(() => {
+          const lazy = document.querySelector('[data-search-lazy]');
+          const dialog = document.querySelector<HTMLDialogElement>(
+            'pagefind-modal dialog.pf-modal',
+          );
+          return {
+            controls: lazy?.getAttribute('aria-controls') ?? null,
+            id: dialog?.id ?? null,
+            help: document.querySelectorAll('pagefind-modal-body .search-help').length,
+            alerts: document.querySelectorAll('pagefind-modal-body .search-failure[role=alert]')
+              .length,
+            open: dialog?.open ?? false,
+            expanded: lazy?.getAttribute('aria-expanded') ?? null,
+          };
+        });
+        expect(after.controls).toBe(after.id);
+        expect(after.help).toBe(1);
+        expect(after.alerts).toBe(1);
+        expect(after.open).toBe(true);
+        expect(after.expanded).toBe('true');
+
+        await page.keyboard.press('Escape');
+        await waitForDialogClosed(page);
+        expect((await readState(page)).activeIsLazy).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
     test('opens on the first touch tap at 390px', async () => {
       const browser = browsers.get(engineName)!;
       const { context, page } = await freshGuide(browser, 390, { hasTouch: true });

@@ -56,32 +56,26 @@ export default defineConfig({
       islandsDir: 'components',
       layout: false,
       tailwind: false,
+      // Font preloads live in app/head.tsx (the structured head convention)
+      // so they emit before the document stylesheet and head scripts.
       head: {
         title: 'OpenElement',
         description:
           'openElement — build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
         ogImage: 'https://openelement.org/brand/og-default.png',
         stylesheets: ['/site.css'],
-        scripts: [{ src: '/preference.js' }, { src: '/search.js', defer: true }],
+        scripts: [
+          // Static chrome: they never insert island hosts, so zero-island
+          // documents keep the zero-JS client contract.
+          { src: '/preference.js', injectsIslands: false },
+          { src: '/search.js', defer: true, injectsIslands: false },
+        ],
         favicon: '/favicon.svg',
       },
       adapters: [
         siteDocs(),
         siteReference(),
         sitePages(),
-        {
-          name: 'site-head',
-          transformHead(head) {
-            return {
-              ...head,
-              dangerouslyHeadFragments: [
-                ...(head.dangerouslyHeadFragments ?? []),
-                '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
-                '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/jetbrains-mono.woff2">',
-              ],
-            };
-          },
-        },
         {
           name: 'site-ledger',
           async onBuildComplete(ledger, outDir) {

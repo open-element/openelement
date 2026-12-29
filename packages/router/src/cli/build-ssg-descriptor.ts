@@ -55,6 +55,7 @@ interface SsgEntryDescriptorInputs {
   /** @security Injected as raw HTML without sanitization */
   headExtras?: string;
   allowHeadExtrasScripts?: boolean;
+  headExtrasMayInjectIslands?: boolean;
   html?: { lang?: string; title?: string };
   upgradeStrategy: HydrationStrategy;
   layout?: FrameworkOptions['layout'];
@@ -199,6 +200,7 @@ export function buildSsgEntryDescriptor(
     foreignTags: inputs.foreignTags || [],
     headExtras: inputs.headExtras,
     allowHeadExtrasScripts: inputs.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands: inputs.headExtrasMayInjectIslands,
     html: inputs.html,
     upgradeStrategy: inputs.upgradeStrategy,
     layout: inputs.layout,

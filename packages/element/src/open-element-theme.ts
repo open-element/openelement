@@ -7,7 +7,10 @@ import {
   isExpectedStyleResource,
   type StyleResourceBase,
 } from './internal/compiled/style-identity.ts';
-import { findMarkedStyleLinks } from './internal/compiled/style-link-tags.ts';
+import {
+  findMarkedStyleLinks,
+  hasMarkedInlineStyleNode,
+} from './internal/compiled/style-link-tags.ts';
 
 /** A component's shadow root or the tree containing a light host. */
 export type StyleAdoptionTarget = ShadowRoot | Document;
@@ -28,7 +31,12 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   const live = (sheet as { [STYLE_SHEET_LIVE]?: unknown })[STYLE_SHEET_LIVE];
   if (live === true) return false;
   const url = (sheet as { [STYLE_SHEET_URL]?: unknown })[STYLE_SHEET_URL];
-  if (typeof url !== 'string' || url === '') return false;
+  // A URL-less inline sheet (standalone defineElement) is delivered by the
+  // DSD template's marked `<style data-oe-static-styles>`; a marked external
+  // link is a different resource (and dev-live sheets keep their own channel).
+  if (typeof url !== 'string' || url === '') {
+    return hasMarkedInlineStyleNode(target);
+  }
   const base = resourceBase(target);
   for (const link of findMarkedStyleLinks(target)) {
     if (isExpectedStyleResource(link.getAttribute('href') ?? '', [url], base)) return true;

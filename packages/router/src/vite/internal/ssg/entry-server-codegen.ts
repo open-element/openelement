@@ -22,6 +22,24 @@ const CORS_ALLOW =
 // with empty routes, then buildStart with real routes). Warn once (#925): the
 // shared warn-once helper's process-lifetime key set owns the dedupe.
 
+function withCspNoncePlaceholder(policy: string): string {
+  const token = "'nonce-NONCE_PLACEHOLDER'";
+  const parts = policy
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const index = parts.findIndex((part) => part.split(/\s+/)[0]?.toLowerCase() === 'script-src');
+  if (index === -1) {
+    parts.push(`script-src ${token}`);
+  } else {
+    const [name, ...sources] = parts[index]!.split(/\s+/);
+    if (!sources.includes(token)) {
+      parts[index] = [name, token, ...sources].join(' ');
+    }
+  }
+  return parts.join('; ');
+}
+
 export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
   if (mw.comment) {
     lines.push(`// ${mw.comment}`);
@@ -93,10 +111,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
           : 'Content-Security-Policy';
         if (cspConfig.nonce) {
           const basePolicy: string = cspConfig.policy || '';
-          const hasScriptSrc = /script-src/i.test(basePolicy);
-          const policyTemplate = hasScriptSrc
-            ? basePolicy.replace(/script-src\s+([^;]*)/i, "script-src 'nonce-NONCE_PLACEHOLDER' $1")
-            : basePolicy + "; script-src 'nonce-NONCE_PLACEHOLDER'";
+          const policyTemplate = withCspNoncePlaceholder(basePolicy);
           lines.push(`// CSP with auto-nonce: nonce creation and policy instantiation come from`);
           lines.push(`// @openelement/router/internal/server-runtime; the template below`);
           lines.push(`// is generated data derived from middleware.csp.`);

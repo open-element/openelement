@@ -210,3 +210,18 @@ test('the derived releases catalog is generated and checked by the release consi
     'tools/repo/check-release-consistency.ts',
   );
 });
+
+test('packed gate descriptors stage one producer before the artifact check and consumers', () => {
+  for (const [name, producer] of [
+    ['packed', '@openelement/tools-release#pack:dry-run'],
+    ['packed-publish-dry-run', '@openelement/tools-release#publish:npm:dry-run'],
+  ] as const) {
+    const steps = resolveGateArgv(['--descriptor', name])!;
+    expect(steps[0]).toBe(producer);
+    expect(steps[1]).toBe('tools/release/check-package-artifacts.ts --prepacked');
+    expect(steps.indexOf('@openelement/e2e-starter-smoke#gate')).toBeGreaterThan(1);
+    expect(
+      steps.indexOf('@openelement/fixture-third-party-web-components#smoke:packed'),
+    ).toBeGreaterThan(1);
+  }
+});

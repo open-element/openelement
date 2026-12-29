@@ -84,9 +84,9 @@ export function buildEntryImports(
   }
 
   // Conditional middleware imports: the built-in HTTP middleware runs on the
-  // Hono app through `app.useHono`; the imported factories are thin wrappers
-  // over Hono's upstream `hono/cors`, `hono/secure-headers`,
-  // `hono/request-id` and `hono/logger` middleware.
+  // generated WinterCG app through the shared fetch-middleware chain. The
+  // imported factories are pure WinterCG `(request, next) => Promise<Response>`
+  // implementations with no Hono or `hono/*` middleware dependency.
   const mw = options.middleware;
   if (mw?.requestId !== false) {
     imports.push({
@@ -215,6 +215,8 @@ export interface EntryDescriptorOptions {
   /** @security Injected as raw HTML without sanitization */
   headExtras?: string;
   allowHeadExtrasScripts?: boolean;
+  /** Whether structured head scripts may dynamically create island hosts. */
+  headExtrasMayInjectIslands?: boolean;
   html?: { lang?: string; title?: string };
   upgradeStrategy?: HydrationStrategy;
   layout?: FrameworkOptions['layout'];

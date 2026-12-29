@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import {
   mkdir,
@@ -11,10 +12,12 @@ import {
   symlink,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  CANDIDATE_PACKAGES,
+  candidateTarballName,
   candidateTarballs,
   node22NodeArgs,
   node22ScriptsShell,
@@ -24,11 +27,23 @@ import {
 } from './verify-beta3-candidate-lib.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-if (!process.argv[2])
-  throw Error('Pass the directory containing the packed element, router and create tarballs');
-const candidate = resolve(process.argv[2]);
+const fromRepo = process.argv.includes('--from-repo');
+const positionalArgs = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+if (!fromRepo && positionalArgs.length !== 1) {
+  throw Error(
+    'Pass the directory containing the packed element, router and create tarballs, or pass --from-repo after the packed dry-run',
+  );
+}
+if (fromRepo && positionalArgs.length > 0) {
+  throw Error('Pass either a candidate directory or --from-repo, not both');
+}
 const productVersion = await readProductVersion(repoRoot);
-const tarballs = candidateTarballs(candidate, productVersion);
+const candidate = fromRepo ? repoRoot : resolve(positionalArgs[0]);
+const tarballs = fromRepo
+  ? CANDIDATE_PACKAGES.map((name) =>
+      join(repoRoot, 'packages', name, candidateTarballName(name, productVersion)),
+    )
+  : candidateTarballs(candidate, productVersion);
 for (const tarball of tarballs) {
   try {
     await access(tarball);
@@ -39,29 +54,73 @@ for (const tarball of tarballs) {
   }
 }
 const consumerDependencies = await readConsumerDependencySpecs(repoRoot);
+// npm accepts file: URL specs and they avoid Windows drive/shell quoting.
+const tarballSpecs = tarballs.map((tarball) => pathToFileURL(tarball).href);
+
+/** Resolve the npm CLI entry so Windows never depends on a .cmd shell shim. */
+function resolveNpmCli() {
+  const fromEnv = process.env.npm_execpath;
+  if (
+    typeof fromEnv === 'string' &&
+    /(?:^|[\\/])npm-cli\.js$/.test(fromEnv) &&
+    existsSync(fromEnv)
+  ) {
+    return fromEnv;
+  }
+  const exeDir = dirname(process.execPath);
+  const candidates = [
+    join(exeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(exeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  return candidates.find((candidatePath) => existsSync(candidatePath));
+}
+
+/** Run the npm CLI through the current Node binary (cross-platform). */
+function runNpm(args, options = {}) {
+  const npmCli = resolveNpmCli();
+  if (npmCli) {
+    execFileSync(process.execPath, [npmCli, ...args], { stdio: 'inherit', ...options });
+    return;
+  }
+  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+    ...options,
+  });
+}
+
+/** Run one installed JavaScript entry through the current Node binary. */
+function runNodeEntry(entry, args, options = {}) {
+  execFileSync(process.execPath, [entry, ...args], { stdio: 'inherit', ...options });
+}
 
 /** Run one Node invocation through the Node 22.12.0 binary. */
 function runNode22(cwd, args) {
-  execFileSync('npm', node22NodeArgs(args), { cwd, stdio: 'inherit' });
+  runNpm(node22NodeArgs(args), { cwd });
 }
 
 /** Run the release-candidate package scripts under Node 22.12.0, not the host Node. */
 function runPackageScriptsUnderNode22(directory) {
   // Run the package scripts on bare Node 22.12.0; the verifier injects no Node
   // options, so Node 22.12 compatibility must come from the product itself.
-  execFileSync('npm', node22ShellArgs(node22ScriptsShell(['typecheck', 'build', 'test'])), {
+  runNpm(node22ShellArgs(node22ScriptsShell(['typecheck', 'build', 'test'])), {
     cwd: directory,
-    stdio: 'inherit',
   });
 }
 
 const app = await mkdtemp(join(tmpdir(), 'oe-beta3-consumer-'));
 await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 console.log(`Installing in ${app}`);
-execFileSync(
-  'npm',
-  ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs, ...consumerDependencies],
-  { cwd: app, stdio: 'inherit' },
+runNpm(
+  [
+    'install',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    ...tarballSpecs,
+    ...consumerDependencies,
+  ],
+  { cwd: app },
 );
 const installed = await readdir(join(app, 'node_modules/@openelement'));
 assert.ok(!installed.includes('compiler') && !installed.includes('protocol'));
@@ -72,7 +131,7 @@ for (const name of ['element', 'router', 'create']) {
   assert.ok(!JSON.stringify(manifest).includes('workspace:'));
   if (name === 'element') assert.ok(!manifest.dependencies?.['@openelement/router']);
 }
-execFileSync(join(app, 'node_modules/.bin/create-openelement'), ['--help'], {
+runNodeEntry(join(app, 'node_modules/@openelement/create/src/cli.js'), ['--help'], {
   cwd: app,
   stdio: 'pipe',
 });
@@ -105,7 +164,10 @@ await writeFile(
     include: ['probe.ts'],
   }),
 );
-execFileSync(join(app, 'node_modules/.bin/tsc'), ['-p', '.'], { cwd: app, stdio: 'inherit' });
+runNodeEntry(join(app, 'node_modules/typescript/bin/tsc'), ['-p', '.'], {
+  cwd: app,
+  stdio: 'inherit',
+});
 await writeFile(
   join(app, 'http.mjs'),
   `
@@ -148,7 +210,10 @@ for (const file of ['counter.tsx', 'register.js']) {
     join(app, file),
   );
 }
-execFileSync(join(app, 'node_modules/.bin/vite'), ['build'], { cwd: app, stdio: 'inherit' });
+runNodeEntry(join(app, 'node_modules/vite/bin/vite.js'), ['build'], {
+  cwd: app,
+  stdio: 'inherit',
+});
 const full = join(app, 'fullstack');
 await mkdir(join(full, 'app/routes'), { recursive: true });
 await mkdir(join(full, 'app/components'), { recursive: true });
@@ -163,7 +228,10 @@ await writeFile(
   'export const head = { title: "Beta 3 probe" };\n' +
     'export default function Page() { return <main><h1>Beta 3 probe</h1></main>; }\n',
 );
-execFileSync(join(app, 'node_modules/.bin/oe'), ['build'], { cwd: full, stdio: 'inherit' });
+runNodeEntry(join(app, 'node_modules/@openelement/router/src/cli/cli.js'), ['build'], {
+  cwd: full,
+  stdio: 'inherit',
+});
 assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
 if (process.argv.includes('--node22')) {
   await rm(join(full, 'dist/index.html'));
@@ -179,14 +247,10 @@ if (process.argv.includes('--node22')) {
   const scaffold = JSON.parse(await readFile(join(app, 'scaffold-probe/package.json'), 'utf8'));
   assert.equal(scaffold.name, 'scaffold-probe');
   const scaffoldDir = join(app, 'scaffold-probe');
-  execFileSync(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs.slice(0, 2)],
-    {
-      cwd: scaffoldDir,
-      stdio: 'inherit',
-    },
-  );
+  runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballSpecs.slice(0, 2)], {
+    cwd: scaffoldDir,
+    stdio: 'inherit',
+  });
   // Create's scaffold and every installed HTTP scaffold run all three package
   // scripts through Node 22.12.0 (npm exec puts 22.12 first on PATH for both
   // npm and every #!/usr/bin/env node child).

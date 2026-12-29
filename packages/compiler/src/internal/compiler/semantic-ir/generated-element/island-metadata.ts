@@ -448,15 +448,15 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         : declaredRoot === 'closed'
           ? 'shadow-closed'
           : 'shadow-open';
-  if (delegatesFocus && root !== 'shadow-open') {
+  if (delegatesFocus && root !== 'shadow-open' && root !== 'shadow-closed') {
     return {
       kind: 'refused',
       diagnostic: diagnosticAt(
         sourceFile,
         delegatesFocusSpan ?? descriptor,
         GENERATED_ELEMENT_DIAGNOSTIC.DELEGATES_FOCUS_WITHOUT_SHADOW,
-        'openElement.delegatesFocus requires root: "shadow" — a light root has no shadow ' +
-          'boundary to delegate focus through',
+        'openElement.delegatesFocus requires root: "shadow" or "closed" — a light root has no ' +
+          'shadow boundary to delegate focus through',
       ),
     };
   }

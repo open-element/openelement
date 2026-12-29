@@ -175,6 +175,8 @@ export function generateLeafModule(
     readonly deferArtifactParseCheck?: boolean;
     /** Omit `<Name>__ssr` (and SSR-only runtime imports) for client-only bundles. */
     readonly omitSsr?: boolean;
+    /** Omit authored file/line/column origins from shipped claim/mount code. */
+    readonly omitClaimOrigins?: boolean;
     /**
      * Authored non-CSS side-effect import statements emitted verbatim in the
      * module header before the runtime import (standalone `defineElement`
@@ -253,6 +255,7 @@ export function generateLeafModule(
   if (cycle !== null) return refusedModule([cycle]);
   const emission: LeafEmissionContext = {
     inheritedNamespace,
+    ...(options.omitClaimOrigins === true ? { omitClaimOrigins: true } : {}),
     // An external component's mount body is opaque to the consuming module.
     registryField:
       usesRegistry || options.externalComponents?.size

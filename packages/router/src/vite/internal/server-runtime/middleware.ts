@@ -61,15 +61,16 @@ function formatElapsed(ms: number): string {
 }
 
 /**
- * Two-line uncolored request logger: `<-- METHOD /path?query` before `next()`,
- * `--> METHOD /path?query STATUS elapsed` after.
+ * Two-line uncolored request logger: `<-- METHOD /path` before `next()`,
+ * `--> METHOD /path STATUS elapsed` after. Query strings are never logged by
+ * default because they can carry sensitive tokens.
  */
 export function createLoggerMiddleware(options: LoggerOptions = {}): WinterCgFetchMiddleware {
   const print = options.print ?? ((line: string) => console.log(line));
   return async (request, next) => {
     const start = performance.now();
     const url = new URL(request.url);
-    const target = `${url.pathname}${url.search}`;
+    const target = url.pathname;
     print(`<-- ${request.method} ${target}`);
     try {
       const response = await next();
@@ -156,7 +157,9 @@ export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMi
       if (options.maxAge !== undefined) {
         headers.set('Access-Control-Max-Age', String(options.maxAge));
       }
-      if (options.credentials) headers.set('Access-Control-Allow-Credentials', 'true');
+      if (options.credentials && allowOrigin) {
+        headers.set('Access-Control-Allow-Credentials', 'true');
+      }
       if (options.exposeHeaders && options.exposeHeaders.length > 0) {
         headers.set('Access-Control-Expose-Headers', options.exposeHeaders.join(','));
       }

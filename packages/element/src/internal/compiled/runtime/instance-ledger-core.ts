@@ -8,6 +8,7 @@ import {
   raiseFrameworkError,
   RUNTIME_MESSAGES_ENABLED,
 } from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 
 /** Internal identity: a pass-bracketing call arrived in the wrong state. */
@@ -155,6 +156,15 @@ export function ledgerFor(owner: LifetimeScope): Ledger {
     ledgers.set(owner, ledger);
   }
   return ledger;
+}
+
+/**
+ * True while `owner` is the live logical instance of a claim-recovery
+ * rehearsal. Generated claim bodies skip their side-effectful sections and
+ * the retention/pass APIs stay off the live ledger in that window.
+ */
+export function isClaimRehearsalOwner(owner: LifetimeScope): boolean {
+  return (owner as unknown as Record<string, unknown>)[CLAIM_REHEARSAL_PROPERTY] === true;
 }
 
 /** Add one entry to its structural owner's release set. */

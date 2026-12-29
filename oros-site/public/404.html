@@ -32,6 +32,27 @@
       </a>
       <a class="publisher hidden min-h-11 items-center text-sm leading-5 text-muted-foreground no-underline hover:text-foreground hover:underline min-[801px]:inline-flex" href="https://openelement.org/" lang="en">by openElement</a>
     </div>
+    <template id="search-help">
+      <p class="search-grouping">Results count pages. Matching sections appear under each page.</p>
+      <div class="search-failure" role="alert">
+        Search could not load. Check your connection and try again.
+        <button type="button" class="btn h-auto min-h-11 px-1 text-sm font-normal text-accent-foreground" data-variant="link">Retry search</button>
+      </div>
+      <div class="search-help">
+        <div class="search-empty">
+          <span role="status">Try fewer words or switch to the Chinese docs.</span>
+          <details>
+            <summary>Missing a page you know exists?</summary>
+            A network interruption may have stopped the index loading. Check your connection and try again.
+            <button type="button" class="btn h-auto min-h-11 px-1 text-sm font-normal text-accent-foreground" data-variant="link">Reload page</button>
+          </details>
+        </div>
+        <div class="search-slow">
+          <span role="status">Still searching? Check your connection and reload, or close search to browse the sidebar.</span>
+          <button type="button" class="btn h-auto min-h-11 px-1 text-sm font-normal text-accent-foreground" data-variant="link">Reload page</button>
+        </div>
+      </div>
+    </template>
     <div class="oe-header-actions flex shrink-0 items-center gap-1 max-[480px]:gap-0.5 max-[399px]:gap-px">
       <button class="oe-theme-control btn size-11 rounded-full border border-foreground/15 bg-transparent p-0 text-[var(--text)] hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2" data-variant="ghost" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false" title="Dark mode">
         <svg class="size-4" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -48,7 +69,7 @@
         </svg>
       </a>
     </div>
-    <button type="button" class="oe-search-lazy btn h-11 w-[min(32vw,23rem)] shrink-0 justify-start gap-2 rounded-lg border border-input bg-background px-3.5 text-sm leading-5 font-normal text-muted-foreground hover:border-ring hover:bg-background hover:text-foreground focus-visible:ring-2 max-[800px]:w-11 max-[800px]:justify-center max-[800px]:border-transparent max-[800px]:bg-transparent max-[800px]:px-0" data-variant="ghost" data-search-lazy aria-haspopup="dialog" aria-label="Search docs ⌘ K">
+    <button type="button" class="oe-search-lazy btn h-11 w-[min(32vw,23rem)] shrink-0 justify-start gap-2 rounded-lg border border-input bg-background px-3.5 text-sm leading-5 font-normal text-muted-foreground hover:border-ring hover:bg-background hover:text-foreground focus-visible:ring-2 max-[800px]:w-11 max-[800px]:justify-center max-[800px]:border-transparent max-[800px]:bg-transparent max-[800px]:px-0" data-variant="ghost" data-search-lazy aria-haspopup="dialog" aria-label="Search docs ⌘ K" aria-expanded="false">
       <span class="oe-search-lazy-icon inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
         <svg class="size-3.5" width="14" height="14" viewBox="0 0 18 18" fill="none" aria-hidden="true">
           <path d="M12.7549 11.255H11.9649L11.6849 10.985C12.6649 9.845 13.2549 8.365 13.2549 6.755C13.2549 3.165 10.3449 0.255005 6.75488 0.255005C3.16488 0.255005 0.254883 3.165 0.254883 6.755C0.254883 10.345 3.16488 13.255 6.75488 13.255C8.36488 13.255 9.84488 12.665 10.9849 11.685L11.2549 11.965V12.755L16.2549 17.745L17.7449 16.255L12.7549 11.255ZM6.75488 11.255C4.26488 11.255 2.25488 9.245 2.25488 6.755C2.25488 4.26501 4.26488 2.255 6.75488 2.255C9.24488 2.255 11.2549 4.26501 11.2549 6.755C11.2549 9.245 9.24488 11.255 6.75488 11.255Z" fill="currentColor" />
@@ -60,6 +81,7 @@
         <kbd class="kbd h-[18px] min-w-5 rounded-sm border border-input bg-accent px-1 text-[11px] leading-none font-medium text-foreground">K</kbd>
       </span>
     </button>
+    <span class="oe-search-alert" role="alert" data-search-alert></span>
     <pagefind-modal-trigger placeholder="Search docs"></pagefind-modal-trigger>
     <a lang="zh" href="/zh/" hreflang="zh">中文</a>
   </header>

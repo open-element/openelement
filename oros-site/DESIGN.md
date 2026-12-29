@@ -95,10 +95,12 @@ documentation grid with a blue selected chapter and an “On this page” outlin
 Tailwind CSS v4 into `oros-theme.css`: `@import "@openelement/oros/theme.css"`
 → `site.css`. **The Oros default theme owns Basecoat Nova as the component and
 token base**: `oros/src/theme/theme.css` imports `tailwindcss`,
-`basecoat-css/nova`, `tokens.css` (the Oros palette, reading dimensions and
-code surface), `shell.css` (layout, header, navigation, mobile and print),
-`prose.css` (Markdown, tables, code samples/copy, Pagefind `--pf-*` variables)
-and `highlight.css`. Oros-site's `site.css` (~255 lines) keeps only
+the Basecoat base layer and the component modules actually used (`button`,
+`card`, `kbd`, `alert`, `table`) with a local Nova visual subset
+(`oros/src/theme/nova.css`), `tokens.css` (the Oros palette, reading
+dimensions and code surface), `shell.css` (layout, header, navigation, mobile
+and print), `prose.css` (Markdown, tables, code samples/copy, Pagefind
+`--pf-*` variables) and `highlight.css`. Oros-site's `site.css` (~255 lines) keeps only
 oros.openelement.org-specific rules: local font faces, the brand mark and
 theme control, the home handbook pseudo-element, lazy-search and enhanced
 outline refinements, and the 404/footer composition. `decorateHtml` (trusted
@@ -118,8 +120,9 @@ with `light-dark()` so the system preference works without JavaScript;
 the public names: `--background`
 (paper `#ffffff` / `#111219`), `--foreground` (ink `#191b24` / `#f7f8fc`),
 `--muted` (chrome `#f6f7fb` / `#191b25`), `--muted-foreground` (`#585e70` /
-`#aeb3c5`), `--secondary` (caption `#edf0f7` / `#222533`), `--input` (edge
-`#cbd0df` / `#454a5e`), `--border` (line `#e1e4ed` / `#303340`), `--primary`
+`#aeb3c5`), `--secondary` (caption `#edf0f7` / `#222533`), `--input`
+(`#7d859c` / `#777e94`, 3:1 text-field border), `--border` (line `#e1e4ed` /
+`#303340`), `--primary`
 (key `#404fe2` / `#a8b2ff`), `--primary-foreground` (`#ffffff` / `#121631`),
 `--accent` (wash `#eef0ff` / `#252a48`), `--accent-foreground` (`#3845cf` /
 `#a8b2ff`), `--ring` (`#3845cf` / `#a8b2ff`), `--card` (code surface

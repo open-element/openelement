@@ -204,11 +204,11 @@
   }
 
   oros-code-copy {
-    @apply ms-auto inline-flex items-center;
+    @apply ms-auto inline-flex items-center gap-2;
   }
 
   .oros-copy {
-    @apply ms-auto inline-flex min-h-10 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm leading-5 font-medium text-muted-foreground;
+    @apply inline-flex min-h-10 min-w-11 items-center justify-center rounded-md px-2 text-sm leading-5 font-medium text-muted-foreground;
   }
 
   .oros-copy:hover {
@@ -222,12 +222,12 @@
       center / contain no-repeat;
   }
 
-  .oros-copy span:empty {
-    display: none;
+  oros-code-copy > [role="status"] {
+    @apply text-sm leading-5 font-medium text-accent-foreground;
   }
 
-  .oros-copy:has(span:not(:empty)) {
-    @apply text-accent-foreground;
+  oros-code-copy > [role="status"]:empty {
+    display: none;
   }
 
   @media (max-width: 50rem) {
@@ -260,7 +260,7 @@
     --pf-text-secondary: var(--text);
     --pf-text-muted: var(--muted-fg);
     --pf-background: var(--paper);
-    --pf-border: var(--edge);
+    --pf-border: var(--input);
     --pf-border-focus: var(--accent-fg);
     --pf-hover: var(--wash);
     --pf-mark: var(--accent-fg);

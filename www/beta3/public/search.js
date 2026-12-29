@@ -66,7 +66,6 @@
     for (const button of document.querySelectorAll('[data-copy-target]')) {
       if (button.dataset.copyWired === 'true') continue;
       button.dataset.copyWired = 'true';
-      button.hidden = false;
       const label = button.dataset.copyLabel || t('Copy', '复制');
       const copied = button.dataset.copiedLabel || t('Copied', '已复制');
       let timer;
@@ -93,7 +92,6 @@
     for (const button of document.querySelectorAll('[data-source-toggle]')) {
       if (button.dataset.sourceWired === 'true') continue;
       button.dataset.sourceWired = 'true';
-      button.hidden = false;
       const view = document.getElementById(button.dataset.sourceToggle || '');
       if (!view) continue;
       const viewLabel = button.dataset.viewLabel || t('View source', '查看源码');
@@ -108,6 +106,23 @@
         button.textContent = (expanded ? hideLabel : viewLabel) + suffix;
       });
     }
+  };
+
+  const wireSiteMenu = () => {
+    const menu = document.querySelector('.oe-site-menu');
+    if (!menu) return;
+    const summary = menu.querySelector('summary');
+    document.addEventListener('keydown', (event) => {
+      if (!menu.open) return;
+      if (event.key !== 'Escape' && event.code !== 'Escape') return;
+      menu.open = false;
+      summary?.focus();
+    });
+    document.addEventListener('click', (event) => {
+      if (!menu.open) return;
+      if (event.target instanceof Node && menu.contains(event.target)) return;
+      menu.open = false;
+    });
   };
 
   const wireCodeCopy = () => {
@@ -202,7 +217,6 @@
   const wireReferenceFilter = () => {
     const filter = document.querySelector('[data-ref-filter]');
     if (!filter) return;
-    filter.hidden = false;
     const input = filter.querySelector('[data-ref-input]');
     const status = filter.querySelector('[data-ref-status]');
     const items = [...document.querySelectorAll('.oe-ref-item')];
@@ -409,10 +423,26 @@
       // search on the 404 opens from its own button without double dialogs.
       if (instance === 1) {
         document.addEventListener('keydown', (event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-            event.preventDefault();
-            open();
+          if (
+            !(event.metaKey || event.ctrlKey) ||
+            event.altKey ||
+            event.shiftKey ||
+            event.key.toLowerCase() !== 'k'
+          ) {
+            return;
           }
+          const target = event.target;
+          if (
+            target instanceof HTMLElement &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable)
+          ) {
+            return;
+          }
+          event.preventDefault();
+          if (document.querySelector('dialog.oe-search-dialog[open]')) return;
+          open();
         });
       }
 
@@ -524,7 +554,7 @@
         // Escape also cancels the composition instead of closing the dialog;
         // note it for the native cancel request WebKit dispatches afterwards.
         if (event.isComposing || event.keyCode === 229) {
-          if (event.key === 'Escape') noteImeEscape();
+          if (event.key === 'Escape' || event.code === 'Escape') noteImeEscape();
           return;
         }
         // A native type=search input consumes Escape to clear its value;
@@ -569,6 +599,7 @@
   const init = () => {
     wireCopyButtons();
     wireSourceToggles();
+    wireSiteMenu();
     wireCodeCopy();
     wireRail();
     wireReferenceFilter();

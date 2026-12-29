@@ -4,24 +4,36 @@
  *
  * Layout, spacing, type and colour live in the markup as Tailwind utilities;
  * buttons, badges, cards, inputs, tabs, kbd keys and alerts are Basecoat
- * components (`@import "basecoat-css/nova"`); `oe-tokens.css` maps Basecoat's
- * semantic variables onto the flat #f7f7f7 / #0e0e0e, near-black ink, hairline
- * world. This file keeps only the structures CSS cannot express in markup:
+ * components (the on-demand base layer, component structure and Nova visual
+ * subset below); `oe-tokens.css` maps Basecoat's semantic variables onto the
+ * flat #f7f7f7 / #0e0e0e, near-black ink, hairline world. This file keeps only
+ * the structures CSS cannot express in markup:
  * self-hosted fonts, the document base, the theme icon fallback for no-JS
  * readers, X-Ray visibility states, the source expand state, the search dialog
  * and the small code-copy control.
  */
 @import "tailwindcss";
-@import "basecoat-css/nova";
+@import "basecoat-css/base/base.css";
+@import "basecoat-css/components/button.css";
+@import "basecoat-css/components/badge.css";
+@import "basecoat-css/components/card.css";
+@import "basecoat-css/components/kbd.css";
+@import "basecoat-css/components/alert.css";
+@import "basecoat-css/components/input.css";
+@import "basecoat-css/components/tabs.css";
+@import "./basecoat-nova.css";
 @import "./docs-prose.css";
 @import "./oe-tokens.css";
 @import "@openelement/oros/highlight.css";
 
-/* Self-hosted Inter + JetBrains Mono (both preloaded in <head>). */
+/* Self-hosted Inter + JetBrains Mono (both preloaded in <head>).
+ * `font-display: optional` avoids a late swap/reflow when the preloaded face
+ * misses the first paint; the metric-matched fallback faces below keep the
+ * fallback line boxes in the same rhythm as the webfonts. */
 @font-face {
   font-family: "Inter";
   src: url("/assets/inter.woff2") format("woff2");
-  font-display: swap;
+  font-display: optional;
   font-weight: 100 900;
   font-style: normal;
 }
@@ -29,9 +41,31 @@
 @font-face {
   font-family: "JetBrains Mono";
   src: url("/assets/jetbrains-mono.woff2") format("woff2");
-  font-display: swap;
+  font-display: optional;
   font-weight: 100 800;
   font-style: normal;
+}
+
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+  /* Basic Latin only: arrows and symbols keep falling back to system-ui like
+     the old site instead of picking Arial from this metric face. */
+  unicode-range: U+0000-00FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Menlo");
+  ascent-override: 102%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  size-adjust: 100%;
+  unicode-range: U+0000-00FF;
 }
 
 @layer base {
@@ -245,7 +279,8 @@
 }
 
 .oe-search-input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .oe-search-head:focus-within {
@@ -411,15 +446,20 @@
   display: block;
 }
 
-/* X-Ray progressive enhancement: the static snapshot is what no-JS readers
- * see; once the light-DOM island is defined the Basecoat tabs take over. */
-oe-xray-tabs:not(:defined) .xray-toolbar,
-oe-xray-tabs:not(:defined) .xray-tabs {
+/* X-Ray progressive enhancement: preference.js writes html[data-js] in the
+ * head before first paint. With JS the interactive Basecoat tabs reserve
+ * their final layout from the first frame (no :not(:defined) -> defined
+ * reflow); without JS the static snapshot replaces the toolbar and tabs. */
+html:not([data-js]) .xray-toolbar,
+html:not([data-js]) .xray-tabs {
   display: none;
 }
 
-oe-xray-tabs:defined .xray-snapshot,
-oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
+html:not([data-js]) .xray-snapshot {
+  display: block;
+}
+
+html[data-js] oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
   display: none;
 }
 
@@ -431,14 +471,6 @@ oe-xray-tabs[data-snapshot="true"] .xray-tabs {
   display: none;
 }
 
-oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
-  display: none;
-}
-
-oe-xray-tabs:not(:defined) .xray-snapshot {
-  display: block;
-}
-
 /* No-JS: hide controls that only JavaScript can operate instead of rendering
  * focusable dead buttons. preference.js sets data-js before the body parses;
  * the compiled/Lit islands hide their own controls under
@@ -447,6 +479,9 @@ html:not([data-js]) .oe-theme-controls,
 html:not([data-js]) [data-theme-toggle],
 html:not([data-js]) [data-theme-system],
 html:not([data-js]) [data-theme-demo],
+html:not([data-js]) [data-ref-filter],
+html:not([data-js]) [data-copy-target],
+html:not([data-js]) [data-source-toggle],
 oe-quote-lane:not(:defined) .oe-lane-controls {
   display: none !important;
 }

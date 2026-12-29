@@ -159,12 +159,11 @@ footer {
   font-family: var(--font-mono, ui-monospace, monospace);
 }
 
-/* The DSD island is still readable without JavaScript; hide controls that
- * only hydration can operate so no-JS readers do not get dead inputs. */
-@media (scripting: none) {
-  .field,
-  .row,
-  .error {
-    display: none;
-  }
+/* The DSD island is still readable before upgrade or without JavaScript;
+ * hide controls that only the defined element can operate so no-JS and
+ * pre-upgrade readers do not get focusable dead inputs. */
+:host(:not(:defined)) .field,
+:host(:not(:defined)) .row,
+:host(:not(:defined)) .error {
+  display: none;
 }

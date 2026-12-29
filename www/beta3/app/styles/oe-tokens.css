@@ -11,11 +11,11 @@
  */
 @theme inline {
   --font-sans:
-    "Inter", "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
-    sans-serif;
+    "Inter", "Inter Fallback", "Inter Variable", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
   --font-mono:
-    "JetBrains Mono", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas,
-    monospace;
+    "JetBrains Mono", "JetBrains Mono Fallback", "JetBrains Mono Variable", ui-monospace,
+    SFMono-Regular, Menlo, Consolas, monospace;
   --color-brand: var(--oe-brand);
   --color-brand-soft: var(--oe-brand-soft);
   --color-code: var(--oe-code-bg);
@@ -45,7 +45,7 @@
   --accent-foreground: #151515;
   --destructive: #b42318;
   --border: rgb(0 0 0 / 0.12);
-  --input: rgb(0 0 0 / 0.18);
+  --input: #7d7d7d;
   --ring: #151515;
 
   --oe-brand: #151515;
@@ -103,7 +103,7 @@
   --accent-foreground: #f2f2f2;
   --destructive: #ff8a80;
   --border: rgb(255 255 255 / 0.14);
-  --input: rgb(255 255 255 / 0.22);
+  --input: #7d7d7d;
   --ring: #f2f2f2;
 
   --oe-brand: #f2f2f2;
@@ -147,7 +147,7 @@
     --accent-foreground: #f2f2f2;
     --destructive: #ff8a80;
     --border: rgb(255 255 255 / 0.14);
-    --input: rgb(255 255 255 / 0.22);
+    --input: #7d7d7d;
     --ring: #f2f2f2;
 
     --oe-brand: #f2f2f2;

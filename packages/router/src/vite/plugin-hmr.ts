@@ -18,8 +18,10 @@ import {
   definedElementSite,
   diagnosticPluginError,
   finalizeDefinedElementModule,
+  generatedSiteRootIsShadow,
   isJsxModuleId,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
+  isNodeModulesModuleId,
   normalizeDefinedElement,
   prepareServerComponentImports,
   recordCompilerDiagnostics,
@@ -169,7 +171,9 @@ export function createCompilerHooks(
         // before every lane so the generated lane compiles the synthetic default
         // view and a mixed page/element module keeps its page/other exports
         // through the same merge the build plugin uses.
-        const definition = normalizeDefinedElement(code, moduleId);
+        const definition = isNodeModulesModuleId(id)
+          ? null
+          : normalizeDefinedElement(code, moduleId);
         if (definition !== null) code = definition.source;
         const compiledTags = serverComponentAdmissionTags(
           state.ctx.phase1.staticComponents,
@@ -272,7 +276,7 @@ export function createCompilerHooks(
           // migrated shadow island's dev sheet compiled empty while the build
           // stayed correct.
           state.classCandidates.register(id, generatedResult.classCandidates, {
-            shadow: site?.root === 'shadow',
+            shadow: generatedSiteRootIsShadow(site),
           });
         } else if (serverResult !== null) {
           // A server function component has no element class and no root —
@@ -430,7 +434,10 @@ export function createCompilerHooks(
       }
       try {
         const moduleId = stableModuleId(hmr.file, state.viteRoot, state.workspaceRoot);
-        const definition = normalizeDefinedElement(source, moduleId);
+        const definition =
+          isNodeModulesModuleId(hmr.file) || isNodeModulesModuleId(moduleId)
+            ? null
+            : normalizeDefinedElement(source, moduleId);
         // Non-JSX modules only participate in the generated shape path when
         // they carry a defineElement declaration; every other .ts module keeps
         // Vite's ordinary HMR handling.

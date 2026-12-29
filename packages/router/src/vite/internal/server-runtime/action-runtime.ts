@@ -159,10 +159,11 @@ export async function runActionProtocol(
   state.isFetch = context.req.header(ACTION_FETCH_HEADER) === 'true';
 
   const env = (loadContext.env ?? {}) as Record<string, unknown>;
+  // Pass the environment list through unchanged: isCsrfAllowed validates every
+  // entry and throws OE_CSRF_INVALID_ALLOWED_ORIGIN on a non-string or malformed
+  // origin instead of silently dropping it.
   const envAllowedOrigins = Array.isArray(env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS)
-    ? env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS.filter(
-        (value): value is string => typeof value === 'string',
-      )
+    ? (env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS as readonly string[])
     : [];
   const optionAllowedOrigins =
     options?.csrf && typeof options.csrf === 'object' && options.csrf.allowedOrigins

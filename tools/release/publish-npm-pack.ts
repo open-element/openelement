@@ -292,8 +292,10 @@ export async function packPackage(
       ...sourceManifest.peerDependenciesMeta,
     };
     // ADR-0205: Router imports @openelement/element at runtime, so packed
-    // Router keeps Element as a hard dependency. Only optional peers declared
-    // by the source manifest (lit, vite, ...) are pruned from dependencies.
+    // Router keeps Element as a hard dependency. Router's `vite` is a direct
+    // dependency, not a peer; only optional peers declared by the source
+    // manifest (lit, @lit-labs/ssr, @tailwindcss/vite, ...) are pruned from
+    // dependencies.
     applyPackedDependencyPolicy(pkgJson, dependencies, sourceManifest);
     // Declaration integrity proof: every public types target exists and the
     // relative declaration edges close inside the package root. Verbatim

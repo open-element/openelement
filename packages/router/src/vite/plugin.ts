@@ -19,6 +19,7 @@ import type { Plugin } from 'vite';
 import { compiledElementPlugin } from '@openelement/compiler';
 import type { FrameworkOptions } from './framework.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../internal/deployment-base.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import { compilerProjectOf } from './internal/compiler-project.ts';
 import { OpenElementBuildContext } from './build-context.ts';
@@ -153,7 +154,12 @@ export function createOpenPlugin(
         ...(state.devPageError ? [state.devPageError] : []),
         ...(state.devPageSyntaxErrors?.values() ?? []),
       ];
-      return candidates.find((failure) => new URLPattern({ pathname: failure.path }).test(req.url));
+      if (candidates.length === 0) return undefined;
+      const base = deploymentBasePath(state.resolvedConfig?.base);
+      const pathname = stripDeploymentBase(new URL(req.url).pathname, base);
+      return candidates.find((failure) =>
+        new URLPattern({ pathname: failure.path }).test({ pathname }),
+      );
     }),
     // The layout convention module lives outside islandsDir
     // (`app/layout.tsx`): the gate admits exactly the resolved layout

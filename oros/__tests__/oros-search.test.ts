@@ -18,9 +18,28 @@ test('lazy search keeps one visible trigger and restores focus to it', async () 
   expect(header).toContain('aria-haspopup="dialog"');
   expect(header).toContain('aria-expanded="false"');
   expect(header).toContain('data-search-lazy');
+  expect(header).toContain('role="alert" data-search-alert');
+  expect(header).toContain('<template id="search-help">');
   expect(site).toContain(':root[data-search-enhanced] header pagefind-modal-trigger');
+  expect(site).toContain('.oe-search-lazy[data-search-failed]');
+  expect(site).toContain('border-color: var(--destructive);');
   expect(site).not.toContain('header:has(pagefind-modal-trigger:defined) .oe-search-lazy');
   expect(preference).toContain("root.dataset.searchEnhanced = ''");
+  expect(preference).toContain("meta.content = preference ?? 'light dark'");
+  expect(preference).toContain("lazy.setAttribute('aria-expanded', 'false')");
+  expect(preference).toContain('delete lazy.dataset.searchFailed');
+  expect(preference).toContain("lazy.dataset.searchFailed = ''");
+  expect(preference).toContain('[data-search-alert]');
+  expect(preference).toContain('new MutationObserver');
+  expect(preference).toContain('injectHelp();');
+  expect(preference).toContain('syncExpanded(dialog?.open ?? false)');
+  expect(preference).toContain('event.stopImmediatePropagation()');
+  expect(preference).toContain('event.isComposing || event.keyCode === 229');
+  expect(preference).toContain("event.key === 'Escape' || event.code === 'Escape'");
+  expect(preference).toMatch(/modal\.addEventListener\(\s*'cancel'/);
+  expect(preference).toContain("document.addEventListener('keydown', cancel, true)");
+  expect(preference).toContain("document.addEventListener('pointerdown', cancel, true)");
+  expect(preference).toContain("document.addEventListener('click', cancel, true)");
 
   // Open/close state and the modal relationship are mirrored on the visible
   // pill; Pagefind only sees the hidden native trigger.

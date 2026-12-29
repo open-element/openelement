@@ -52,6 +52,7 @@ const log = createLogger('build');
 
 export type BuildPluginOptions = FrameworkOptions & {
   allowHeadExtrasScripts?: boolean;
+  headExtrasMayInjectIslands?: boolean;
   ssg?: SsgBehaviorOptions;
 };
 

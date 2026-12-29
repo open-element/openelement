@@ -137,7 +137,7 @@ export function chromeHeaderHtml(lang: string, path?: string, alternate?: string
     '</a>' +
     '<details class="oe-site-menu relative min-[900px]:hidden">' +
     '<summary class="oe-menu-trigger btn size-9 list-none rounded-lg p-0 [&::-webkit-details-marker]:hidden" data-variant="outline" data-size="icon" aria-label="' +
-    (zh ? '打开导航菜单' : 'Open navigation menu') +
+    (zh ? '导航菜单' : 'Navigation menu') +
     '">' +
     MENU_ICON +
     '</summary>' +
@@ -395,8 +395,8 @@ export function renderDocShell(input: DocShellInput): string {
     '</aside>' +
     '<main id="main-content" class="oe-doc-main min-w-0 px-0 py-6 pb-16 lg:py-13 lg:pr-[clamp(2rem,2.8vw,2.5rem)] lg:pl-[clamp(2rem,4.4vw,4rem)]" tabindex="-1">' +
     '<div class="oe-doc-article mx-auto max-w-[47.5rem]">' +
-    '<span id="start" class="oe-anchor block scroll-mt-[calc(var(--oe-header-h)+1.5rem)]" tabindex="-1" aria-hidden="true"></span>' +
-    '<span id="page-outline" class="oe-anchor block scroll-mt-[calc(var(--oe-header-h)+1.5rem)]" tabindex="-1" aria-hidden="true"></span>' +
+    '<span id="start" class="oe-anchor block scroll-mt-[calc(var(--oe-header-h)+1.5rem)]"></span>' +
+    '<span id="page-outline" class="oe-anchor block scroll-mt-[calc(var(--oe-header-h)+1.5rem)]"></span>' +
     '<details class="oe-mobile-nav mb-6 rounded-xl border border-border bg-card lg:hidden" data-pagefind-ignore><summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-mono text-xs font-bold tracking-[0.12em] text-foreground uppercase [&::-webkit-details-marker]:hidden">' +
     (zh ? '浏览文档' : 'Browse documentation') +
     '<span aria-hidden="true" class="text-sm font-normal text-muted-foreground">⌄</span></summary>' +

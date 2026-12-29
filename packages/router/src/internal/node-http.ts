@@ -13,6 +13,9 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { FastURL, NodeRequest, sendNodeResponse } from 'srvx/node';
+import { parseBareOrigin } from './bare-origin.ts';
+
+export { parseBareOrigin };
 
 /** Standard fetch handler contract shared with the Nitro mount. */
 export type FetchHandler = (request: Request) => Promise<Response>;
@@ -29,10 +32,108 @@ export interface RequestOriginPolicy {
   readonly trustProxy?: boolean;
 }
 
-function firstHeaderValue(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const first = raw?.split(',')[0]?.trim();
-  return first === undefined || first === '' ? undefined : first;
+function joinedHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
+/** Rightmost comma-separated hop (proxies append their hop last). */
+function lastHeaderValue(value: string | string[] | undefined): string | undefined {
+  const raw = joinedHeaderValue(value);
+  if (raw === undefined) return undefined;
+  const parts = raw.split(',');
+  const last = parts[parts.length - 1]?.trim();
+  return last === undefined || last === '' ? undefined : last;
+}
+
+/** Split an RFC 7239 header on a delimiter, ignoring delimiters inside quoted strings. */
+function splitOutsideQuotes(input: string, delimiter: ',' | ';'): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index]!;
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') {
+      quoted = true;
+      continue;
+    }
+    if (char === delimiter) {
+      parts.push(input.slice(start, index));
+      start = index + 1;
+    }
+  }
+  if (quoted) throw new Error('Malformed Forwarded header');
+  parts.push(input.slice(start));
+  return parts;
+}
+
+function parseForwardedParameterValue(raw: string): string {
+  if (raw === '') throw new Error('Malformed Forwarded header');
+  if (raw[0] !== '"') {
+    if (/[\s";,]/.test(raw)) throw new Error('Malformed Forwarded header');
+    return raw;
+  }
+  let value = '';
+  for (let index = 1; index < raw.length; index += 1) {
+    const char = raw[index]!;
+    if (char === '\\') {
+      index += 1;
+      if (index >= raw.length) throw new Error('Malformed Forwarded header');
+      value += raw[index];
+      continue;
+    }
+    if (char === '"') {
+      if (raw.slice(index + 1).trim() !== '') throw new Error('Malformed Forwarded header');
+      return value;
+    }
+    value += char;
+  }
+  throw new Error('Malformed Forwarded header');
+}
+
+/**
+ * Parse the rightmost hop of an RFC 7239 `Forwarded` header. Proxies append
+ * their hop to the right, so only the last forwarded-element is authoritative
+ * when the operator declared a trusted proxy.
+ */
+function rightmostForwarded(
+  value: string | string[] | undefined,
+): { proto?: string; host?: string } | undefined {
+  const raw = joinedHeaderValue(value);
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const elements = splitOutsideQuotes(raw, ',');
+  const element = elements[elements.length - 1]!.trim();
+  if (element === '') throw new Error('Malformed Forwarded header');
+  let proto: string | undefined;
+  let host: string | undefined;
+  for (const parameter of splitOutsideQuotes(element, ';')) {
+    const trimmed = parameter.trim();
+    if (trimmed === '') continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) throw new Error('Malformed Forwarded header');
+    const name = trimmed.slice(0, separator).trim().toLowerCase();
+    const rawValue = trimmed.slice(separator + 1).trim();
+    const parsed = parseForwardedParameterValue(rawValue);
+    if (name === 'proto') proto = parsed;
+    else if (name === 'host') host = parsed;
+  }
+  if (proto === undefined && host === undefined) return undefined;
+  return {
+    ...(proto === undefined ? {} : { proto }),
+    ...(host === undefined ? {} : { host }),
+  };
+}
+
+function canonicalAuthority(authority: string, scheme: 'http' | 'https'): string {
+  const origin = parseBareOrigin(`${scheme}://${authority}`);
+  return origin.slice(origin.indexOf('://') + 3);
 }
 
 /** Reconstruct the request origin under the declared policy. */
@@ -41,27 +142,39 @@ function requestOrigin(
   fallbackHost: string,
   policy: RequestOriginPolicy,
 ): string {
-  if (policy.publicOrigin !== undefined) return policy.publicOrigin.replace(/\/+$/, '');
+  if (policy.publicOrigin !== undefined) return parseBareOrigin(policy.publicOrigin);
   const host = req.headers.host ?? fallbackHost;
-  if (policy.trustProxy !== true) return `http://${host}`;
-  let forwardedProto: string | undefined;
-  let forwardedHost: string | undefined;
-  const forwarded = firstHeaderValue(req.headers.forwarded);
-  if (forwarded !== undefined) {
-    for (const parameter of forwarded.split(';')) {
-      const [rawName, ...rest] = parameter.split('=');
-      const name = rawName?.trim().toLowerCase();
-      const value = rest.join('=').trim().replace(/^"|"$/g, '');
-      if (name === 'proto') forwardedProto = value;
-      if (name === 'host') forwardedHost = value;
+  if (policy.trustProxy !== true) return parseBareOrigin(`http://${host}`);
+
+  const forwarded = rightmostForwarded(req.headers.forwarded);
+  const forwardedProto = forwarded?.proto?.toLowerCase();
+  const forwardedHost = forwarded?.host;
+  const xForwardedProto = lastHeaderValue(req.headers['x-forwarded-proto'])?.toLowerCase();
+  const xForwardedHost = lastHeaderValue(req.headers['x-forwarded-host']);
+
+  // A proxy that only rewrites X-Forwarded-* leaves a client-supplied
+  // Forwarded header in place. If the two disagree, fail closed instead of
+  // trusting one of them.
+  if (
+    forwardedProto !== undefined &&
+    xForwardedProto !== undefined &&
+    forwardedProto !== xForwardedProto
+  ) {
+    throw new Error('Conflicting Forwarded and X-Forwarded-Proto headers');
+  }
+  const proto = forwardedProto ?? xForwardedProto;
+  if (forwardedHost !== undefined && xForwardedHost !== undefined) {
+    const schemeForHosts = proto === 'https' ? 'https' : 'http';
+    if (
+      canonicalAuthority(forwardedHost, schemeForHosts) !==
+      canonicalAuthority(xForwardedHost, schemeForHosts)
+    ) {
+      throw new Error('Conflicting Forwarded and X-Forwarded-Host headers');
     }
   }
-  const proto = (
-    forwardedProto ?? firstHeaderValue(req.headers['x-forwarded-proto'])
-  )?.toLowerCase();
-  const authority = forwardedHost || firstHeaderValue(req.headers['x-forwarded-host']) || host;
+  const authority = forwardedHost ?? xForwardedHost ?? host;
   const scheme = proto === 'https' ? 'https' : 'http';
-  return `${scheme}://${authority}`;
+  return parseBareOrigin(`${scheme}://${authority}`);
 }
 
 /** Cancel any body stream carried on a wire-empty response without leaking rejections. */
@@ -117,6 +230,7 @@ export function fetchListener(
         const origin = requestOrigin(req, fallbackHost, policy);
         // RFC 9110 §7.1: `OPTIONS *` uses asterisk-form request-target.
         const target = req.url === '*' ? '/' : (options.targetUrl?.(req) ?? req.url ?? '/');
+        if (!target.startsWith('/')) throw new Error('Invalid request target');
         resolvedUrl = new URL(`${origin}${target}`);
       } catch {
         res.statusCode = 400;
@@ -170,6 +284,11 @@ export function fetchListener(
       }
 
       const method = req.method ?? 'GET';
+      if (response.status === 0) {
+        // Opaque answers (Response.error()) cannot be rebuilt with status 0.
+        await sendNodeResponse(res, response);
+        return;
+      }
       if (method === 'HEAD' || response.status === 204 || response.status === 304) {
         cancelBodyQuietly(response);
         const headers = new Headers();

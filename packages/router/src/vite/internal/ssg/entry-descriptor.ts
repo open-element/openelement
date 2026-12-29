@@ -290,6 +290,8 @@ export function buildEntryDescriptor(
     title: options.html?.title || 'openElement',
     headExtras: options.headExtras || '',
     allowHeadExtrasScripts: options.allowHeadExtrasScripts || false,
+    headExtrasMayInjectIslands:
+      options.headExtrasMayInjectIslands ?? options.allowHeadExtrasScripts ?? false,
   };
   const layout = buildLayoutPlan({
     layout: options.layout,

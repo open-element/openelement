@@ -348,7 +348,8 @@ function compileGeneratedElement(
     ...(admission.formAssociated ? { formAssociated: true } : {}),
     ...(admission.properties.length === 0 ? {} : { properties: admission.properties }),
     // Only a shadow root has a DSD template for stylesheet links.
-    ...(admission.declaresStyles && admission.root === 'shadow-open'
+    ...(admission.declaresStyles &&
+    (admission.root === 'shadow-open' || admission.root === 'shadow-closed')
       ? { styleLinkPrefix: true }
       : {}),
     // 2026-11-20 client style adoption: the SAME sidecar read supplies the

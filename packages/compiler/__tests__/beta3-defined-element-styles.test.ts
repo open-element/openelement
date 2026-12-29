@@ -58,9 +58,36 @@ export default defineElement(Widget, { tag: 'side-effect-widget' });
   expect(definition.source).toContain("import './setup.js';");
 });
 
-test('standalone modules emit inline StyleSheet adoption and preserve non-CSS side effects for every root', () => {
+test('standalone light-root modules keep native CSS imports while shadow/closed roots inline StyleSheets', () => {
+  {
+    const { definition, generated } = compileFixture(widget('{}'));
+    expect(definition.root).toBe('light');
+    const site = definedElementSite(definition);
+    expect(site).toMatchObject({
+      root: 'light',
+      standalone: true,
+      standaloneStyles: ['./reset.css', './theme.css?mode=dark#frag'],
+      standaloneScripts: ["import './setup.js';"],
+    });
+    const code = generated.code;
+    expect(code).toContain("import './reset.css';");
+    expect(code).toContain("import './theme.css?mode=dark#frag';");
+    expect(code).toContain("import './setup.js';");
+    expect(code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
+    expect(code).not.toContain('?inline');
+    expect(code).not.toContain('StyleSheet');
+    expect(code).not.toContain('__oeInlineStyle');
+    expect(code).not.toContain('styles: [');
+    const finalized = finalizeDefinedElementModule({
+      definition,
+      generatedCode: generated.code,
+    });
+    expect(finalized.merged).toBe(false);
+    expect(finalized.code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
+    expect(finalized.code).not.toMatch(/[?&]inline\b/);
+    expect(finalized.code).toContain(`customElements.define(${JSON.stringify(site.tag)}`);
+  }
   for (const [options, root] of [
-    ['{}', 'light'],
     ['{ shadow: true }', 'shadow'],
     ["{ shadow: { mode: 'closed' } }", 'closed'],
   ] as const) {
@@ -89,6 +116,7 @@ test('standalone modules emit inline StyleSheet adoption and preserve non-CSS si
     expect(code, root).toContain('const __oeInlineSheet1 = new __oeStyleSheetCtor();');
     expect(code, root).toContain('__oeInlineSheet1.replaceSync(__oeInlineStyle1);');
     expect(code, root).toContain('styles: [__oeInlineSheet0, __oeInlineSheet1],');
+    expect(code, root).toContain('inlineStyles: [__oeInlineStyle0, __oeInlineStyle1],');
     // The authored side-effect import must be evaluated before the generated
     // runtime import, not appended after the component body.
     expect(code.indexOf("import './setup.js';"), root).toBeLessThan(
@@ -106,7 +134,23 @@ test('standalone modules emit inline StyleSheet adoption and preserve non-CSS si
   }
 });
 
-test('mixed modules keep non-CSS side effects through the base and inline CSS once', () => {
+test('standalone shadow and closed SSR wrappers deliver marked inline DSD styles', () => {
+  for (const [options, mode] of [
+    ['{ shadow: true }', 'open'],
+    ["{ shadow: { mode: 'closed' } }", 'closed'],
+  ] as const) {
+    const { generated } = compileFixture(widget(options));
+    expect(generated.code, options).toContain('serializeGeneratedElementHtml({');
+    expect(generated.code, options).toContain(
+      'inlineStyles: [__oeInlineStyle0, __oeInlineStyle1],',
+    );
+    expect(generated.code, options).toContain(
+      `root: ${JSON.stringify(mode === 'closed' ? 'closed' : 'open')},`,
+    );
+  }
+});
+
+test('mixed light-root modules keep the base CSS import and preserve page exports', () => {
   const source = `
 import './reset.css';
 import './setup.js';
@@ -123,8 +167,7 @@ export default function Page() { return <main>Hello</main>; }
   if (definition === null) throw new Error('mixed fixture was not normalized');
   expect(definition.merge?.mode).toBe('server');
   const site = definedElementSite(definition);
-  // Mixed modules keep non-CSS side effects in their base; only CSS rides the
-  // generated module's inline adoption edge.
+  // Mixed modules keep authored CSS and non-CSS side effects in their base.
   expect(site).toMatchObject({
     standalone: true,
     standaloneStyles: ['./reset.css'],
@@ -135,7 +178,8 @@ export default function Page() { return <main>Hello</main>; }
   });
   if (generated === null) throw new Error('mixed fixture was not compiled');
   expect(generated.code).not.toContain("import './setup.js';");
-  expect(generated.code).toContain('import __oeInlineStyle0 from "./reset.css?inline";');
+  expect(generated.code).toContain("import './reset.css';");
+  expect(generated.code).not.toContain('?inline');
   const baseSource = definition.merge!.baseSource;
   expect(baseSource).toContain("import './setup.js';");
   expect(baseSource).toContain("import './reset.css';");
@@ -146,8 +190,8 @@ export default function Page() { return <main>Hello</main>; }
     baseCode: baseSource,
   });
   expect(merged.code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
-  expect(merged.code.match(/\?inline/g)).toHaveLength(1);
-  expect(merged.code).not.toContain("import './reset.css';");
+  expect(merged.code.match(/import '\.\/reset\.css';/g)).toHaveLength(1);
+  expect(merged.code).not.toContain('?inline');
   expect(merged.code).toContain('export default function Page');
   expect(merged.code).toContain('export const PAGE_TITLE');
 
@@ -158,7 +202,41 @@ export default function Page() { return <main>Hello</main>; }
   });
   expect(finalized.merged).toBe(true);
   expect(finalized.code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
-  expect(finalized.code.match(/\?inline/g)).toHaveLength(1);
+  expect(finalized.code.match(/import '\.\/reset\.css';/g)).toHaveLength(1);
+});
+
+test('mixed shadow-root modules keep the base page CSS and inline the element CSS once', () => {
+  const source = `
+import './reset.css';
+import './setup.js';
+import { defineElement, signal } from '@openelement/element';
+export const PAGE_TITLE = 'hello';
+function Widget() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>{count.value}</button>;
+}
+export const WidgetElement = defineElement(Widget, { tag: 'mixed-shadow-widget', shadow: true });
+export default function Page() { return <main>Hello</main>; }
+`;
+  const definition = normalizeDefinedElement(source, 'app/routes/mixed-shadow.tsx');
+  if (definition === null) throw new Error('mixed shadow fixture was not normalized');
+  const generated = compileGeneratedElementIfAdmitted(
+    definition.source,
+    'app/routes/mixed-shadow.tsx',
+    { site: definedElementSite(definition) },
+  );
+  if (generated === null) throw new Error('mixed shadow fixture was not compiled');
+  const baseSource = definition.merge!.baseSource;
+  expect(baseSource).toContain("import './reset.css';");
+  const merged = mergeDefinedElementModule({
+    definition,
+    generatedCode: generated.code,
+    baseCode: baseSource,
+  });
+  expect(merged.code.match(/import '\.\/reset\.css';/g)).toHaveLength(1);
+  expect(merged.code.match(/\?inline/g)).toHaveLength(1);
+  expect(merged.code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
+  expect(merged.code).toContain('export default function Page');
 });
 
 test('a compiled mixed base that dropped non-CSS side effects gets them re-attached once', () => {
@@ -167,7 +245,7 @@ import './reset.css';
 import './setup.js';
 import { defineElement } from '@openelement/element';
 function Widget() { return <p>hi</p>; }
-export const WidgetElement = defineElement(Widget, { tag: 'compiled-base-widget' });
+export const WidgetElement = defineElement(Widget, { tag: 'compiled-base-widget', shadow: true });
 export const HELPER = 'h';
 `;
   const definition = normalizeDefinedElement(source, 'app/components/mixed.tsx');
@@ -191,7 +269,46 @@ export const HELPER = 'h';
   });
   expect(merged.code.match(/import '\.\/setup\.js';/g)).toHaveLength(1);
   expect(merged.code.match(/\?inline/g)).toHaveLength(1);
-  expect(merged.code).not.toContain("import './reset.css';");
+  expect(merged.code).toContain("import './reset.css';");
+});
+
+test('a compiled mixed base that dropped CSS side effects gets the page CSS import re-attached once', () => {
+  for (const [root, rootOption, inlineImports] of [
+    ['shadow', 'shadow: true', 1],
+    ['closed', "shadow: { mode: 'closed' }", 1],
+    ['light', '', 0],
+  ] as const) {
+    const source = `
+import './reset.css';
+import './setup.js';
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export const WidgetElement = defineElement(Widget, { tag: 'compiled-css-${root}'${rootOption === '' ? '' : `, ${rootOption}`} });
+export const HELPER = 'h';
+`;
+    const id = `app/components/compiled-css-${root}.tsx`;
+    const definition = normalizeDefinedElement(source, id);
+    if (definition === null) throw new Error(`${root} fixture was not normalized`);
+    const generated = compileGeneratedElementIfAdmitted(definition.source, id, {
+      site: definedElementSite(definition),
+    });
+    if (generated === null) throw new Error(`${root} fixture was not compiled`);
+    // A compiled server base re-emits only used value imports, so both
+    // authored side-effect edges are gone from the base the merge receives.
+    const compiledBase = definition
+      .merge!.baseSource.replace("import './reset.css';\n", '')
+      .replace("import './setup.js';\n", '');
+    expect(compiledBase, root).not.toContain("import './reset.css';");
+    expect(compiledBase, root).not.toContain("import './setup.js';");
+    const merged = mergeDefinedElementModule({
+      definition,
+      generatedCode: generated.code,
+      baseCode: compiledBase,
+    });
+    expect(merged.code.match(/import '\.\/reset\.css';/g), root).toHaveLength(1);
+    expect(merged.code.match(/import '\.\/setup\.js';/g), root).toHaveLength(1);
+    expect(merged.code.match(/\?inline/g) ?? [], root).toHaveLength(inlineImports);
+  }
 });
 
 test('a stylesheet query that is not an inline import stays an authored side effect', () => {
@@ -209,6 +326,25 @@ export default defineElement(Widget, { tag: 'raw-side-effect-widget' });
   expect(generated.code).not.toContain('?inline');
 });
 
+test('non-style queries are case-insensitive and inline styles dedupe by resolved specifier', () => {
+  const { definition, generated } = compileFixture(`
+import './counter.css';
+import './counter.css?inline';
+import './tokens.css?RAW';
+import { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'dedupe-widget', shadow: true });
+`);
+  expect(definition.sideEffectImports).toEqual({
+    styles: ['./counter.css'],
+    scripts: [{ specifier: './tokens.css?RAW', statement: "import './tokens.css?RAW';" }],
+  });
+  expect(generated.code).toContain('import __oeInlineStyle0 from "./counter.css?inline";');
+  expect(generated.code).not.toContain('__oeInlineStyle1');
+  expect(generated.code).not.toContain('__oeInlineSheet1');
+  expect(generated.code).toContain("import './tokens.css?RAW';");
+});
+
 test('compiler-owned standalone style identifiers collide fail closed', () => {
   const cases = [
     ['__oeInlineStyle0', 'the style import binding'],
@@ -223,7 +359,7 @@ function Widget() {
   const ${identifier} = 'leaf';
   return <p>{${identifier}}</p>;
 }
-export default defineElement(Widget, { tag: 'collision-widget' });
+export default defineElement(Widget, { tag: 'collision-widget', shadow: true });
 `;
     const definition = normalizeDefinedElement(source, 'app/components/collision.tsx');
     if (definition === null) throw new Error('collision fixture was not normalized');

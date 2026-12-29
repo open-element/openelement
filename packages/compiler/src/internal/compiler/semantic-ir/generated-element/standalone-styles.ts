@@ -14,7 +14,7 @@
 const STYLE_EXTENSION = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/i;
 
 /** Explicit non-style asset queries keep their authored meaning. */
-const NON_STYLE_QUERY = /(?:^|[?&])(?:raw|url|worker|sharedworker)(?:[=&]|$)/;
+const NON_STYLE_QUERY = /(?:^|[?&])(?:raw|url|worker|sharedworker)(?:[=&]|$)/i;
 
 interface SplitSpecifier {
   readonly base: string;
@@ -60,4 +60,22 @@ export function inlineStyleSpecifier(specifier: string): string {
   const alreadyInline = params.some((part) => part === 'inline' || part.startsWith('inline='));
   if (!alreadyInline) params.push('inline');
   return `${base}?${params.join('&')}${hash}`;
+}
+
+/**
+ * Keep one authored specifier per inline module identity. Vite allocates one
+ * module record per resolved `?inline` specifier, so two authored spellings
+ * that normalize to the same inline specifier (`./a.css` and `./a.css?inline`,
+ * or a repeated import) must share one StyleSheet instead of allocating two.
+ */
+export function dedupeInlineStyleSpecifiers(specifiers: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const specifier of specifiers) {
+    const key = inlineStyleSpecifier(specifier);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(specifier);
+  }
+  return unique;
 }

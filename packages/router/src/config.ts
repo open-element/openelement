@@ -104,6 +104,16 @@ export interface OpenElementHeadScript {
   crossOrigin?: string;
   /** Subresource-integrity digest for the script. */
   integrity?: string;
+  /**
+   * Whether this script may add island hosts (or custom elements) at runtime.
+   * Defaults to `true`: an arbitrary head script keeps the client bootstrap
+   * available even on a page whose rendered markup has no islands. Set `false`
+   * only for static chrome scripts (theme preference, enhancement helpers)
+   * that never create or upgrade custom elements; such a script still emits
+   * unchanged, but zero-island pages stay zero-JS and the client build keeps
+   * the smaller document catalogue.
+   */
+  injectsIslands?: boolean;
 }
 
 /**

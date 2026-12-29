@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { expect, test } from 'vitest';
@@ -85,7 +86,14 @@ test('standalone defineElement CSS imports deliver to light, shadow and closed r
     const cssAssets = entries.filter(
       (entry) => entry.type === 'asset' && entry.fileName.endsWith('.css'),
     );
+    const cssText = cssAssets
+      .map((entry) => (entry.type === 'asset' ? String(entry.source) : ''))
+      .join('\n');
+    // The light root keeps the authored native CSS import for Vite's CSS
+    // pipeline; shadow/closed roots carry inlined StyleSheet objects in JS.
     expect(cssAssets).toEqual([]);
+    expect(cssText).toBe('');
+    expect(code).toContain('document.createElement("style")');
     expect(code).toContain('rgb(1, 2, 3)');
     expect(code).toContain('rgb(13, 14, 15)');
     expect(code).toContain('StyleSheet');
@@ -163,7 +171,7 @@ test('standalone defineElement CSS imports deliver to light, shadow and closed r
       };
       expect(result.light).toMatchObject({
         shadowRoot: null,
-        adopted: 2,
+        adopted: 0,
         style: expectedStyle,
       });
       expect(result.light.style?.text).toBe('LightWidget 0');
@@ -236,6 +244,7 @@ export default defineElement(Widget, { tag: 'ssr-style-widget', shadow: true });
     expect(code).toContain('probe-123');
     expect(code).toContain('replaceSync');
     expect(code).toContain('Widget__ssrHost');
+    expect(code).toContain('inlineStyles: [');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -295,6 +304,7 @@ window.__mixedStyles = { Page, WidgetElement, PAGE_TITLE };`,
     expect(
       entries.filter((entry) => entry.type === 'asset' && entry.fileName.endsWith('.css')),
     ).toEqual([]);
+    expect(code).toContain('document.createElement("style")');
     expect(code).toContain('rgb(21, 22, 23)');
     expect(code).toContain('__oeMixedSideEffects');
 
@@ -342,6 +352,280 @@ window.__mixedStyles = { Page, WidgetElement, PAGE_TITLE };`,
       });
     } finally {
       await page.close();
+    }
+  } finally {
+    await browser.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test('standalone shadow and closed DSD SSR deliver marked styles and hydrate without duplicate adoption', async () => {
+  const parent = join(process.cwd(), 'www', '.openElement');
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, 'beta3-defined-dsd-hydrate-'));
+  const browser = await chromium.launch();
+  try {
+    await writeFile(
+      join(root, 'counter.css'),
+      'button { color: rgb(31, 32, 33); background-color: rgb(41, 42, 43); }\n',
+    );
+    const fixture = (name: string, tag: string, shadow: string) => `
+import './counter.css';
+import { defineElement, signal } from '@openelement/element';
+function ${name}() {
+  const count = signal(0);
+  return <button type="button" onClick={() => { count.value += 1; }}>${name} {count.value}</button>;
+}
+export default defineElement(${name}, { tag: '${tag}', ${shadow} });
+`;
+    await writeFile(join(root, 'open.tsx'), fixture('OpenCounter', 'adv-dsd-open', 'shadow: true'));
+    await writeFile(
+      join(root, 'closed.tsx'),
+      fixture('ClosedCounter', 'adv-dsd-closed', "shadow: { mode: 'closed' }"),
+    );
+    await writeFile(
+      join(root, 'ssr-entry.ts'),
+      [
+        "export { default as OpenElement, OpenCounter__ssrHost } from './open.tsx';",
+        "export { default as ClosedElement, ClosedCounter__ssrHost } from './closed.tsx';",
+        '',
+      ].join('\n'),
+    );
+    await writeFile(
+      join(root, 'client-entry.ts'),
+      [
+        "import OpenElement from './open.tsx';",
+        "import ClosedElement from './closed.tsx';",
+        'window.__dsdElements = { OpenElement, ClosedElement };',
+        '',
+      ].join('\n'),
+    );
+    await build({
+      configFile: false,
+      root,
+      logLevel: 'silent',
+      plugins: [element()],
+      ssr: { noExternal: true },
+      build: {
+        write: true,
+        minify: false,
+        outDir: join(root, 'ssr-out'),
+        emptyOutDir: true,
+        ssr: join(root, 'ssr-entry.ts'),
+        rollupOptions: {
+          input: join(root, 'ssr-entry.ts'),
+          output: { format: 'esm', entryFileNames: 'ssr-entry.mjs' },
+        },
+      },
+    });
+    const ssr = (await import(pathToFileURL(join(root, 'ssr-out', 'ssr-entry.mjs')).href)) as {
+      OpenCounter__ssrHost(props?: unknown): string;
+      ClosedCounter__ssrHost(props?: unknown): string;
+    };
+    const openHtml = ssr.OpenCounter__ssrHost(undefined);
+    const closedHtml = ssr.ClosedCounter__ssrHost(undefined);
+    expect(openHtml).toContain('<template shadowrootmode="open">');
+    expect(openHtml).toContain('<style data-oe-static-styles>');
+    expect(closedHtml).toContain('<template shadowrootmode="closed">');
+    expect(closedHtml).toContain('<style data-oe-static-styles>');
+    expect(openHtml).not.toContain('</style><style');
+
+    const output = await build({
+      configFile: false,
+      root,
+      logLevel: 'silent',
+      plugins: [element()],
+      build: {
+        write: false,
+        minify: false,
+        rollupOptions: {
+          input: join(root, 'client-entry.ts'),
+          output: { format: 'iife' },
+        },
+      },
+    });
+    const built = Array.isArray(output) ? output[0] : output;
+    const entries = built && 'output' in built ? built.output : [];
+    const code = entries
+      .filter((entry) => entry.type === 'chunk')
+      .map((entry) => entry.code)
+      .join('\n');
+    const stripStyles = (html: string) =>
+      html.replace(/<style[^>]*data-oe-static-styles[^>]*>[\s\S]*?<\/style>/g, '');
+
+    const openPage = await browser.newPage();
+    try {
+      await openPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      const beforeJs = await openPage.evaluate((html) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(html);
+        document.body.append(frame);
+        const host = frame.firstElementChild as HTMLElement;
+        const button = host.shadowRoot?.querySelector('button') ?? null;
+        return {
+          defined: customElements.get('adv-dsd-open') !== undefined,
+          style: button === null ? null : getComputedStyle(button).color,
+          backgroundColor: button === null ? null : getComputedStyle(button).backgroundColor,
+          markedStyles: host.shadowRoot?.querySelectorAll('style[data-oe-static-styles]').length,
+        };
+      }, openHtml);
+      expect(beforeJs).toEqual({
+        defined: false,
+        style: 'rgb(31, 32, 33)',
+        backgroundColor: 'rgb(41, 42, 43)',
+        markedStyles: 1,
+      });
+      await openPage.addScriptTag({ content: code });
+      const hydrated = await openPage.evaluate(async () => {
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
+        const host = document.querySelector('adv-dsd-open') as HTMLElement;
+        const button = host.shadowRoot?.querySelector('button') as HTMLButtonElement;
+        const before = button.textContent;
+        button.click();
+        await tick();
+        return {
+          before,
+          after: button.textContent,
+          adopted: host.shadowRoot?.adoptedStyleSheets.length ?? -1,
+          markedStyles: host.shadowRoot?.querySelectorAll('style[data-oe-static-styles]').length,
+          style: getComputedStyle(button).color,
+        };
+      });
+      expect(hydrated).toEqual({
+        before: 'OpenCounter 0',
+        after: 'OpenCounter 1',
+        adopted: 0,
+        markedStyles: 1,
+        style: 'rgb(31, 32, 33)',
+      });
+    } finally {
+      await openPage.close();
+    }
+
+    const fallbackPage = await browser.newPage();
+    try {
+      await fallbackPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      await fallbackPage.evaluate((html) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(html);
+        document.body.append(frame);
+      }, stripStyles(openHtml));
+      await fallbackPage.addScriptTag({ content: code });
+      const fallback = await fallbackPage.evaluate(async () => {
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
+        const host = document.querySelector('adv-dsd-open') as HTMLElement;
+        const button = host.shadowRoot?.querySelector('button') as HTMLButtonElement;
+        return {
+          text: button.textContent,
+          adopted: host.shadowRoot?.adoptedStyleSheets.length ?? -1,
+          markedStyles: host.shadowRoot?.querySelectorAll('style[data-oe-static-styles]').length,
+          style: getComputedStyle(button).color,
+        };
+      });
+      expect(fallback).toEqual({
+        text: 'OpenCounter 0',
+        adopted: 1,
+        markedStyles: 0,
+        style: 'rgb(31, 32, 33)',
+      });
+    } finally {
+      await fallbackPage.close();
+    }
+
+    const closedPage = await browser.newPage();
+    try {
+      await closedPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      await closedPage.evaluate((html) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(html);
+        document.body.append(frame);
+        const desc = Object.getOwnPropertyDescriptor(ElementInternals.prototype, 'shadowRoot')!;
+        let captured: ShadowRoot | null = null;
+        Object.defineProperty(ElementInternals.prototype, 'shadowRoot', {
+          configurable: true,
+          get(this: ElementInternals) {
+            const root = desc.get!.call(this) as ShadowRoot | null;
+            if (root !== null && captured === null) captured = root;
+            return root;
+          },
+        });
+        (window as unknown as { __closedRoot: () => ShadowRoot | null }).__closedRoot = () =>
+          captured;
+      }, closedHtml);
+      await closedPage.addScriptTag({ content: code });
+      const closedResult = await closedPage.evaluate(async () => {
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
+        const host = document.querySelector('adv-dsd-closed') as HTMLElement;
+        const root = (
+          window as unknown as { __closedRoot: () => ShadowRoot | null }
+        ).__closedRoot();
+        const button = root?.querySelector('button') as HTMLButtonElement;
+        const before = button.textContent;
+        button.click();
+        await tick();
+        return {
+          hostShadowNull: host.shadowRoot === null,
+          before,
+          after: button.textContent,
+          adopted: root?.adoptedStyleSheets.length ?? -1,
+          style: getComputedStyle(button).color,
+        };
+      });
+      expect(closedResult).toEqual({
+        hostShadowNull: true,
+        before: 'ClosedCounter 0',
+        after: 'ClosedCounter 1',
+        adopted: 0,
+        style: 'rgb(31, 32, 33)',
+      });
+    } finally {
+      await closedPage.close();
+    }
+
+    const closedFallbackPage = await browser.newPage();
+    try {
+      await closedFallbackPage.setContent('<!doctype html><html><head></head><body></body></html>');
+      await closedFallbackPage.evaluate((html) => {
+        const frame = document.createElement('div');
+        frame.setHTMLUnsafe(html);
+        document.body.append(frame);
+        const desc = Object.getOwnPropertyDescriptor(ElementInternals.prototype, 'shadowRoot')!;
+        let captured: ShadowRoot | null = null;
+        Object.defineProperty(ElementInternals.prototype, 'shadowRoot', {
+          configurable: true,
+          get(this: ElementInternals) {
+            const root = desc.get!.call(this) as ShadowRoot | null;
+            if (root !== null && captured === null) captured = root;
+            return root;
+          },
+        });
+        (window as unknown as { __closedRoot: () => ShadowRoot | null }).__closedRoot = () =>
+          captured;
+      }, stripStyles(closedHtml));
+      await closedFallbackPage.addScriptTag({ content: code });
+      const result = await closedFallbackPage.evaluate(async () => {
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
+        const root = (
+          window as unknown as { __closedRoot: () => ShadowRoot | null }
+        ).__closedRoot();
+        const button = root?.querySelector('button') as HTMLButtonElement;
+        return {
+          before: button.textContent,
+          adopted: root?.adoptedStyleSheets.length ?? -1,
+          style: getComputedStyle(button).color,
+        };
+      });
+      expect(result).toEqual({
+        before: 'ClosedCounter 0',
+        adopted: 1,
+        style: 'rgb(31, 32, 33)',
+      });
+    } finally {
+      await closedFallbackPage.close();
     }
   } finally {
     await browser.close();

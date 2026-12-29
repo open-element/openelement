@@ -76,7 +76,24 @@ export function emitClaimInto(
   controlledSelect = false,
   rootOnlyElement = false,
 ): void {
-  const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : nodes;
+  // Fragments have no DOM identity. Flatten them into their parent's sibling
+  // sequence BEFORE assigning `path` indices so a fragment-rooted component's
+  // top-level element sits at the root path `/0` (not `/0/0`), where a root
+  // tag mismatch fails closed through the recovery gate's `where !== '/0'`
+  // rule. `normalizeTextRuns` already flattens fragments; this branch keeps
+  // the same DOM-correct path when text boundary emission is off.
+  const flattenFragments = (list: readonly FunctionModelNode[]): FunctionModelNode[] => {
+    const flat: FunctionModelNode[] = [];
+    const append = (source: readonly FunctionModelNode[]): void => {
+      for (const item of source) {
+        if (item.kind === 'fragment') append(item.children);
+        else flat.push(item);
+      }
+    };
+    append(list);
+    return flat;
+  };
+  const list = state.emitTextBoundaries ? normalizeTextRuns(nodes) : flattenFragments(nodes);
   list.forEach((node, index) => {
     if (state.diagnostics.length > 0) return;
     const here = `${path}/${index}`;
@@ -86,25 +103,6 @@ export function emitClaimInto(
     }
     if (node.kind === 'list') {
       handlers.list(state, node, cursor, here, records, phase2, adopt, context, controlledSelect);
-      return;
-    }
-    if (node.kind === 'fragment') {
-      emitClaimInto(
-        handlers,
-        state,
-        node.children,
-        cursor,
-        here,
-        records,
-        phase2,
-        adopt,
-        adoptIf,
-        parentExpr,
-        collect,
-        context,
-        controlledSelect,
-        rootOnlyElement,
-      );
       return;
     }
     if (node.kind === 'insertion-site') {

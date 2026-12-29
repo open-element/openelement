@@ -119,7 +119,7 @@ export function emitClientOnlyInstall(
     if (!arrow)
       push(
         state,
-        `if (typeof ${value} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+        `if (typeof ${value} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span, state)});`,
         span,
       );
     if (refresh) {
@@ -178,7 +178,7 @@ export function emitClientOnlyInstall(
   }
   push(
     state,
-    `if (typeof ${handlerVar} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(REF_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+    `if (typeof ${handlerVar} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(REF_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span, state)});`,
     span,
   );
   const cleanupVar = nextName(state, 'refCleanup');

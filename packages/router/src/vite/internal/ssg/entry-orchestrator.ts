@@ -472,6 +472,8 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     lang: desc.document.lang,
     headExtras: desc.document.headExtras,
     allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
   };
   const routeHandlerOptionsFor = (
     route: (typeof desc.pageRoutes)[number],

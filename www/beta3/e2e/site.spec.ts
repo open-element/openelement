@@ -100,7 +100,7 @@ test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit',
     requests.some((url) => /\/lit-[^/]+\.js|\/lit-hydrate-|island-oe-lit-quote/.test(url)),
   ).toBe(false);
   expect(requests.some((url) => /basecoat/i.test(url))).toBe(false);
-  expect(requests.some((url) => /\/island-oe-(hero-island|xray-tabs)/.test(url))).toBe(true);
+  expect(requests.some((url) => /\/client\/islands\/island-[^/]+\.js$/.test(url))).toBe(true);
 
   await page.locator('#lanes').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => Boolean(customElements.get('oe-lit-quote')));
@@ -115,6 +115,7 @@ test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit',
   expect(
     requests.some((url) => /\/client\/islands\/(island-|lit-|lit-hydrate-|activate-)/.test(url)),
   ).toBe(false);
+  expect(requests.some((url) => /\/client\/islands\//.test(url))).toBe(false);
   expect(requests.some((url) => /\/lit[^/]*\.js/.test(url))).toBe(false);
   expect(requests.some((url) => /basecoat/i.test(url))).toBe(false);
   const html = await page.content();

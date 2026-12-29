@@ -458,12 +458,155 @@ test('node-http: trustProxy parses RFC 7239 Forwarded proto/host (including quot
       origin: 'https://example.test:8443',
       'sec-fetch-site': 'same-origin',
       forwarded:
-        'for=203.0.113.7;proto="https";host="example.test:8443", for=198.51.100.1;proto=http;host=internal',
+        'for=203.0.113.7;proto=http;host=client.example, for=198.51.100.1;proto="https";host="example.test:8443"',
     });
     expect(
       quoted.status,
-      'RFC 7239 first-hop quoted proto and host:port must match Origin',
+      'RFC 7239 rightmost-hop quoted proto and host:port must match Origin',
     ).toEqual(303);
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: X-Forwarded-Proto and X-Forwarded-Host use the rightmost hop', async () => {
+  const { server, port } = await bootActionServer({ trustProxy: true });
+  try {
+    const answered = await postRaw(port, {
+      'content-type': 'application/x-www-form-urlencoded',
+      host: '127.0.0.1',
+      origin: 'https://example.test',
+      'sec-fetch-site': 'same-origin',
+      'x-forwarded-proto': 'http, https',
+      'x-forwarded-host': 'evil.example, example.test',
+    });
+    expect(answered.status, 'the proxy-appended rightmost hop wins').toEqual(303);
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: Forwarded conflicting with X-Forwarded-Host/Proto fails closed with 400', async () => {
+  const { server, port } = await bootActionServer({ trustProxy: true });
+  const baseHeaders = {
+    'content-type': 'application/x-www-form-urlencoded',
+    host: '127.0.0.1',
+    origin: 'https://app.example',
+    'sec-fetch-site': 'same-origin',
+  } as const;
+  try {
+    for (const conflict of [
+      {
+        forwarded: 'proto=https;host=app.example',
+        'x-forwarded-proto': 'https',
+        'x-forwarded-host': 'evil.example',
+      },
+      {
+        forwarded: 'proto=https;host=app.example',
+        'x-forwarded-proto': 'http',
+        'x-forwarded-host': 'app.example',
+      },
+    ]) {
+      const answered = await postRaw(port, { ...baseHeaders, ...conflict });
+      expect(answered.status, JSON.stringify(conflict)).toEqual(400);
+      expect(answered.body, JSON.stringify(conflict)).toEqual('Bad Request');
+    }
+    const consistent = await postRaw(port, {
+      ...baseHeaders,
+      forwarded: 'proto=https;host=app.example',
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(consistent.status, 'agreeing Forwarded and X-Forwarded-* stays usable').toEqual(303);
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: malformed Host and forwarded authorities are rejected with 400', async () => {
+  let calls = 0;
+  const { server, port } = await boot((request) => {
+    calls += 1;
+    return Promise.resolve(new Response(new URL(request.url).pathname));
+  });
+  try {
+    for (const host of [
+      'app.example/admin?',
+      'user@app.example',
+      'app.example?x=1',
+      'app.example#x',
+    ]) {
+      const answered = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest(
+          { host: '127.0.0.1', port, method: 'GET', path: '/', headers: { host } },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () =>
+              resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString() }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      expect(answered.status, host).toEqual(400);
+      expect(answered.body, host).toEqual('Bad Request');
+    }
+    expect(calls, 'malformed authority never reaches the fetch handler').toEqual(0);
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: malformed Forwarded and X-Forwarded authorities are rejected with 400', async () => {
+  const { server, port } = await bootActionServer({ trustProxy: true });
+  const baseHeaders = {
+    'content-type': 'application/x-www-form-urlencoded',
+    host: '127.0.0.1',
+    origin: 'https://app.example',
+    'sec-fetch-site': 'same-origin',
+  } as const;
+  try {
+    for (const malformed of [
+      { forwarded: 'proto=https;host=app.example/admin?' },
+      { forwarded: 'proto=https;host="user@app.example"' },
+      { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'app.example/admin?' },
+      { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'user@app.example' },
+      { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'app.example?x=1' },
+    ]) {
+      const answered = await postRaw(port, { ...baseHeaders, ...malformed });
+      expect(answered.status, JSON.stringify(malformed)).toEqual(400);
+      expect(answered.body, JSON.stringify(malformed)).toEqual('Bad Request');
+    }
+  } finally {
+    await close(server);
+  }
+});
+
+test('node-http: OPEN_ELEMENT_PUBLIC_ORIGIN policy rejects paths, query, hash and userinfo', async () => {
+  for (const publicOrigin of [
+    'https://example.test/sub',
+    'https://example.test?q=1',
+    'https://example.test#frag',
+    'https://user:pass@example.test',
+  ]) {
+    const { server, port } = await bootActionServer({ publicOrigin });
+    try {
+      const answered = await postRaw(port, FORWARDED_SAME_ORIGIN_POST);
+      expect(answered.status, publicOrigin).toEqual(400);
+      expect(answered.body, publicOrigin).toEqual('Bad Request');
+    } finally {
+      await close(server);
+    }
+  }
+});
+
+test('node-http: a trailing slash on publicOrigin canonicalizes to a bare origin', async () => {
+  const { server, port } = await bootActionServer({ publicOrigin: 'https://example.test/' });
+  try {
+    const answered = await postRaw(port, FORWARDED_SAME_ORIGIN_POST);
+    expect(answered.status).toEqual(303);
   } finally {
     await close(server);
   }

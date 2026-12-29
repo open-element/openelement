@@ -187,6 +187,9 @@ export function assertValidUserConfig(value: unknown): asserts value is OpenElem
         if (script.integrity !== undefined) {
           assertStringKey(`head.scripts[${index}].integrity`, script.integrity);
         }
+        if (script.injectsIslands !== undefined) {
+          assertBooleanKey(`head.scripts[${index}].injectsIslands`, script.injectsIslands);
+        }
       }
     }
   }

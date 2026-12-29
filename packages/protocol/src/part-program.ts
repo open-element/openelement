@@ -285,6 +285,15 @@ export const STATIC_STYLES_MARKER = 'data-oe-static-styles';
 export const DATA_OE_LIGHT = 'data-oe-light';
 
 /**
+ * Compiler/runtime marker for a claim recovery REHEARSAL: a staging clone (and
+ * the live instance whose ledger must stay untouched) carries this property
+ * while a candidate removal is being validated. Generated claim bodies skip
+ * observation-only side effects (connect replay, ref callbacks, instance-pass
+ * commits and retained-child ledger writes) when the mark is present.
+ */
+export const CLAIM_REHEARSAL_PROPERTY = '__oeClaimRehearsal';
+
+/**
  * The host attribute carrying the JSON seed for array/object and
  * property-only generated-element rows, written by the serializing SSR fold
  * and consumed once by the shell claim. The name crosses two runtimes — the

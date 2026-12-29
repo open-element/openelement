@@ -1,5 +1,11 @@
 @import "tailwindcss";
-@import "basecoat-css/nova";
+@import "basecoat-css/base/base.css";
+@import "basecoat-css/components/button.css";
+@import "basecoat-css/components/card.css";
+@import "basecoat-css/components/kbd.css";
+@import "basecoat-css/components/alert.css";
+@import "basecoat-css/components/table.css";
+@import "./nova.css";
 @import "./tokens.css";
 @import "./shell.css";
 @import "./prose.css";

@@ -7,7 +7,11 @@
  * graph — it imports the TypeScript compiler API and (type-only) Vite, and must
  * never be reached from the runtime entry points.
  */
-export { compiledElementPlugin, stableModuleId } from './internal/compiler/plugin.ts';
+export {
+  compiledElementPlugin,
+  generatedSiteRootIsShadow,
+  stableModuleId,
+} from './internal/compiler/plugin.ts';
 // `defineElement` compilation shared by the build plugin and the Router dev
 // transform: normalize the authored declaration to the generated-element
 // contract, merge a mixed page/element module, and append the one
@@ -16,6 +20,7 @@ export { compiledElementPlugin, stableModuleId } from './internal/compiler/plugi
 export {
   definedElementSite,
   finalizeDefinedElementModule,
+  isNodeModulesModuleId,
   normalizeDefinedElement,
   resolveDefinedElementBaseSource,
   type DefinedElementMerge,

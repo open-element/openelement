@@ -361,7 +361,17 @@ export async function dispatchRequest(
   if (base) {
     if (!url.pathname.startsWith(base)) return new Response('Not Found', { status: 404 });
     url.pathname = url.pathname.slice(base.length - 1);
-    requestForServer = new Request(url, request);
+    const init: RequestInit & { duplex?: 'half' } = {
+      method: request.method,
+      headers: request.headers,
+      signal: request.signal,
+    };
+    const body = request.body;
+    if (body !== null) {
+      init.body = body;
+      init.duplex = 'half';
+    }
+    requestForServer = new Request(url, init);
   } else {
     // A native build's generated app owns base stripping for route matching
     // and keeps the public URL in loaders/middleware; only the static lookup

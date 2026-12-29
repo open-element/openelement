@@ -149,11 +149,16 @@ browser run during release. The PR smoke job and headed Chrome job retain their 
 
 The root `gate:release` stages tarballs with `pack:dry-run`. The root
 `release:check` uses `publish:npm:dry-run` for that step. Both run the same
-artifact checks and consumers against the staged tarballs. The stock component
-ABI consumer still rejects missing or stale artifacts when run on its own.
-It builds the candidate site and checks the error-page anchor for the diagnostic returned by
-the stylesheet failure and repair. Full CI qualification and the Windows
-gate run it in Chromium. The private
+artifact checks and consumers against the staged tarballs: the prepacked
+artifact check (surface scan plus publint and attw), the packed starter smoke
+with its three-engine Playwright suite, and the third-party Web Components
+smoke. Full CI qualification runs the publish dry run, the prepacked artifact
+check, the packed starter smoke and the Node 22.12 consumer proof in its `pack`
+job. The Windows packed-consumer workflow runs the tools typecheck, lint and
+tests, packs the candidate tarballs with `pack:dry-run`, runs the prepacked
+artifact check and installs the tarballs into an isolated Node consumer for
+the typecheck, Vite build, HTTP, Router CLI build and Create scaffold checks;
+it installs no browser and does not run Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.
 
 The Beta 3 site builds through `node www/beta3/build.mjs`. Vite and Router

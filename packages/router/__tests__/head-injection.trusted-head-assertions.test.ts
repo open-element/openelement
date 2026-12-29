@@ -126,6 +126,34 @@ test('assertTrustedHeadHtml: escaped whitespace cannot split the CSS blacklist',
   );
 });
 
+test('assertTrustedHeadHtml: rejects CSS bad-string and escaped-comment bypasses', () => {
+  // An unescaped newline inside a CSS string ends a <bad-string-token> in the
+  // browser; the scanner must fail closed instead of treating the rest of the
+  // stylesheet as quoted data.
+  assertThrowsIncludes(
+    () =>
+      assertTrustedHeadHtml(
+        '<style>a{--a:"\n;--b:"/*";background:url(data:text/html,x);--c:"*/"}</style>',
+        'test-input',
+      ),
+    OpenElementError,
+    'Invalid CSS',
+  );
+  // `\/` is an escaped slash, not the opener of a comment that swallows the
+  // real `@import` that follows it.
+  assertThrowsIncludes(
+    () =>
+      assertTrustedHeadHtml(
+        String.raw`<style>@layer \/*;@import "https://evil.example/x.css";/*x*/</style>`,
+        'test-input',
+      ),
+    OpenElementError,
+    'Unsafe CSS',
+  );
+  // Escaped CRLF line continuation stays legal CSS.
+  assertTrustedHeadHtml('<style>a{--a:"x\\\r\ny"}</style>', 'test-input');
+});
+
 test('assertAllowlistedHeadFragment: accepts the meta/link/style allowlist', () => {
   const allowed = [
     '',

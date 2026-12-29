@@ -350,7 +350,7 @@ export async function prepareClientBuild(
   const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
   // A site-wide executable head already requires every admitted factory.
   // Put the imports in the shared module instead of repeating them per page.
-  const catalogue = ctx.phase3.allowHeadExtrasScripts ? 'site' : 'document';
+  const catalogue = ctx.phase3.headExtrasMayInjectIslands ? 'site' : 'document';
   const activationModules = createIslandActivationModules(islandEntries);
   const directActivationSources = new Set<string>();
 

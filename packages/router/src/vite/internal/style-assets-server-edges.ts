@@ -374,7 +374,7 @@ async function discoverServerRenderedModules(
         // registered a fact no lookup could find (measured: 15 tokens in the
         // registry, 0 for the declaration's module).
         candidates.register(compilerModuleId, generated.classCandidates, {
-          shadow: declared.root === 'shadow',
+          shadow: declared.root === 'shadow' || declared.root === 'closed',
         });
         elementFiles?.push(file);
         continue;

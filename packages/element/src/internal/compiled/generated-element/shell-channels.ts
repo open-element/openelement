@@ -9,8 +9,11 @@
  * never the other way around.
  */
 import { propDependencyChannel } from '../runtime/props.ts';
+import type { ContextScopeChannel } from '../runtime/context.ts';
 import { FirstErrorSink } from '../first-error.ts';
 import { frameworkError, RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
+import { signal } from '../../signal/preact-engine.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
 import {
@@ -24,6 +27,49 @@ import { descriptorError } from './descriptor.ts';
 import type { GeneratedElementHost, GeneratedElementInstanceHost } from './descriptor.ts';
 import { FORM_INTERNALS_UNAVAILABLE } from './shell-state.ts';
 import type { ElementState, ErrorHandler, PropertyChangeListener } from './shell-state.ts';
+
+function inClaimRehearsal(state: ElementState): boolean {
+  return (
+    (state.instance as unknown as Record<string, unknown> | null)?.[CLAIM_REHEARSAL_PROPERTY] ===
+    true
+  );
+}
+
+function createRehearsalContextChannel(): ContextScopeChannel {
+  const channel: ContextScopeChannel = {
+    use: (token) => signal(token.defaultValue),
+    provider: () => {},
+    owner: () => channel,
+  };
+  return channel;
+}
+
+const REHEARSAL_CONTEXT_CHANNEL: ContextScopeChannel = createRehearsalContextChannel();
+
+const stateContextChannels = new WeakMap<ElementState, ContextScopeChannel>();
+
+function contextChannelForState(state: ElementState, element: HTMLElement): ContextScopeChannel {
+  const cached = stateContextChannels.get(state);
+  if (cached !== undefined) return cached;
+  const liveChannel = (): ContextScopeChannel => {
+    const createContext = state.features.context;
+    if (createContext === undefined) {
+      descriptorError(verbose && 'the generated context channel requires context support');
+    }
+    return (state.context ??= createContext(element)).channel;
+  };
+  const channel: ContextScopeChannel = {
+    use: (token) =>
+      inClaimRehearsal(state) ? REHEARSAL_CONTEXT_CHANNEL.use(token) : liveChannel().use(token),
+    provider: (token, read) => {
+      if (inClaimRehearsal(state)) return;
+      liveChannel().provider(token, read);
+    },
+    owner: () => (inClaimRehearsal(state) ? REHEARSAL_CONTEXT_CHANNEL : liveChannel().owner()),
+  };
+  stateContextChannels.set(state, channel);
+  return channel;
+}
 
 /**
  * Connection and instance hosts expose the same non-enumerable channels.
@@ -39,11 +85,13 @@ function attachHostChannels<T extends object>(
     customElementRegistry: { value: state.root?.customElementRegistry },
     __oe_onPropertyChange: {
       value: (listener: PropertyChangeListener) => {
+        if (inClaimRehearsal(state)) return;
         state.propertyChangeCallbacks.push(listener);
       },
     },
     __oe_onError: {
       value: (handler: ErrorHandler) => {
+        if (inClaimRehearsal(state)) return;
         state.errorHandlers.push(handler);
       },
     },
@@ -54,13 +102,7 @@ function attachHostChannels<T extends object>(
       get: () => ensureElementInternals(element, state).states,
     },
     __oe_context: {
-      get: () => {
-        const createContext = state.features.context;
-        if (createContext === undefined) {
-          descriptorError(verbose && 'the generated context channel requires context support');
-        }
-        return (state.context ??= createContext(element)).channel;
-      },
+      get: () => contextChannelForState(state, element),
     },
   });
 }

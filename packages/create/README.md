@@ -46,6 +46,8 @@ before your own tokens, then set `theme: './theme.css'` in `oros.config.mjs`.
 Or edit `./docs/index.md` and save to see the page reload. Run `npm run build`
 and `npm run preview` to check the static site, or `npm run manual` to generate
 an offline index. The only direct dependency is `@openelement/oros >=0.2.2`.
+The Oros template requires Node.js 22.18+ and writes `.node-version` with
+`22.18.0`.
 
 ### Create an explicit HTTP app
 
@@ -118,8 +120,9 @@ package is a bin-only CLI: it exposes `openelement-create` and
 
 The documented bootstrap runs the generator through `npm create` (or the
 `npx` short form, or `pnpm dlx`) — plain Node tooling, no second runtime.
-Node.js 22.12+ is the only host requirement for both the bootstrap and the
-generated project. The packed package ships two equivalent npm bins
+Node.js 22.12+ is the host requirement for the bootstrap and the framework
+templates (`--template oros` requires Node.js 22.18+). The packed package ships
+two equivalent npm bins
 (`openelement-create`, `create-openelement`, both the same entry), so the pnpm
 form must name one explicitly:
 
@@ -128,8 +131,9 @@ npx @openelement/create my-app
 pnpm dlx --package=@openelement/create openelement-create my-app
 ```
 
-The scaffolded project runs on Node.js 22.12+ under npm, pnpm, yarn, or bun.
-Keep using the package manager that installed its dependencies. For a checkout
+The scaffolded project runs on Node.js 22.12+ under npm, pnpm, yarn, or bun;
+the `--template oros` scaffold requires Node.js 22.18+ and pins `.node-version`
+to `22.18.0`. Keep using the package manager that installed its dependencies. For a checkout
 whose source version is ahead of npm, the [source preview](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout)
 builds the starter against the checkout’s packages.
 
@@ -138,12 +142,16 @@ builds the starter against the checkout’s packages.
 - **Bootstrap:** Node.js 22.12+ with npm (or pnpm for the `pnpm dlx` variant) —
   the verified floor this repository exercises in CI. The generator checks the
   host version before it writes anything: an older Node exits 1 with the exact
-  install command instead of scaffolding a project it cannot run.
+  install command instead of scaffolding a project it cannot run. The
+  `--template oros` scaffold additionally requires Node.js 22.18+ and is
+  refused before any files are written on an older host.
 - **Generated project:** Node.js 22.12+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts.
-  The scaffold ships a `.node-version` pinning 22.12.0, the supported floor;
-  the repository root may pin a newer 22.x development release.
+  the lifecycle scripts. The showcase and HTTP templates ship a `.node-version`
+  pinning `22.12.0` and declare `engines.node` `>=22.12`; the
+  `--template oros` scaffold requires Node.js 22.18+ (`engines.node` `>=22.18`)
+  and writes `.node-version` `22.18.0`. The repository root may pin a newer
+  22.x development release.
 - **git (optional):** `git init` runs by default and skips silently when git
   is not on PATH.
 

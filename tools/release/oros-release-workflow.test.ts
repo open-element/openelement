@@ -24,6 +24,11 @@ interface WorkflowJob {
 
 interface Workflow {
   env?: Record<string, string>;
+  on?: {
+    workflow_dispatch?: {
+      inputs?: Record<string, { description?: string }>;
+    };
+  };
   jobs?: Record<string, WorkflowJob>;
 }
 
@@ -120,6 +125,45 @@ test('the Oros qualify smoke runs on the declared Node floor with strict engines
   expect(changelog).toContain('`>=22.18`');
   expect(changelog).toContain('`--engine-strict`');
   expect(changelog).toContain('`>=22.12`');
+});
+
+test('the framework release workflow installs the pinned npm without scripts and asserts it before publish and repoint', () => {
+  const { source, workflow } = parseWorkflow(frameworkWorkflowUrl);
+  const release = workflow.jobs?.release;
+  const repoint = workflow.jobs?.repoint;
+  expect(release?.environment).toBe('openelement-release');
+  expect(release?.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+  expect(repoint?.environment).toBe('openelement-release');
+  expect(repoint?.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+
+  const releaseSteps = release?.steps ?? [];
+  const repointSteps = repoint?.steps ?? [];
+  for (const steps of [releaseSteps, repointSteps]) {
+    const installs = steps.filter((step) => step.run?.includes('npm@$RELEASE_NPM'));
+    expect(installs.length).toBeGreaterThan(0);
+    for (const step of installs) {
+      expect(step.run).toContain('npm install -g --ignore-scripts "npm@$RELEASE_NPM"');
+      expect(step.run).not.toContain('npm install -g "npm@$RELEASE_NPM"');
+      expect(step.run).not.toContain('secrets.');
+    }
+  }
+
+  const versionCheck = 'test "$(npm --version)" = "$RELEASE_NPM"';
+  const releasePublish = releaseSteps.find((step) => step.id === 'npm-publish');
+  expect(releasePublish?.run).toContain(versionCheck);
+  expect(releasePublish!.run!.indexOf(versionCheck)).toBeLessThan(
+    releasePublish!.run!.indexOf('publish:npm'),
+  );
+  const repointWrite = repointSteps.find((step) => step.run?.includes('npm dist-tag add'));
+  expect(repointWrite?.run).toContain(versionCheck);
+  expect(repointWrite!.run!.indexOf(versionCheck)).toBeLessThan(
+    repointWrite!.run!.indexOf('npm dist-tag add'),
+  );
+  expect(source).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|_authToken|NPM_TOKEN/);
+
+  const packagesInput = workflow.on?.workflow_dispatch?.inputs?.packages;
+  expect(packagesInput?.description).toContain('"element,router"');
+  expect(source).not.toContain('"router,ui"');
 });
 
 test('the Oros smoke install enforces engines and documents the element tarball accurately', async () => {

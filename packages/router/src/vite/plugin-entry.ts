@@ -35,6 +35,7 @@ export function generateEntry(
     foreignTags: phase1.foreignTags,
     headExtras: state.resolvedOptions.headExtras,
     allowHeadExtrasScripts: state.resolvedOptions.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands: state.resolvedOptions.headExtrasMayInjectIslands,
     html: state.resolvedOptions.html,
     upgradeStrategy: state.resolvedOptions.island?.upgradeStrategy || 'idle',
     layout: state.resolvedOptions.layout,

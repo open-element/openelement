@@ -25,6 +25,7 @@ import { formatMarkedStyleLinkTag } from '../../src/internal/core/html-escape.ts
 import {
   MARKED_STYLE_LINK_SELECTOR,
   findMarkedStyleLinks,
+  hasMarkedInlineStyleNode,
   isMarkedStyleDeliveryNode,
   isMarkedStyleLinkElement,
   isMarkedStyleLinkNode,
@@ -127,6 +128,35 @@ test('the marked inline DSD style is a delivery prefix node, not link-shaped', (
       elementFromCanonicalTag(formatMarkedStyleLinkTag('/client/assets/a.css')),
     ),
   ).toBe(true);
+});
+
+test('the inline DSD style delivery check reads only the root own direct children', () => {
+  type FakeNode = Node & { nextSibling: Node | null };
+  const chainRoot = (children: readonly FakeNode[]): ParentNode => {
+    for (const [index, child] of children.entries()) {
+      child.nextSibling = children[index + 1] ?? null;
+    }
+    return { nodeType: 11, firstChild: children[0] ?? null } as unknown as ParentNode;
+  };
+  const markedStyle = {
+    ...elementDouble({ [STATIC_STYLES_MARKER]: '' }, 'STYLE'),
+    nextSibling: null,
+  } as unknown as FakeNode;
+  const markedLink = {
+    ...elementDouble({ rel: 'stylesheet', [STATIC_STYLES_MARKER]: '' }, 'LINK'),
+    nextSibling: null,
+  } as unknown as FakeNode;
+  const container = {
+    nodeType: 1,
+    nodeName: 'DIV',
+    hasAttribute: () => false,
+    firstChild: markedStyle,
+    nextSibling: null,
+  } as unknown as FakeNode;
+  expect(hasMarkedInlineStyleNode(chainRoot([markedStyle]))).toBe(true);
+  expect(hasMarkedInlineStyleNode(chainRoot([markedLink]))).toBe(false);
+  expect(hasMarkedInlineStyleNode(chainRoot([container]))).toBe(false);
+  expect(hasMarkedInlineStyleNode(chainRoot([markedLink, markedStyle]))).toBe(true);
 });
 
 test('the style-adoption guard is the consumer of writer shape + resource identity', () => {

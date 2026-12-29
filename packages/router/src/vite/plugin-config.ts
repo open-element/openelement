@@ -74,12 +74,20 @@ function mergeAliasOptions(
   return merged;
 }
 
-function computeHeadExtras(options: FrameworkOptions, assets: HeadAssets): CriticalAssetsResult {
+function computeHeadExtras(
+  options: FrameworkOptions,
+  assets: HeadAssets,
+): CriticalAssetsResult & { headExtrasMayInjectIslands: boolean } {
   const head = serializeHeadExtras(assets, minifyCriticalCss);
   const critical = buildCriticalHeadExtras(options, assets.scripts);
   return {
     headExtras: [critical.headExtras, head].filter(Boolean).join('\n  ') || undefined,
     allowHeadExtrasScripts: critical.allowHeadExtrasScripts || !!assets.scripts?.length,
+    // Inline critical scripts are arbitrary code; `head.scripts` entries are
+    // only exempt when they explicitly declare that they never add islands.
+    headExtrasMayInjectIslands:
+      critical.allowHeadExtrasScripts ||
+      (assets.scripts?.some((script) => script.injectsIslands !== false) ?? false),
   };
 }
 
@@ -111,7 +119,8 @@ export interface OpenPluginState {
    * by reference by every downstream plugin, so the config-file resolution
    * can merge in place.
    */
-  readonly resolvedOptions: FrameworkOptions & CriticalAssetsResult & { ssg?: SsgBehaviorOptions };
+  readonly resolvedOptions: FrameworkOptions &
+    CriticalAssetsResult & { headExtrasMayInjectIslands: boolean; ssg?: SsgBehaviorOptions };
   headAssets: HeadAssets;
   /**
    * Whether the caller supplied framework options inline. `openElement()`

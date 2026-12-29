@@ -110,10 +110,47 @@ test('the packed-consumer workflow derives the version instead of hardcoding one
 test('the packed-consumer verifier reads version/pins dynamically and has a clear usage error', async () => {
   const source = await readFile(new URL('./verify-beta3-candidate.mjs', import.meta.url), 'utf8');
   expect(source).toContain('verify-beta3-candidate-lib.mjs');
+  expect(source).toContain('--from-repo');
+  expect(source).toContain('resolveNpmCli');
+  expect(source).toContain('runNodeEntry');
+  expect(source).not.toContain('node_modules/.bin/');
+  expect(source).not.toContain("execFileSync('npm'");
   expect(source).not.toMatch(/1\.0\.0-beta\.\d/);
   expect(source).not.toContain("'vite@8.1.7'");
   expect(source).not.toContain("'typescript@6.0.3'");
   expect(source).not.toContain("'@types/node@26.5.0'");
+});
+
+test('the Windows packed-consumer workflow packs, checks and consumes tarballs without a browser', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/windows-packed-consumer.yml', import.meta.url),
+    'utf8',
+  );
+  const parsed = parse(workflow) as {
+    on?: { push?: { paths?: string[] } };
+    jobs?: Record<string, { steps?: Array<{ name?: string; uses?: string; run?: string }> }>;
+  };
+  expect(parsed.on?.push?.paths).toContain('oros/src/starter.js');
+  expect(parsed.on?.push?.paths).toContain('oros/src/starter-templates/**');
+  const steps = parsed.jobs?.['windows-packed-consumer']?.steps ?? [];
+  expect(steps.some((step) => step.run?.includes('pack:dry-run'))).toBe(true);
+  expect(
+    steps.some((step) =>
+      step.run?.includes('tools/release/check-package-artifacts.ts --prepacked'),
+    ),
+  ).toBe(true);
+  const consumer = steps.find((step) =>
+    step.run?.includes('tools/release/verify-beta3-candidate.mjs'),
+  );
+  expect(consumer?.run).toContain('--from-repo');
+  expect(consumer?.run).not.toContain('--node22');
+  expect(
+    steps.some(
+      (step) =>
+        step.uses?.includes('install-browsers') ||
+        /install-browsers|playwright|chromium/i.test(step.run ?? ''),
+    ),
+  ).toBe(false);
 });
 
 test('the --node22 packed verifier runs scaffold and HTTP package scripts on Node 22.12.0', async () => {

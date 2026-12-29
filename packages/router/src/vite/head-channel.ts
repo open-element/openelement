@@ -276,11 +276,18 @@ export function headScriptsToInject(
         'CONFIG_INVALID',
       );
     }
+    if (script.injectsIslands !== undefined && typeof script.injectsIslands !== 'boolean') {
+      throw configError(
+        `${context}.injectsIslands must be a boolean; got ${describe(script.injectsIslands)}.`,
+        'CONFIG_INVALID',
+      );
+    }
     return {
       src: script.src,
       ...(script.defer === undefined ? {} : { defer: script.defer }),
       ...(crossOrigin === undefined ? {} : { crossorigin: crossOrigin }),
       ...(script.integrity === undefined ? {} : { integrity: script.integrity }),
+      ...(script.injectsIslands === undefined ? {} : { injectsIslands: script.injectsIslands }),
     };
   });
 }
@@ -291,6 +298,7 @@ export interface FrameworkScriptEntry {
   defer?: boolean;
   crossorigin?: 'anonymous' | 'use-credentials';
   integrity?: string;
+  injectsIslands?: boolean;
 }
 
 /**

@@ -5,6 +5,7 @@
 import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'pathe';
 import { createLogger } from '@openelement/element';
+import { escapeAttr } from '@openelement/protocol/framework';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { stylesheetLinkTag } from '../../head-injection.ts';
 import { htmlOutputFiles, readHtmlOutput, writeHtmlOutput } from '../html-files.ts';
@@ -67,7 +68,7 @@ function cspMetaTag(cspPolicy: string, reportOnly: boolean, nonce: boolean): str
   }
 
   const headerName = 'Content-Security-Policy';
-  const escapedPolicy = cspPolicy.replace(/"/g, '&quot;');
+  const escapedPolicy = escapeAttr(cspPolicy);
   return `  <meta http-equiv="${headerName}" content="${escapedPolicy}">`;
 }
 

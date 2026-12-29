@@ -338,6 +338,29 @@ test('OPEN_ELEMENT_DISABLE_CSRF=1 turns the floor off', async () => {
   });
 });
 
+test('OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS passes through env and invalid entries fail closed', async () => {
+  const allowed = formPost({ origin: 'https://partner.test' });
+  const admitted = await runActionProtocol(
+    allowed.context,
+    { action: () => 'ok' },
+    { env: { OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS: ['https://partner.test'] } },
+    statusPage,
+    allowed.state,
+  );
+  expect(admitted.response?.status).toEqual(303);
+
+  const invalid = formPost({ origin: 'https://pages.example.test' });
+  await expect(
+    runActionProtocol(
+      invalid.context,
+      { action: () => 'ok' },
+      { env: { OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS: ['https://partner.test', 42] } },
+      statusPage,
+      invalid.state,
+    ),
+  ).rejects.toMatchObject({ code: 'OE_CSRF_INVALID_ALLOWED_ORIGIN' });
+});
+
 test('loopback aliases require an explicit trusted origin', async () => {
   const raw = new Request('http://127.0.0.1:8000/form', {
     method: 'POST',

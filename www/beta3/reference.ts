@@ -216,7 +216,7 @@ function referenceHtml(selected: EntryRecord[], lang: string): ReferenceView {
     })
     .join('');
   const filter =
-    '<div class="oe-ref-filter mb-6 grid gap-1.5" data-ref-filter hidden>' +
+    '<div class="oe-ref-filter mb-6 grid gap-1.5" data-ref-filter>' +
     '<label class="text-sm font-semibold text-foreground" for="ref-filter">' +
     (zh ? '查找导出符号' : 'Find an exported symbol') +
     '</label>' +

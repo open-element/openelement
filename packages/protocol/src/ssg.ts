@@ -273,6 +273,11 @@ export interface DocumentConfig {
   title: string;
   headExtras: string;
   allowHeadExtrasScripts: boolean;
+  /**
+   * Whether the structured head scripts may dynamically create island hosts.
+   * Absent keeps the conservative `allowHeadExtrasScripts` decision.
+   */
+  headExtrasMayInjectIslands?: boolean;
 }
 
 /** The layout module a build resolves: tag, import path, and serialized props. */

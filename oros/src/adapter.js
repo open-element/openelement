@@ -148,9 +148,30 @@ function stripCssComments(css) {
     const next = css[index + 1];
     if (quote) {
       out += char;
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === quote) quote = '';
+      if (escaped) {
+        // `\` + CRLF is one CSS line continuation; consume both code units so
+        // the LF is not mistaken for an unescaped newline.
+        if (char === '\r' && next === '\n') {
+          out += next;
+          index += 1;
+        }
+        escaped = false;
+        continue;
+      }
+      if (char === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (char === quote) {
+        quote = '';
+        continue;
+      }
+      if (char === '\n' || char === '\r' || char === '\f') {
+        // CSS Syntax L3 terminates a string at an unescaped newline
+        // (<bad-string-token>); continuing to read it as quoted data hides
+        // declarations after the newline from the denylist fold.
+        throw Error('Oros: unsafe style attribute in document content');
+      }
       continue;
     }
     if (char === '"' || char === "'") {
@@ -163,8 +184,11 @@ function stripCssComments(css) {
     // an escaped slash swallow a real declaration from the denylist fold.
     if (char === '\\') {
       out += char;
-      if (index + 1 < css.length) {
-        out += css[index + 1];
+      if (next === '\r' && css[index + 2] === '\n') {
+        out += '\r\n';
+        index += 2;
+      } else if (next !== undefined) {
+        out += next;
         index += 1;
       }
       continue;
@@ -172,7 +196,9 @@ function stripCssComments(css) {
     if (char === '/' && next === '*') {
       index += 2;
       while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) index += 1;
-      if (index + 1 >= css.length) return out;
+      if (index + 1 >= css.length) {
+        throw Error('Oros: unsafe style attribute in document content');
+      }
       index += 1;
       continue;
     }

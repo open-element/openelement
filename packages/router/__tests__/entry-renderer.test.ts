@@ -119,7 +119,7 @@ test('renderEntry: CSP nonce with existing script-src in policy', () => {
 
   // When script-src already exists, nonce is injected into existing directive
   expect(code).toContain('NONCE_PLACEHOLDER');
-  expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER'");
+  expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER' 'self' 'unsafe-inline'");
 });
 
 test('renderEntry: CSP nonce without existing script-src', () => {
@@ -136,6 +136,22 @@ test('renderEntry: CSP nonce without existing script-src', () => {
   // When no script-src, one is appended
   expect(code).toContain('NONCE_PLACEHOLDER');
   expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER'");
+});
+
+test('renderEntry: CSP nonce inserts script-src when only script-src-elem is configured', () => {
+  const desc = buildEntryDescriptor(basicRoutes, {
+    middleware: {
+      csp: {
+        policy: "default-src 'self'; script-src-elem 'self'",
+        nonce: true,
+      },
+    },
+  });
+  const code = renderEntry(desc);
+
+  expect(code).toContain(
+    "default-src 'self'; script-src-elem 'self'; script-src 'nonce-NONCE_PLACEHOLDER'",
+  );
 });
 
 test('renderEntry: CORS with array origins', () => {

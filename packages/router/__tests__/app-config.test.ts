@@ -305,6 +305,7 @@ test('app config: type violations fail closed with the offending key named', () 
     { head: { scripts: [{ src: '' }] } },
     { head: { scripts: [{ src: '/a.js', defer: 'yes' }] } },
     { head: { scripts: [{ src: '/a.js', crossOrigin: 'sometimes' }] } },
+    { head: { scripts: [{ src: '/a.js', injectsIslands: 'yes' }] } },
     { head: { scripts: ['/a.js'] } },
     // The boolean-only keys reject the not-yet-supported object form.
     { viewTransition: { types: ['fade'] } },
@@ -667,6 +668,7 @@ test('app config: head.scripts and head.stylesheets resolve to validated entries
           { src: '/theme-init.js' },
           { src: '/prism.js', defer: true },
           { src: '/sri.js', defer: true, integrity: 'sha384-abc', crossOrigin: 'anonymous' },
+          { src: '/chrome.js', injectsIslands: false },
         ],
       },
     },
@@ -676,6 +678,7 @@ test('app config: head.scripts and head.stylesheets resolve to validated entries
     { src: '/theme-init.js' },
     { src: '/prism.js', defer: true },
     { src: '/sri.js', defer: true, integrity: 'sha384-abc', crossorigin: 'anonymous' },
+    { src: '/chrome.js', injectsIslands: false },
   ]);
 });
 

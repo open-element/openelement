@@ -266,6 +266,8 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
     headExtrasExpr: '__routeHeadExtras',
     allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
   })) {
     lines.push(`      ${optionLine}`);
   }
@@ -394,6 +396,8 @@ export function renderSsgSection(desc: EntryDescriptor): string {
       langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
       headExtrasExpr: '__routeHeadExtras',
       allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+      headExtrasMayInjectIslands:
+        desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
     })) {
       lines.push(`          ${optionLine}`);
     }

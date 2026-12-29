@@ -83,6 +83,11 @@ test('Oros ships a default theme, a site theme overrides it, and theme:false opt
     expect(defaultCss).toContain('.oros-layout');
     expect(defaultCss).toContain('.sample');
     expect(defaultCss).not.toContain('.oros-fixture-theme');
+    expect(defaultCss).toContain(':root:has(.oros-outline){--anchor-offset:8rem}');
+    expect(defaultCss).toContain('--input:light-dark(#7d859c,#777e94)');
+    expect(defaultCss).toContain('.btn:focus-visible{outline:2px solid var(--accent-fg)');
+    expect(defaultCss).toContain('content:"→";content:"→" / ""');
+    expect(defaultCss).toContain('content:"←";content:"←" / ""');
     // One scroll offset only (target scroll-margin), no root scroll-padding
     // that would make focus on the sticky header jump; no theme-level root
     // scroll lock for dialogs (Pagefind owns modal scroll containment), and
@@ -146,9 +151,30 @@ test('client navigation refreshes Open Graph and Twitter metadata', async () => 
 
 test('client syncs Pagefind trigger labels and guards backdrop scrolling', async () => {
   const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
+  const preference = await readFile(
+    join(import.meta.dirname, '../../oros-site/public/preference.js'),
+    'utf8',
+  );
   expect(source).toContain('syncSearchTriggerLabels');
   expect(source).toContain('customElements.whenDefined');
-  expect(source).toContain('dialog.pf-modal[open]');
-  expect(source).toContain("addEventListener('wheel'");
-  expect(source).toContain("addEventListener('touchmove'");
+  expect(source).toContain('dialog.pf-modal');
+  expect(source).toContain("dialog.addEventListener('wheel'");
+  expect(source).toContain("dialog.addEventListener('touchmove'");
+  expect(source).not.toContain("document.addEventListener('wheel'");
+  expect(source).not.toContain("document.addEventListener('touchmove'");
+  // The dialog-scoped guard has one owner (the Oros client); the site
+  // preference script must not bind a duplicate document-wide listener.
+  expect(preference).not.toContain("addEventListener('wheel'");
+  expect(preference).not.toContain("addEventListener('touchmove'");
+});
+
+test('Oros code copy keeps its live status outside the button', async () => {
+  const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
+  const prose = await readFile(join(import.meta.dirname, '../src/theme/prose.css'), 'utf8');
+  expect(source).toContain("this.querySelector<HTMLElement>('[role=status]')");
+  expect(source).toContain('this.append(feedback)');
+  expect(source).not.toContain('button.append(status)');
+  expect(source).not.toContain("button.querySelector<HTMLElement>('[role=status]')");
+  expect(prose).toContain('oros-code-copy > [role="status"]');
+  expect(prose).not.toContain('.oros-copy span:empty');
 });

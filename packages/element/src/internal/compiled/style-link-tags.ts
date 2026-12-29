@@ -46,6 +46,38 @@ export function serializeStyleLinks(links: readonly string[] | undefined): strin
 }
 
 /**
+ * Escape text embedded in a `<style>` raw-text element. Only the end-tag
+ * opener (`</style`, ASCII case-insensitive, followed by any delimiter) can
+ * terminate the element; inserting a CSS backslash before the slash keeps the
+ * HTML tokenizer inside the raw text while CSS decodes the escaped slash back
+ * to `/`.
+ */
+function escapeStyleText(css: string): string {
+  return css.replace(/<\/(style)/gi, '<\\/$1');
+}
+
+/**
+ * The marked inline `<style data-oe-static-styles>` nodes for a set of
+ * standalone stylesheet texts. Used by the DSD host producer so an SSR shadow
+ * root paints before JavaScript and the claim's borrowed-style prefix walk
+ * recognizes the delivery node through the same marker as external links.
+ */
+export function serializeInlineStyles(styles: readonly string[] | undefined): string {
+  if (!styles || styles.length === 0) return '';
+  let markup = '';
+  for (const [index, css] of styles.entries()) {
+    if (typeof css !== 'string') {
+      throw new CompiledProgramValidationError(
+        'inlineStyles',
+        `inlineStyles[${index}] must be a CSS string`,
+      );
+    }
+    markup += `<style ${STATIC_STYLES_MARKER}>${escapeStyleText(css)}</style>`;
+  }
+  return markup;
+}
+
+/**
  * The canonical marked-stylesheet-link shape, as a CSS selector. Built from the
  * SAME marker the writer stamps, so a reader cannot disagree with the writer
  * about which attribute marks a delivery node.
@@ -99,4 +131,40 @@ export function isMarkedStyleDeliveryNode(node: Node | null): node is Element {
  */
 export function findMarkedStyleLinks(root: ParentNode): readonly Element[] {
   return [...root.querySelectorAll(MARKED_STYLE_LINK_SELECTOR)].filter(isMarkedStyleLinkElement);
+}
+
+/** Every canonical marked style delivery node under a root, in document order. */
+export function findMarkedStyleDeliveryNodes(root: ParentNode): readonly Element[] {
+  return [...root.querySelectorAll(`[${STATIC_STYLES_MARKER}]`)].filter(isMarkedStyleDeliveryNode);
+}
+
+/** True when the root already carries a canonical marked style delivery node. */
+export function hasMarkedStyleDeliveryNode(root: ParentNode): boolean {
+  for (const element of root.querySelectorAll(`[${STATIC_STYLES_MARKER}]`)) {
+    if (isMarkedStyleDeliveryNode(element)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when the root's OWN direct children already carry a marked inline
+ * `<style data-oe-static-styles>` delivery node. Only the template's leading
+ * delivery markup counts: a nested authored `<style>` is never the borrowed
+ * server delivery prefix.
+ */
+export function hasMarkedInlineStyleNode(root: ParentNode): boolean {
+  for (
+    let child: Node | null = (root as Node).firstChild ?? null;
+    child !== null;
+    child = child.nextSibling ?? null
+  ) {
+    if (
+      child.nodeType === 1 &&
+      (child as Element).nodeName === 'STYLE' &&
+      (child as Element).hasAttribute(STATIC_STYLES_MARKER)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

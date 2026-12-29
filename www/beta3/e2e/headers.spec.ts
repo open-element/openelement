@@ -79,13 +79,14 @@ test('Pagefind search works under the shipped CSP and cache rules are per asset 
 
   const home = await request.get('/');
   expect(home.headers()['cache-control'] ?? '').not.toContain('immutable');
+  const homeHtml = await home.text();
   const css = await request.get('/site.css');
   expect(css.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   const script = await request.get('/search.js');
   expect(script.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   const pagefind = await request.get('/pagefind/pagefind.js');
   expect(pagefind.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
-  const clientSrc = await page.locator('script[type="module"]').first().getAttribute('src');
+  const clientSrc = /<script type="module" src="([^"]+)"/.exec(homeHtml)?.[1];
   expect(clientSrc).toMatch(/^\/client\/islands\/client-[^/]+\.js$/);
   const client = await request.get(clientSrc!);
   expect(client.status()).toBe(200);

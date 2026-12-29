@@ -12,7 +12,9 @@
  */
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { posix } from 'node:path';
+import ts from 'typescript';
 import type { PackageInfo } from './package-graph.ts';
+import { parseTypeScript } from './typescript-ast.ts';
 import { buildVpPackageDist } from './vp-pack.ts';
 
 /** Private package name -> directory it inlines into inside Element. */
@@ -53,8 +55,94 @@ function subpathStems(pkg: PackageInfo): Map<string, string> {
   return stems;
 }
 
-const SPECIFIER =
-  /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(@openelement\/(?:protocol|compiler))((?:\/[a-z0-9/_-]+)?)\2/g;
+const PRIVATE_SPECIFIER = /^@openelement\/(protocol|compiler)(\/.*)?$/;
+
+/**
+ * Every module-specifier literal in one emitted file: static imports,
+ * re-exports, dynamic `import()` calls, `import type(...)` type nodes and
+ * legacy `import x = require(...)` references. Walking the AST leaves comments
+ * and arbitrary string literals untouched.
+ */
+function specifierLiterals(file: ts.SourceFile): ts.Node[] {
+  const found: ts.Node[] = [];
+  const add = (node: ts.Node | undefined): void => {
+    if (
+      node !== undefined &&
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    ) {
+      found.push(node);
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      add(node.moduleSpecifier);
+    } else if (ts.isImportTypeNode(node)) {
+      if (ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      add(node.arguments[0]);
+    } else if (ts.isExternalModuleReference(node)) {
+      add(node.expression);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+function rewrittenLiteral(file: ts.SourceFile, literal: ts.Node, target: string): string {
+  const raw = file.text.slice(literal.getStart(file), literal.end);
+  const quote = raw[0];
+  if (quote === '`') return `\`${target}\``;
+  const escaped =
+    quote === "'" || quote === '"'
+      ? target.replace(/\\/g, '\\\\').replaceAll(quote, `\\${quote}`)
+      : JSON.stringify(target);
+  return quote === "'" || quote === '"' ? `${quote}${escaped}${quote}` : escaped;
+}
+
+function rewriteSpecifiersInText(
+  text: string,
+  relative: string,
+  hostName: string,
+  stemsByPackage: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): string {
+  const file = parseTypeScript(text, relative);
+  const edits: Array<{ readonly start: number; readonly end: number; readonly value: string }> = [];
+  for (const literal of specifierLiterals(file)) {
+    const specifier = (literal as ts.StringLiteralLike).text;
+    const match = PRIVATE_SPECIFIER.exec(specifier);
+    if (match === null) continue;
+    const name = `@openelement/${match[1]!}`;
+    const subpath = match[2] ?? '';
+    const stem = stemsByPackage.get(name)?.get(subpath);
+    if (stem === undefined) {
+      throw new Error(
+        `[pack-inline] ${hostName}: private specifier '${specifier}' in src/${relative} ` +
+          'has no export target in the private package (failing closed)',
+      );
+    }
+    const dir = PRIVATE_INLINE_DIRS[name]!;
+    let target: string;
+    if (hostName === '@openelement/element') {
+      const fromDir = posix.dirname(`src/${relative}`);
+      target = posix.relative(fromDir, `src/${dir}/${stem}.js`);
+      if (!target.startsWith('.')) target = `./${target}`;
+    } else {
+      target = `@openelement/element/internal/${dir}/${stem}`;
+    }
+    edits.push({
+      start: literal.getStart(file),
+      end: literal.end,
+      value: rewrittenLiteral(file, literal, target),
+    });
+  }
+  if (edits.length === 0) return text;
+  let rewritten = text;
+  for (const edit of edits.sort((left, right) => right.start - left.start)) {
+    rewritten = rewritten.slice(0, edit.start) + edit.value + rewritten.slice(edit.end);
+  }
+  return rewritten;
+}
 
 function walkFiles(root: string, prefix = ''): string[] {
   const found: string[] = [];
@@ -84,26 +172,7 @@ export function rewritePrivateSpecifiers(
     if (!relative.endsWith('.js') && !relative.endsWith('.d.ts')) continue;
     const path = `${srcRoot}/${relative}`;
     const text = readFileSync(path, 'utf8');
-    const rewritten = text.replace(
-      SPECIFIER,
-      (_match, prefix: string, quote: string, name: string, subpath: string) => {
-        const stem = stemsByPackage.get(name)?.get(subpath);
-        if (stem === undefined) {
-          throw new Error(
-            `[pack-inline] ${hostName}: private specifier '${name}${subpath}' in src/${relative} ` +
-              'has no export target in the private package (failing closed)',
-          );
-        }
-        const dir = PRIVATE_INLINE_DIRS[name]!;
-        if (hostName === '@openelement/element') {
-          const fromDir = posix.dirname(`src/${relative}`);
-          let target = posix.relative(fromDir, `src/${dir}/${stem}.js`);
-          if (!target.startsWith('.')) target = `./${target}`;
-          return `${prefix}${quote}${target}${quote}`;
-        }
-        return `${prefix}${quote}@openelement/element/internal/${dir}/${stem}${quote}`;
-      },
-    );
+    const rewritten = rewriteSpecifiersInText(text, relative, hostName, stemsByPackage);
     if (rewritten !== text) writeFileSync(path, rewritten);
   }
 }

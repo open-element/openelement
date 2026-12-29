@@ -13,6 +13,7 @@ import {
   failState,
   firstFailure,
   indexEntry,
+  isClaimRehearsalOwner,
   ledgerFor,
   ledgers,
 } from './instance-ledger-core.ts';
@@ -28,6 +29,7 @@ import { abortJoinedPasses, abortPass, disposeEntry } from './instance-ledger-re
  * transaction refuses a second begin.
  */
 export function beginInstancePass(owner: LifetimeScope): InstanceTransaction {
+  if (isClaimRehearsalOwner(owner)) return { rootOwner: owner, members: [] };
   const ledger = ledgerFor(owner);
   if (ledger.joined !== null) {
     failState(
@@ -65,6 +67,7 @@ export function beginInstancePass(owner: LifetimeScope): InstanceTransaction {
  * re-entry from opening a second pass).
  */
 export function joinInstancePass(owner: LifetimeScope, transaction: InstanceTransaction): void {
+  if (isClaimRehearsalOwner(owner)) return;
   if (owner.disposed) {
     failDisposed(
       'cannot join an instance transaction after the child logical instance was disposed',
@@ -142,6 +145,7 @@ function commitPass(ledger: Ledger): CleanupFailure {
  * surfaces after the whole transaction is closed.
  */
 export function endInstancePass(owner: LifetimeScope): void {
+  if (isClaimRehearsalOwner(owner)) return;
   const ledger = ledgers.get(owner);
   if (ledger !== undefined && ledger.joined !== null) {
     failState('a joined child pass is committed by its root transaction, never by the child body');
@@ -175,6 +179,7 @@ export function endInstancePass(owner: LifetimeScope): void {
  * this is a no-op (rollback never masks the error that triggered it).
  */
 export function abortInstancePass(owner: LifetimeScope): void {
+  if (isClaimRehearsalOwner(owner)) return;
   const ledger = ledgers.get(owner);
   if (ledger !== undefined && ledger.joined !== null) {
     failState('a joined child pass is aborted by its root transaction, never by the child body');

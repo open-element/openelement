@@ -14,7 +14,8 @@
  * proves the dead descriptor field stays deleted.
  */
 import { expect, test } from 'vitest';
-import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
+import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
+import { STYLE_SHEET_URL, type StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { normalizeDescriptor } from '../../src/internal/compiled/generated-element/descriptor.ts';
 import { generatedClientStyles } from '../../src/internal/compiled/generated-element/driver-ownership.ts';
 
@@ -67,4 +68,41 @@ test('the constructor annotation is the ONE dev live-sheet channel', () => {
   // And a shell-created root keeps the declared client-only sheet path.
   const declared = [sheet('declared')] as const;
   expect(generatedClientStyles(Build, declared, true)).toBe(declared);
+});
+
+test('adopted DSD inline adoption is skipped only by a direct marked style, never by a marked external link', () => {
+  type FakeNode = Node & { nextSibling: Node | null };
+  const chainRoot = (children: readonly FakeNode[]): ShadowRoot => {
+    for (const [index, child] of children.entries()) {
+      child.nextSibling = children[index + 1] ?? null;
+    }
+    return { nodeType: 11, firstChild: children[0] ?? null } as unknown as ShadowRoot;
+  };
+  const node = (nodeName: string, attributes: readonly string[]): FakeNode =>
+    ({
+      nodeType: 1,
+      nodeName,
+      hasAttribute: (name: string) => attributes.includes(name),
+      nextSibling: null,
+    }) as unknown as FakeNode;
+  const markedStyle = node('STYLE', [STATIC_STYLES_MARKER]);
+  const markedLink = node('LINK', ['rel', 'stylesheet', STATIC_STYLES_MARKER]);
+  const container = {
+    nodeType: 1,
+    nodeName: 'DIV',
+    hasAttribute: () => false,
+    firstChild: markedStyle,
+    nextSibling: null,
+  } as unknown as FakeNode;
+  const inline = [sheet('inline')] as const;
+  const urlSheet = {
+    ...sheet('url'),
+    [STYLE_SHEET_URL]: '/client/assets/page.css',
+  } as StyleSheetLike;
+  class Build {}
+
+  expect(generatedClientStyles(Build, inline, false, chainRoot([markedLink]))).toEqual(inline);
+  expect(generatedClientStyles(Build, [urlSheet], false, chainRoot([markedLink]))).toBeUndefined();
+  expect(generatedClientStyles(Build, inline, false, chainRoot([container]))).toEqual(inline);
+  expect(generatedClientStyles(Build, inline, false, chainRoot([markedStyle]))).toBeUndefined();
 });

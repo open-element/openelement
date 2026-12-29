@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture-light.svg" />
-    <img src="./docs/assets/architecture-light.svg" alt="openElement 三层渐进架构示意图：0 JS HTML、Lit 与 Web Awesome T2 DSD 交互岛、编译态 Element T3 Shadow DOM 交互岛，共享 WinterCG HTTP 与 Vite 8 底座" width="880" />
+    <img src="./docs/assets/architecture-light.svg" alt="openElement 渐进式架构示意图：零 JS HTML 与表单、Lit 与 Web Awesome 声明式 Shadow DOM 交互岛、编译态 Element Shadow DOM 交互岛，共享 WinterCG HTTP 与 Vite 8 底座" width="880" />
   </picture>
 </p>
 
@@ -46,7 +46,7 @@
 | 层级 | 技术组合 | 客户端 JS | 适用场景 |
 | --- | --- | --- | --- |
 | **0 JS · HTML 与表单** | `@openelement/router` + `@openelement/oros` | `0 B` | 官网、文档、列表页、原生 PRG 表单 |
-| **轻量与生态交互岛** | Lit（T0）· `@openelement/router/lit`（T2 DSD SSR）· Web Awesome | 按标签懒加载分包 | 轻量交互控件、第三方设计系统组件（`<wa-*>`） |
+| **轻量与生态交互岛** | Lit · `@openelement/router/lit`（DSD SSR）· Web Awesome | 按标签懒加载分包 | 轻量交互控件、第三方设计系统组件（`<wa-*>`） |
 | **编译态 DSD** | `@openelement/element`（通过 `vite` 内置编译器能力） | 按岛激活（`idle` / `visible` / `load`） | 带细粒度 Signal 状态与 Shadow DOM 隔离的复杂交互岛 |
 
 ## 快速开始
@@ -91,7 +91,7 @@ export const head = { title: 'Scoreboard' };
 
 | 包名 | 职责 | 独立使用能力 |
 | --- | --- | --- |
-| [`@openelement/router`](./packages/router) | 文件路由 SSR/SSG/流式渲染、WinterCG HTTP 入口、Vite 8 构建管线与 `@openelement/router/lit` T2 DSD SSR 适配器 | 可搭配纯 HTML、Lit、Web Awesome 或任意渲染器 |
+| [`@openelement/router`](./packages/router) | 文件路由 SSR/SSG/流式渲染、WinterCG HTTP 入口、Vite 8 构建管线与 `@openelement/router/lit` DSD SSR 适配器 | 可搭配纯 HTML、Lit、Web Awesome 或任意渲染器 |
 | [`@openelement/element`](./packages/element) | Signal 响应式运行时、Custom Element 原语，以及内置的编译器能力（TSX → 声明式 Shadow DOM / 自定义元素与编译期诊断） | 无需 Router，可在任意 Vite / 浏览器项目中使用 |
 | [`@openelement/create`](./packages/create) | 交互式项目脚手架（默认 `showcase`、`http`、`oros`） | CLI 初始化工具 |
 | [`@openelement/oros`](./oros) | 内容管线与离线包手册生成器（Markdown、Markdoc、MDX、Pagefind） | 独立版本发布（[更新日志](./oros/CHANGELOG.md)） |
@@ -111,7 +111,7 @@ Beta 3 仅发布三个包：`@openelement/element`、`@openelement/router` 与
 ## 选型定位
 
 - **对比 Astro**：两者都坚持默认 0 JS HTML 与局部交互岛；openElement 直接以浏览器原生 Custom Elements、Declarative Shadow DOM 和原生 PRG 表单为底座，而非桥接 React/Vue/Svelte 组件树。
-- **对比 Fresh**：两者都追求极简、贴近 Web 标准的服务端 HTML 与按需水合；openElement 基于 Node.js 22.12+ 与 Vite 8，暴露标准 WinterCG Fetch 边界，并内置 Lit / Web Awesome T2 DSD SSR。
+- **对比 Fresh**：两者都追求极简、贴近 Web 标准的服务端 HTML 与按需水合；openElement 基于 Node.js 22.12+ 与 Vite 8，暴露标准 WinterCG Fetch 边界，并内置 Lit / Web Awesome 的 DSD SSR 支持。
 - **对比单独使用 Lit**：Lit 擅长编写 Web Components；openElement 在其上补齐文件路由 SSR/SSG、按标签懒加载水合、兼容严格 CSP 的外置样式表 DSD 输出（`@openelement/router/lit`）以及可选的编译态 TSX Signal 交互岛。
 - **不适合的场景**：重度客户端富应用（如在线画布、复杂协同编辑器）或强绑定 React 庞大组件生态的团队，直接选用成熟 SPA 框架更合适。详见[架构对比（Beta 2 归档）](https://openelement.org/zh/guides/migration/beta2/architecture/architecture/)。
 

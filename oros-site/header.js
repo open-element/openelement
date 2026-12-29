@@ -59,7 +59,8 @@ export function Search({ label }) {
     <kbd class="kbd h-[18px] min-w-5 rounded-sm border border-input bg-accent px-1 text-[11px] leading-none font-medium text-foreground" data-search-mod>⌘</kbd>
     <kbd class="kbd h-[18px] min-w-5 rounded-sm border border-input bg-accent px-1 text-[11px] leading-none font-medium text-foreground">K</kbd>
   </span>
-</button>`;
+</button>
+<span class="oe-search-alert" role="alert" data-search-alert></span>`;
 }
 
 export function SearchHelp(p) {

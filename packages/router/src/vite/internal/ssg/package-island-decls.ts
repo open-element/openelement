@@ -65,11 +65,13 @@ function packageIslandDeclaredRoots(
     for (const declaration of pkg.declarations) {
       roots.set(
         declaration.tagName,
-        declaration.openElement?.root === 'shadow'
-          ? 'shadow'
-          : declaration.openElement?.root === 'light'
-            ? 'light'
-            : undefined,
+        declaration.openElement?.root === 'closed'
+          ? 'closed'
+          : declaration.openElement?.root === 'shadow'
+            ? 'shadow'
+            : declaration.openElement?.root === 'light'
+              ? 'light'
+              : undefined,
       );
     }
   }

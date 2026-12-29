@@ -1,4 +1,5 @@
 import { frameworkError, KernelErrorCode } from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 import { FirstErrorSink } from './first-error.ts';
 
 /** The lineage check reads the existing private parent link without adding a public method. */
@@ -32,6 +33,17 @@ export class LifetimeScope {
           'cannot attach to a disposed LifetimeScope',
           { phase: 'csr' },
         );
+      }
+      // A claim-recovery rehearsal propagates its isolation mark down the
+      // rehearsal scope tree, so generated claim bodies can detect rehearsal
+      // from their own scope parameter even when their parent expression is
+      // absent.
+      if ((parent as unknown as Record<string, unknown>)[CLAIM_REHEARSAL_PROPERTY] === true) {
+        Object.defineProperty(this, CLAIM_REHEARSAL_PROPERTY, {
+          configurable: true,
+          enumerable: false,
+          value: true,
+        });
       }
       (parent.#children ??= new Set()).add(this);
     }

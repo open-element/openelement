@@ -11,6 +11,15 @@ import {
 } from '../src/internal/compiler/defined-element.ts';
 import { compileGeneratedElementIfAdmitted } from '../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { isValidTagName } from '@openelement/protocol/island';
+import { generatedSiteRootIsShadow } from '../src/internal/compiler/plugin.ts';
+
+test('closed shadow site roots are classified as shadow for candidate scoping', () => {
+  expect(generatedSiteRootIsShadow({ root: 'shadow' })).toBe(true);
+  expect(generatedSiteRootIsShadow({ root: 'closed' })).toBe(true);
+  expect(generatedSiteRootIsShadow({ root: 'light' })).toBe(false);
+  expect(generatedSiteRootIsShadow(null)).toBe(false);
+  expect(generatedSiteRootIsShadow(undefined)).toBe(false);
+});
 
 test('declarations retain explicit root and property options', () => {
   const result = normalizeDefinedElement(

@@ -36,6 +36,19 @@
 }
 
 @layer components {
+  /* Basecoat's 50%-alpha ring drops below 3:1 on the light palette; keep a
+     solid focus outline on every button, matching the other controls. */
+  .btn:focus-visible {
+    outline: 2px solid var(--accent-fg);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .btn:focus-visible {
+      outline: 2px solid Highlight;
+    }
+  }
+
   .skip {
     position: fixed;
     inset-inline-start: 1rem;
@@ -375,11 +388,13 @@
   .oros-neighbors [rel="next"]::after,
   .oros-neighbors [rel="prev"]:dir(rtl)::before {
     content: "→";
+    content: "→" / "";
   }
 
   .oros-neighbors [rel="prev"]::before,
   .oros-neighbors [rel="next"]:dir(rtl)::after {
     content: "←";
+    content: "←" / "";
   }
 
   /* Home, post and list layouts render without the chapter/outline grid. */

@@ -20,6 +20,7 @@ import type { Environment, Plugin } from 'vite';
 import {
   definedElementSite,
   finalizeDefinedElementModule,
+  isNodeModulesModuleId,
   normalizeDefinedElement,
   resolveDefinedElementBaseSource,
 } from './defined-element.ts';
@@ -71,10 +72,10 @@ export { stableModuleId } from './vite-module-path.ts';
  * light, the pre-P-1 default — is what keeps a shadow generated island's
  * utilities in the sheet that can actually reach them.
  */
-function generatedSiteRootIsShadow(
+export function generatedSiteRootIsShadow(
   site: { readonly root?: 'light' | 'shadow' | 'closed' } | null | undefined,
 ): boolean {
-  return site?.root === 'shadow';
+  return site?.root === 'shadow' || site?.root === 'closed';
 }
 
 /** Options for the compiled-element Vite plugin. */
@@ -420,7 +421,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           observeTypes,
         ));
       try {
-        definition = normalizeDefinedElement(code, moduleId);
+        definition = isNodeModulesModuleId(id) ? null : normalizeDefinedElement(code, moduleId);
         if (definition) code = definition.source;
         const clientBundle = options.clientBundle === true;
         // Host-resolved islands are generated components; recipe modules run before

@@ -18,6 +18,7 @@
  */
 
 import { createEmitState } from './component-state.ts';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { emitChildrenRecipeGuard } from './children-channel.ts';
@@ -153,6 +154,21 @@ function emitMarkedStyleLinkPrefixSkip(state: EmitState, nodeVar: string): void 
   );
 }
 
+/** True while the claim runs against a recovery staging clone. */
+function claimRehearsalExpression(): string {
+  const property = JSON.stringify(CLAIM_REHEARSAL_PROPERTY);
+  return `${CLAIM_PARENT}?.[${property}] === true || ${MOUNT_SCOPE}?.[${property}] === true`;
+}
+
+/** Emit a block skipped during a pure claim rehearsal validation. */
+function emitLiveClaimOnly(state: EmitState, emitBody: () => void): void {
+  push(state, `if (!(${claimRehearsalExpression()})) {`);
+  state.indent += 1;
+  emitBody();
+  state.indent -= 1;
+  push(state, '}');
+}
+
 export function emitClaimFunction(
   file: string,
   component: FunctionModelComponent,
@@ -225,12 +241,12 @@ export function emitClaimFunction(
     // 16b-LC depth >= 2: capture the token only when a retained child is
     // itself a retaining body; a depth-1 module keeps the bare call bytes.
     const beginCall = `${state.helpers.use('beginInstancePass')}(${MOUNT_HOST}.instance)`;
-    push(
-      state,
-      state.retention?.transaction === true
-        ? `const ${TRANSACTION_VAR} = ${beginCall};`
-        : `${beginCall};`,
-    );
+    if (state.retention?.transaction === true) {
+      push(state, `let ${TRANSACTION_VAR};`);
+      push(state, `if (!(${claimRehearsalExpression()})) ${TRANSACTION_VAR} = ${beginCall};`);
+    } else {
+      push(state, `if (!(${claimRehearsalExpression()})) ${beginCall};`);
+    }
   }
   const phase2: Array<() => void> = [];
   // M08-2 B2: only the shared-cursor claim queues activation. Its per-element
@@ -260,7 +276,7 @@ export function emitClaimFunction(
   } else {
     scoped = emitUnretainedSetup(state, localLines, conditions);
   }
-  emitJoinTransaction(state);
+  emitJoinTransaction(state, claimRehearsalExpression());
   if (!useShared) push(state, `const ${rootAdoptedVar} = [];`);
   // M09-2e / #1803 + F16: a DSD template may PREFIX its claimed content with
   // canonical marked stylesheet links — this module's own declared sheets, or a
@@ -353,13 +369,19 @@ export function emitClaimFunction(
       state,
       `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError(state, 'extra node at /', component.span)};`,
     );
-    emitPhase2Steps(state, phase2);
-    emitClaimActivationCapture(state, activationSteps);
+    emitLiveClaimOnly(state, () => {
+      emitPhase2Steps(state, phase2);
+      emitClaimActivationCapture(state, activationSteps);
+    });
     state.indent -= 1;
     emitClaimOwnerFinally(state);
-    emitClaimActivationDrain(state, activationSteps);
-    if (state.retainBody)
-      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
+    emitLiveClaimOnly(state, () => emitClaimActivationDrain(state, activationSteps));
+    if (state.retainBody) {
+      push(
+        state,
+        `if (!(${claimRehearsalExpression()})) ${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`,
+      );
+    }
     push(state, `return ${adoptedVar};`);
   }
   if (state.diagnostics.length > 0) {
@@ -371,9 +393,13 @@ export function emitClaimFunction(
     };
   }
   if (!useShared) {
-    emitPhase2Steps(state, phase2);
-    if (state.retainBody)
-      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
+    if (phase2.length > 0) emitLiveClaimOnly(state, () => emitPhase2Steps(state, phase2));
+    if (state.retainBody) {
+      push(
+        state,
+        `if (!(${claimRehearsalExpression()})) ${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`,
+      );
+    }
     push(state, `return ${rootAdoptedVar};`);
   }
   if (scoped) push(state, '}');
@@ -394,10 +420,18 @@ export function emitClaimFunction(
   // claim work. No setup is repeated (the callbacks come from the retained
   // instance record) and the probe is absent on the hook-free bytes path.
   if (connectReplaySource !== null) {
-    for (const line of emitLifecycleReplay(state, connectReplaySource)) prologue.push(line);
+    const lines = emitLifecycleReplay(state, connectReplaySource);
+    const guard = claimRehearsalExpression();
+    prologue.push(`  if (!(${guard})) {`);
+    for (const line of lines) prologue.push(`  ${line}`);
+    prologue.push('  }');
   }
   if (connectEnvReplaySource !== null) {
-    for (const line of emitLifecycleEnvReplay(state, connectEnvReplaySource)) prologue.push(line);
+    const lines = emitLifecycleEnvReplay(state, connectEnvReplaySource);
+    const guard = claimRehearsalExpression();
+    prologue.push(`  if (!(${guard})) {`);
+    for (const line of lines) prologue.push(`  ${line}`);
+    prologue.push('  }');
   }
   for (const line of compactClaimPrologueLines(state)) prologue.push(line);
   const shift = fragmentLineCount(prologue);

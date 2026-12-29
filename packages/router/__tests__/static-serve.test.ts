@@ -71,6 +71,28 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
   }
 });
 
+test('dispatchRequest under a non-root httpApp base forwards a POST body', async () => {
+  const seen: string[] = [];
+  const serverMod = {
+    openElementHttpBase: '/sub/',
+    default: async (request: Request) => {
+      seen.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`);
+      return new Response('ok');
+    },
+  };
+  const response = await dispatchRequest(
+    new Request('http://example.test/sub/action?keep=1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'name=value',
+    }),
+    { distDir: '/nonexistent-dist', serverMod },
+  );
+  expect(response.status).toEqual(200);
+  expect(await response.text()).toEqual('ok');
+  expect(seen).toEqual(['POST /action name=value']);
+});
+
 test('dispatchRequest answers malformed percent-encoding with 400 on every path (M-R7)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   let serverCalls = 0;

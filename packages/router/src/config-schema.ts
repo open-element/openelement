@@ -43,6 +43,7 @@ export const OPEN_ELEMENT_HEAD_SCRIPT_KEYS: readonly string[] = [
   'defer',
   'crossOrigin',
   'integrity',
+  'injectsIslands',
 ];
 
 /** Head keys that carry a plain string value. */

@@ -95,8 +95,8 @@ function resolveHostname(): string {
  * and keeps the plain `http://<Host>` origin.
  */
 function resolveOriginPolicy(): RequestOriginPolicy {
-  // The policy is exactly the historical one; the parser only adds diagnostics
-  // for values the policy silently ignores (see deployment-env.ts).
+  // OPEN_ELEMENT_PUBLIC_ORIGIN is accepted only as a strict bare origin;
+  // malformed values are omitted with a warning by the parser.
   const { env, warnings } = parseDeploymentEnv(process.env);
   for (const warning of warnings) console.warn(`[openElement start] ${warning}`);
   return {

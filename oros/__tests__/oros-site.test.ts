@@ -62,7 +62,14 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
   expect(theme).not.toContain('@openelement/ui');
   const orosTheme = await readFile(join(orosRoot, 'src/theme/theme.css'), 'utf8');
   expect(orosTheme).toMatch(/^@import "tailwindcss";/);
-  expect(orosTheme).toContain('@import "basecoat-css/nova";');
+  expect(orosTheme).toContain('@import "basecoat-css/base/base.css";');
+  expect(orosTheme).toContain('@import "basecoat-css/components/button.css";');
+  expect(orosTheme).toContain('@import "basecoat-css/components/card.css";');
+  expect(orosTheme).toContain('@import "basecoat-css/components/kbd.css";');
+  expect(orosTheme).toContain('@import "basecoat-css/components/alert.css";');
+  expect(orosTheme).toContain('@import "basecoat-css/components/table.css";');
+  expect(orosTheme).toContain('@import "./nova.css";');
+  expect(orosTheme).not.toContain('basecoat-css/nova');
   expect(orosTheme).toContain('@import "./tokens.css";');
   expect(orosTheme).toContain('@import "./shell.css";');
   expect(orosTheme).toContain('@import "./prose.css";');
@@ -128,6 +135,11 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(css).toContain('.kbd');
     expect(css).toContain('.table');
     expect(css).toContain('.alert');
+    expect(css).not.toContain('.calendar');
+    expect(css).not.toContain('.carousel');
+    expect(css).not.toContain('.sidebar');
+    expect(css).not.toContain('.toast');
+    expect(css).not.toContain('.drawer');
     expect(css).not.toContain('@reference');
     // A single scroll-offset mechanism (target scroll-margin, no root
     // scroll-padding), no theme-level dialog scroll lock, a mobile first-paint
@@ -187,6 +199,10 @@ test('oros-site builds a Basecoat Nova docs shell on the Oros 0.2.2 theme pipeli
     expect(notFound).toContain('Page not found');
     expect(notFound).toContain('href="/oros-theme.css"');
     expect(notFound).toContain('aria-label="Search docs ⌘ K"');
+    expect(notFound).toContain('aria-label="Search docs ⌘ K" aria-expanded="false"');
+    expect(notFound).toContain('<template id="search-help">');
+    expect(notFound).toContain('role="alert" data-search-alert');
+    expect(index).toContain('role="alert" data-search-alert');
     expect(notFound).toMatch(/class="card oros-notfound-card"/);
     expect(notFound).not.toContain('canonical');
     expect(sitemap).not.toContain('404');
@@ -315,12 +331,15 @@ test('oros-site layout sources keep the 600-799px gutter and first-paint rules a
   expect(site).toContain('.oe-theme-control');
 
   // One scroll-offset mechanism only; the mobile --anchor-offset override must
-  // stay unlayered so it beats the theme's unlayered :root token.
+  // live in the unlayered default Oros theme so every site gets it.
   expect(shell).not.toContain('scroll-padding-top');
   expect(shell).not.toContain(':root:has(dialog[open])');
   expect(prose).toContain('scroll-mt-[var(--anchor-offset)]');
-  expect(site).toContain(':root:has(.oros-outline.enhanced) {');
-  expect(site).toContain('--anchor-offset: 8rem;');
+  const tokens = await readFile(join(orosRoot, 'src/theme/tokens.css'), 'utf8');
+  expect(tokens).toMatch(
+    /@media \(max-width: 70rem\) \{\s*:root:has\(\.oros-outline\) \{\s*--anchor-offset: 8rem;/,
+  );
+  expect(site).not.toContain('--anchor-offset');
 
   // The enhanced mobile outline stays sticky via an unlayered site rule that
   // beats decorate.js's `max-[70rem]:static` utility; the utility stays for
@@ -354,6 +373,7 @@ function runPreference({
   const storage = new Map<string, string>();
   if (preference !== null) storage.set('open-theme', preference);
   const attrs = new Map<string, string>();
+  const meta = { content: 'light dark' };
   const documentListeners: Record<string, Handler[]> = {};
   const windowListeners: Record<string, Handler[]> = {};
   const toggleListeners: Record<string, Handler[]> = {};
@@ -399,7 +419,9 @@ function runPreference({
   const document = {
     documentElement: root,
     querySelector(selector: string) {
-      return selector === '[data-theme-toggle]' ? toggle : null;
+      if (selector === '[data-theme-toggle]') return toggle;
+      if (selector === 'meta[name="color-scheme"]') return meta;
+      return null;
     },
     querySelectorAll() {
       return [] as unknown[];
@@ -438,6 +460,7 @@ function runPreference({
         label: attrs.get('aria-label'),
         title: toggle.title,
         pressed: attrs.get('aria-pressed'),
+        colorScheme: meta.content,
       };
     },
     ready() {
@@ -480,6 +503,7 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     label: 'Dark mode',
     title: 'Dark mode',
     pressed: 'true',
+    colorScheme: 'light dark',
   });
 
   const explicitLight = run({ systemDark: true, preference: 'light', lang: 'zh' });
@@ -490,6 +514,7 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     label: '深色模式',
     title: '深色模式',
     pressed: 'false',
+    colorScheme: 'light',
   });
 
   // System light: first click pins dark; clicking back to the system value
@@ -501,6 +526,7 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     dark: true,
     stored: 'dark',
     pressed: 'true',
+    colorScheme: 'dark',
   });
   expect(cycle.snapshot().label).toBe('Dark mode');
   expect(cycle.snapshot().title).toBe('Dark mode');
@@ -512,6 +538,7 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     label: 'Dark mode',
     title: 'Dark mode',
     pressed: 'false',
+    colorScheme: 'light dark',
   });
 
   // System dark: first click pins light; clicking back removes it.
@@ -555,6 +582,7 @@ test('preference.js mirrors the theme choice and can return to the system prefer
     label: 'Dark mode',
     title: 'Dark mode',
     pressed: 'true',
+    colorScheme: 'light dark',
   });
   following.changeSystem(false);
   expect(following.snapshot()).toMatchObject({

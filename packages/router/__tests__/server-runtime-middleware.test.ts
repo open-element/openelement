@@ -77,8 +77,9 @@ test('logger emits the two-line request format with status and elapsed', async (
   );
   await app.fetch(new Request('https://app.test/some/path?x=1'));
   expect(lines).toHaveLength(2);
-  expect(lines[0]).toEqual('<-- GET /some/path?x=1');
-  expect(lines[1]).toMatch(/^--> GET \/some\/path\?x=1 200 (\d+ms|\d+s)$/);
+  expect(lines[0]).toEqual('<-- GET /some/path');
+  expect(lines[1]).toMatch(/^--> GET \/some\/path 200 (\d+ms|\d+s)$/);
+  expect(lines.join('\n')).not.toContain('x=1');
 });
 
 test('cors reflects allowed origins and appends Vary on non-wildcard responses', async () => {
@@ -148,6 +149,33 @@ test('cors answers an OPTIONS preflight with 204 and the full allow set', async 
   expect(preflight.headers.get('Vary')).toContain('Origin');
   expect(preflight.headers.get('Vary')).toContain('Access-Control-Request-Headers');
   expect(preflight.headers.get('Content-Type')).toEqual(null);
+});
+
+test('cors omits preflight credentials when no origin is allowed', async () => {
+  const app = appWith(
+    (a) =>
+      void a.use(
+        '*',
+        createCorsMiddleware({
+          origin: ['https://allowed.test'],
+          allowMethods: ['GET', 'POST'],
+          credentials: true,
+        }),
+      ),
+    () => new Response('ok'),
+  );
+  const preflight = await app.fetch(
+    new Request('https://app.test/', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://denied.test',
+        'Access-Control-Request-Method': 'POST',
+      },
+    }),
+  );
+  expect(preflight.status).toEqual(204);
+  expect(preflight.headers.get('Access-Control-Allow-Origin')).toEqual(null);
+  expect(preflight.headers.get('Access-Control-Allow-Credentials')).toEqual(null);
 });
 
 test('secureHeaders set the security set post-response and strip X-Powered-By', async () => {

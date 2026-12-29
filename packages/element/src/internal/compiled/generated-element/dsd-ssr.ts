@@ -4,7 +4,7 @@
  */
 
 import { isSafeAttributeName } from '../../core/security.ts';
-import { serializeStyleLinks } from '../style-link-tags.ts';
+import { serializeInlineStyles, serializeStyleLinks } from '../style-link-tags.ts';
 import { CompiledProgramValidationError, serializeHostAttribute } from '../runtime/values.ts';
 import {
   serializeShadowTemplate,
@@ -52,6 +52,14 @@ export interface GeneratedElementSsrInput {
    * caller defect.
    */
   readonly styleLinks?: readonly string[];
+  /**
+   * Standalone `defineElement` built stylesheet texts delivered INSIDE the DSD
+   * template as marked `<style data-oe-static-styles>` nodes. A standalone
+   * shadow/closed module has no host stylesheet URL resolver, so this is its
+   * no-JavaScript delivery channel; a light root carries no template and
+   * refuses the channel.
+   */
+  readonly inlineStyles?: readonly string[];
   /**
    * The host's light children, placed AFTER the template. A shadow root
    * distributes them through its own `<slot>` elements; a light root
@@ -143,6 +151,13 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
       'styleLinks must be an array of stylesheet URLs when present',
     );
   }
+  const inlineStyles = input.inlineStyles;
+  if (inlineStyles !== undefined && !Array.isArray(inlineStyles)) {
+    throw new CompiledProgramValidationError(
+      'inlineStyles',
+      'inlineStyles must be an array of CSS strings when present',
+    );
+  }
   if (root === 'light') {
     if (lightChildren !== '') {
       throw new CompiledProgramValidationError(
@@ -156,6 +171,13 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
         'styleLinks',
         'styleLinks is for shadow-root hosts: a light root delivers its sheets through ' +
           'the document-level adoption channel, not its own subtree',
+      );
+    }
+    if (inlineStyles !== undefined && inlineStyles.length > 0) {
+      throw new CompiledProgramValidationError(
+        'inlineStyles',
+        'inlineStyles is for shadow-root hosts: a light root delivers its sheets through ' +
+          'the document-level CSS pipeline, not its own subtree',
       );
     }
     // The marker is the light-root OWNERSHIP fact (its region is the host's
@@ -172,7 +194,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
   // channel (D-claim-prefix, M09-2e).
   const template = serializeShadowTemplate(
     root,
-    `${serializeStyleLinks(styleLinks)}${content}`,
+    `${serializeStyleLinks(styleLinks)}${serializeInlineStyles(inlineStyles)}${content}`,
     input.dsd ?? {},
   );
   return `<${tag}${attributes}>${template}${lightChildren}</${tag}>`;

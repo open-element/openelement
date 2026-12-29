@@ -204,7 +204,6 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
     expect(html).toContain('defer-hydration');
-    expect(html).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
     expect(html).not.toContain('data-pagefind-body');
     expect(html).toContain('data-home-metrics');
     expect(html).toContain('data-island-js');
@@ -218,6 +217,9 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     // The mobile order puts the product window before the glossary in the DOM.
     expect(html.indexOf('id="home-live-demo"')).toBeLessThan(html.indexOf('oe-gloss'));
   }
+  expect(en).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
+  expect(zh).toContain('Lit Adapter 默认不启用：没有 Lit 岛的页面加载 0 字节。');
+  expect(zh).not.toContain('Lit Adapter is opt-in');
 });
 
 test('homepage metrics come from the same production build and the measured chunks exist', () => {
@@ -351,6 +353,8 @@ test('first-screen and docs never load Lit; docs have no islands and no Lit chun
     expect(html, path).not.toMatch(/\/client\/islands\/island-/);
     expect(html, path).not.toMatch(/\/client\/islands\/lit-/);
     expect(html, path).not.toMatch(/\/client\/islands\/activate-/);
+    expect(html, path).not.toMatch(/\/client\/islands\//);
+    expect(html, path).not.toMatch(/\/client\/[^"]*\.js/);
     const graph = initialScriptGraph(html);
     expect(graph.urls.join(' '), path).not.toMatch(/lit|island-|activate-/);
     expect(graph.code, path).not.toContain('LitElement');
@@ -405,6 +409,16 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
   expect(css).toContain('.badge');
   expect(css).toContain('--oe-brand');
   expect(css).toContain('@font-face');
+  // The on-demand Basecoat subset keeps the used components and drops the
+  // unused heavyweight packs.
+  expect(css).toContain('.alert');
+  expect(css).toContain('.input');
+  expect(css).toContain('.kbd');
+  expect(css).not.toContain('.calendar');
+  expect(css).not.toContain('.carousel');
+  expect(css).not.toContain('.sidebar');
+  expect(css).not.toContain('.toast');
+  expect(css).not.toContain('.drawer');
 });
 
 test('no page ships inline executable scripts and every page preloads the font', () => {
@@ -417,9 +431,20 @@ test('no page ships inline executable scripts and every page preloads the font',
       ),
       page.path + ' preference script',
     ).toBe(true);
-    expect(html, page.path).toContain(
-      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2">',
+    const interPreload =
+      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2" />';
+    const monoPreload =
+      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/jetbrains-mono.woff2" />';
+    expect(html, page.path + ' Inter preload').toContain(interPreload);
+    expect(html, page.path + ' JetBrains Mono preload').toContain(monoPreload);
+    expect(html, page.path + ' charset first').toMatch(
+      /<head>\s*<meta charset="UTF-8">\s*<meta name="viewport"/,
     );
+    const cssAt = html.indexOf('<link rel="stylesheet" href="/site.css" />');
+    const preferenceAt = html.indexOf('<script src="/preference.js"></script>');
+    expect(html.indexOf(interPreload), page.path + ' Inter preload before CSS').toBeLessThan(cssAt);
+    expect(html.indexOf(monoPreload), page.path + ' Mono preload before CSS').toBeLessThan(cssAt);
+    expect(cssAt, page.path + ' CSS before preference').toBeLessThan(preferenceAt);
   }
 });
 
@@ -594,7 +619,19 @@ test('the old site chrome is restored: Docs/Blog header, theme→GitHub→search
   expect(home).toContain('data-copy-target="hero-source-code"');
   expect(home).toContain('data-source-toggle="hero-source-view"');
   expect(home).toContain('data-theme-demo');
-  expect(home).toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
+  // JS-only controls are revealed by html[data-js] from preference.js on the
+  // first paint, never by a deferred `hidden` toggle in search.js.
+  expect(home).not.toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
+  const homeCss = read('site.css');
+  expect(homeCss).toContain('html:not([data-js]) [data-copy-target]');
+  expect(homeCss).toContain('html:not([data-js]) [data-source-toggle]');
+  expect(homeCss).toContain('html:not([data-js]) [data-ref-filter]');
+  expect(homeCss).toContain('html[data-js] oe-xray-tabs:not([data-snapshot=true]) .xray-snapshot');
+  expect(homeCss).not.toContain('oe-xray-tabs:not(:defined)');
+  expect(homeCss).toContain('font-family:Inter Fallback');
+  expect(homeCss).toContain('font-family:JetBrains Mono Fallback');
+  expect(homeCss).toContain('size-adjust:107.12%');
+  expect(homeCss).toContain('font-display:optional');
 });
 
 test('the zh locale switch stays short on narrow screens and links to the mirrored page', () => {
@@ -626,6 +663,8 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(doc).toContain('class="oe-nav-group-label');
   expect(doc).not.toContain('<h2 class="oe-nav-group-label"');
   expect(doc).toContain('id="page-outline"');
+  expect(doc).not.toMatch(/id="(?:start|page-outline)"[^>]*(?:tabindex="-1"|aria-hidden="true")/);
+  expect(doc).toContain('aria-label="Navigation menu"');
   // The first heading in the document is the page H1, not a sidebar label.
   const firstHeading = /<h[1-6][^>]*>/.exec(doc)?.[0] ?? '';
   expect(firstHeading).toContain('<h1');
@@ -645,6 +684,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(zhDoc).toContain('本页目录');
   expect(zhDoc).toContain('浏览文档');
   expect(zhDoc).toContain('项目');
+  expect(zhDoc).toContain('aria-label="导航菜单"');
 
   const reference = read('reference/element/index.html');
   expect(reference).toContain('class="oe-reference');
@@ -895,18 +935,27 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   const css = read('site.css');
   expect(css).toMatch(/\.docs-prose \.heading-anchor\{[^}]*min-width:1\.5rem/);
   expect(css).toMatch(/\.docs-prose \.heading-anchor:after\{content:"#";content:"#" \/ ""/);
+  expect(css).toContain('.docs-prose .sample figcaption:before{content:"</>";content:"</>" / ""');
+  expect(css).toContain(
+    '.docs-prose .sample.terminal figcaption:before{content:"›_";content:"›_" / ""',
+  );
+  expect(css).toContain(
+    '.oe-search-input:focus-visible{outline-offset:-2px;outline:2px solid #0000}',
+  );
+  expect(css).toContain('--input:#7d7d7d');
   expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overflow:hidden/);
   expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overscroll-behavior:contain/);
   expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
   expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
   expect(read('index.html')).toMatch(
-    /@media \(scripting:none\)\{\.field,\.row,\.error\{display:none\}\}/,
+    /:host\(:not\(:defined\)\) \.field,:host\(:not\(:defined\)\) \.row,:host\(:not\(:defined\)\) \.error\{display:none\}/,
   );
+  expect(read('index.html')).not.toContain('scripting:none');
   const litChunks = readdirSync(join(output, 'client', 'islands'))
     .filter((file) => /^lit-.*\.js$/.test(file))
     .map((file) => read('client/islands/' + file))
     .join('\n');
   expect(litChunks).toMatch(
-    /@media \(scripting: none\)\s*\{\s*\.lit-actions\s*\{\s*display: none;/,
+    /:host\(:not\(:defined\)\) \.lit-actions,\s*:host\(\[defer-hydration\]\) \.lit-actions\s*\{\s*display: none;/,
   );
 });

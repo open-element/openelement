@@ -5,7 +5,10 @@ import { isValidTagName } from '@openelement/protocol/island';
 import { SSR_REGISTRY_STUB_MARKER } from '@openelement/protocol/registry-markers';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import { diagnosticAt } from './semantic-core/diagnostics/index.ts';
-import { isStyleSideEffectSpecifier } from './semantic-ir/generated-element/standalone-styles.ts';
+import {
+  inlineStyleSpecifier,
+  isStyleSideEffectSpecifier,
+} from './semantic-ir/generated-element/standalone-styles.ts';
 
 /** Compiler diagnostics for the public `defineElement` adapter. */
 export const DEFINED_ELEMENT_DIAGNOSTIC = {
@@ -123,6 +126,21 @@ const STYLES_UNSUPPORTED_MESSAGE =
   'expose `::part()`, or use CSS custom properties. ' +
   'Module CSS imports are inlined and applied to the light, shadow or closed root through adopted stylesheets.';
 
+const DEFINE_ELEMENT_OPTION_KEYS: ReadonlySet<string> = new Set([
+  'tag',
+  'shadow',
+  'formAssociated',
+  'island',
+  'props',
+]);
+const SHADOW_OPTION_KEYS: ReadonlySet<string> = new Set(['mode', 'delegatesFocus']);
+const PROPERTY_OPTION_KEYS: ReadonlySet<string> = new Set(['attribute', 'reflect']);
+const PROPERTY_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function failStylesUnsupported(file: ts.SourceFile, node: ts.Node, reason?: string): never {
   failAt(
     file,
@@ -179,6 +197,14 @@ function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record<string
           'The options object declares `__proto__`, which would hide an unsupported `styles` value behind a prototype; use plain own literal option properties.',
         );
       }
+      if (!DEFINE_ELEMENT_OPTION_KEYS.has(name)) {
+        failAt(
+          file,
+          property.name,
+          DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+          `defineElement option "${name}" is not supported; use one of tag, shadow, formAssociated, island or props`,
+        );
+      }
       result[name] = literal(property.initializer, file);
       continue;
     }
@@ -209,6 +235,7 @@ function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record<string
 }
 
 function literal(node: ts.Expression, file: ts.SourceFile): unknown {
+  node = unwrapExpression(node);
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -243,6 +270,117 @@ function literal(node: ts.Expression, file: ts.SourceFile): unknown {
     DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
     'defineElement options must be static literals',
   );
+}
+
+interface ValidatedDefineElementOptions {
+  readonly root: 'light' | 'shadow' | 'closed';
+  readonly delegatesFocus: boolean;
+  readonly formAssociated: boolean;
+}
+
+function invalidOptions(file: ts.SourceFile, node: ts.Node, message: string): never {
+  failAt(file, node, DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID, message);
+}
+
+/**
+ * Strict option value validation: the public option set is closed, every
+ * present field must have its declared literal type, and unknown nested keys
+ * fail closed instead of reaching the descriptor as silently-ignored data.
+ */
+function validateDefinedElementOptions(
+  file: ts.SourceFile,
+  node: ts.Node,
+  options: Record<string, unknown>,
+): ValidatedDefineElementOptions {
+  const has = (key: string): boolean => Object.hasOwn(options, key);
+  if (has('tag') && typeof options.tag !== 'string') {
+    invalidOptions(file, node, 'defineElement tag must be a string literal');
+  }
+  if (has('formAssociated') && typeof options.formAssociated !== 'boolean') {
+    invalidOptions(file, node, 'defineElement formAssociated must be a boolean literal');
+  }
+  if (has('island') && typeof options.island !== 'boolean') {
+    invalidOptions(file, node, 'defineElement island must be a boolean literal');
+  }
+  let root: 'light' | 'shadow' | 'closed' = 'light';
+  let delegatesFocus = false;
+  if (has('shadow')) {
+    const shadow = options.shadow;
+    if (typeof shadow === 'boolean') {
+      root = shadow ? 'shadow' : 'light';
+    } else if (isPlainRecord(shadow)) {
+      for (const key of Object.keys(shadow)) {
+        if (!SHADOW_OPTION_KEYS.has(key)) {
+          invalidOptions(
+            file,
+            node,
+            `defineElement shadow option "${key}" is not supported; use mode and delegatesFocus`,
+          );
+        }
+      }
+      if (Object.hasOwn(shadow, 'mode')) {
+        const mode = shadow.mode;
+        if (mode !== 'open' && mode !== 'closed') {
+          invalidOptions(file, node, 'defineElement shadow.mode must be "open" or "closed"');
+        }
+      }
+      if (Object.hasOwn(shadow, 'delegatesFocus') && typeof shadow.delegatesFocus !== 'boolean') {
+        invalidOptions(file, node, 'defineElement shadow.delegatesFocus must be a boolean literal');
+      }
+      root = shadow.mode === 'closed' ? 'closed' : 'shadow';
+      delegatesFocus = shadow.delegatesFocus === true;
+    } else {
+      invalidOptions(
+        file,
+        node,
+        'defineElement shadow must be a boolean or an object with static mode/delegatesFocus',
+      );
+    }
+  }
+  if (has('props')) {
+    const props = options.props;
+    if (!isPlainRecord(props)) {
+      invalidOptions(file, node, 'defineElement props must be an object of property options');
+    }
+    for (const [name, config] of Object.entries(props)) {
+      if (
+        !PROPERTY_NAME_PATTERN.test(name) ||
+        ['__proto__', 'constructor', 'prototype'].includes(name)
+      ) {
+        invalidOptions(file, node, `defineElement props has an invalid property name "${name}"`);
+      }
+      if (!isPlainRecord(config)) {
+        invalidOptions(file, node, `defineElement props.${name} must be a property options object`);
+      }
+      for (const key of Object.keys(config)) {
+        if (!PROPERTY_OPTION_KEYS.has(key)) {
+          invalidOptions(
+            file,
+            node,
+            `defineElement props.${name} option "${key}" is not supported; use attribute and reflect`,
+          );
+        }
+      }
+      if (Object.hasOwn(config, 'attribute')) {
+        const attribute = config.attribute;
+        if (attribute !== false && !(typeof attribute === 'string' && attribute.length > 0)) {
+          invalidOptions(
+            file,
+            node,
+            `defineElement props.${name}.attribute must be a non-empty string or false`,
+          );
+        }
+      }
+      if (Object.hasOwn(config, 'reflect') && typeof config.reflect !== 'boolean') {
+        invalidOptions(file, node, `defineElement props.${name}.reflect must be a boolean literal`);
+      }
+    }
+  }
+  return {
+    root,
+    delegatesFocus,
+    formAssociated: options.formAssociated === true,
+  };
 }
 
 function propsType(
@@ -412,13 +550,275 @@ interface DefineElementBindings {
 interface ForeignDefineElementBinding {
   readonly local: string;
   readonly specifier: string;
-  readonly kind: 'named' | 'namespace' | 'element-default';
+  readonly kind: 'named' | 'namespace' | 'element-default' | 'destructured';
   readonly node: ts.Node;
 }
+
+type LocalDefineElementBinding =
+  | { readonly kind: 'direct'; readonly target: 'named' | 'namespace' }
+  | {
+      readonly kind: 'foreign';
+      readonly entry: ForeignDefineElementBinding;
+      readonly target: 'named' | 'namespace' | 'element-default';
+    };
 
 interface DefineElementImportScan {
   readonly bindings: DefineElementBindings;
   readonly foreign: readonly ForeignDefineElementBinding[];
+  readonly moduleBindings: ReadonlyMap<string, LocalDefineElementBinding>;
+}
+
+/**
+ * Whether a non-root specifier can be a local re-export/path-alias bridge (or a
+ * non-root `@openelement/*` subpath) that might re-export `defineElement`.
+ * Unrelated third-party packages are intentionally NOT bridges: their own
+ * `defineElement` export belongs to them and must be left untouched.
+ */
+function isBridgeSpecifier(specifier: string): boolean {
+  if (specifier === '@openelement/element') return false;
+  if (/^(?:\.{1,2}(?:\/|$)|\/|#|@\/|~\/)/.test(specifier)) return true;
+  if (specifier.startsWith('@openelement/')) {
+    const rest = specifier.slice('@openelement/'.length);
+    return rest.includes('/');
+  }
+  return false;
+}
+
+/** A static string member name: `foo.bar` or `foo['bar']` / ``foo[`bar`]``. */
+function staticMemberAccess(
+  expression: ts.Expression,
+): { readonly receiver: ts.Expression; readonly name: string } | null {
+  const callee = unwrapExpression(expression);
+  if (ts.isPropertyAccessExpression(callee)) {
+    return { receiver: callee.expression, name: callee.name.text };
+  }
+  if (ts.isElementAccessExpression(callee)) {
+    const argument = unwrapExpression(callee.argumentExpression);
+    if (ts.isStringLiteralLike(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
+      return { receiver: callee.expression, name: argument.text };
+    }
+  }
+  return null;
+}
+
+function bindingElementName(element: ts.BindingElement): string | undefined {
+  const name = element.propertyName ?? element.name;
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  if (ts.isComputedPropertyName(name)) {
+    const expression = unwrapExpression(name.expression);
+    if (ts.isStringLiteralLike(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
+      return expression.text;
+    }
+  }
+  return undefined;
+}
+
+function collectBindingIdentifierNames(pattern: ts.BindingName, names: string[]): void {
+  if (ts.isIdentifier(pattern)) {
+    names.push(pattern.text);
+    return;
+  }
+  for (const element of pattern.elements) {
+    if (ts.isBindingElement(element)) collectBindingIdentifierNames(element.name, names);
+  }
+}
+
+function namespaceDestructureBindings(
+  pattern: ts.ObjectBindingPattern,
+  initializer: ts.Expression | undefined,
+  resolve: (name: string) => LocalDefineElementBinding | null | undefined,
+): {
+  readonly aliases: ReadonlyMap<string, LocalDefineElementBinding>;
+  readonly shadowed: readonly string[];
+} | null {
+  if (initializer === undefined) return null;
+  const expression = unwrapExpression(initializer);
+  if (!ts.isIdentifier(expression)) return null;
+  const source = resolve(expression.text);
+  if (source === undefined || source === null) return null;
+  if (source.kind === 'direct' && source.target !== 'namespace') return null;
+  if (
+    source.kind === 'foreign' &&
+    source.target !== 'namespace' &&
+    source.target !== 'element-default'
+  ) {
+    return null;
+  }
+  const aliases = new Map<string, LocalDefineElementBinding>();
+  const shadowed: string[] = [];
+  for (const element of pattern.elements) {
+    if (!ts.isBindingElement(element)) continue;
+    const imported = bindingElementName(element);
+    const local = ts.isIdentifier(element.name) ? element.name.text : undefined;
+    if (imported === 'defineElement' && local !== undefined) {
+      if (source.kind === 'direct') {
+        aliases.set(local, { kind: 'direct', target: 'named' });
+      } else {
+        aliases.set(local, {
+          kind: 'foreign',
+          target: 'named',
+          entry: {
+            local,
+            specifier: source.entry.specifier,
+            kind: 'destructured',
+            node: element,
+          },
+        });
+      }
+      continue;
+    }
+    const nested: string[] = [];
+    collectBindingIdentifierNames(element.name, nested);
+    shadowed.push(...nested);
+  }
+  return { aliases, shadowed };
+}
+
+type LexicalBinding = LocalDefineElementBinding | null; // null = shadowed
+interface LexicalScope {
+  readonly parent: LexicalScope | null;
+  readonly bindings: ReadonlyMap<string, LexicalBinding>;
+}
+
+function resolveLexicalBinding(scope: LexicalScope, name: string): LexicalBinding | undefined {
+  for (let current: LexicalScope | null = scope; current !== null; current = current.parent) {
+    if (current.bindings.has(name)) return current.bindings.get(name)!;
+  }
+  return undefined;
+}
+
+function addVariableDeclarations(
+  bindings: Map<string, LexicalBinding>,
+  declarations: readonly ts.VariableDeclaration[],
+  outer: LexicalScope,
+): void {
+  const currentScope: LexicalScope = { parent: outer, bindings };
+  for (const declaration of declarations) {
+    if (ts.isObjectBindingPattern(declaration.name)) {
+      const destructured = namespaceDestructureBindings(
+        declaration.name,
+        declaration.initializer,
+        (name) => resolveLexicalBinding(currentScope, name),
+      );
+      if (destructured !== null) {
+        for (const [name, binding] of destructured.aliases) bindings.set(name, binding);
+        for (const name of destructured.shadowed) bindings.set(name, null);
+        continue;
+      }
+    }
+    const names: string[] = [];
+    collectBindingIdentifierNames(declaration.name, names);
+    for (const name of names) bindings.set(name, null);
+  }
+}
+
+function childLexicalScope(node: ts.Node, parent: LexicalScope): LexicalScope | null {
+  if (ts.isBlock(node) || ts.isModuleBlock(node) || ts.isCaseBlock(node)) {
+    const bindings = new Map<string, LexicalBinding>();
+    const declarations: ts.VariableDeclaration[] = [];
+    const statements: readonly ts.Statement[] = ts.isCaseBlock(node)
+      ? node.clauses.flatMap((clause) => [...clause.statements])
+      : node.statements;
+    for (const statement of statements) {
+      if (ts.isVariableStatement(statement)) {
+        declarations.push(...statement.declarationList.declarations);
+      } else if (
+        (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+        statement.name !== undefined
+      ) {
+        bindings.set(statement.name.text, null);
+      }
+    }
+    addVariableDeclarations(bindings, declarations, parent);
+    return { parent, bindings };
+  }
+  if (ts.isFunctionLike(node)) {
+    const bindings = new Map<string, LexicalBinding>();
+    for (const parameter of node.parameters) {
+      const names: string[] = [];
+      collectBindingIdentifierNames(parameter.name, names);
+      for (const name of names) bindings.set(name, null);
+    }
+    if (ts.isFunctionExpression(node) && node.name !== undefined) {
+      bindings.set(node.name.text, null);
+    }
+    return { parent, bindings };
+  }
+  if (ts.isCatchClause(node) && node.variableDeclaration !== undefined) {
+    const bindings = new Map<string, LexicalBinding>();
+    const names: string[] = [];
+    collectBindingIdentifierNames(node.variableDeclaration.name, names);
+    for (const name of names) bindings.set(name, null);
+    return { parent, bindings };
+  }
+  if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+    const error = node.initializer;
+    if (error !== undefined && ts.isVariableDeclarationList(error)) {
+      const bindings = new Map<string, LexicalBinding>();
+      addVariableDeclarations(bindings, error.declarations, parent);
+      return { parent, bindings };
+    }
+  }
+  return null;
+}
+
+function classifyDefineElementCallee(
+  expression: ts.Expression,
+  scope: LexicalScope,
+):
+  | { readonly kind: 'direct' }
+  | { readonly kind: 'foreign'; readonly entry: ForeignDefineElementBinding }
+  | null {
+  const callee = unwrapExpression(expression);
+  if (ts.isIdentifier(callee)) {
+    const binding = resolveLexicalBinding(scope, callee.text);
+    if (binding === undefined || binding === null) return null;
+    if (binding.kind === 'direct') return binding.target === 'named' ? { kind: 'direct' } : null;
+    return binding.target === 'named' || binding.target === 'element-default'
+      ? { kind: 'foreign', entry: binding.entry }
+      : null;
+  }
+  const member = staticMemberAccess(callee);
+  if (member === null || member.name !== 'defineElement') return null;
+  const receiver = unwrapExpression(member.receiver);
+  if (!ts.isIdentifier(receiver)) return null;
+  const binding = resolveLexicalBinding(scope, receiver.text);
+  if (binding === undefined || binding === null) return null;
+  if (binding.kind === 'direct') {
+    return binding.target === 'namespace' ? { kind: 'direct' } : null;
+  }
+  return binding.target === 'namespace' || binding.target === 'element-default'
+    ? { kind: 'foreign', entry: binding.entry }
+    : null;
+}
+
+function walkDefineElementCalls(
+  file: ts.SourceFile,
+  scan: DefineElementImportScan,
+): {
+  readonly direct: ts.CallExpression[];
+  readonly foreign: ForeignDefineElementUse[];
+} {
+  const direct: ts.CallExpression[] = [];
+  const foreign: ForeignDefineElementUse[] = [];
+  const moduleScope: LexicalScope = { parent: null, bindings: scan.moduleBindings };
+  const visit = (node: ts.Node, scope: LexicalScope): void => {
+    if (node === file) {
+      ts.forEachChild(node, (child) => visit(child, scope));
+      return;
+    }
+    const nextScope = childLexicalScope(node, scope) ?? scope;
+    if (ts.isCallExpression(node)) {
+      const target = classifyDefineElementCallee(node.expression, nextScope);
+      if (target?.kind === 'direct') direct.push(node);
+      else if (target?.kind === 'foreign') foreign.push({ call: node, binding: target.entry });
+    }
+    ts.forEachChild(node, (child) => visit(child, nextScope));
+  };
+  visit(file, moduleScope);
+  return { direct, foreign };
 }
 
 /**
@@ -431,6 +831,7 @@ function scanDefineElementImports(file: ts.SourceFile): DefineElementImportScan 
   const named = new Set<string>();
   const namespaces = new Set<string>();
   const foreign: ForeignDefineElementBinding[] = [];
+  const moduleBindings = new Map<string, LocalDefineElementBinding>();
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue;
@@ -438,28 +839,40 @@ function scanDefineElementImports(file: ts.SourceFile): DefineElementImportScan 
     const clause = statement.importClause;
     if (clause === undefined || clause.isTypeOnly) continue;
     const fromElement = specifier === '@openelement/element';
+    const bridge = isBridgeSpecifier(specifier);
     if (clause.name !== undefined) {
-      if (fromElement) {
-        foreign.push({
+      if (fromElement || bridge) {
+        const entry: ForeignDefineElementBinding = {
           local: clause.name.text,
           specifier,
           kind: 'element-default',
           node: clause.name,
+        };
+        foreign.push(entry);
+        moduleBindings.set(clause.name.text, {
+          kind: 'foreign',
+          target: 'element-default',
+          entry,
         });
       }
-      continue;
     }
     const importBindings = clause.namedBindings;
     if (importBindings === undefined) continue;
     if (ts.isNamespaceImport(importBindings)) {
-      if (fromElement) namespaces.add(importBindings.name.text);
-      else
-        foreign.push({
+      const local = importBindings.name.text;
+      if (fromElement) {
+        namespaces.add(local);
+        moduleBindings.set(local, { kind: 'direct', target: 'namespace' });
+      } else if (bridge) {
+        const entry: ForeignDefineElementBinding = {
           local: importBindings.name.text,
           specifier,
           kind: 'namespace',
           node: importBindings.name,
-        });
+        };
+        foreign.push(entry);
+        moduleBindings.set(local, { kind: 'foreign', target: 'namespace', entry });
+      }
       continue;
     }
     for (const element of importBindings.elements) {
@@ -467,13 +880,42 @@ function scanDefineElementImports(file: ts.SourceFile): DefineElementImportScan 
       const imported = (element.propertyName ?? element.name).text;
       const local = element.name.text;
       if (fromElement) {
-        if (imported === 'defineElement') named.add(local);
-      } else if (imported === 'defineElement') {
-        foreign.push({ local, specifier, kind: 'named', node: element });
+        if (imported === 'defineElement') {
+          named.add(local);
+          moduleBindings.set(local, { kind: 'direct', target: 'named' });
+        }
+      } else if (bridge && imported === 'defineElement') {
+        const entry: ForeignDefineElementBinding = {
+          local,
+          specifier,
+          kind: 'named',
+          node: element,
+        };
+        foreign.push(entry);
+        moduleBindings.set(local, { kind: 'foreign', target: 'named', entry });
       }
     }
   }
-  return { bindings: { named, namespaces }, foreign };
+  // Namespace destructuring at module scope: `const { defineElement } = el`.
+  const initialScope: LexicalScope = { parent: null, bindings: moduleBindings };
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isObjectBindingPattern(declaration.name)) continue;
+      const destructured = namespaceDestructureBindings(
+        declaration.name,
+        declaration.initializer,
+        (name) => resolveLexicalBinding(initialScope, name),
+      );
+      if (destructured === null) continue;
+      for (const [local, binding] of destructured.aliases) {
+        moduleBindings.set(local, binding);
+        if (binding.kind === 'direct') named.add(local);
+        else foreign.push(binding.entry);
+      }
+    }
+  }
+  return { bindings: { named, namespaces }, foreign, moduleBindings };
 }
 
 function isDefineElementCallee(
@@ -482,8 +924,9 @@ function isDefineElementCallee(
 ): boolean {
   const callee = unwrapExpression(expression);
   if (ts.isIdentifier(callee)) return bindings.named.has(callee.text);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'defineElement') return false;
-  const receiver = callee.expression;
+  const member = staticMemberAccess(callee);
+  if (member === null || member.name !== 'defineElement') return false;
+  const receiver = unwrapExpression(member.receiver);
   return ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text);
 }
 
@@ -496,17 +939,6 @@ function defineElementCall(
   return ts.isCallExpression(expression) && isDefineElementCallee(expression.expression, bindings)
     ? expression
     : null;
-}
-
-function collectDefineElementCalls(
-  node: ts.Node,
-  bindings: DefineElementBindings,
-  found: ts.CallExpression[],
-): void {
-  if (ts.isCallExpression(node) && isDefineElementCallee(node.expression, bindings)) {
-    found.push(node);
-  }
-  ts.forEachChild(node, (child) => collectDefineElementCalls(child, bindings, found));
 }
 
 interface ForeignDefineElementUse {
@@ -524,39 +956,7 @@ function findForeignDefineElementCalls(
   file: ts.SourceFile,
   scan: DefineElementImportScan,
 ): readonly ForeignDefineElementUse[] {
-  const uses: ForeignDefineElementUse[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const callee = unwrapExpression(node.expression);
-      if (ts.isIdentifier(callee)) {
-        const binding = scan.foreign.find(
-          (entry) => entry.kind === 'named' && entry.local === callee.text,
-        );
-        if (binding !== undefined) uses.push({ call: node, binding });
-      } else if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'defineElement') {
-        const receiver = callee.expression;
-        const binding = ts.isIdentifier(receiver)
-          ? scan.foreign.find(
-              (entry) =>
-                (entry.kind === 'namespace' || entry.kind === 'element-default') &&
-                entry.local === receiver.text,
-            )
-          : undefined;
-        if (binding !== undefined) {
-          // A namespace member is only treated as a bridge when the namespace
-          // comes from a relative/local module (the re-export bridge shape) or
-          // from a default import of the element root itself. Bare-package
-          // namespaces with a `defineElement` member are never inferred to be
-          // this API, so an unrelated library is left untouched.
-          const local = /^(?:\.{1,2}\/|\/|#)/.test(binding.specifier);
-          if (binding.kind === 'element-default' || local) uses.push({ call: node, binding });
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return uses;
+  return walkDefineElementCalls(file, scan).foreign;
 }
 
 function failForeignDefineElementCall(
@@ -570,7 +970,9 @@ function failForeignDefineElementCall(
       ? `namespace import \`${binding.local}\` from \`${binding.specifier}\``
       : binding.kind === 'element-default'
         ? `default import \`${binding.local}\` from \`${binding.specifier}\``
-        : `re-exported alias \`${binding.local}\` from \`${binding.specifier}\``;
+        : binding.kind === 'destructured'
+          ? `destructured namespace binding \`${binding.local}\` from \`${binding.specifier}\``
+          : `re-exported alias \`${binding.local}\` from \`${binding.specifier}\``;
   failAt(
     file,
     first.call,
@@ -636,6 +1038,7 @@ function collectSideEffectImports(
   source: string,
 ): DefinedElementSideEffectImports | undefined {
   const styles: string[] = [];
+  const seenStyleKeys = new Set<string>();
   const scripts: DefinedElementSideEffectScript[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
@@ -643,7 +1046,11 @@ function collectSideEffectImports(
     if (!isSideEffectOnlyImport(statement)) continue;
     const specifier = statement.moduleSpecifier.text;
     if (isStyleSideEffectSpecifier(specifier)) {
-      styles.push(specifier);
+      const key = inlineStyleSpecifier(specifier);
+      if (!seenStyleKeys.has(key)) {
+        seenStyleKeys.add(key);
+        styles.push(specifier);
+      }
     } else {
       scripts.push({
         specifier,
@@ -654,8 +1061,21 @@ function collectSideEffectImports(
   return styles.length === 0 && scripts.length === 0 ? undefined : { styles, scripts };
 }
 
+/**
+ * Whether a Vite module id names an installed dependency. Packaged/third-party
+ * modules are never normalized as authored `defineElement` sources: the plugin
+ * transform must not error on a library that happens to export a function with
+ * the same name, and a consumer's `node_modules` tree is outside the source
+ * compilation boundary.
+ */
+export function isNodeModulesModuleId(id: string): boolean {
+  const path = id.split(/[?#]/, 1)[0]!.replace(/\\/g, '/');
+  return path.split('/').includes('node_modules');
+}
+
 /** Translate the public declaration into the existing generated-element compiler contract. */
 export function normalizeDefinedElement(source: string, id: string): DefinedElementSource | null {
+  if (isNodeModulesModuleId(id)) return null;
   if (!source.includes('defineElement') || !/\.[cm]?[jt]sx?(?:\?|$)/.test(id)) return null;
   const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const importScan = scanDefineElementImports(file);
@@ -702,8 +1122,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     }
   }
 
-  const allAliasCalls: ts.CallExpression[] = [];
-  collectDefineElementCalls(file, bindings, allAliasCalls);
+  const allAliasCalls = walkDefineElementCalls(file, importScan).direct;
   if (declarations.length === 0) {
     if (allAliasCalls.length === 0) return null;
     failAt(
@@ -758,12 +1177,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   const fnDefault = hasModifier(fn, ts.SyntaxKind.DefaultKeyword);
   const fnExported = hasModifier(fn, ts.SyntaxKind.ExportKeyword);
   const fnName = fn.name?.text ?? componentName;
-  const options = optionsLiteral(optionsNode, file) as {
-    tag?: unknown;
-    shadow?: boolean | { mode?: string; delegatesFocus?: boolean } | null;
-    formAssociated?: boolean;
-    props?: Record<string, Record<string, unknown>>;
-  };
+  const options = optionsLiteral(optionsNode, file) as Record<string, unknown>;
   if (!options || typeof options !== 'object' || Array.isArray(options))
     failAt(
       file,
@@ -776,6 +1190,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   // that could hide one, all with STYLES_UNSUPPORTED. This guard documents the
   // post-condition for the typed options value the rest of the normalizer reads.
   if (Object.hasOwn(options, 'styles')) failStylesUnsupported(file, optionsNode);
+  const validated = validateDefinedElementOptions(file, optionsNode, options);
   const normalizedStem = basename(id.split('?')[0]!)
     .replace(/\.[^.]+$/, '')
     .toLowerCase()
@@ -788,7 +1203,8 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   while (stemEnd > stemStart && normalizedStem.charCodeAt(stemEnd - 1) === 45) stemEnd -= 1;
   const stem = normalizedStem.slice(stemStart, stemEnd) || 'component';
   const tag =
-    options.tag ?? 'oe-' + stem + '-' + createHash('sha256').update(id).digest('hex').slice(0, 8);
+    (typeof options.tag === 'string' ? options.tag : undefined) ??
+    'oe-' + stem + '-' + createHash('sha256').update(id).digest('hex').slice(0, 8);
   if (typeof tag !== 'string' || !isValidTagName(tag))
     failAt(
       file,
@@ -796,14 +1212,10 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       DEFINED_ELEMENT_DIAGNOSTIC.TAG_INVALID,
       `Invalid custom element tag ${JSON.stringify(tag)}: use a lowercase ASCII custom-element name with at least one hyphen that is not a reserved or xml-prefixed name`,
     );
-  const shadow = options.shadow;
-  const shadowObj = shadow !== null && typeof shadow === 'object' ? shadow : undefined;
-  const root =
-    shadow === true || shadowObj !== undefined
-      ? shadowObj?.mode === 'closed'
-        ? 'closed'
-        : 'shadow'
-      : 'light';
+  const root = validated.root;
+  const propOptions = isPlainRecord(options.props)
+    ? (options.props as Record<string, Record<string, unknown>>)
+    : undefined;
   const defaults = propsType(fn, file);
   const properties =
     defaults === undefined
@@ -811,14 +1223,14 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       : Object.fromEntries(
           Object.entries(defaults).map(([name, value]) => [
             name,
-            { default: value, ...options.props?.[name] },
+            { default: value, ...propOptions?.[name] },
           ]),
         );
   const policy = {
     tag,
     root,
-    ...(shadowObj?.delegatesFocus ? { delegatesFocus: true } : {}),
-    ...(options.formAssociated ? { formAssociated: true } : {}),
+    ...(validated.delegatesFocus ? { delegatesFocus: true } : {}),
+    ...(validated.formAssociated ? { formAssociated: true } : {}),
     ...(properties === undefined ? {} : { properties }),
   };
 
@@ -1288,6 +1700,18 @@ export interface MergedDefinedElement {
   readonly elementLocal: string;
 }
 
+/** Quote an authored module specifier; keep single quotes when safe. */
+function importSpecifierLiteral(specifier: string): string {
+  if (
+    !specifier.includes("'") &&
+    !specifier.includes('\\') &&
+    !/[\r\n\u2028\u2029]/.test(specifier)
+  ) {
+    return `'${specifier}'`;
+  }
+  return JSON.stringify(specifier);
+}
+
 /**
  * Merge the compiled element module into an authored module that keeps its
  * default page/component export and/or unrelated exports. Both modules' top-level
@@ -1314,27 +1738,25 @@ export function mergeDefinedElementModule(input: MergeDefinedElementInput): Merg
   const baseExports = collectExportedNames(baseFile);
   const baseImports: string[] = [];
   const baseImportSpecifiers = new Set<string>();
+  const baseStyleSideEffectSpecifiers = new Set<string>();
   const baseEdits: TextEdit[] = [];
   for (const statement of baseFile.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
     const specifier = ts.isStringLiteral(statement.moduleSpecifier)
       ? statement.moduleSpecifier.text
       : undefined;
-    // A stylesheet side-effect import is delivered by the generated module's
-    // `?inline` import + StyleSheet adoption; keeping the authored import here
-    // would emit a second document-only asset (and would never reach a shadow
-    // root). Drop it from the merged header; the generated imports carry it.
+    // A mixed module's authored stylesheet import belongs to the base module:
+    // a page default or ordinary helper still lives in the document, so the
+    // native import must stay for Vite's CSS pipeline. A light-root generated
+    // element also emits the native import; record it here so the merge can
+    // keep one copy of a duplicate side-effect edge. Shadow-root generated
+    // styles ride their own `?inline` imports.
     if (
       specifier !== undefined &&
       isSideEffectOnlyImport(statement) &&
       isStyleSideEffectSpecifier(specifier)
     ) {
-      baseEdits.push({
-        start: statement.getStart(baseFile),
-        end: statement.end,
-        value: '',
-      });
-      continue;
+      baseStyleSideEffectSpecifiers.add(specifier);
     }
     baseImports.push(baseCode.slice(statement.getStart(baseFile), statement.end));
     if (specifier !== undefined) baseImportSpecifiers.add(specifier);
@@ -1345,8 +1767,19 @@ export function mergeDefinedElementModule(input: MergeDefinedElementInput): Merg
     });
   }
   // A compiled server base drops side-effect-only imports (the function
-  // frontend re-emits only used bindings). Re-attach each authored non-CSS side
-  // effect once; a preserved base already carries its own import statement.
+  // frontend re-emits only used bindings). Re-attach each authored side effect
+  // once; a preserved base already carries its own import statement. CSS
+  // imports stay native in the base (Vite's page CSS pipeline) while a shadow
+  // element's inline standalone sheets ride their own `?inline` imports; a
+  // light-root generated module emits the native import itself, so recording
+  // the specifier here keeps the merge from duplicating that edge.
+  for (const style of definition.sideEffectImports?.styles ?? []) {
+    if (!baseImportSpecifiers.has(style)) {
+      baseImports.push(`import ${importSpecifierLiteral(style)};`);
+      baseImportSpecifiers.add(style);
+    }
+    baseStyleSideEffectSpecifiers.add(style);
+  }
   for (const script of definition.sideEffectImports?.scripts ?? []) {
     if (baseImportSpecifiers.has(script.specifier)) continue;
     baseImports.push(script.statement);
@@ -1361,7 +1794,12 @@ export function mergeDefinedElementModule(input: MergeDefinedElementInput): Merg
   visitBase(baseFile);
   const baseBody = applyEdits(baseCode, baseEdits).trim();
 
-  const parts: string[] = [...baseImports, ...generated.imports, generated.body.trim()];
+  const generatedImports = generated.imports.filter((statement) => {
+    const match = /^import\s+(?:'([^']*)'|"([^"]*)")\s*;?$/.exec(statement.trim());
+    const specifier = match?.[1] ?? match?.[2];
+    return specifier === undefined || !baseStyleSideEffectSpecifiers.has(specifier);
+  });
+  const parts: string[] = [...baseImports, ...generatedImports, generated.body.trim()];
   for (const [exported, local] of generated.exports) {
     if (exported === 'default') continue;
     if (exported === definition.named) continue;

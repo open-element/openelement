@@ -115,6 +115,14 @@ test.each([
     `<div style='font-family:"/*";background-image:var(--beacon,url(https://evil.test/beacon.png));font-family:"*/"'>x</div>`,
   ],
   [
+    'style HTML newline bad-string hides url',
+    '<div style="--a:&quot;&#10;;--b:&quot;/*&quot;;background-image:url(https://evil.test/beacon.png);--c:&quot;*/&quot;">x</div>',
+  ],
+  [
+    'style unterminated comment hides url',
+    '<div style="color:red;/*;background-image:url(https://evil.test/beacon.png)">x</div>',
+  ],
+  [
     'style escaped quote followed by quoted comment opener hides url',
     `<div style='font-family:"a\\"/*";background-image:url(https://evil.test/beacon.png);font-family:"*/"'>x</div>`,
   ],

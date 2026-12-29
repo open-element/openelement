@@ -513,6 +513,7 @@ export function compileGeneratedRecipeModuleInProject(
     projectionOwnState: options.ownState === true,
     deferArtifactParseCheck: true,
     ...(options.clientBundle === true ? { omitSsr: true } : {}),
+    ...(options.clientBundle === true ? { omitClaimOrigins: true } : {}),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });

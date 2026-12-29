@@ -120,11 +120,20 @@ export function devListener<T>(
           status: 500,
           headers: { 'cache-control': 'no-store' },
         });
-      const retry = errorClient ? `<script type="module" src="/${errorClient()}"></script>` : '';
-      const html = await dev.transformIndexHtml(
+      // The recovery script is injected after Vite's HTML transform so Vite
+      // does not apply the configured base a second time to its root-relative
+      // src; the public base is added here explicitly.
+      const retryMarker = '<!--open-element-error-recovery-->';
+      const transformed = await dev.transformIndexHtml(
         new URL(req.url).pathname,
-        `<!doctype html><html><head><title>Internal Server Error</title></head><body data-open-error>${detail}${retry}</body></html>`,
+        `<!doctype html><html><head><title>Internal Server Error</title></head><body data-open-error>${detail}${errorClient ? retryMarker : ''}</body></html>`,
       );
+      const html = errorClient
+        ? transformed.replace(
+            retryMarker,
+            `<script type="module" src="${publicBase}/${errorClient()}"></script>`,
+          )
+        : transformed;
       return new Response(html, {
         status: 500,
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },

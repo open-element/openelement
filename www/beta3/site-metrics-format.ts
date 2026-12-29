@@ -218,7 +218,11 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
       zh ? '右轨 · Lit Adapter' : 'Right lane · Lit Adapter',
       zh ? '（按需 chunk 闭包）' : '(on-demand chunk closure)',
     ) +
-    '<p class="text-xs leading-relaxed text-muted-foreground italic">Lit Adapter is opt-in: 0 bytes on pages without Lit islands.</p>' +
+    '<p class="text-xs leading-relaxed text-muted-foreground italic">' +
+    (zh
+      ? 'Lit Adapter 默认不启用：没有 Lit 岛的页面加载 0 字节。'
+      : 'Lit Adapter is opt-in: 0 bytes on pages without Lit islands.') +
+    '</p>' +
     '</div>'
   );
 }

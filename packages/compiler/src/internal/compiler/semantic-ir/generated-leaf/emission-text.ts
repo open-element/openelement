@@ -197,6 +197,7 @@ export function nextName(state: EmitState, prefix: string): string {
  */
 export function originArgs(anchor: SpanLike | undefined, state?: EmitState): string {
   if (anchor === undefined) return '';
+  if (state?.emission.omitClaimOrigins === true) return '';
   const compact = state?.claimCompact;
   if (compact !== undefined && anchor.file === compact.file) {
     compact.usedFile = true;

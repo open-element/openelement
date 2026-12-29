@@ -106,9 +106,12 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
 The old visual world is built on **Tailwind v4 utilities + Basecoat (Nova)**,
 not a bespoke component stylesheet:
 
-- `site.css` imports `tailwindcss` and `basecoat-css/nova` and keeps only the
-  document base, self-hosted fonts, state rules (theme icons, mobile menu,
-  X-Ray visibility, source expansion), the search dialog and code-copy control.
+- `site.css` imports `tailwindcss`, the Basecoat base layer, the component
+  structural modules it uses and its local Nova visual subset
+  (`app/styles/basecoat-nova.css`); unused Basecoat components are not
+  shipped. It keeps only the document base, self-hosted fonts and metric
+  fallbacks, state rules (theme icons, mobile menu, X-Ray visibility, source
+  expansion), the search dialog and code-copy control.
 - `docs-prose.css` keeps only the generated-article typography and a neutral
   reset for reference markup.
 - `oe-tokens.css` maps Basecoat semantic variables (`--background`,

@@ -34,6 +34,7 @@ interface RouteHandlerDocConfig {
   lang: string;
   headExtras: string;
   allowHeadExtrasScripts: boolean;
+  headExtrasMayInjectIslands?: boolean;
 }
 
 /**
@@ -104,6 +105,7 @@ export interface RouteHandlerEmitContext {
   routeMeta: string;
   routeContext: string;
   headExtrasExpr: string;
+  headExtrasMayInjectIslands: boolean;
   /** True when this route has a build-only document stylesheet seed (task12). */
   routeStyleLinksSeed: boolean;
   csrf?: RouteCsrfConfig;
@@ -372,6 +374,8 @@ function renderRequestErrorBoundary(lines: string[], ctx: RouteHandlerEmitContex
     langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
     headExtrasExpr: '__routeHeadExtras',
     allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
     cspNonce: true,
   })) {
     lines.push(`          ${optionLine}`);
@@ -413,6 +417,8 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
     headExtrasExpr: '__routeHeadExtras',
     allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
     cspNonce: true,
   })) {
     lines.push(`      ${optionLine}`);
@@ -465,7 +471,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     `        allowHeadExtrasScripts: ${JSON.stringify(docConfig.allowHeadExtrasScripts)},`,
   );
   lines.push(`        cspNonce: c.get('cspNonce'),`);
-  if (docConfig.allowHeadExtrasScripts) {
+  if (docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts) {
     lines.push(`        ...__clientDocumentResources('', ${headExtrasExpr}),`);
   }
   lines.push(`      }), 404)`);
@@ -539,6 +545,8 @@ export function renderRouteHandler(
       route.filePath,
     )} }`,
     headExtrasExpr: isSSG ? '__headExtras' : quoteGeneratedJavaScriptValue(docConfig.headExtras),
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
     ...(csrf === undefined ? {} : { csrf }),
     hasGlobalMiddleware,
     layoutMiddlewareVars,

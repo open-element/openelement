@@ -144,7 +144,10 @@ async function buildSSG(
         const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
         // Same root-kind rule the generated lane's class-candidate
         // registration uses: only an open shadow root reads the component sheet.
-        return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
+        return {
+          file,
+          rootKind: site?.root === 'shadow' || site?.root === 'closed' ? 'shadow' : 'light',
+        };
       });
 
     // Keep SSR lowering identical to the outer Vite and client builds;

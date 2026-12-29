@@ -289,7 +289,7 @@ async function deriveRouteDocumentStyleLinks(
   const base = state.resolvedConfig?.base ?? state.ctx.phase3.base ?? '/';
   const islandStyleUrls = new Map<string, readonly string[]>();
   for (const declaration of declarations) {
-    if (declaration.root === 'shadow') continue;
+    if (declaration.root === 'shadow' || declaration.root === 'closed') continue;
     const urls = devAuthoredIslandStyleUrls(state.ctx, base, declaration);
     if (urls.length === 0) continue;
     islandStyleUrls.set(declaration.tagName, urls);

@@ -11,6 +11,19 @@
 组件从静态变为活时保持布局与原生表单语义；无 JS 原生表单提交在
 Light DOM 成立，`<Form>` 为唯一公开增强 API（D5）。
 
+独立 `defineElement` 的样式交付按根模式区分（P4 HTML-first）：
+
+- **light root（默认）**保持作者的原生 `import './counter.css'`，由 Vite
+  CSS 管线交付，不改写为 `?inline` + 运行时 `adoptedStyleSheets`。
+- **shadow / closed root** 的副作用 CSS import 由编译器以 `?inline` 导入，
+  并在 SSR 生成的 DSD `<template shadowrootmode="open|closed">` 前缀写入带
+  `data-oe-static-styles` 标记的内联 `<style>`，保证无 JS 首屏即有样式；
+  客户端水合时仅在根内没有标记样式交付节点（link 或内联 style）时采纳
+  内联 `StyleSheet`，避免重复采纳。
+- **混合模块**（同时导出 `defineElement` 与页面/其他导出）保留基础模块中的
+  原生 CSS import，避免破坏页面样式；元素自身需要的 shadow 交付仍按上述
+  根模式处理。
+
 ## 设计系统 / 微前端（显式 Shadow）
 
 仅经唯一逃生舱 `defineElement({ shadow: true })` 开启（D2），按需切入

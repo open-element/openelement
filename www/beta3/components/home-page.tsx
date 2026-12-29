@@ -153,7 +153,6 @@ export default function HomePage(props: HomePageProps) {
                   data-copy-target='home-install-command'
                   data-copy-label={zh ? '复制' : 'Copy'}
                   data-copied-label={zh ? '已复制' : 'Copied'}
-                  hidden
                 >
                   {zh ? '复制' : 'Copy'}
                 </button>
@@ -357,7 +356,6 @@ export default function HomePage(props: HomePageProps) {
                       data-copy-target='hero-source-code'
                       data-copy-label={zh ? '复制源码' : 'Copy source'}
                       data-copied-label={zh ? '已复制' : 'Copied'}
-                      hidden
                     >
                       {zh ? '复制源码' : 'Copy source'}
                     </button>
@@ -382,7 +380,6 @@ export default function HomePage(props: HomePageProps) {
                       data-source-toggle='hero-source-view'
                       data-view-label={zh ? '查看源码' : 'View source'}
                       data-hide-label={zh ? '收起源码' : 'Hide source'}
-                      hidden
                     >
                       {zh ? '查看源码' : 'View source'} · {props.heroSourceLines}{' '}
                       {zh ? '行' : 'lines'}

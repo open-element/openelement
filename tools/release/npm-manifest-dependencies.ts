@@ -262,8 +262,9 @@ export function deriveDependencies(
   // imports it directly).
   for (const specifier of sourceSpecifiers) {
     // The inlined compiler imports `vite` type-only; Element's ./vite
-    // consumer supplies Vite (Router declares it as a peer), so it must
-    // not become an Element runtime dependency.
+    // consumer supplies Vite from its own project (Router declares `vite`
+    // directly in dependencies), so it must not become an Element runtime
+    // dependency.
     if (pkg.name === '@openelement/element' && specifier === 'vite') continue;
     let lookupKey = specifier;
     let value = rootImports[lookupKey];

@@ -405,9 +405,12 @@ export function documentWrapOptionsLines(options: {
   langExpr: string;
   headExtrasExpr: string;
   allowHeadExtrasScripts: boolean;
+  /** Whether the head extras can dynamically create island hosts. */
+  headExtrasMayInjectIslands?: boolean;
   /** Emit the per-request CSP nonce line (request-time handlers only). */
   cspNonce?: boolean;
 }): string[] {
+  const executableHead = options.headExtrasMayInjectIslands ?? options.allowHeadExtrasScripts;
   const lines = [
     `title: ${options.titleExpr},`,
     `lang: ${options.langExpr},`,
@@ -417,7 +420,7 @@ export function documentWrapOptionsLines(options: {
     `headExtras: ${options.headExtrasExpr},`,
     `dangerouslyHeadFragments: __doc.dangerouslyHeadFragments || [],`,
     `allowHeadExtrasScripts: ${JSON.stringify(options.allowHeadExtrasScripts)},`,
-    `...__clientDocumentResources(${options.contentExpr}${options.allowHeadExtrasScripts ? `, ${options.headExtrasExpr}` : ''}),`,
+    `...__clientDocumentResources(${options.contentExpr}${executableHead ? `, ${options.headExtrasExpr}` : ''}),`,
     // alpha15 S lane (S-C1.2): the light-root component stylesheets this
     // render discovered, declared in the document head beside the site's own
     // document stylesheet.

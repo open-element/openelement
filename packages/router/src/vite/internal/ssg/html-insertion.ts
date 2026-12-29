@@ -14,20 +14,51 @@ import { escapeAttr } from '@openelement/protocol/framework';
 import { visitRenderedTags } from './rendered-html.ts';
 import type { PageIslandManifest } from './island-manifest.ts';
 
-/** Insert content immediately after the `<head>` opening tag (attributes allowed). */
+/**
+ * Insert content after the document's leading `<meta charset>` (and an
+ * immediately following `<meta name="viewport">`) when present, otherwise
+ * immediately after the `<head>` opening tag (attributes allowed). Keeping the
+ * charset declaration first makes the encoding unambiguous to the browser's
+ * prescan parser; `insertAfterHead` stays the ONE head-insertion grammar for
+ * every SSG writer.
+ */
 export function insertAfterHead(html: string, content: string): string {
   let headEnd: number | undefined;
   let htmlEnd: number | undefined;
-  visitRenderedTags(html, ({ name }, end) => {
+  let insertAt: number | undefined;
+  let awaitingCharset = false;
+  let awaitingViewport = false;
+  visitRenderedTags(html, ({ name, attributes }, end, start) => {
     if (name === 'html') {
       htmlEnd = end;
       return;
     }
-    if (name === 'head') headEnd = end;
+    if (name === 'head' && headEnd === undefined) {
+      headEnd = end;
+      insertAt = end;
+      awaitingCharset = true;
+      return;
+    }
+    if (!awaitingCharset && !awaitingViewport) return false;
+    // Only the leading metadata run directly inside <head> counts: an
+    // element, comment or text before the charset declaration ends the search
+    // and keeps the legacy post-<head> insertion position.
+    if (!/^\s*$/.test(html.slice(insertAt!, start))) return false;
+    if (awaitingCharset) {
+      if (name !== 'meta' || !attributes.has('charset')) return false;
+      insertAt = end;
+      awaitingCharset = false;
+      awaitingViewport = true;
+      return;
+    }
+    awaitingViewport = false;
+    if (name === 'meta' && attributes.get('name')?.trim().toLowerCase() === 'viewport') {
+      insertAt = end;
+    }
     return false;
   });
-  if (headEnd !== undefined) {
-    return html.slice(0, headEnd) + `\n  ${content}` + html.slice(headEnd);
+  if (insertAt !== undefined) {
+    return html.slice(0, insertAt) + `\n  ${content}` + html.slice(insertAt);
   }
   const offset = htmlEnd ?? /^\s*<!doctype\b[^>]*>/i.exec(html)?.[0].length ?? 0;
   return html.slice(0, offset) + `<head>\n  ${content}\n</head>\n` + html.slice(offset);

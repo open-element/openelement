@@ -25,6 +25,7 @@ interface RouteHandlerDocConfig {
   lang: string;
   headExtras: string;
   allowHeadExtrasScripts: boolean;
+  headExtrasMayInjectIslands?: boolean;
 }
 
 export function renderNotFoundRoute(
@@ -118,6 +119,8 @@ export function renderNotFoundRoute(
     langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
     headExtrasExpr,
     allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
     cspNonce: true,
   })) {
     lines.push(`      ${optionLine}`);
@@ -140,7 +143,11 @@ export function renderNotFoundRoute(
       docConfig.lang,
     )}, headExtras: ${headExtrasExpr}, allowHeadExtrasScripts: ${JSON.stringify(
       docConfig.allowHeadExtrasScripts,
-    )}, cspNonce: c.get('cspNonce')${docConfig.allowHeadExtrasScripts ? `, ...__clientDocumentResources('', ${headExtrasExpr})` : ''} }), 404);`,
+    )}, cspNonce: c.get('cspNonce')${
+      (docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts)
+        ? `, ...__clientDocumentResources('', ${headExtrasExpr})`
+        : ''
+    } }), 404);`,
   );
   lines.push(`  }`);
   // close the IIFE and merge the 404-page loader's channel too.

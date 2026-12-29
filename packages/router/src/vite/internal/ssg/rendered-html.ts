@@ -220,10 +220,10 @@ function integrationPoint(
  */
 export function visitRenderedTags(
   html: string,
-  visit: (tag: RenderedTag, openingEnd: number) => boolean | void,
+  visit: (tag: RenderedTag, openingEnd: number, openingStart: number) => boolean | void,
 ): boolean {
-  return scanRenderedTags(html, (name, attributes, inOpenShadow, end) =>
-    visit({ name, attributes: attributes ?? new Map(), inOpenShadow }, end),
+  return scanRenderedTags(html, (name, attributes, inOpenShadow, end, start) =>
+    visit({ name, attributes: attributes ?? new Map(), inOpenShadow }, end, start),
   );
 }
 
@@ -239,6 +239,7 @@ export function scanRenderedTags(
     attributes: ReadonlyMap<string, string> | undefined,
     inOpenShadow: boolean,
     openingEnd: number,
+    openingStart: number,
   ) => boolean | void,
 ): boolean {
   let index = 0;
@@ -361,7 +362,7 @@ export function scanRenderedTags(
     }
     if (
       inertTemplates === 0 &&
-      visit(name, attributes, openRoots > 0 && closedRoots === 0, index) === false
+      visit(name, attributes, openRoots > 0 && closedRoots === 0, index, start) === false
     ) {
       return true;
     }

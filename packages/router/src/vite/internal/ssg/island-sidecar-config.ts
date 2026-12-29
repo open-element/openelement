@@ -193,7 +193,7 @@ function parseStaticIslandConfig(
   if (mismatch === 'missing') {
     throw staticOpenElementError('openElement.media is required when hydrate is "media"');
   }
-  if (meta.delegatesFocus === true && meta.root !== 'shadow') {
+  if (meta.delegatesFocus === true && meta.root !== 'shadow' && meta.root !== 'closed') {
     throw staticOpenElementError(
       'openElement.delegatesFocus requires root: "shadow" — a light root has no shadow boundary',
     );

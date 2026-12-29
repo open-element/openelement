@@ -68,7 +68,10 @@ export async function prepareSsgInputs(
     ...deliveredStyleTags.light,
     ...utilityRequiredTags,
     ...staticComponents
-      .filter((component) => component.root === 'shadow' || component.root === 'light')
+      .filter(
+        (component) =>
+          component.root === 'shadow' || component.root === 'closed' || component.root === 'light',
+      )
       .map((component) => component.tagName),
   ]);
   if (componentStyleSheetUrls.length > 0) {
@@ -110,6 +113,7 @@ export async function prepareSsgInputs(
       foreignTags,
       headExtras: ctx.phase3.headExtras,
       allowHeadExtrasScripts: ctx.phase3.allowHeadExtrasScripts,
+      headExtrasMayInjectIslands: ctx.phase3.headExtrasMayInjectIslands,
       html: ctx.phase3.html ?? undefined,
       upgradeStrategy: ctx.phase3.upgradeStrategy,
       layout: ctx.phase3.layout,

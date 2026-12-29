@@ -90,6 +90,13 @@ export interface LeafEmissionContext {
   readonly registryField: string;
   readonly inheritedNamespace: ReadonlySet<string>;
   /**
+   * Browser production bundles (`clientBundle: true`) omit authored source
+   * positions from claim/mount diagnostics: runtime prose is stripped there
+   * anyway (`OE_RUNTIME_MESSAGES=false`), and the file/line/column literals
+   * only inflate shipped bytes. Dev, SSR and package builds keep them.
+   */
+  readonly omitClaimOrigins?: boolean;
+  /**
    * The host-resolved cross-module targets, or `undefined` when this module
    * composes no imported component (the emitters then keep their pre-B2 bytes).
    */

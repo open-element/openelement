@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { expect, test } from 'vitest';
@@ -166,6 +166,11 @@ import el from '@openelement/element';
 function Widget() { return <p>hi</p>; }
 export default el.defineElement(Widget, { tag: 'bridge-widget' });
 `,
+    'default import direct call': `
+import defineElement from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'bridge-widget' });
+`,
   };
   for (const [name, source] of Object.entries(sources)) {
     const outcome = attempt(source);
@@ -189,6 +194,213 @@ export default function Page() { return <p>hi</p>; }
   expect(attempt(source)).toEqual({ kind: 'null' });
 });
 
+test('unrelated third-party named defineElement imports and node_modules are not misdiagnosed', () => {
+  const thirdParty = `
+import { defineElement } from 'unrelated-wc-lib';
+export function helper() { return defineElement('x', {}); }
+export default function Page() { return <p>hi</p>; }
+`;
+  expect(attempt(thirdParty)).toEqual({ kind: 'null' });
+  const nodeModulesSource = `
+import { defineElement } from './bridge';
+export default function Widget() { return <p>hi</p>; }
+export const WidgetElement = defineElement(Widget, { tag: 'nm-widget' });
+`;
+  expect(
+    normalizeDefinedElement(nodeModulesSource, '/proj/node_modules/pkg/widget.tsx'),
+  ).toBeNull();
+  expect(
+    normalizeDefinedElement(nodeModulesSource, '/proj/node_modules/pkg/widget.tsx?import'),
+  ).toBeNull();
+});
+
+test('foreign named imports respect lexical shadowing in functions and blocks', () => {
+  const sources = [
+    `
+import { defineElement } from './bridge';
+export function helper(defineElement) { return defineElement('x'); }
+export default function Page() { return <p>hi</p>; }
+`,
+    `
+import * as bridge from './bridge';
+export function helper(bridge) { return bridge.defineElement('x'); }
+export default function Page() { return <p>hi</p>; }
+`,
+    `
+import * as bridge from './bridge';
+export function helper() {
+  {
+    const bridge = { defineElement() { return 'x'; } };
+    return bridge.defineElement('x');
+  }
+}
+export default function Page() { return <p>hi</p>; }
+`,
+    `
+import { defineElement } from '@openelement/element';
+export function helper(defineElement) { return defineElement('x'); }
+export default function Page() { return <p>hi</p>; }
+`,
+    `
+import * as oe from '@openelement/element';
+export function helper() {
+  const oe = { defineElement() { return 'x'; } };
+  const { defineElement } = oe;
+  return defineElement('x');
+}
+export default function Page() { return <p>hi</p>; }
+`,
+  ];
+  for (const source of sources) {
+    expect(attempt(source)).toEqual({ kind: 'null' });
+  }
+});
+
+test('same-block namespace destructuring shadowing does not turn a helper call into a defineElement declaration', () => {
+  const source = `
+import * as oe from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export const WidgetElement = oe.defineElement(Widget, { tag: 'shadowed-destructure-widget' });
+export function helper() {
+  const oe = { defineElement() { return 'x'; } };
+  const { defineElement } = oe;
+  return defineElement();
+}
+  `;
+  expect(attempt(source)).toEqual({ kind: 'compiled', tag: 'shadowed-destructure-widget' });
+});
+
+test('default plus named or namespace import clauses keep both bindings', () => {
+  const mixedElement = `
+import Def, { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'mixed-clause-widget' });
+`;
+  expect(attempt(mixedElement)).toEqual({ kind: 'compiled', tag: 'mixed-clause-widget' });
+
+  for (const source of [
+    `
+import Foo, { defineElement } from './bridge';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'mixed-clause-bridge' });
+`,
+    `
+import Foo, * as ns from './bridge';
+function Widget() { return <p>hi</p>; }
+export default ns.defineElement(Widget, { tag: 'mixed-clause-bridge' });
+`,
+    `
+import Foo, { defineElement } from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default Foo.defineElement(Widget, { tag: 'mixed-clause-default' });
+`,
+  ]) {
+    expect(attempt(source)).toMatchObject({
+      kind: 'diagnostic',
+      code: DEFINED_ELEMENT_DIAGNOSTIC.IMPORT_INVALID,
+    });
+  }
+});
+
+test('static string property access and namespace destructuring are recognized', () => {
+  const direct = [
+    `
+import * as oe from '@openelement/element';
+function Widget() { return <p>hi</p>; }
+export default oe['defineElement'](Widget, { tag: 'static-access-widget' });
+`,
+    `
+import * as oe from '@openelement/element';
+const { defineElement } = oe;
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'destructured-widget' });
+`,
+    `
+import * as oe from '@openelement/element';
+const { defineElement: de } = oe;
+function Widget() { return <p>hi</p>; }
+export default de(Widget, { tag: 'destructured-alias-widget' });
+`,
+  ];
+  expect(attempt(direct[0]!)).toEqual({ kind: 'compiled', tag: 'static-access-widget' });
+  expect(attempt(direct[1]!)).toEqual({ kind: 'compiled', tag: 'destructured-widget' });
+  expect(attempt(direct[2]!)).toEqual({ kind: 'compiled', tag: 'destructured-alias-widget' });
+
+  const bridged = [
+    `
+import * as bridge from './bridge';
+function Widget() { return <p>hi</p>; }
+export default bridge['defineElement'](Widget, { tag: 'static-bridge-widget' });
+`,
+    `
+import * as bridge from './bridge';
+const { defineElement } = bridge;
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'destructured-bridge-widget' });
+`,
+    `
+import { defineElement } from '@/bridge';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'alias-bridge-widget' });
+`,
+    `
+import { defineElement } from '@openelement/element/internal/compiled/leaf-runtime';
+function Widget() { return <p>hi</p>; }
+export default defineElement(Widget, { tag: 'subpath-bridge-widget' });
+`,
+  ];
+  for (const source of bridged) {
+    expect(attempt(source)).toMatchObject({
+      kind: 'diagnostic',
+      code: DEFINED_ELEMENT_DIAGNOSTIC.IMPORT_INVALID,
+    });
+  }
+});
+
+test('defineElement options enforce a strict whitelist and field value types', () => {
+  const invalid = [
+    ['{ bogus: true }', 'unknown key'],
+    ["{ tag: 'x-w', bogus: true }", 'unknown key with tag'],
+    ['{ tag: 1 }', 'non-string tag'],
+    ["{ tag: 'x-w', shadow: 'yes' }", 'string shadow'],
+    ["{ tag: 'x-w', shadow: null }", 'null shadow'],
+    ["{ tag: 'x-w', shadow: [] }", 'array shadow'],
+    ["{ tag: 'x-w', shadow: { mode: 'shadow' } }", 'invalid shadow mode'],
+    ["{ tag: 'x-w', shadow: { mode: 'closed', extra: true } }", 'unknown shadow key'],
+    ["{ tag: 'x-w', shadow: { delegatesFocus: 'yes' } }", 'non-boolean delegatesFocus'],
+    ["{ tag: 'x-w', formAssociated: 1 }", 'non-boolean formAssociated'],
+    ["{ tag: 'x-w', island: 'yes' }", 'non-boolean island'],
+    ["{ tag: 'x-w', props: [] }", 'array props'],
+    ["{ tag: 'x-w', props: { label: true } }", 'scalar prop config'],
+    ["{ tag: 'x-w', props: { label: { reflect: 1 } } }", 'non-boolean reflect'],
+    ["{ tag: 'x-w', props: { label: { attribute: 1 } } }", 'non-string attribute'],
+    ["{ tag: 'x-w', props: { label: { extra: true } } }", 'unknown prop key'],
+    ["{ tag: 'x-w', props: { 'bad-name': {} } }", 'invalid prop name'],
+  ] as const;
+  for (const [options, label] of invalid) {
+    expect(attempt(base(options)), label).toMatchObject({
+      kind: 'diagnostic',
+      code: DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+    });
+  }
+});
+
+test('defineElement options accept valid field values and TS as-const wrappers', () => {
+  const valid = [
+    ["{ tag: 'as-const-widget' as const, shadow: true as const }"],
+    [
+      "{ tag: 'as-const-closed' as const, shadow: { mode: 'closed' as const, delegatesFocus: true as const } as const, formAssociated: true as const, island: true as const, props: { label: { reflect: true as const } } }",
+    ],
+    ["{ tag: 'valid-island', island: false }"],
+    ["{ tag: 'valid-shadow-false', shadow: false }"],
+    ["{ tag: 'valid-shadow-empty', shadow: {} }"],
+    ["{ tag: 'valid-props', props: { label: { attribute: 'data-label', reflect: true } } }"],
+  ];
+  for (const [options] of valid) {
+    expect(attempt(base(options)), options).toMatchObject({ kind: 'compiled' });
+  }
+});
+
 test('the compiler plugin rejects __proto__ and bridge calls at build time and runs the namespace shape in Chromium', async () => {
   const parent = join(process.cwd(), 'www', '.openElement');
   await mkdir(parent, { recursive: true });
@@ -198,7 +410,9 @@ test('the compiler plugin rejects __proto__ and bridge calls at build time and r
     const dir = join(root, name);
     await mkdir(dir, { recursive: true });
     for (const [file, content] of Object.entries(files)) {
-      await writeFile(join(dir, file), content);
+      const target = join(dir, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content);
     }
     try {
       const output = await build({
@@ -276,6 +490,41 @@ export default oe.defineElement(Widget, { tag: 'diag-namespace-widget' });
     });
     expect(proto.ok).toBe(false);
     expect(proto.error).toContain(DEFINED_ELEMENT_DIAGNOSTIC.STYLES_UNSUPPORTED);
+
+    const thirdParty = await buildCase('third-party-dependency', {
+      'node_modules/unrelated-wc-lib/package.json': JSON.stringify({
+        name: 'unrelated-wc-lib',
+        version: '1.0.0',
+        type: 'module',
+        main: 'index.js',
+      }),
+      'node_modules/unrelated-wc-lib/index.js':
+        'export function defineElement(name) { return name; }\n',
+      'widget.tsx': `
+import { defineElement } from 'unrelated-wc-lib';
+export function helper() { return defineElement('x'); }
+export default function Page() { return <p>hi</p>; }
+`,
+      'entry.ts':
+        "import Page, { helper } from './widget.tsx'; window.__thirdParty = { Page, helper };\n",
+    });
+    expect(thirdParty.ok).toBe(true);
+
+    const installed = await buildCase('installed-dependency', {
+      'node_modules/installed-widget/package.json': JSON.stringify({
+        name: 'installed-widget',
+        version: '1.0.0',
+        type: 'module',
+        main: 'index.js',
+      }),
+      'node_modules/installed-widget/index.js': `
+import { defineElement } from './bridge.js';
+export function helper(Widget) { return defineElement(Widget, { tag: 'nm-widget' }); }
+`,
+      'node_modules/installed-widget/bridge.js': 'export function defineElement() {}\n',
+      'entry.ts': "import { helper } from 'installed-widget'; window.__installed = helper;\n",
+    });
+    expect(installed.ok).toBe(true);
 
     for (const [name, source] of [
       [

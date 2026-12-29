@@ -216,7 +216,7 @@ function directStyles(options: DirectDriverOptions) {
     root: HTMLElement | ShadowRoot,
     canAdopt: boolean,
   ) => {
-    const selected = generatedClientStyles(ctor, styles, canAdopt);
+    const selected = generatedClientStyles(ctor, styles, canAdopt, root);
     if (selected) (state.styleScope ??= new CompiledStyleScope()).connect(root, selected);
   };
 }
