@@ -251,6 +251,28 @@ test('a direct function page marks its top-level custom-element root for morph p
   expect(await renderFunctionPageAwaited({ render: () => marked }, {})).toEqual(marked);
 });
 
+test('markFunctionPageRoot skips leading comments linearly and respects attribute boundaries', () => {
+  const page = (html: string) => ({ render: () => html });
+  expect(
+    renderFunctionPage(
+      page('  <!-- lead -->\n<!-- second -->\t<form-page data-x="1"></form-page>'),
+      {},
+    ),
+  ).toEqual(
+    '  <!-- lead -->\n<!-- second -->\t<form-page data-oe-page-root="" data-x="1"></form-page>',
+  );
+  // An unclosed leading comment leaves the render HTML untouched.
+  const unclosed = '<!-- <form-page></form-page>';
+  expect(renderFunctionPage(page(unclosed), {})).toEqual(unclosed);
+  // Only a complete attribute name counts; a longer name still gets marked.
+  expect(
+    renderFunctionPage(page('<form-page data-oe-page-root-extra=""></form-page>'), {}),
+  ).toEqual('<form-page data-oe-page-root="" data-oe-page-root-extra=""></form-page>');
+  // A long run of hyphenated characters is scanned once, never backtracked.
+  const hostile = `<${'a-'.repeat(5000)}!>`;
+  expect(renderFunctionPage(page(hostile), {})).toEqual(hostile);
+});
+
 test('the sync seam still String()s a thenable and does not observe it', async () => {
   let observed = 0;
   const promise = Promise.resolve('<p>hidden</p>');

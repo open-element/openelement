@@ -175,6 +175,67 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
+const WHITESPACE_RE = /\s/;
+
+function isWhitespace(char: string): boolean {
+  return WHITESPACE_RE.test(char);
+}
+
+/**
+ * Return the index just past the tag name when `start` begins a custom-element
+ * opening tag (`<` + lowercase letter + `[a-z0-9._-]*` containing at least one
+ * `-`, followed by whitespace, `/`, or `>`), or `-1` otherwise.
+ */
+function scanCustomElementTagEnd(html: string, start: number): number {
+  if (html[start] !== '<') return -1;
+  let pos = start + 1;
+  const first = html.charCodeAt(pos);
+  if (!(first >= 0x61 /* a */ && first <= 0x7a /* z */)) return -1;
+  pos += 1;
+  let sawHyphen = false;
+  while (pos < html.length) {
+    const code = html.charCodeAt(pos);
+    if (code === 0x2d /* - */) {
+      sawHyphen = true;
+      pos += 1;
+      continue;
+    }
+    if (
+      (code >= 0x61 && code <= 0x7a) /* a-z */ ||
+      (code >= 0x30 && code <= 0x39) /* 0-9 */ ||
+      code === 0x2e /* . */ ||
+      code === 0x5f /* _ */
+    ) {
+      pos += 1;
+      continue;
+    }
+    break;
+  }
+  if (!sawHyphen || pos >= html.length) return -1;
+  const terminator = html[pos]!;
+  if (terminator !== '/' && terminator !== '>' && !isWhitespace(terminator)) return -1;
+  return pos;
+}
+
+/**
+ * Whether `openTag` (the opening tag after its tag name) already carries
+ * `PAGE_ROOT_ATTRIBUTE` as a complete attribute name: preceded by the start of
+ * the slice or whitespace and followed by whitespace, `=`, or the end.
+ */
+function hasPageRootAttribute(openTag: string): boolean {
+  let from = 0;
+  while (from < openTag.length) {
+    const at = openTag.indexOf(PAGE_ROOT_ATTRIBUTE, from);
+    if (at === -1) return false;
+    const end = at + PAGE_ROOT_ATTRIBUTE.length;
+    const beforeOk = at === 0 || isWhitespace(openTag[at - 1]!);
+    const afterOk = end === openTag.length || isWhitespace(openTag[end]!) || openTag[end] === '=';
+    if (beforeOk && afterOk) return true;
+    from = at + 1;
+  }
+  return false;
+}
+
 /**
  * A direct function page whose root is a custom element renders that host as
  * the page root: the enhanced-form morph must preserve it (with its nested
@@ -183,15 +244,33 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
  * returns HTML from the compiled constructor, so mark the leading top-level
  * custom-element host here. Plain document roots (`<main>`, `<article>`, …)
  * have no hyphen and are untouched.
+ *
+ * Every step is a linear scan: `markFunctionPageRoot` receives untrusted render
+ * output, and a backtracking regex over leading comments or tag names can be
+ * driven quadratic by hostile HTML.
  */
 function markFunctionPageRoot(html: string): string {
-  const root = /^(<!--[\s\S]*?-->\s*)*<([a-z][a-z0-9._-]*-[a-z0-9._-]*)(?=[\s/>])/.exec(html);
-  if (root === null) return html;
-  const insertAt = root[0].length;
+  let insertAt = 0;
+  while (insertAt < html.length) {
+    if (isWhitespace(html[insertAt]!)) {
+      insertAt += 1;
+      continue;
+    }
+    if (html.startsWith('<!--', insertAt)) {
+      const commentEnd = html.indexOf('-->', insertAt + 4);
+      if (commentEnd === -1) return html;
+      insertAt = commentEnd + 3;
+      continue;
+    }
+    break;
+  }
+  const tagNameEnd = scanCustomElementTagEnd(html, insertAt);
+  if (tagNameEnd === -1) return html;
+  insertAt = tagNameEnd;
   const openEnd = html.indexOf('>', insertAt);
   if (openEnd === -1) return html;
   const openTag = html.slice(insertAt, openEnd);
-  if (new RegExp(`(?:^|\\s)${PAGE_ROOT_ATTRIBUTE}(?:\\s|=|$)`).test(openTag)) return html;
+  if (hasPageRootAttribute(openTag)) return html;
   return `${html.slice(0, insertAt)} ${PAGE_ROOT_ATTRIBUTE}=""${html.slice(insertAt)}`;
 }
 
