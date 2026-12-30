@@ -60,6 +60,7 @@ function emitBuilder(
   locals?: readonly FunctionModelBranchLocal[],
 ): void {
   if (
+    context === 'html' &&
     retention === undefined &&
     locals === undefined &&
     emitTemplateNodesBuilder(state, functionName, scopeParam, nodes, records, anchor)

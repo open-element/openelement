@@ -235,13 +235,28 @@ test('optional and union-with-undefined typed primitives infer safe defaults and
     '{ name: "price", attribute: "price", type: "number", reflect: false, default: 0 },',
   );
   expect(compiled!.code).toContain(
-    '{ name: "label", attribute: "label", type: "string", reflect: false, default: "" },',
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: () => undefined },',
   );
   expect(compiled!.code).toContain(
     '{ name: "active", attribute: "active", type: "boolean", reflect: false, default: false },',
   );
   expect(compiled!.code).toContain(
     '{ name: "ariaLabel", attribute: "aria-label", type: "string", reflect: false, default: "" },',
+  );
+});
+
+test('an inferred optional string prop preserves absence instead of defaulting to an empty string', () => {
+  const compiled = compileGeneratedElementIfAdmitted(
+    island(
+      '',
+      'function Tag(props: { label?: string }) {\n  return <p>{props.label ?? "fallback"}</p>;\n}\nexport default Tag;\n',
+    ),
+    FILE,
+    { site: SITE },
+  );
+  expect(compiled).not.toBeNull();
+  expect(compiled!.code).toContain(
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: () => undefined },',
   );
 });
 

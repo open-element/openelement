@@ -30,6 +30,7 @@
 
 import ts from 'typescript';
 import { asyncEventFunction } from './async-event-handlers.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
   anchorsToSegments,
@@ -251,7 +252,7 @@ function emitDispatchExpression(
   ) {
     return undefined;
   }
-  if (call.typeArguments !== undefined || call.arguments.length < 1 || call.arguments.length > 3) {
+  if (call.arguments.length < 1 || call.arguments.length > 3) {
     return undefined;
   }
   const [name, detail, options] = call.arguments;
@@ -274,6 +275,87 @@ function emitDispatchExpression(
     ts.factory.createIdentifier('dispatchEvent'),
   );
   return ts.factory.createCallExpression(host, undefined, [event]);
+}
+
+/** The call whose callee is this `emit` identifier, through transparent wrappers. */
+function emitCallCalleeOf(identifier: ts.Identifier): ts.CallExpression | undefined {
+  let current: ts.Node = identifier;
+  for (;;) {
+    const parent = current.parent as ts.Node | undefined;
+    if (parent === undefined) return undefined;
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent)
+    ) {
+      current = parent;
+      continue;
+    }
+    return ts.isCallExpression(parent) && parent.expression === current ? parent : undefined;
+  }
+}
+
+/** Refuse every authored use of the canonical `emit` import that cannot lower. */
+function emitIntrinsicDiagnostics(
+  node: ts.Node,
+  module: ResolvedModule,
+  emitIntrinsicKeys: ReadonlySet<string>,
+  sourceFile: ts.SourceFile,
+): ScopeDiagnostic[] {
+  if (emitIntrinsicKeys.size === 0) return [];
+  const diagnostics: ScopeDiagnostic[] = [];
+  const visit = (current: ts.Node): void => {
+    if (ts.isIdentifier(current) && isValueIdentifier(current)) {
+      const binding = module.resolveIdentifier(current);
+      if (
+        binding !== undefined &&
+        binding.role !== 'type' &&
+        emitIntrinsicKeys.has(bindingKey(binding.id))
+      ) {
+        const call = emitCallCalleeOf(current);
+        if (call === undefined) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit must be called directly as emit(name, detail?, options?); it cannot be ' +
+              'used as a value',
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+        if (call.arguments.some((argument) => ts.isSpreadElement(argument))) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit(...) does not accept spread arguments; pass the event name, optional ' +
+              'detail and options explicitly',
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+        if (call.arguments.length < 1 || call.arguments.length > 3) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit(...) expects 1 to 3 arguments (name, detail?, options?); got ' +
+              `${call.arguments.length}`,
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+      }
+    }
+    ts.forEachChild(current, visit);
+  };
+  visit(node);
+  return diagnostics;
 }
 
 /** One identifier spelling that can appear after the props-record dot. */
@@ -416,6 +498,10 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
           },
         ],
       };
+    }
+    const emitDiagnostics = emitIntrinsicDiagnostics(node, module, emitIntrinsicKeys, sourceFile);
+    if (emitDiagnostics.length > 0) {
+      return { record: null, diagnostics: emitDiagnostics };
     }
     let rewroteEmit = false;
     const lowered = lowerExpressionText(sourceFile, node, {

@@ -135,6 +135,44 @@ export default defineElement(Widget, { tag: 'helper-widget' });
   expect(helpers?.merge?.baseSource).toContain('export function formatCount');
 });
 
+test('defineElement preserves an authored destructured parameter default unless props overrides it', () => {
+  const source = (options: string): string => `
+import { defineElement, signal } from '@openelement/element';
+function Counter({ count = 5 }: { count?: number }) {
+  const value = signal(count);
+  return <button onClick={() => value.value++}>{value.value}</button>;
+}
+export default defineElement(Counter, { tag: 'oe-default-counter', root: 'shadow'${options} });
+`;
+  const normalized = normalizeDefinedElement(source(''), 'app/components/default-counter.tsx');
+  expect(normalized).not.toBeNull();
+  expect(normalized!.source).not.toContain('"count":{"default":0}');
+  const compiled = compileGeneratedElementIfAdmitted(
+    normalized!.source,
+    'app/components/default-counter.tsx',
+    { site: { tag: normalized!.tag, root: normalized!.root } },
+  );
+  expect(compiled).not.toBeNull();
+  expect(compiled!.code).toContain(
+    '{ name: "count", attribute: "count", type: "number", reflect: false, default: 5 },',
+  );
+
+  const overridden = normalizeDefinedElement(
+    source(', props: { count: { reflect: true } }'),
+    'app/components/default-counter.tsx',
+  );
+  expect(overridden).not.toBeNull();
+  const overriddenCompiled = compileGeneratedElementIfAdmitted(
+    overridden!.source,
+    'app/components/default-counter.tsx',
+    { site: { tag: overridden!.tag, root: overridden!.root } },
+  );
+  expect(overriddenCompiled).not.toBeNull();
+  expect(overriddenCompiled!.code).toContain(
+    '{ name: "count", attribute: "count", type: "number", reflect: true, default: 5 },',
+  );
+});
+
 test('defineElement option errors carry a coded, located OpenElementError', () => {
   let thrown: unknown;
   try {

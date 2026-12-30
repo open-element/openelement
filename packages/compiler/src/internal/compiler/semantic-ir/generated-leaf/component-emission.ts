@@ -404,7 +404,10 @@ export function emitComponent(
       kind: 'array',
       name: `${INTERNAL_PREFIX}nodes`,
     });
-  } else if (templateMount && emitTemplateMount(state, component.roots, records)) {
+  } else if (
+    templateMount &&
+    emitTemplateMount(state, component.roots, records, sharedClaimCursor)
+  ) {
     // The template path declared and populated `__oe_nodes` above.
   } else {
     if (templateMount) push(state, `const ${INTERNAL_PREFIX}nodes = [];`);

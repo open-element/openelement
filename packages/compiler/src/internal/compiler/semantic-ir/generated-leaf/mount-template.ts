@@ -275,6 +275,7 @@ function nodesEligible(
   nodes: readonly FunctionModelNode[],
   context: ElementContext,
   flags: TemplateFlags,
+  depth = 0,
 ): boolean {
   for (const node of emissionNodes(state, nodes)) {
     if (node.kind === 'text') {
@@ -282,10 +283,20 @@ function nodesEligible(
       continue;
     }
     if (node.kind === 'dynamic-text') {
-      if (!state.textOrdinals.has(node)) return false;
+      // A top-level dynamic text slot inserts its Text node into the
+      // template fragment after the root node list was snapshotted, so the
+      // inserted node would be orphaned in the discarded fragment. Keep it on
+      // the ordinary node-by-node mount path; nested slots live inside an
+      // element that IS in the snapshot.
+      if (depth === 0 || !state.textOrdinals.has(node)) return false;
       continue;
     }
     if (node.kind === 'condition') {
+      // A top-level condition inserts its initial branch nodes into the
+      // template fragment before the end marker; those nodes are siblings of
+      // the snapshotted roots and would be orphaned. Nested conditions live
+      // inside a snapshotted element and are safe.
+      if (depth === 0) return false;
       // Branch bodies are emitted by the ordinary branch builders.
       continue;
     }
@@ -307,7 +318,7 @@ function nodesEligible(
       inA: flags.inA || tag === 'a',
       inButton: flags.inButton || tag === 'button',
     };
-    if (!nodesEligible(state, node.children, 'html', nextFlags)) return false;
+    if (!nodesEligible(state, node.children, 'html', nextFlags, depth + 1)) return false;
   }
   return true;
 }
@@ -829,7 +840,6 @@ function emitSharedTemplateMount(
 
 function tryHoistTemplateBuilder(
   state: EmitState,
-  functionName: string,
   scopeParam: string,
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
@@ -867,6 +877,7 @@ function tryHoistTemplateBuilder(
     emitSetupAlias(child, setup.locals, setup.hostProperty);
     setupLines = [...child.lines];
   }
+  const functionName = `${INTERNAL_PREFIX}whenBranch${state.component.name}${state.emission.hoistedBuilders.size}`;
   state.moduleLines.push(
     `function ${functionName}(${scopeParam}, ${MOUNT_PROPS}, ${MOUNT_HOST}) {`,
     ...prologue,
@@ -901,10 +912,15 @@ function templateBuilder(
   if (
     locals === undefined &&
     retention === undefined &&
-    tryHoistTemplateBuilder(state, functionName, scopeParam, nodes, records, anchor)
+    context === 'html' &&
+    tryHoistTemplateBuilder(state, scopeParam, nodes, records, anchor)
   )
     return;
-  if (emitTemplateNodesBuilder(state, functionName, scopeParam, nodes, records, anchor)) return;
+  if (
+    context === 'html' &&
+    emitTemplateNodesBuilder(state, functionName, scopeParam, nodes, records, anchor)
+  )
+    return;
   emitNodesBuilder(
     state,
     functionName,
@@ -926,11 +942,13 @@ export function emitTemplateMount(
   state: EmitState,
   roots: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  sharedClaimCursor = false,
 ): boolean {
   if (!canUseTemplateMount(state, roots, null)) return false;
   const setup = state.sharedBindSetup;
   const built = buildTemplate(state, roots);
   if (
+    !sharedClaimCursor &&
     state.emission.compactDom === true &&
     setup !== undefined &&
     setup !== false &&

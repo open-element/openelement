@@ -122,7 +122,9 @@ export function directElementFactory(
     !hasClientStyles
   ) {
     if (shadow) return leaf.hostFeatures.rootClaim ? 'createDirectScalarShadowClient' : null;
-    if (light && options.clientOnly !== true) return 'createDirectScalarLightElementClass';
+    if (light && options.clientOnly !== true) {
+      return leaf.hostFeatures.rootClaim ? 'createDirectScalarLightElementClass' : null;
+    }
     return null;
   }
   if (

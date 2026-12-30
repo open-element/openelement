@@ -257,14 +257,20 @@ function admitResolvedProperties(
         zeroPropertyValue(member.type as GeneratedElementPrimitiveType);
       if (declaration.inferred === true) {
         // An inferred row uses the primitive type zero (or the authored
-        // parameter default) as its safe default; it never preserves an
-        // optional number/boolean as a missing value the runtime cannot carry.
+        // parameter default) as its safe default. An optional string with no
+        // authored default must stay missing (`undefined`) until supplied:
+        // the runtime's string parameter-default carrier preserves that, while
+        // the type zero `""` would make the author's `undefined` branch dead.
+        const preservesMissing =
+          member.type === 'string' &&
+          member.optional === true &&
+          member.parameterDefaultValue === undefined;
         properties.push({
           name: declaration.name,
           attribute: declaration.attribute,
           type: member.type,
           reflect: declaration.reflect,
-          default: defaultValue,
+          ...(preservesMissing ? { parameterDefault: true } : { default: defaultValue }),
         });
         continue;
       }

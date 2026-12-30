@@ -224,14 +224,41 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     ? (options.props as Record<string, Record<string, unknown>>)
     : undefined;
   const defaults = propsType(fn, file);
+  const authoredParameterDefaults = new Set<string>();
+  const firstParameter = fn.parameters[0];
+  if (firstParameter !== undefined && ts.isObjectBindingPattern(firstParameter.name)) {
+    for (const element of firstParameter.name.elements) {
+      if (element.initializer === undefined || element.dotDotDotToken !== undefined) continue;
+      if (!ts.isIdentifier(element.name)) continue;
+      const property = element.propertyName;
+      const name =
+        property === undefined
+          ? element.name.text
+          : ts.isIdentifier(property) ||
+              ts.isStringLiteral(property) ||
+              ts.isNumericLiteral(property)
+            ? property.text
+            : null;
+      if (name !== null) authoredParameterDefaults.add(name);
+    }
+  }
   const properties =
     defaults === undefined
       ? undefined
       : Object.fromEntries(
-          Object.entries(defaults).map(([name, value]) => [
-            name,
-            { default: value, ...propOptions?.[name] },
-          ]),
+          Object.entries(defaults).map(([name, value]) => {
+            const override = propOptions?.[name];
+            const keepsAuthoredDefault =
+              authoredParameterDefaults.has(name) &&
+              !(override !== undefined && Object.hasOwn(override, 'default'));
+            return [
+              name,
+              {
+                ...(keepsAuthoredDefault ? {} : { default: value }),
+                ...override,
+              },
+            ];
+          }),
         );
   const policy = {
     tag,

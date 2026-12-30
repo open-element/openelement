@@ -4,10 +4,7 @@
  * gates, and the per-reference-site literal fields a retained child needs.
  */
 
-import type {
-  FunctionModelComponent,
-  FunctionModelComponentRef,
-} from '../../semantic-core/function-frontend.ts';
+import type { FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type EmitState } from './emission-state.ts';
 import { ERROR_REPORT_PROPERTY } from './emission-names.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
@@ -85,14 +82,6 @@ export function moduleUsesHostAccess(state: EmitState): boolean {
   return false;
 }
 
-/** True when `component` itself declares a `useHost()` accessor. */
-function componentUsesHostAccess(component: FunctionModelComponent): boolean {
-  return (
-    component.resources.some((resource) => resource.kind === 'host') ||
-    component.usesHostElement === true
-  );
-}
-
 export function moduleUsesLifecycleEnv(state: EmitState): boolean {
   for (const component of state.componentByName.values()) {
     if (
@@ -114,12 +103,13 @@ export function moduleUsesLifecycleEnv(state: EmitState): boolean {
 export function childHostElementField(state: EmitState, node: FunctionModelComponentRef): string {
   const child = state.componentByName.get(node.name);
   if (child === undefined) return '';
-  // `16b-REF`: a child that reads `useHost()` needs the element field for the
-  // same reason an env-form lifecycle callback does — its retained setup reads
-  // the field off its own host literal.
+  // `16b-REF` / emit: a module that uses host access forwards the element
+  // channel to every local child host literal. A depth-2 tree's intermediate
+  // component does not itself read the channel, but its own child does, so the
+  // intermediate host literal must still carry it through.
   const needsElement =
     (moduleUsesLifecycleEnv(state) && child.lifecycle.some((hook) => hook.receivesEnv)) ||
-    componentUsesHostAccess(child);
+    moduleUsesHostAccess(state);
   if (!needsElement) return '';
   return `, ${HOST_ELEMENT_PROPERTY}: ${state.hostVar}.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${state.hostVar}.${STATES_PROPERTY}`;
 }

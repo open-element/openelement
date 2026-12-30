@@ -16,7 +16,7 @@ describe('typed props without openElement.properties', () => {
       ['price', 'label', 'active'],
     );
     assert.strictEqual(host.price, 0);
-    assert.strictEqual(host.label, '');
+    assert.strictEqual(host.label, undefined);
     assert.strictEqual(host.active, false);
     assert.strictEqual(output.textContent, ':0:false');
 

@@ -111,3 +111,19 @@ export const OPEN_ELEMENT_SSG_KEYS: readonly string[] = ['dynamicRouteFailure'];
 
 /** Accepted keys inside the internal `html` transfer shape. */
 export const OPEN_ELEMENT_HTML_KEYS: readonly string[] = ['lang', 'title'];
+
+/** Accepted keys inside `island`. */
+export const OPEN_ELEMENT_ISLAND_KEYS: readonly string[] = ['upgradeStrategy'];
+
+/** Accepted keys inside `budgets`. */
+export const OPEN_ELEMENT_BUDGETS_KEYS: readonly string[] = ['islandKB', 'pageKB', 'totalJsKB'];
+
+/** Accepted keys inside `criticalAssets`. */
+export const OPEN_ELEMENT_CRITICAL_ASSETS_KEYS: readonly string[] = [
+  'fonts',
+  'styles',
+  'inlineScripts',
+  'allowExternalRenderBlocking',
+  'minifyInlineStyles',
+  'origin',
+];

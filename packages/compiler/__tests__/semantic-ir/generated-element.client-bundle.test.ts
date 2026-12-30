@@ -390,3 +390,106 @@ describe('compact leaf claim codegen', () => {
     expect(diag.message).toBe('Outer syntax error.\n  Inner nested detail.');
   });
 });
+
+describe('clientBundle template-mount and direct-driver audit regressions', () => {
+  const compileClient = (source: string, tag: string, root: 'shadow' | 'light' = 'shadow') =>
+    compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
+      site: { tag, root },
+      componentModules: null,
+      clientBundle: true,
+    });
+
+  test('top-level dynamic text keeps the ordinary mount path so initial nodes are not orphaned', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });
+export default function TopDynamic() {
+  const count = signal(0);
+  return <><button id="btn" onClick={() => count.value++}>inc</button>{count.value}</>;
+}`,
+      'oe-top-dynamic',
+    )!;
+    expect(compiled).not.toBeNull();
+    const mountStart = compiled.code.indexOf('function TopDynamic__mount(');
+    const mountEnd = compiled.code.indexOf('export function createTopDynamicRecipe(', mountStart);
+    expect(compiled.code.slice(mountStart, mountEnd)).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function TopDynamic__mount(');
+    expect(compiled.code).toContain('setTextSlot(');
+  });
+
+  test('top-level conditions keep the ordinary mount path so branch nodes are not orphaned', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });
+export default function TopCondition() {
+  const show = signal(false);
+  return <><h1>A</h1><button id="btn" onClick={() => { show.value = !show.value; }}>toggle</button>{show.value && <p id="when">B</p>}</>;
+}`,
+      'oe-top-condition',
+    )!;
+    expect(compiled).not.toBeNull();
+    const mountStart = compiled.code.indexOf('function TopCondition__mount(');
+    const mountEnd = compiled.code.indexOf('export function createTopConditionRecipe(', mountStart);
+    expect(compiled.code.slice(mountStart, mountEnd)).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function TopCondition__mount(');
+  });
+
+  test('two components in one client bundle get distinct hoisted when-branch builder names', () => {
+    const compiled = compileClient(
+      `export const openElement = ({ root: 'shadow' });
+function First(props: { label: string; show: boolean }) {
+  return <div><span>{props.label}</span>{props.show ? <span>first</span> : null}</div>;
+}
+function Second(props: { label: string; show: boolean }) {
+  return <section><span>{props.label}</span>{props.show ? <b>second</b> : null}</section>;
+}
+export default function Main(props: { show: boolean }) {
+  return <main><First label="one" show={props.show} /><Second label="two" show={props.show} /></main>;
+}`,
+      'oe-two-hoist',
+    )!;
+    expect(compiled).not.toBeNull();
+    const moduleFunctions = [...compiled.code.matchAll(/^function ([\w$]+)\(/gm)].map(
+      (match) => match[1]!,
+    );
+    expect(new Set(moduleFunctions).size).toBe(moduleFunctions.length);
+    expect(moduleFunctions.some((name) => name.startsWith('__oe_whenBranchFirst'))).toBe(true);
+    expect(moduleFunctions.some((name) => name.startsWith('__oe_whenBranchSecond'))).toBe(true);
+  });
+
+  test('a mount-only light-root scalar-props island does not use the claim-only direct scalar factory', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({
+  tag: 'oe-mount-only-light',
+  root: 'light',
+  properties: { label: { default: 'Hi' } },
+});
+export default function MountOnlyLight(props: { label: string }) {
+  const on = signal(false);
+  return <div><textarea>{on.value ? <span>yes</span> : null}</textarea></div>;
+}`,
+      'oe-mount-only-light',
+      'light',
+    )!;
+    expect(compiled).not.toBeNull();
+    expect(compiled.code).not.toContain('createDirectScalarLightElementClass');
+    expect(compiled.code).toContain('createGeneratedLightElementClassWithFeatures');
+  });
+
+  test('a conditional SVG anchor in an inherited-namespace component never uses the HTML template builder', () => {
+    const compiled = compileClient(
+      `export const openElement = ({ root: 'shadow' });
+function Link(props: { active: boolean }) {
+  return <>{props.active ? <a id="link" href="#x"><circle r="2" /></a> : <line id="line" />}</>;
+}
+export default function Diagram() {
+  return <div><svg viewBox="0 0 10 10"><Link active={true} /></svg></div>;
+}`,
+      'oe-inherited-svg-link',
+    )!;
+    expect(compiled).not.toBeNull();
+    expect(compiled.code).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function Link__claim(');
+  });
+});

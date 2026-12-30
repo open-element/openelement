@@ -42,6 +42,46 @@ test('openElement() minimal includes dev server', () => {
   expect(names).toEqual(expect.arrayContaining(['open:dev-server']));
 });
 
+test('openElement() island transform sees resolved dirs.islands and the post-config layout convention', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'open-app-vite-islands-'));
+  const origCwd = process.cwd();
+  try {
+    mkdirSync(join(tmp, 'src', 'islands'), { recursive: true });
+    mkdirSync(join(tmp, 'app'), { recursive: true });
+    writeFileSync(
+      join(tmp, 'app', 'layout.tsx'),
+      'export default class Shell extends OpenElement {}',
+    );
+    process.chdir(tmp);
+    const plugins = openElement({ dirs: { islands: 'src/islands' } });
+    const islandPlugin = plugins.find((p) => p.name === 'open:island-transform')!;
+    const transform = (islandPlugin as { transform: (code: string, id: string) => string | null })
+      .transform;
+    const source = 'export default class Card extends OpenElement {}';
+    const island = transform(source, join(tmp, 'src', 'islands', 'card.ts'));
+    expect(island).not.toBeNull();
+    expect(island).toContain('export const __island = true');
+    expect(island).toContain("export const __tagName = 'card-page'");
+    const corePlugin = plugins.find((p) => p.name === 'open:core')!;
+    const config = (
+      corePlugin as {
+        config?: (c: Record<string, unknown>, env: { command: string }) => Promise<unknown>;
+      }
+    ).config!;
+    await config({ root: tmp }, { command: 'serve' });
+    const layout = transform(source, join(tmp, 'app', 'layout.tsx'));
+    expect(layout).not.toBeNull();
+    expect(layout).toContain("export const __tagName = 'app-layout'");
+  } finally {
+    process.chdir(origCwd);
+    try {
+      rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+});
+
 test('openElement() returns at least 7 plugins', () => {
   const plugins = openElement();
   expect(plugins.length >= 7).toEqual(true);

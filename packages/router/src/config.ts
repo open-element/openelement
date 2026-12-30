@@ -245,7 +245,9 @@ export function resolveDirs(
   const components = stripTrailingSlash(
     overrides.componentsDir ??
       dirs?.components ??
-      (overrides.islandsDir !== undefined ? overrides.islandsDir : CONVENTION_COMPONENTS_DIR),
+      overrides.islandsDir ??
+      dirs?.islands ??
+      CONVENTION_COMPONENTS_DIR,
   );
   return { routes, islands, components, base: conventionBaseDir([routes, islands, components]) };
 }

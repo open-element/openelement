@@ -6,6 +6,11 @@
 import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { GeneratedElementSite } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
+import {
+  compileGeneratedRecipeModuleIfAdmitted,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
+} from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 
 const FILE = '/proj/src/islands/emit-card.tsx';
 const SITE: GeneratedElementSite = { tag: 'x-emit-card' };
@@ -76,4 +81,90 @@ export default function EmitCard() {
   expect(compiled).not.toBeNull();
   // `emit` is a local function, so no host dispatch is synthesized.
   expect(compiled!.code).not.toContain('__oe_host.__oe_hostElement.dispatchEvent');
+});
+
+test('generic emit<T>(...) erases type arguments and lowers like plain emit', () => {
+  const code = compile(`
+import { emit } from '@openelement/element';
+export const openElement = ({ root: 'light' });
+export default function EmitCard() {
+  return <button type="button" onClick={() => emit<number>('count', 1)}>Emit</button>;
+}
+`);
+  expect(code).toMatch(
+    /__oe_host\.__oe_hostElement\.dispatchEvent\(new CustomEvent\(\s*["']count["']\s*,\s*\{[\s\S]*?detail:\s*1[\s\S]*?bubbles:\s*true[\s\S]*?composed:\s*true/,
+  );
+  expect(code).not.toContain('emit<');
+  expect(code).not.toContain('from "@openelement/element"');
+});
+
+test.each([
+  ['spread arguments', `onClick={() => emit(..."x")}`],
+  ['too few arguments', `onClick={() => emit()}`],
+  ['too many arguments', `onClick={() => emit('a', 'b', {}, 'extra')}`],
+  ['a value reference', `onClick={() => { const fn = emit; fn('a'); }}`],
+])('invalid emit usage is refused with a clear compile-time diagnostic: %s', (_, body) => {
+  let caught: unknown;
+  try {
+    compile(`
+import { emit } from '@openelement/element';
+export const openElement = ({ root: 'light' });
+export default function EmitCard() {
+  return <button type="button" ${body}>Emit</button>;
+}
+`);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CompiledElementError);
+  const diagnostic = (caught as CompiledElementError).diagnostics[0]!;
+  expect(diagnostic.message).toContain('[OEIR_EXPRESSION_INVALID]');
+  expect(diagnostic.message).toContain('emit');
+  if (body.includes('...')) expect(diagnostic.message).toContain('spread');
+  else if (body.includes('emit()') || body.includes("'extra'")) {
+    expect(diagnostic.message).toContain('1 to 3 arguments');
+  } else expect(diagnostic.message).toContain('called directly');
+});
+
+test('a setup value reference to emit is refused with a clear compile-time diagnostic', () => {
+  let caught: unknown;
+  try {
+    compile(`
+import { emit } from '@openelement/element';
+export const openElement = ({ root: 'light' });
+export default function EmitCard() {
+  const fn = emit;
+  return <button type="button" onClick={() => fn('a')}>Emit</button>;
+}
+`);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CompiledElementError);
+  const diagnostic = (caught as CompiledElementError).diagnostics[0]!;
+  expect(diagnostic.message).toContain('[OEIR_EXPRESSION_INVALID]');
+  expect(diagnostic.message).toContain('emit');
+  expect(diagnostic.message).toContain('called directly');
+});
+
+test('emit in a cross-module recipe module fails closed at compile time', () => {
+  let caught: unknown;
+  try {
+    compileGeneratedRecipeModuleIfAdmitted(
+      `import { emit } from '@openelement/element';
+export function Child(props: { label: string }) {
+  return <button onClick={() => emit('picked', props.label)}>{props.label}</button>;
+}
+`,
+      '/proj/app/components/child.tsx',
+      { recipeModule: { components: ['Child'] }, ...IN_BUILD_RECIPE_MODULE_OPTIONS },
+    );
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CompiledElementError);
+  const diagnostic = (caught as CompiledElementError).diagnostics[0]!;
+  expect(diagnostic.code).toBe('OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED');
+  expect(diagnostic.message).toContain('host-element operations');
+  expect(diagnostic.message).toContain('emit');
 });

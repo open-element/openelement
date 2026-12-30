@@ -12,7 +12,9 @@ import type { OpenElementError } from '@openelement/protocol/errors';
 import { buildError } from './error-codes.ts';
 import {
   OPEN_ELEMENT_BUILD_KEYS,
+  OPEN_ELEMENT_BUDGETS_KEYS,
   OPEN_ELEMENT_CSP_KEYS,
+  OPEN_ELEMENT_CRITICAL_ASSETS_KEYS,
   OPEN_ELEMENT_CSRF_KEYS,
   OPEN_ELEMENT_DIRS_KEYS,
   OPEN_ELEMENT_HEAD_KEYS,
@@ -20,6 +22,7 @@ import {
   OPEN_ELEMENT_HEAD_STRING_KEYS,
   OPEN_ELEMENT_HTML_KEYS,
   OPEN_ELEMENT_I18N_KEYS,
+  OPEN_ELEMENT_ISLAND_KEYS,
   OPEN_ELEMENT_LAYOUT_KEYS,
   OPEN_ELEMENT_MIDDLEWARE_KEYS,
   OPEN_ELEMENT_OPTION_KEYS,
@@ -358,11 +361,15 @@ export function assertValidOpenElementOptions(value: unknown): void {
   if (adapters !== undefined && !Array.isArray(adapters)) {
     throw typeError('adapters', 'an array', adapters);
   }
-  if (criticalAssets !== undefined && !isPlainObject(criticalAssets)) {
-    throw typeError('criticalAssets', 'an object', criticalAssets);
+  if (criticalAssets !== undefined) {
+    if (!isPlainObject(criticalAssets)) {
+      throw typeError('criticalAssets', 'an object', criticalAssets);
+    }
+    assertKnownKeys(criticalAssets, 'criticalAssets', OPEN_ELEMENT_CRITICAL_ASSETS_KEYS);
   }
   if (island !== undefined) {
     if (!isPlainObject(island)) throw typeError('island', 'an object', island);
+    assertKnownKeys(island, 'island', OPEN_ELEMENT_ISLAND_KEYS);
     if (island.upgradeStrategy !== undefined && typeof island.upgradeStrategy !== 'string') {
       throw typeError(
         'island.upgradeStrategy',
@@ -385,7 +392,8 @@ export function assertValidOpenElementOptions(value: unknown): void {
   }
   if (budgets !== undefined) {
     if (!isPlainObject(budgets)) throw typeError('budgets', 'an object', budgets);
-    for (const key of ['islandKB', 'pageKB', 'totalJsKB']) {
+    assertKnownKeys(budgets, 'budgets', OPEN_ELEMENT_BUDGETS_KEYS);
+    for (const key of OPEN_ELEMENT_BUDGETS_KEYS) {
       if (budgets[key] !== undefined) assertFiniteNumber(`budgets.${key}`, budgets[key]);
     }
   }

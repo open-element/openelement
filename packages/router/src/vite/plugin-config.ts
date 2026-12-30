@@ -38,6 +38,7 @@ import {
   type CriticalAssetsResult,
 } from './internal/ssg/critical-assets.ts';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
+import { resolveDirs } from '../config.ts';
 import { OpenElementBuildContext } from './build-context.ts';
 import type { EntryDescriptor } from '@openelement/protocol/ssg';
 import { generateEntry } from './plugin-entry.ts';
@@ -251,10 +252,15 @@ export function createOpenPluginState(
   externalCtx?: OpenElementBuildContext,
 ): OpenPluginState {
   const headAssets: HeadAssets = { headFragments: [] };
+  const dirs = resolveDirs(options.dirs, {
+    routesDir: options.routesDir,
+    islandsDir: options.islandsDir,
+    componentsDir: options.componentsDir,
+  });
   const resolvedOptions: OpenPluginState['resolvedOptions'] = {
     ...(options as unknown as FrameworkOptions),
-    routesDir: options.routesDir || DEFAULT_ROUTES_DIR,
-    islandsDir: options.islandsDir || DEFAULT_ISLANDS_DIR,
+    routesDir: options.routesDir || dirs.routes || DEFAULT_ROUTES_DIR,
+    islandsDir: options.islandsDir || dirs.islands || DEFAULT_ISLANDS_DIR,
     ...computeHeadExtras(options as unknown as FrameworkOptions, headAssets),
   };
 

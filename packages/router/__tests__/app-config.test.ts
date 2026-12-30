@@ -346,6 +346,35 @@ test('options: every framework option is accepted inline and resolved', async ()
   });
 });
 
+test('options: nested island, budgets and criticalAssets keys are validated', () => {
+  expect(() =>
+    assertValidOpenElementOptions({
+      criticalAssets: {
+        fonts: [],
+        styles: [],
+        inlineScripts: [],
+        allowExternalRenderBlocking: true,
+        minifyInlineStyles: false,
+        origin: 'https://example.com',
+      },
+      island: { upgradeStrategy: 'visible' },
+      budgets: { islandKB: 10, pageKB: 20, totalJsKB: 30 },
+    }),
+  ).not.toThrow();
+
+  const cases: ReadonlyArray<[string, Record<string, unknown>]> = [
+    ['island typo', { island: { strategy: 'idle' } }],
+    ['budgets typo', { budgets: { islandKb: 10 } }],
+    ['criticalAssets typo', { criticalAssets: { minifyInlineStyle: true } }],
+  ];
+  for (const [label, value] of cases) {
+    expect(
+      errorCodeOf(() => assertValidOpenElementOptions(value)),
+      label,
+    ).toEqual('CONFIG_UNKNOWN_KEY');
+  }
+});
+
 test('options: explicit overrides beat the conventions', async () => {
   await withApp((app) => {
     app.write('package.json', JSON.stringify({ name: 'convention-app' }));
@@ -514,6 +543,10 @@ test('config: resolveDirs shares a base so the conventions follow the move', () 
       base: 'src',
     },
   );
+  expect(resolveDirs({ routes: 'src/routes', islands: 'src/islands' })).toEqual(
+    resolveDirs(undefined, { routesDir: 'src/routes', islandsDir: 'src/islands' }),
+  );
+  expect(resolveDirs({ routes: 'src/routes', islands: 'src/islands' }).base).toEqual('src');
 });
 
 test('options: dirs moves the tokens/layout conventions with the roots', async () => {

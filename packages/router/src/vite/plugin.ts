@@ -154,8 +154,8 @@ export function createOpenPlugin(
     // module with its resolved tag (router-convention ↔ element-compile-gate
     // seam, docs/architecture/seams.md).
     islandTransformPlugin(
-      state.resolvedOptions.islandsDir!,
-      layoutAdmissionFromOptions(state.resolvedOptions.layout),
+      () => state.resolvedOptions.islandsDir!,
+      () => layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
     buildPlugin(state.resolvedOptions, state.ctx, compilerProject),
     // Dev serves a stable URL while production uses the emitted entry hash.

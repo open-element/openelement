@@ -56,7 +56,7 @@ export default function SeatPicker(props: { price?: number; label?: string; acti
     '{ name: "price", attribute: "price", type: "number", reflect: false, default: 0 },',
   );
   expect(compiled.code).toContain(
-    '{ name: "label", attribute: "label", type: "string", reflect: false, default: "" },',
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: () => undefined },',
   );
   expect(compiled.code).toContain(
     '{ name: "active", attribute: "active", type: "boolean", reflect: false, default: false },',
@@ -89,7 +89,7 @@ export default function SeatPicker(props: { price?: number; label?: string; acti
       const output = host.shadowRoot!.querySelector('#seat')!;
       const initial = {
         price: host.price,
-        label: host.label,
+        labelUndefined: host.label === undefined,
         active: host.active,
         text: output.textContent,
         observed: [
@@ -131,7 +131,7 @@ export default function SeatPicker(props: { price?: number; label?: string; acti
     expect(pageErrors).toEqual([]);
     expect(result.initial).toEqual({
       price: 0,
-      label: '',
+      labelUndefined: true,
       active: false,
       text: ':0:false',
       observed: ['price', 'label', 'active'],
