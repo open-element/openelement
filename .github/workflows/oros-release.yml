@@ -64,6 +64,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
+      - uses: ./.github/actions/install-browsers
       - name: Build, typecheck, and test Oros
         run: |
           pnpm --dir oros run build
