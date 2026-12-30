@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.30.1",
   "engines": {
-    "node": ">=24.2"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "check": "node tools/repo/gate.ts fmt:check lint typecheck @openelement/tools-repo#lint:markdown tools/repo/check-examples.ts tools/repo/check-release-consistency.ts",
@@ -16,7 +16,7 @@
     "site:build": "vp run --no-cache --fail-if-no-match --filter @openelement/www build",
     "pages:build": "vp run site:build",
     "site:verify": "node tools/repo/gate.ts site:build",
-    "generate:all": "node tools/repo/gate.ts @openelement/ui#generate:ui-manifest @openelement/ui#generate:ui-cem tools/repo/generate-theme-init.ts tools/release/generate-releases-catalog.ts @openelement/www#generate:content",
+    "generate:all": "node tools/repo/gate.ts tools/release/generate-releases-catalog.ts",
     "clean": "node tools/repo/clean.ts",
     "bench": "vitest run --project benchmarks",
     "bench:keyed": "node benchmarks/keyed/run.ts",
@@ -24,7 +24,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
-    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/ui --filter @openelement/oros --filter \"@openelement/fixture-*\" --filter @openelement/e2e-starter-smoke run typecheck",
+    "typecheck": "pnpm -r --parallel --filter @openelement/protocol --filter @openelement/element --filter @openelement/compiler --filter @openelement/router --filter @openelement/create --filter @openelement/oros --filter @openelement/www --filter \"@openelement/fixture-*\" --filter @openelement/e2e-starter-smoke run typecheck",
     "gate:release": "node tools/repo/gate.ts @openelement/tools-repo#gate:release @openelement/tools-release#gate:packed",
     "verify:core": "node tools/repo/gate.ts @openelement/tools-repo#gate:source @openelement/tools-release#gate:packed",
     "prepare": "git config core.hooksPath .githooks"
@@ -32,7 +32,6 @@
   "devDependencies": {
     "@openelement/compiler": "workspace:*",
     "@openelement/element": "workspace:*",
-    "@openelement/ui": "workspace:*",
     "@playwright/test": "1.59.1",
     "@types/node": "26.5.0",
     "@types/semver": "7.8.0",
@@ -48,7 +47,7 @@
     "tinyexec": "1.3.1",
     "typescript": "6.0.3",
     "vite": "8.1.7",
-    "vite-plus": "1.5.1",
+    "vite-plus": "1.12.0",
     "vitest": "5.1.0"
   }
 }

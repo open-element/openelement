@@ -18,7 +18,7 @@ import { createGeneratedElementSiteResolver } from '../../../router/src/vite/gen
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 import { legacyGeneratedElementOutput } from './testlib/generated-element-baseline.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 /**
@@ -28,8 +28,8 @@ const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
  */
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'
@@ -315,9 +315,11 @@ beforeAll(async () => {
   const bridge = compileIsland('ctx-shadow-bridge', SHADOW_BRIDGE_SOURCE);
   const reader = compileIsland('ctx-bridge-reader', READER_SOURCE);
   expect(lifecycle).toContain(
-    '{ context: __oe_contextFeature, properties: __oe_propertiesFeature }',
+    '{ context: __oe_contextFeature, properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature }',
   );
-  expect(reader).toContain('{ context: __oe_contextFeature }');
+  expect(reader).toContain(
+    '{ context: __oe_contextFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature }',
+  );
   expect(bridge).toContain(
     'createDirectShadowElementClassWithProjection as __oe_createElementClass',
   );

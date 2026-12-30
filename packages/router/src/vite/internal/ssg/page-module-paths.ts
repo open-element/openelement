@@ -2,7 +2,7 @@
  * Page-component path resolution for build-time page classification (extracted
  * from page-classification.ts).
  *
- * Resolve a `definePage(...)` argument's specifier to a scanned LOCAL island by
+ * Resolve a page-definition call's argument specifier to a scanned LOCAL island by
  * module identity: the declared-component map wins over the path convention,
  * then relative/root-relative specifiers are probed against the scanned island
  * files with the same extension list the route scanner uses. A package/alias
@@ -34,7 +34,7 @@ function routeModulePath(routesDir: string, routeFilePath: string): string {
 }
 
 /**
- * The declared generated component a `definePage(...)` argument names, resolved
+ * The declared generated component a page-definition argument names, resolved
  * by MODULE IDENTITY rather than by islands-dir membership (P-4 fix).
  *
  * The specifier is resolved against the route module's directory to the same
@@ -78,7 +78,7 @@ function resolveDeclaredComponent(
 }
 
 /**
- * The local island a `definePage(ImportedComponent)` argument names, if any.
+ * The local island a legacy imported page-component argument names, if any.
  *
  * Resolution is deliberately bounded to LOCAL islands: a relative specifier
  * (or a root-relative one) is resolved against the importing route module's

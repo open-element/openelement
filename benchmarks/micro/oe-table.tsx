@@ -6,7 +6,7 @@
  * throughput over one realistic component and then runs the compiled result
  * through the real runtime. The class/decorator lane and its `@element` /
  * `@property` author form were deleted with the Alpha16 closeout, so the
- * fixture is authored in the lane that ships: one `defineIslandConfig` sidecar
+ * fixture is authored in the lane that ships: one `openElement` sidecar object
  * carrying the element facts (light root, one non-primitive `rows` property)
  * plus one default-exported function component. `micro.ts` compiles this file
  * with `compileGeneratedElementIfAdmitted` and drives the emitted mount/claim
@@ -37,10 +37,9 @@
  * lane cannot render. The listener's existence and cleanup ownership are the
  * measured facts.
  */
-import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   properties: {
     // A non-primitive row list has no attribute wire, so the row must declare
@@ -49,7 +48,7 @@ export const openElement = defineIslandConfig({
     // element's initial value.
     rows: { attribute: false, default: [] },
   },
-});
+};
 
 function OeBenchTable(props: { rows: { id: number; label: string; cls: string }[] }) {
   const rows = signal(props.rows);

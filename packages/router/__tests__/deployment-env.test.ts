@@ -40,12 +40,26 @@ test('a valid absolute origin is passed through with no warning', () => {
   });
 });
 
-test('an invalid origin is still passed through verbatim, with an additive warning', () => {
-  const parsed = parseDeploymentEnv({ OPEN_ELEMENT_PUBLIC_ORIGIN: 'crm.example.com' });
-  // Behaviour preservation: the pre-validation code used the value verbatim.
-  expect(parsed.env).toEqual({ publicOrigin: 'crm.example.com', trustProxy: false });
-  expect(parsed.warnings).toHaveLength(1);
-  expect(parsed.warnings[0]).toContain('is not an absolute URL');
+test('an invalid origin is rejected with a warning instead of used verbatim', () => {
+  for (const invalid of [
+    'crm.example.com',
+    'https://crm.example.com/app',
+    'https://crm.example.com?q=1',
+    'https://crm.example.com#frag',
+    'https://user:pass@crm.example.com',
+  ]) {
+    const parsed = parseDeploymentEnv({ OPEN_ELEMENT_PUBLIC_ORIGIN: invalid });
+    expect(parsed.env, invalid).toEqual({ trustProxy: false });
+    expect(parsed.warnings, invalid).toHaveLength(1);
+    expect(parsed.warnings[0], invalid).toContain('is not a bare http(s) origin');
+  }
+});
+
+test('a trailing slash canonicalizes to the bare origin', () => {
+  expect(parseDeploymentEnv({ OPEN_ELEMENT_PUBLIC_ORIGIN: 'https://crm.example.com/' })).toEqual({
+    env: { publicOrigin: 'https://crm.example.com', trustProxy: false },
+    warnings: [],
+  });
 });
 
 test('both knobs together keep the explicit origin and the proxy declaration', () => {

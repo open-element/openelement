@@ -54,14 +54,12 @@ const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/boundary-ca
  * The DOM-LISTENER capture island: its `#boom` handler throws and the island's
  * own `onError` flips the fallback branch.
  *
- * `onError` is the root-entry export deliberately (the side-effect-free
- * `lifecycle` subpath does not re-export it), so this fixture imports it from
- * the package root exactly as an author would.
+ * `onError` is a root-entry export, so this fixture imports it from the
+ * package root exactly as an author would.
  */
-const BOOM_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { onError, signal } from '@openelement/element';
+const BOOM_ISLAND = `import { onError, signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'boom-island',
   root: 'shadow',
   hydrate: 'load',
@@ -109,10 +107,9 @@ export default function BoomIsland() {
  * component reads its signals as plain values, so "this value is not the shape
  * the type says" is runtime corruption by construction.
  */
-const UPDATE_BOOM_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { computed, onError, signal } from '@openelement/element';
+const UPDATE_BOOM_ISLAND = `import { computed, onError, signal } from '@openelement/element';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'update-boom-island',
   root: 'shadow',
   hydrate: 'load',
@@ -153,9 +150,8 @@ export default function UpdateBoomIsland() {
 `;
 
 /** A generated SHADOW page root: the page's own tree is where `pierce` starts. */
-const BOUNDARY_PAGE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'boundary-capture-page', root: 'shadow' });
+const BOUNDARY_PAGE = `
+export const openElement = ({ tag: 'boundary-capture-page', root: 'shadow' });
 
 export default function BoundaryCapturePage() {
   return (
@@ -166,9 +162,8 @@ export default function BoundaryCapturePage() {
 }
 `;
 
-const UPDATE_PAGE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'update-capture-page', root: 'shadow' });
+const UPDATE_PAGE = `
+export const openElement = ({ tag: 'update-capture-page', root: 'shadow' });
 
 export default function UpdateCapturePage() {
   return (
@@ -179,30 +174,32 @@ export default function UpdateCapturePage() {
 }
 `;
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-import BoundaryCapturePage from '../components/page-boundary-capture.tsx';
+const INDEX_ROUTE = `import '../components/page-boundary-capture.tsx';
 
-export default definePage(BoundaryCapturePage, {
-  head: { title: 'boundary capture' },
-});
+export const head = { title: 'boundary capture' };
+
+export default function BoundaryCaptureRoute() {
+  return <boundary-capture-page></boundary-capture-page>;
+}
 `;
 
-const UPDATE_ROUTE = `import { definePage } from '@openelement/router';
-import UpdateCapturePage from '../components/page-update-capture.tsx';
+const UPDATE_ROUTE = `import '../components/page-update-capture.tsx';
 
-export default definePage(UpdateCapturePage, {
-  head: { title: 'update boundary capture' },
-});
+export const head = { title: 'update boundary capture' };
+
+export default function UpdateCaptureRoute() {
+  return <update-capture-page></update-capture-page>;
+}
 `;
 
 /** Write the fixture app; idempotent so a re-run reuses the same tree. */
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  const dirs = ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement'];
+  const dirs = ['app/routes', 'app/components', 'app/components', 'node_modules/@openelement'];
   for (const dir of dirs) mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/boom-island.tsx'), BOOM_ISLAND, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/boom-island.tsx'), BOOM_ISLAND, 'utf8');
   writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/update-boom-island.tsx'),
+    join(FIXTURE_DIR, 'app/components/update-boom-island.tsx'),
     UPDATE_BOOM_ISLAND,
     'utf8',
   );
@@ -294,7 +291,7 @@ async function bootDev(plugins: Plugin[]): Promise<DevHandle> {
 
 const OPTIONS = {
   routesDir: 'app/routes',
-  islandsDir: 'app/islands',
+  islandsDir: 'app/components',
   layout: false as const,
 };
 

@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — document-level composition.
+ * @openelement/router/internal/server-runtime — document-level composition.
  *
  * The status-page HTML channel, layout-href localization, and the layout
  * runtime (the `__resolveLayout` plan lookup plus the `__renderLayout`

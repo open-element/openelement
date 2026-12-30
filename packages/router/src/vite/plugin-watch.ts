@@ -2,12 +2,11 @@
  * The dev-server watcher hook of the open build plugin (issue #1473
  * extraction).
  *
- * `configureServer` watches the routes/islands dirs and the resolved
- * openelement.config.ts, serializes descriptor rescans behind one debounced
- * queue, and invalidates the virtual entries on source changes. `closeBundle`
- * is the one idempotent disposal hook Vite calls in both normal and
- * middleware mode; `configureServer`'s return value is a post hook, never a
- * dispose function.
+ * `configureServer` watches the routes/islands dirs (plus adapter inputs),
+ * serializes descriptor rescans behind one debounced queue, and invalidates the
+ * virtual entries on source changes. `closeBundle` is the one idempotent
+ * disposal hook Vite calls in both normal and middleware mode;
+ * `configureServer`'s return value is a post hook, never a dispose function.
  */
 
 import ts from '@openelement/compiler/internal/typescript';
@@ -15,8 +14,8 @@ import { PageClassificationCode } from './internal/ssg/page-classification.ts';
 import type { RouteEntry } from './framework.ts';
 import { pageSyntaxError, pageTextEdit } from './dev-page-hmr.ts';
 import type { ErrorPayload, Plugin, ViteDevServer } from 'vite';
-import { createLogger } from '@openelement/element';
-import { isAbsolute, relative, resolve } from 'pathe';
+import { createLogger } from '@openelement/element/internal/logger';
+import { basename, isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { beginServeDiagnosticsScope, reportRecoveryFailure } from './internal/build-diagnostics.ts';
 import { DEV_STYLE_LINKS_MODULE_ID } from './dev-style-components.ts';
@@ -158,6 +157,13 @@ export function createConfigureServerHook(
       const absoluteRoutesDir = realPathKey(
         resolve(projectRootPath, state.resolvedOptions.routesDir!),
       );
+      const configuredIslandsDir = normalizeModuleId(
+        state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
+      );
+      // The unified `app/components/` directory holds plain and page-local
+      // components beside islands; a custom islands directory keeps the
+      // directory-wide island meaning.
+      const unifiedComponentsDir = basename(configuredIslandsDir) === 'components';
       const absoluteIslandsDir = realPathKey(
         resolve(projectRootPath, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR),
       );
@@ -376,6 +382,7 @@ export function createConfigureServerHook(
                       (state.devPageSyntaxErrors ??= new Map()).set(path, {
                         path: next.path,
                         code: 'OEC9000',
+                        message: `TypeScript syntax error: ${error.message}`,
                         file: relative(projectRootPath, file).replaceAll('\\', '/'),
                         ...(error.loc
                           ? { line: error.loc.line, column: error.loc.column + 1 }
@@ -448,6 +455,22 @@ export function createConfigureServerHook(
                   type: 'error',
                   err: { message: err.code + ': ' + err.message, stack: '' },
                 });
+              } else if (
+                err instanceof Error &&
+                'code' in err &&
+                typeof err.code === 'string' &&
+                (err.code.startsWith('OE-ROUTE-') || err.code.startsWith('OE-MIGRATE-'))
+              ) {
+                // Spec 01 authoring failure (e.g. missing default export after an
+                // edit): show the Vite overlay without reloading the page so the
+                // last good DOM and input state survive. `patchedPage = 'reload'`
+                // above guarantees the next successful rescan does a full reload
+                // that also clears the overlay.
+                state.devPageError = undefined;
+                server.hot.send({
+                  type: 'error',
+                  err: { message: err.code + ': ' + err.message, stack: '' },
+                });
               }
               reportRecoveryFailure(log, 'Descriptor rescan failed', err);
             })
@@ -476,7 +499,17 @@ export function createConfigureServerHook(
 
         const source = isSourceModulePath(file);
         const route = source && inside(absoluteRoutesDir, key);
-        const island = source && inside(absoluteIslandsDir, key);
+        const islandRelative = normalizeModuleId(relative(absoluteIslandsDir, key));
+        const knownIslandFile = (state.ctx.phase1.islandFiles ?? []).includes(islandRelative);
+        // `app/components/` is the unified component directory. A CHANGE is an
+        // island event only for a module the Phase-1 island scan recorded as a
+        // path-owned island; plain and page-local components under the same
+        // directory keep their ordinary module/recipe HMR. add/unlink events
+        // still rescan so a new or removed island is discovered immediately.
+        const island =
+          source &&
+          inside(absoluteIslandsDir, key) &&
+          (!unifiedComponentsDir || event !== 'change' || knownIslandFile);
         // A new source may satisfy an unresolved import outside the previous closure.
         const recipe =
           event === 'add'
@@ -495,21 +528,19 @@ export function createConfigureServerHook(
       };
       const listeners = events.map((event) => [event, onSource(event)] as const);
       for (const [event, listener] of listeners) server.watcher.on(event, listener);
-      // #1411: `openelement.config.ts` is the framework options' home, so an
-      // edit to it must restart the dev process. Re-resolving in place cannot
-      // rebuild the already-emitted virtual entries and the Vite config this
-      // plugin returned, and a half-applied options object is exactly the
-      // "two homes" state the config file removes — fail closed by restarting.
-      const onAppConfigChanged = (file: string) => {
+      // An adapter input change restarts the dev process: re-resolving in place
+      // cannot rebuild the already-emitted virtual entries and the Vite config
+      // this plugin returned.
+      const onAdapterInputChanged = (file: string) => {
         if (closed) return;
-        if (state.resolvedConfigFile === null || file !== state.resolvedConfigFile) return;
-        log.info(
-          `openelement.config.ts changed - restarting the dev server (Vite config is frozen per run)`,
+        const adapterInput = [...state.adapterWatchFiles].some(
+          (path) => file === path || file.startsWith(path.replace(/\/$/, '') + '/'),
         );
+        if (!adapterInput) return;
+        log.info(`OpenElement adapter input changed; restarting the dev server.`);
         void server.restart();
       };
-      if (state.resolvedConfigFile !== null) server.watcher.add(state.resolvedConfigFile);
-      server.watcher.on('change', onAppConfigChanged);
+      server.watcher.on('change', onAdapterInputChanged);
 
       // One idempotent cleanup covers normal and middleware-mode shutdown. It
       // removes only the listeners THIS hook installed — never a shared
@@ -531,7 +562,7 @@ export function createConfigureServerHook(
         changedFiles.clear();
         resumeDocuments();
         for (const [event, listener] of listeners) server.watcher.off(event, listener);
-        server.watcher.off('change', onAppConfigChanged);
+        server.watcher.off('change', onAdapterInputChanged);
       };
       registration.dispose = cleanup;
     },

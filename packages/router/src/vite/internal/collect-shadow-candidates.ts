@@ -195,7 +195,7 @@ export async function collectShadowClassCandidates(
       }
       if (generated !== null) {
         options.candidates.register(file, generated.classCandidates, {
-          shadow: site.root === 'shadow',
+          shadow: site.root === 'shadow' || site.root === 'closed',
         });
         if (generated.classCandidates.length > 0) contributed += 1;
         continue;

@@ -23,7 +23,9 @@ import {
 } from './publish-npm-candidate.ts';
 import { NpmViewError } from './npm-release-verifier.ts';
 import { deriveDependencies } from './npm-manifest-dependencies.ts';
+import { applyPackedDependencyPolicy, readPackageSourceManifest } from './publish-npm-pack.ts';
 import { expect, test } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
 function pkg(short: string, version = '1.0.0-alpha.20'): PackageInfo {
   return {
@@ -305,7 +307,7 @@ test('ensureAdditionalDistTags never reads or writes in dry-run and advances alp
   reads.length = 0;
   expect(
     await ensureAdditionalDistTags(
-      { name: '@openelement/ui', version: '0.41.0-beta.1' },
+      { name: '@example/legacy-ui', version: '0.41.0-beta.1' },
       { dryRun: false, read, move },
     ),
   ).toEqual([]);
@@ -440,14 +442,17 @@ test('currentDistTag reads npm view name@tag and treats only E404 as absent', as
 });
 
 test('planPackedPublish requires a subset dependency to be selected or already published', async () => {
-  const protocol = '@openelement/protocol';
+  // The subset dependency is a retained package (ADR-0205 three-package
+  // line): router hard-depends on element, so publishing router alone
+  // requires that exact element version to already be on the registry.
+  const element = '@openelement/element';
   const version = '1.0.0-alpha.20';
-  const protocolCandidate: PackedCandidate = {
-    manifest: { name: protocol, version },
+  const elementCandidate: PackedCandidate = {
+    manifest: { name: element, version },
     integrity: INTEGRITY,
   };
   const routerCandidate: PackedCandidate = {
-    manifest: { name: '@openelement/router', version, dependencies: { [protocol]: version } },
+    manifest: { name: '@openelement/router', version, dependencies: { [element]: version } },
     integrity: INTEGRITY,
   };
   await expect(
@@ -457,11 +462,11 @@ test('planPackedPublish requires a subset dependency to be selected or already p
     planPackedPublish([routerCandidate], () => Promise.resolve([version])),
   ).resolves.toEqual(new Map([['@openelement/router', []]]));
   await expect(
-    planPackedPublish([routerCandidate, protocolCandidate], () => Promise.resolve([])),
+    planPackedPublish([routerCandidate, elementCandidate], () => Promise.resolve([])),
   ).resolves.toEqual(
     new Map([
-      [protocol, []],
-      ['@openelement/router', [protocol]],
+      [element, []],
+      ['@openelement/router', [element]],
     ]),
   );
 });
@@ -471,8 +476,8 @@ test('planPackedPublish ignores optional peers and rejects an invalid hard depen
     manifest: {
       name: '@openelement/router',
       version: '1.0.0-alpha.20',
-      peerDependencies: { '@openelement/compiler': '1.0.0-alpha.20' },
-      peerDependenciesMeta: { '@openelement/compiler': { optional: true } },
+      peerDependencies: { lit: '3.3.3' },
+      peerDependenciesMeta: { lit: { optional: true } },
     },
     integrity: INTEGRITY,
   };
@@ -485,12 +490,41 @@ test('planPackedPublish ignores optional peers and rejects an invalid hard depen
     manifest: {
       name: '@openelement/router',
       version: '1.0.0-alpha.20',
-      dependencies: { '@openelement/protocol': 'not a range' },
+      dependencies: { '@openelement/element': 'not a range' },
     },
     integrity: INTEGRITY,
   };
   await expect(planPackedPublish([invalid], () => Promise.resolve([]))).rejects.toThrow(
-    'invalid packed dependency @openelement/protocol@not a range',
+    'invalid packed dependency @openelement/element@not a range',
+  );
+  // ADR-0205 closure: a private workspace package in a packed manifest is
+  // rejected outright, even as an optional peer — it is inlined, never a
+  // published dependency. This is not the subset rule above: no registry
+  // state or selection can make it publishable.
+  const privateDep: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      peerDependencies: { '@openelement/compiler': '1.0.0-alpha.20' },
+      peerDependenciesMeta: { '@openelement/compiler': { optional: true } },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(planPackedPublish([privateDep], () => Promise.resolve([]))).rejects.toThrow(
+    'must not depend on private package @openelement/compiler',
+  );
+  // The same closure through an `npm:` alias: the key is innocuous, the
+  // installed target is the private package.
+  const privateAlias: PackedCandidate = {
+    manifest: {
+      name: '@openelement/router',
+      version: '1.0.0-alpha.20',
+      dependencies: { compiler: 'npm:@openelement/compiler@1.0.0-alpha.20' },
+    },
+    integrity: INTEGRITY,
+  };
+  await expect(planPackedPublish([privateAlias], () => Promise.resolve([]))).rejects.toThrow(
+    'must not depend on private package @openelement/compiler',
   );
 });
 
@@ -543,4 +577,88 @@ test('deriveDependencies materializes external packages imported via bare subpat
     '@scope/adapter': '>=2.3.0',
     hono: '>=5.0.0',
   });
+});
+
+test('packed Router keeps @openelement/element hard and Vite as an optional peer', () => {
+  const router = pkg('router', '1.0.0-beta.3');
+  const element = pkg('element', '1.0.0-beta.3');
+  const dependencies = deriveDependencies(router, [element, router], {
+    readPkgJson: () => ({ imports: {} }),
+    readRootJson: () => ({
+      imports: {
+        srvx: 'npm:srvx@1.0.11',
+        vite: 'npm:vite@8.1.7',
+      },
+    }),
+    readSrcFiles: () => [
+      "import { signal } from '@openelement/element';",
+      "import { NodeRequest } from 'srvx/node';",
+      "import { defineConfig } from 'vite';",
+    ],
+  });
+  // Source imports derive the workspace runtime dependency; private packages
+  // (compiler/protocol) are inlined into Element and never become Router deps.
+  expect(dependencies['@openelement/element']).toEqual('>=1.0.0-beta.3');
+  // Router imports Vite only in build/dev tooling; its optional peer metadata
+  // supplies the consumer-side install instead of a hard runtime dependency.
+  expect(dependencies.vite).toBeUndefined();
+  expect(dependencies['@openelement/compiler']).toBeUndefined();
+  expect(dependencies['@openelement/protocol']).toBeUndefined();
+
+  const sourceManifest = readPackageSourceManifest(
+    fileURLToPath(new URL('../../packages/router', import.meta.url)),
+  );
+  // Vite is an optional peer of Router; `oe start` reads the recorded
+  // corsOriginConfigured flag from the build manifest instead of loading the
+  // app config through Vite.
+  expect(sourceManifest.dependencies?.vite).toBeUndefined();
+  expect(sourceManifest.peerDependencies?.vite).toEqual('>=8.1.7');
+  expect(sourceManifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
+  const packed: Record<string, unknown> = { name: '@openelement/router' };
+  applyPackedDependencyPolicy(packed, dependencies, sourceManifest);
+  const manifest = packed as {
+    dependencies: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+
+  // Router's runtime import of Element (./vite builds, root authoring helpers,
+  // theme/Error classes) means Element must be installed by npm automatically.
+  expect(manifest.dependencies['@openelement/element']).toEqual('>=1.0.0-beta.3');
+  expect(manifest.peerDependencies?.['@openelement/element']).toBeUndefined();
+  expect(manifest.peerDependenciesMeta?.['@openelement/element']).toBeUndefined();
+  expect(manifest.dependencies['@openelement/compiler']).toBeUndefined();
+  expect(manifest.dependencies['@openelement/protocol']).toBeUndefined();
+
+  // Vite is an optional peer: the packed manifest keeps it out of
+  // dependencies so a production-only install can `oe start` static output
+  // without Vite, while build/dev consumers still declare it alongside Router.
+  expect(manifest.dependencies.vite).toBeUndefined();
+  expect(manifest.peerDependencies?.vite).toEqual('>=8.1.7');
+  expect(manifest.peerDependenciesMeta?.vite?.optional).toEqual(true);
+  // Source-declared optional peers that are not explicit runtime dependencies
+  // are still pruned from hard dependencies and remain optional peer metadata.
+  expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
+  expect(manifest.dependencies.lit).toBeUndefined();
+});
+
+test('packed dependency policy keeps an explicit source dependency over optional-peer metadata', () => {
+  const packed: Record<string, unknown> = {};
+  applyPackedDependencyPolicy(
+    packed,
+    { vite: '>=8.1.7', lit: '>=3.2.0', srvx: '>=1.0.11' },
+    {
+      dependencies: { vite: '8.1.7' },
+      peerDependencies: { vite: '>=8.1.7', lit: '>=3.2.0' },
+      peerDependenciesMeta: { vite: { optional: true }, lit: { optional: true } },
+    },
+  );
+  const manifest = packed as {
+    dependencies: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+  // An explicit runtime dependency is never pruned by optional-peer metadata;
+  // a peer-only optional dependency still is.
+  expect(manifest.dependencies).toEqual({ vite: '>=8.1.7', srvx: '>=1.0.11' });
+  expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
 });

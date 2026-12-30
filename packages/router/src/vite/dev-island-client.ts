@@ -101,7 +101,6 @@ export function devRuntimePrebundleInclude(root: string): string[] {
   }
   return [
     ...DEV_RUNTIME_PREBUNDLE_PACKAGES,
-    '@openelement/element/lifecycle',
     '@openelement/element/internal/compiled/leaf-runtime',
     '@openelement/element/internal/compiled/generated-element/shell',
   ];

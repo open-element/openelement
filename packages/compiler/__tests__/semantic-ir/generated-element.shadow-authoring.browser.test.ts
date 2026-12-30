@@ -239,6 +239,14 @@ describe('M09-2e styled shadow host DSD link prefix (Chromium)', () => {
     for (const [name, mutate] of [
       ['unmarked link', (html: string) => html.replace(' data-oe-static-styles', '')],
       [
+        'unmarked inline style',
+        (html: string) =>
+          html.replace(
+            '<link rel="stylesheet" href="/client/assets/styled-abc.css" data-oe-static-styles />',
+            '<style>:host{display:block}</style>',
+          ),
+      ],
+      [
         'marked non-link',
         (html: string) =>
           html.replace(
@@ -273,6 +281,50 @@ describe('M09-2e styled shadow host DSD link prefix (Chromium)', () => {
         await page.close();
       }
     }
+  });
+
+  test('claim skips a marked inline DSD style prefix without mutating it', async () => {
+    await using page = await openPage();
+    const result = await page.evaluate(async () => {
+      const mod = window.__oeVertical;
+      const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
+      const observe = (
+        window as unknown as {
+          __oeObserve: (target: Node) => { records: MutationRecord[]; stop: () => void };
+        }
+      ).__oeObserve;
+      customElements.define('styled-card', mod.StyledElement);
+      const hostHtml = mod
+        .StyledCard__ssrHost(undefined, undefined, undefined, ['/client/assets/styled-abc.css'])
+        .replace(
+          '<link rel="stylesheet" href="/client/assets/styled-abc.css" data-oe-static-styles />',
+          '<style data-oe-static-styles>:host{display:block}</style>',
+        );
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(hostHtml);
+      const host = frame.firstElementChild as HTMLElement;
+      const shadow = host.shadowRoot!;
+      const styleBefore = shadow.querySelector('style')!;
+      const styledBefore = shadow.querySelector('#styled')!;
+      const observer = observe(shadow);
+      document.body.append(frame);
+      await tick();
+      observer.stop();
+      return {
+        mutations: observer.records.length,
+        styles: shadow.querySelectorAll('style').length,
+        styleIdentity: shadow.querySelector('style') === styleBefore,
+        marked: styleBefore.hasAttribute('data-oe-static-styles'),
+        styledIdentity: shadow.querySelector('#styled') === styledBefore,
+        styledCount: shadow.querySelectorAll('#styled').length,
+      };
+    });
+    expect(result.mutations).toBe(0);
+    expect(result.styles).toBe(1);
+    expect(result.styleIdentity).toBe(true);
+    expect(result.marked).toBe(true);
+    expect(result.styledIdentity).toBe(true);
+    expect(result.styledCount).toBe(1);
   });
 
   test('the styled producer refuses an old 3-arg caller and an empty styleLinks list', async () => {

@@ -40,6 +40,8 @@ export interface AdmittedLifecycleHook {
   readonly record: LoweredExpressionRecord;
   /** `true` when the authored callback declares the one admitted env parameter. */
   readonly receivesEnv: boolean;
+  /** `true` for an auto-scoped top-level `effect(fn)` lowered to a connect hook. */
+  readonly wrapsEffect?: true;
   readonly span: SpanLike;
 }
 
@@ -168,11 +170,11 @@ export function retainedTransactionField(state: EmitState, target: string): stri
  * without one emits nothing (such a body would then be legacy-shaped and has no
  * retain calls to coordinate).
  */
-export function emitJoinTransaction(state: EmitState): void {
+export function emitJoinTransaction(state: EmitState, liveGuard?: string): void {
   if (!state.leafBody || !state.retainsChildren) return;
   push(state, `const ${TRANSACTION_VAR} = ${MOUNT_HOST}.txn;`);
   push(
     state,
-    `if (${TRANSACTION_VAR} !== ${state.helpers.global('undefined')}) ${state.helpers.use('joinInstancePass')}(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
+    `if (${liveGuard === undefined ? '' : `!(${liveGuard}) && `}${TRANSACTION_VAR} !== ${state.helpers.global('undefined')}) ${state.helpers.use('joinInstancePass')}(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
   );
 }

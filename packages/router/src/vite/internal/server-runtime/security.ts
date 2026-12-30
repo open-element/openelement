@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — SSR registry guard.
+ * @openelement/router/internal/server-runtime — SSR registry guard.
  *
  * The request-time registration security of the generated entry (#952,
  * #965, #1339): the idempotent `customElements.define` wrapper, the
@@ -17,13 +17,13 @@
  * boundaries (the stub registry written by ssr-polyfills.ts) that no import
  * edge can carry.
  *
- * The canonical dangerous-key set rides the kernel-free `/authoring` leaf —
- * the same transport as the action protocol constants — so the props
- * projection binds the canonical policy and the generated entry carries no
- * serialized copy of it (#1470 block e).
+ * The canonical dangerous-key set comes from the import-free protocol module
+ * (`@openelement/protocol/forbidden-sinks`), so the props projection binds
+ * the canonical policy and the generated entry carries no serialized copy of
+ * it (#1470 block e).
  */
 
-import { DANGEROUS_KEYS } from '@openelement/element/authoring';
+import { DANGEROUS_KEYS } from '@openelement/protocol/forbidden-sinks';
 import {
   ENTRY_REGISTRATION_OWNERS,
   SSR_REGISTRY_GENERATED_HOSTS,

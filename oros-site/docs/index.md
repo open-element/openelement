@@ -1,5 +1,5 @@
 ---
-title: Home
+title: The Oros manual
 lang: en
 layout: home
 order: 0
@@ -12,7 +12,7 @@ Build a docs site from Markdown and ship an offline manual with your npm package
 
 [Get started →](./start.md) [Existing project](./start.md#add-oros-to-an-existing-project)
 
-Requires Node.js 24.2 or later and npm
+Requires Node.js 22.18 or later and npm
 
 - **Write your docs**
 

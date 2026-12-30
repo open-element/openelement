@@ -50,6 +50,14 @@ export function emitClaimTextSlotWrite(
   record: LoweredExpressionRecord,
   value?: string,
 ): void {
+  if (state.emission.compactDom === true) {
+    pushParts(state, [
+      `${slotVar} = ${state.helpers.use('setTextSlot')}(${slotVar}, ${endVar}, ${state.scopeVar}, ${state.helpers.use('displayValue')}((`,
+      value ?? { record },
+      ')));',
+    ]);
+    return;
+  }
   const valueVar = nextName(state, 'value');
   pushParts(state, [
     `const ${valueVar} = ${state.helpers.use('displayValue')}((`,
@@ -133,6 +141,9 @@ export function emitClaimHtmlNamespace(
   anchor?: SpanLike,
   context: ElementContext = 'html',
 ): void {
+  // Production bundles strip the HTML-namespace assertion at runtime; client
+  // emission omits the dead call instead.
+  if (state.emission.compactDom === true) return;
   // The caller has already validated a foreign parent at its authored site.
   const code = namespaceCode(context, state.hostVar);
   const guard = code ? `if (!${code}) ` : '';
@@ -206,6 +217,11 @@ export function emitClaimStaticAttributeSeed(
   nestedHost = false,
   controlledOption = false,
 ): void {
+  // Production bundles strip static-attribute seed diagnostics at runtime
+  // (`OE_RUNTIME_MESSAGES=false`). The compiler knows clientBundle is always
+  // that production shape, so it omits the seed table and assertion call
+  // instead of shipping dead attribute data.
+  if (state.emission.compactDom === true) return;
   const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(
     state,
     attributes,
@@ -252,7 +268,8 @@ export function tryEmitCompactElementClaim(
   if (compact === undefined || (anchor !== undefined && anchor.file !== compact.file)) {
     return false;
   }
-  compact.usedFile = true;
+  const omitOrigins = state.emission.omitClaimOrigins === true;
+  if (!omitOrigins) compact.usedFile = true;
   compact.usedClaimEl = true;
   if (namespace === 'svg') compact.usedSvg = true;
   if (namespace === 'html-in-svg' || namespace === 'inherited' || namespace === 'recipe')
@@ -260,16 +277,26 @@ export function tryEmitCompactElementClaim(
   state.usesRetainedNodes = true;
   const namespaceArg =
     namespace === undefined ? ', 0' : `, ${namespaceCode(namespace, state.hostVar)}`;
-  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(
-    state,
-    attributes,
-    controlledOption,
-  );
-  const line = anchor?.line ?? 0;
-  const column = anchor?.column ?? 0;
+  const compactDom = state.emission.compactDom === true;
+  let attrsExpr = '';
+  let skipExpr = '';
+  if (!compactDom) {
+    ({ attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes, controlledOption));
+  }
+  const locationArgs = omitOrigins ? '' : `, ${anchor?.line ?? 0}, ${anchor?.column ?? 0}`;
+  if (compactDom) {
+    const helper = namespace === undefined ? 'claimElement' : 'claimElementNs';
+    const nsArg = namespace === undefined ? '' : namespaceArg;
+    push(
+      state,
+      `const ${elementVar} = ${state.helpers.use(helper)}(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${emptyChildren ? 1 : 0}${nsArg});`,
+      anchor,
+    );
+    return true;
+  }
   push(
     state,
-    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column}${namespaceArg}, ${MOUNT_HOST}.retained);`,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${tagExpr}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}${locationArgs}${namespaceArg}, ${MOUNT_HOST}.retained);`,
     anchor,
   );
   return true;
@@ -313,37 +340,44 @@ export function hasMultipleClaimElements(
 export function compactClaimPrologueLines(state: EmitState): string[] {
   const compact = state.claimCompact;
   if (compact === undefined) return [];
+  const omitOrigins = state.emission.omitClaimOrigins === true;
   const lines: string[] = [];
-  if (compact.usedFile) {
+  if (!omitOrigins && compact.usedFile) {
     lines.push(`  const __oe_file = ${JSON.stringify(compact.file)};`);
   }
-  if (compact.usedLoc) {
+  if (!omitOrigins && compact.usedLoc) {
     lines.push('  const __oe_loc = (line, column) => ({ file: __oe_file, line, column });');
   }
-  if (compact.usedEmpty) {
+  if (compact.usedEmpty && state.emission.compactDom !== true) {
     lines.push('  const __oe_empty = [];');
   }
-  if (compact.usedClaimEl) {
+  if (compact.usedClaimEl && state.emission.compactDom !== true) {
     const mismatch = state.helpers.use('leafClaimMismatch');
-    const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where, origin);`;
+    const originArg = omitOrigins ? '' : ', origin';
+    const htmlCheck = `${state.helpers.use('assertElementInHtmlNamespace')}(el, where${originArg});`;
     const own = compact.usedSvg || compact.usedHtmlInSvg;
     const uri = compact.usedHtmlInSvg
       ? `ns === 2 ? ${JSON.stringify(HTML_NAMESPACE)} : ${JSON.stringify(SVG_NAMESPACE)}`
       : JSON.stringify(SVG_NAMESPACE);
-    const namespaceCheck = own
-      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where, origin); else ${htmlCheck}`
-      : htmlCheck;
     const assertSeed = state.helpers.use('assertStaticAttributeSeed');
+    const seedOrigin = omitOrigins ? 'void 0' : 'origin';
+    const namespaceCheck = own
+      ? `if (ns) ${state.helpers.use('assertElementInNamespace')}(el, ${uri}, where${originArg}); else ${htmlCheck}`
+      : htmlCheck;
     lines.push(
-      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column${state.usesRetainedNodes ? ', ns, retained' : own ? ', ns' : ''}) {`,
+      `  function __oe_claimEl(cursor, tag, where, attrs, skip, empty${omitOrigins ? '' : ', line, column'}${state.usesRetainedNodes ? ', ns, retained' : own ? ', ns' : ''}) {`,
       '    const el = cursor.node;',
-      `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
-      `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
+      ...(omitOrigins
+        ? []
+        : [
+            `    const origin = line === 0 ? ${state.helpers.global('undefined')} : { file: __oe_file, line, column };`,
+          ]),
+      `    if (el == null) throw ${mismatch}("missing node at " + where${originArg});`,
       '    cursor.node = el.nextSibling;',
-      `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
-      `    ${namespaceCheck}`,
-      `    ${assertSeed}(el, attrs, where, skip, origin${state.usesRetainedNodes ? ', retained' : ''});`,
-      `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
+      `    if (el.nodeType !== 1 || ${claimedLocalName(state, 'el', own ? 'ns' : '')} !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where${originArg});`,
+      ...(namespaceCheck === '' ? [] : [`    ${namespaceCheck}`]),
+      `    ${assertSeed}(el, attrs, where, skip, ${seedOrigin}${state.usesRetainedNodes ? ', retained' : ''});`,
+      `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where${originArg});`,
       '    return el;',
       '  }',
     );

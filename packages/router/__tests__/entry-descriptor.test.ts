@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { createDocumentStyleResources, wrapInDocument } from '@openelement/element';
+import { createDocumentStyleResources, wrapInDocument } from '@openelement/element/html';
 import { resolvePageDocument } from '../src/document.ts';
 import { localeFromPath } from '../src/internal/page-render.ts';
 import {
@@ -54,13 +54,34 @@ test('buildEntryDescriptor: middleware.use rejects function values with a migrat
   );
 });
 
+test('buildEntryDescriptor: head scripts carry their island-injection permission', () => {
+  const staticChrome = buildEntryDescriptor(sampleRoutes, {
+    headExtras: '<script src="/preference.js"></script>',
+    allowHeadExtrasScripts: true,
+    headExtrasMayInjectIslands: false,
+  });
+  expect(staticChrome.document).toMatchObject({
+    allowHeadExtrasScripts: true,
+    headExtrasMayInjectIslands: false,
+  });
+  // Callers that only state the script serialization opt-in keep the
+  // conservative full-catalogue decision.
+  const conservative = buildEntryDescriptor(sampleRoutes, {
+    headExtras: '<script src="/late.js"></script>',
+    allowHeadExtrasScripts: true,
+  });
+  expect(conservative.document.headExtrasMayInjectIslands).toBe(true);
+  const noScripts = buildEntryDescriptor(sampleRoutes, {});
+  expect(noScripts.document.headExtrasMayInjectIslands).toBe(false);
+});
+
 test('the SSR entry uses the scanned path of a nested island', () => {
   const descriptor = buildEntryDescriptor(sampleRoutes, {
     islandTagNames: ['posts-index'],
     islandFiles: ['posts/index.ts'],
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
   });
-  expect(descriptor.islands[0]?.modulePath).toBe('/app/islands/posts/index.ts');
+  expect(descriptor.islands[0]?.modulePath).toBe('/app/components/posts/index.ts');
 });
 
 /** Execute the emitted request-time page-context + document-wrap lines. */

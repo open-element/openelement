@@ -18,7 +18,7 @@ export function staticOpenElementError(message: string): OpenElementError {
   return new OpenElementError(
     `Invalid static island metadata export "openElement": ${message}. ` +
       'Pass a static object literal, for example ' +
-      `export const openElement = defineIslandConfig({ tag: 'my-island', root: 'closed', hydrate: 'none', ssr: true }). ` +
+      `export const openElement = { tag: 'my-island', root: 'closed', hydrate: 'none', ssr: true }. ` +
       'See https://openelement.org/guide/islands-and-ssr/ for delivery options and ' +
       'https://openelement.org/guide/compiled-grammar/ for the component grammar.',
     {
@@ -34,7 +34,7 @@ export function staticOpenElementError(message: string): OpenElementError {
  * parentheses, `as T`, `satisfies T` and the non-null `!` — and hand back the
  * expression the author actually wrote.
  *
- * `defineIslandConfig({ root: 'shadow' } as const)`, `(({ ... }))`,
+ * `({ root: 'shadow' } as const)`, `(({ ... }))`,
  * `... satisfies IslandConfig` and `... !` are ordinary TypeScript an island
  * author writes, and every one of them evaluates to exactly the literal inside.
  * The static reader used to see only the wrapper node and refuse the whole
@@ -143,33 +143,34 @@ export function parseStaticStringRecord(
   return result;
 }
 
-/** Locate the defineIslandConfig() call the openElement export initializes to. */
-export function locateDefineIslandConfigCall(initializer: ts.Expression): ts.CallExpression {
-  let node = unwrapStaticExpression(initializer);
-  let wrapped = false;
-  for (;;) {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'defineIslandConfig'
-    ) {
-      if (wrapped) {
-        throw staticOpenElementError(
-          'defineIslandConfig() argument must be one static object literal',
-        );
-      }
-      return node;
-    }
-    if (
-      !ts.isPropertyAccessExpression(node) &&
-      !ts.isElementAccessExpression(node) &&
-      !ts.isCallExpression(node)
-    ) {
-      throw staticOpenElementError('openElement export must call defineIslandConfig(...)');
-    }
-    node = unwrapStaticExpression(node.expression);
-    wrapped = true;
+/**
+ * Locate the static object literal the openElement export initializes to.
+ *
+ * The one authored spelling is a pure object literal (`({ ... })`,
+ * `{ ... } as const`, `{ ... } satisfies IslandConfig`, ...). The removed
+ * legacy config-helper call is refused with explicit migration guidance; no
+ * call grammar is accepted.
+ */
+export function locateOpenElementConfigObject(
+  initializer: ts.Expression,
+): ts.ObjectLiteralExpression {
+  const direct = unwrapStaticExpression(initializer);
+  if (ts.isObjectLiteralExpression(direct)) return direct;
+  if (
+    (ts.isCallExpression(direct) &&
+      ts.isIdentifier(direct.expression) &&
+      direct.expression.text === 'defineIslandConfig') ||
+    initializer.getText().includes('defineIslandConfig')
+  ) {
+    throw staticOpenElementError(
+      'defineIslandConfig() is removed — replace the legacy call with a pure static object ' +
+        'sidecar: export const openElement = { ... }',
+    );
   }
+  throw staticOpenElementError(
+    'openElement export must be a static object literal; write ' +
+      'export const openElement = { ... } (TypeScript identity wrappers are allowed)',
+  );
 }
 
 /** A boolean literal, or a coded static-metadata refusal. */

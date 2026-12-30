@@ -4,11 +4,28 @@ import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { writeManual } from '../src/manual.js';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { readWorkspacePackageVersions, rewriteWorkspaceProtocol } from './stage-manifest.js';
+
+// Keep the import.meta.main fallback for Node releases that lack it. Mirror
+// the tools/lib/is-main-module.ts fallback, including a false result when
+// argv[1] is missing or cannot be resolved.
+function isMainModule(meta) {
+  if (typeof meta.main === 'boolean') return meta.main;
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url));
+  } catch {
+    return false;
+  }
+}
+const isMain = isMainModule(import.meta);
 
 // One Core run per packaging process. Keep configuration local to this build.
 let input;
 async function sections() {
-  const entries = await metadata([import.meta.main ? 'oros/README.md' : 'packages/*/README.md']);
+  const entries = await metadata([isMain ? 'oros/README.md' : 'packages/*/README.md']);
   return entries.filter((entry) => entry.heading?.data?.text?.startsWith('Offline task — '));
 }
 
@@ -24,7 +41,7 @@ export async function stageManual(root, manifest) {
 }
 
 // Pack from a clean staging directory, without requiring a previous Oros release.
-if (import.meta.main) {
+if (isMain) {
   const source = resolve(import.meta.dirname, '..');
   const root = await mkdtemp(join(tmpdir(), 'oros-pack-'));
   try {
@@ -35,9 +52,13 @@ if (import.meta.main) {
     }
     delete manifest.devDependencies;
     delete manifest.scripts;
-    await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    const publishedManifest = rewriteWorkspaceProtocol(
+      manifest,
+      await readWorkspacePackageVersions(resolve(source, '..')),
+    );
+    await writeFile(join(root, 'package.json'), JSON.stringify(publishedManifest, null, 2) + '\n');
     await buildOros(root);
-    await stageManual(root, manifest);
+    await stageManual(root, publishedManifest);
     const destination = resolve(process.argv[2] ?? source);
     process.stdout.write(
       execFileSync(

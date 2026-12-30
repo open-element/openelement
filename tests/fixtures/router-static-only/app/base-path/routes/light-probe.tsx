@@ -18,15 +18,14 @@
 // own authored sheet is one of the document's stylesheet links, and the component
 // types nested inside it are more.
 
-import { defineIslandConfig, definePage } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'light-probe-page',
   root: 'light',
   styles: ['../components/page-light-probe.css'],
 });
 
-export function LightProbePage() {
+export default function LightProbePage() {
   return (
     <main class="light-probe-page">
       <h1>Light-mode activation probe</h1>
@@ -64,10 +63,8 @@ export function LightProbePage() {
   );
 }
 
-export default definePage(LightProbePage, {
-  head: {
-    title: 'Light-mode activation probe',
-    description: 'Internal end-to-end probe for the compiled light-root rendering path.',
-    canonical: 'https://fixture.example.test/sub/light-probe',
-  },
-});
+export const head = {
+  title: 'Light-mode activation probe',
+  description: 'Internal end-to-end probe for the compiled light-root rendering path.',
+  canonical: 'https://fixture.example.test/sub/light-probe',
+};

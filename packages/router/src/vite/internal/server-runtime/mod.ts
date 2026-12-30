@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the typecheckable runtime modules
+ * @openelement/router/internal/server-runtime — the typecheckable runtime modules
  * that generated entries import.
  *
  * Generated server entries are route wiring: they select routes, bind
@@ -47,7 +47,29 @@ export {
   createActionBodyLimit,
   runActionProtocol,
 } from './action-runtime.ts';
-export type { ActionExecution, ActionLoadContext, ActionProtocolState } from './action-runtime.ts';
+export {
+  readOpenElementRedirect,
+  readOpenElementRedirectResponse,
+  redirectLocationFromResponse,
+} from '../../../authoring-signals.ts';
+export type {
+  OpenElementRedirectResponseRead,
+  OpenElementRedirectResponseSnapshot,
+  OpenElementRedirectSnapshot,
+  RedirectStatus,
+} from '../../../authoring-signals.ts';
+export type {
+  ActionExecution,
+  ActionLoadContext,
+  ActionProtocolOptions,
+  ActionProtocolState,
+} from './action-runtime.ts';
+export {
+  composeRouteMiddleware,
+  normalizeRouteMiddleware,
+  wrapHttpRouteFunction,
+  wrapHttpRouteHandlers,
+} from './route-middleware.ts';
 export { boundRequestScope, createRequestScope, createWinterCgApp } from './wintercg.ts';
 export type {
   ApiRouteFunction,

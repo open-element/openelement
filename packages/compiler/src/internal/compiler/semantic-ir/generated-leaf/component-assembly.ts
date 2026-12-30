@@ -141,6 +141,8 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     setupSegments,
     setupPlacements,
   } = inputs;
+  const sharedPlan = state.sharedBindPlan ?? null;
+  const binderLines = [...(sharedPlan?.lines ?? []), ...state.moduleLines];
 
   // The component body lives in one module-level mount so a component reference
   // and the exported root factory share exactly one emitted body per module.
@@ -230,7 +232,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     return refusedComponent([...state.diagnostics, ...claim.diagnostics], state);
   }
   const retained = claim?.usesRetainedNodes ? `, retained: ${INTERNAL_PREFIX}host.retained` : '';
-  if (state.requiresPropsChanged) {
+  if (state.requiresPropsChanged || sharedPlan?.requiresPropsChanged === true) {
     // The root instance's defining scope is the host props channel: the
     // original OEIR_LEAF_MISSING_VALUE contract stays at factory creation.
     factoryLines.push(
@@ -241,7 +243,9 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     );
   } else {
     const forwardedPropSelector =
-      state.usesPropSelector || claim?.usesPropSelector === true
+      state.usesPropSelector ||
+      claim?.usesPropSelector === true ||
+      sharedPlan?.usesPropSelector === true
         ? `, propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor`
         : '';
     factoryLines.push(
@@ -298,14 +302,33 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
   // so every later chunk shifts by its ACTUAL line count — never a constant.
   const setupShift = fragmentLineCount(setupLines);
   const claimShift = setupShift + fragmentLineCount(mountLines) + fragmentLineCount(factoryLines);
-  const ssrShift = claimShift + fragmentLineCount(claimLines);
+  const ssrShift = claimShift + fragmentLineCount(claimLines) + fragmentLineCount(binderLines);
   const shift = setupShift + fragmentLineCount(mountPrologue);
   return {
-    lines: [...setupLines, ...mountLines, ...factoryLines, ...claimLines, ...ssrLines],
+    lines: [
+      ...setupLines,
+      ...mountLines,
+      ...factoryLines,
+      ...claimLines,
+      ...binderLines,
+      ...ssrLines,
+    ],
     diagnostics: state.diagnostics,
-    requiredBindings: [...state.requiredBindings].sort(),
-    requiredProps: [...state.requiredProps].sort(),
-    requiresPropsChanged: state.requiresPropsChanged,
+    requiredBindings: [
+      ...new Set([
+        ...state.requiredBindings,
+        ...state.moduleRequiredBindings,
+        ...(sharedPlan?.requiredBindings ?? []),
+      ]),
+    ].sort(),
+    requiredProps: [
+      ...new Set([
+        ...state.requiredProps,
+        ...state.moduleRequiredProps,
+        ...(sharedPlan?.requiredProps ?? []),
+      ]),
+    ].sort(),
+    requiresPropsChanged: state.requiresPropsChanged || sharedPlan?.requiresPropsChanged === true,
     rootInstanceFactory: rootSetup ? GENERATED_ROOT_INSTANCE_NAME : null,
     hasClaim: claim !== null,
     hasSsr: ssr !== null,

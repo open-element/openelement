@@ -14,7 +14,7 @@ import { CompiledElementError } from '../../src/internal/compiler/semantic-core/
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { FacadeErrorCode, OpenElementError } from '../../../protocol/src/errors.ts';
-import { useContext } from '../../../element/src/index.ts';
+import { provideContext, useContext } from '../../../element/src/index.ts';
 // The generated module's OWN runtime entry, so the harness supplies exactly the
 // symbols an emitted island imports (the leaf entry, not the executor facade).
 import * as LEAF_RUNTIME from '../../../element/src/internal/compiled/leaf-runtime.ts';
@@ -196,7 +196,9 @@ describe('compiled context admission and server render ownership', () => {
       '}\n';
     const module = compileIsland('ctx-author-binding', source);
     expect(module).toContain('createGeneratedElementContext as __oe_contextFeature');
-    expect(module).toContain('{ context: __oe_contextFeature }');
+    expect(module).toContain(
+      '{ context: __oe_contextFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature }',
+    );
     expect(module).toMatch(/createGeneratedElementContext\s*\.\s*value/);
     expect(
       attempt(source.replaceAll('createGeneratedElementContext', '__oe_contextFeature')),
@@ -216,7 +218,7 @@ describe('compiled context admission and server render ownership', () => {
 
   // ── admission: positives ────────────────────────────────────────────────
 
-  test('C9 the aliased import and the lifecycle subpath are both admitted', () => {
+  test('C9 aliased and direct root imports are both admitted', () => {
     for (const [name, importLine, local] of [
       [
         'ctx-alias',
@@ -224,8 +226,8 @@ describe('compiled context admission and server render ownership', () => {
         { provide: 'provide', use: 'use' },
       ],
       [
-        'ctx-subpath',
-        "import { provideContext, useContext } from '@openelement/element/lifecycle';\n",
+        'ctx-root',
+        "import { provideContext, useContext } from '@openelement/element';\n",
         { provide: 'provideContext', use: 'useContext' },
       ],
     ] as const) {
@@ -421,16 +423,14 @@ describe('compiled context admission and server render ownership', () => {
   });
 
   test('C14 the standalone public import fails closed outside the compiler (no new error code)', () => {
-    // `useContext` is the one name whose meaning is shared by the root entry and
-    // the `/lifecycle` subpath, so it is asserted from the root import. The
-    // PROVIDER intrinsic is NOT: the root entry keeps the class lane's host-side
-    // `provideContext(host, context, value)` under that name, and the author
-    // imports the intrinsic from `@openelement/element/lifecycle`. That
-    // divergence is pinned in `packages/element/__tests__/lifecycle-subpath.test.ts`
-    // (both fail closed, with different identities because they are different
-    // functions), which is why it is not re-asserted here.
+    // Both context intrinsics are root-entry exports and fail closed with the
+    // same identity outside the compiler pipeline.
     const cases: readonly [string, () => unknown][] = [
       ['useContext', () => useContext<number>({ key: Symbol('t'), defaultValue: 0 })],
+      [
+        'provideContext',
+        () => provideContext<number>({ key: Symbol('t'), defaultValue: 0 }, () => 0),
+      ],
     ];
     for (const [name, call] of cases) {
       let thrown: unknown;

@@ -87,7 +87,7 @@ export class OpenElementError extends Error {
   constructor(message: string, options: OpenElementErrorOptions = {}) {
     super(message, options.cause ? { cause: options.cause } : undefined);
     this.name = 'OpenElementError';
-    this.code = options.code ?? ErrorCode.UNKNOWN;
+    this.code = options.code ?? 'UNKNOWN';
     this.severity = options.severity ?? 'error';
     this.phase = options.phase ?? 'unknown';
     this.recoverable = options.recoverable ?? false;
@@ -110,6 +110,32 @@ export class OpenElementError extends Error {
 
 /** Callback receiving every reported {@linkcode OpenElementError} for telemetry. */
 export type ErrorTelemetryHook = (error: OpenElementError) => void;
+
+// ─── Tree-shakable single-code constants ────────────────────────────
+// The public `*ErrorCode` tables remain the canonical catalogue. Runtime
+// modules that only need one code import the matching named constant so a
+// production bundle keeps that code and drops the whole table.
+
+export const RUNTIME_LEAF_CLAIM_UNAVAILABLE_CODE = 'OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE';
+export const RUNTIME_STATIC_RANGE_MISMATCH_CODE = 'OE_RUNTIME_STATIC_RANGE_MISMATCH';
+export const RUNTIME_CLAIM_RECOVERED_CODE = 'OE_RUNTIME_CLAIM_RECOVERED';
+export const RUNTIME_CLAIM_RECOVERY_FAILED_CODE = 'OE_RUNTIME_CLAIM_RECOVERY_FAILED';
+export const KERNEL_DISPOSED_CODE = 'OE_KERNEL_DISPOSED';
+export const KERNEL_ROOT_NOT_OWNED_CODE = 'OE_KERNEL_ROOT_NOT_OWNED';
+export const COMPILER_DIAGNOSTICS_CODE = 'OE_COMPILER_DIAGNOSTICS';
+export const COMPILER_INVALID_SOURCE_CODE = 'OE_COMPILER_INVALID_SOURCE';
+export const AUTHORING_UNSAFE_META_ATTRIBUTE_CODE = 'OE_UNSAFE_META_ATTRIBUTE';
+export const AUTHORING_UNSAFE_ATTRIBUTE_NAME_CODE = 'OE_UNSAFE_ATTRIBUTE_NAME';
+export const AUTHORING_UNSAFE_URL_SINK_CODE = 'OE_UNSAFE_URL_SINK';
+export const AUTHORING_INVALID_STRUCTURED_DATA_CODE = 'OE_INVALID_STRUCTURED_DATA';
+export const AUTHORING_UNTRUSTED_HTML_SINK_CODE = 'OE_UNTRUSTED_HTML_SINK';
+export const SERVER_PROGRAM_INVALID_CODE = 'OPEN_ELEMENT_COMPILED_PROGRAM_INVALID';
+export const STYLE_ADOPTED_STYLES_UNSUPPORTED_CODE = 'OE_STYLES_ADOPTED_STYLES_UNSUPPORTED';
+export const STYLE_SHEET_LOAD_FAILED_CODE = 'OE_STYLES_SHEET_LOAD_FAILED';
+export const STYLE_INVALID_STYLE_HREF_CODE = 'OE_STYLES_INVALID_HREF';
+export const FACADE_PROGRAM_MISSING_CODE = 'OE_PROGRAM_MISSING';
+export const FACADE_JSX_OUTSIDE_COMPILER_CODE = 'OE_JSX_OUTSIDE_COMPILER';
+export const FACADE_SSR_DOM_ACCESS_UNSUPPORTED_CODE = 'SSR_DOM_ACCESS_UNSUPPORTED';
 
 // ─── Code catalogue ─────────────────────────────────────────────────
 
@@ -194,6 +220,10 @@ export const RuntimeErrorCode = {
   SERIALIZED_ANCHOR_MISSING: 'OE_RUNTIME_SERIALIZED_ANCHOR_MISSING',
   /** A when/each Block Part needs the Block builders, which this entry does not install (#1548). */
   BLOCK_BUILDERS_MISSING: 'OE_RUNTIME_BLOCK_BUILDERS_MISSING',
+  /** An initial claim mismatch recovered through local subtree repair or a host remount. */
+  CLAIM_RECOVERED: 'OE_RUNTIME_CLAIM_RECOVERED',
+  /** Claim recovery failed; the original claim error is rethrown fail-closed. */
+  CLAIM_RECOVERY_FAILED: 'OE_RUNTIME_CLAIM_RECOVERY_FAILED',
 } as const;
 
 /** Element-lifecycle failures: the kernel was driven outside its contract (phase `csr`). */

@@ -114,9 +114,9 @@ export function islandSource(
   setup = '',
   imports = '',
 ): string {
-  return `import { defineIslandConfig } from '@openelement/router';
+  return `
 ${imports}
-export const openElement = defineIslandConfig({ tag: '${tag}', root: '${root}' });
+export const openElement = ({ tag: '${tag}', root: '${root}' });
 export default function Host(${parameters}) {
 ${setup}
   return (
@@ -129,7 +129,7 @@ ${jsx}
 }
 
 export async function generatedHost(source: string, tag: string): Promise<GeneratedHost> {
-  const fileName = `/proj/app/islands/${tag}.tsx`;
+  const fileName = `/proj/app/components/${tag}.tsx`;
   const compiled = compileGeneratedElementIfAdmitted(source, fileName, { site: { tag } });
   if (compiled === null) {
     throw new Error(

@@ -12,7 +12,7 @@ import { assertRecipePhaseFunctions } from '../../src/internal/compiler/semantic
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 
-const CHILD_FILE = '/proj/app/islands/child.tsx';
+const CHILD_FILE = '/proj/app/components/child.tsx';
 const CHILD_SOURCE = `export function Child(props) {
   return <p class="child">{props.label}</p>;
 }

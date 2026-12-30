@@ -83,8 +83,42 @@ function __resolvePageTag(routeModule, fallback) {
   return program && typeof program.tag === "string" && program.tag.includes("-") ? program.tag : fallback;
 }
 function __routeMeta() { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
+function __isSafeRedirectTarget(location) {
+  if (!location) return false;
+  for (const char of location) {
+    const code = char.charCodeAt(0);
+    if (code <= 31 || code === 127) return false;
+  }
+  if (location.startsWith("/")) return !location.startsWith("//") && !location.startsWith("/\\\\");
+  if (!/^https?:\\/\\//i.test(location)) return false;
+  try {
+    const url = new URL(location);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+function __readOpenElementRedirectResponse(response) {
+  if (!response || typeof response !== "object") return { kind: "not-redirect" };
+  const status = response.status;
+  if (typeof status !== "number" || ![301, 302, 303, 307, 308].includes(status)) return { kind: "not-redirect" };
+  const headers = response.headers;
+  if (!headers || typeof headers.get !== "function") return { kind: "invalid-redirect" };
+  const location = headers.get("location");
+  if (typeof location !== "string" || !__isSafeRedirectTarget(location)) return { kind: "invalid-redirect" };
+  return {
+    kind: "redirect",
+    redirect: {
+      location,
+      status,
+      statusText: typeof response.statusText === "string" ? response.statusText : "",
+      headers: new Headers(headers),
+      body: response.body ?? null,
+    },
+  };
+}
 function __statusHtml(title, message) { return "<main><h1>" + title + "</h1><p>" + message + "</p></main>"; }
 function wrapInDocument(content, opts) {
   const styleLinks = (opts.styleLinks || [])
@@ -94,9 +128,8 @@ function wrapInDocument(content, opts) {
 }
 function __ssr(tag, props) { return tag + (props.context.locale ? ":" + props.context.locale : ""); }
 function __pageProps(routeModule, context) { return { context: context }; }
-function __pageErrorProps(routeModule, error, context) { return { error: error, context: context }; }
 function __clientDocumentResources() { return { scripts: [{ type: "module", src: "/client/islands/client.js" }] }; }
-// Faithful miniature of @openelement/router/document resolvePageDocument (#1326):
+// Faithful miniature of @openelement/router/internal/document resolvePageDocument (#1326):
 // resolver heads receive the same context object; lang carries the locale;
 // links default to []; the render wiring's client-script descriptors ride the
 // resolved document (#1471). Resolution policy itself is unit-tested in
@@ -224,4 +257,32 @@ test('renderRoute: redirect and not-found still short-circuit with status pages'
   const notFoundResult = await notFound('/boom');
   expect(notFoundResult.status).toEqual(404);
   expect(notFoundResult.errors).toEqual([]);
+});
+
+test('renderRoute: loader Response redirects are validated; unsafe targets fail closed', async () => {
+  const safe = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody: 'async () => new Response(null, { status: 302, headers: { Location: "/login" } })',
+  });
+  const safeResult = await safe('/boom');
+  expect(safeResult.status).toEqual(302);
+  expect(safeResult.redirect).toEqual({ location: '/login', status: 302 });
+
+  const unsafeReturn = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody:
+      'async () => new Response(null, { status: 302, headers: { Location: "//evil.example/steal" } })',
+  });
+  const unsafeReturnResult = await unsafeReturn('/boom');
+  expect(unsafeReturnResult.status).toEqual(500);
+  expect(unsafeReturnResult.redirect).toEqual(undefined);
+
+  const unsafeThrow = await loadGeneratedRenderRoute({
+    renderLayoutBody: 'return "unreachable";',
+    loaderBody:
+      'async () => { throw new Response(null, { status: 302, headers: { Location: "//evil.example/steal" } }); }',
+  });
+  const unsafeThrowResult = await unsafeThrow('/boom');
+  expect(unsafeThrowResult.status).toEqual(500);
+  expect(unsafeThrowResult.redirect).toEqual(undefined);
 });

@@ -17,8 +17,8 @@ const TAG = 'oe-guard-locals';
 const AUTHORED = `
 import { capture } from './capture.ts';
 
-function defineIslandConfig<T>(config: T): T { return config; }
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: 'oe-guard-locals',
   hydrate: 'load',
   root: 'shadow',
@@ -263,8 +263,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
 );
 
 const FALLTHROUGH = `
-function defineIslandConfig<T>(config: T): T { return config; }
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: 'oe-guard-locals',
   hydrate: 'load',
   root: 'shadow',

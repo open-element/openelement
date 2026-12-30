@@ -52,7 +52,7 @@ function fixtureResolver(root: string): ModuleWalkResolver {
 
 const ISLAND_ROOT = `/** @jsxImportSource @openelement/element */
 import { Card } from '../components/child.tsx';
-import { SecondNamed } from '../islands/second.tsx';
+import { SecondNamed } from '../components/second.tsx';
 export default function Root() {
   return <div class="island-root"><Card label="x" /><SecondNamed /></div>;
 }
@@ -91,8 +91,8 @@ function scanFixture(seeds: readonly RecipeModuleIslandSeed[]): Promise<RecipeMo
 beforeAll(async () => {
   const created = await realpath(await mkdtemp(join(tmpdir(), 'oe-recipe-graph-')));
   fixtureRoot = created;
-  islandFile = await write(fixtureRoot, 'app/islands/root.tsx', ISLAND_ROOT);
-  await write(fixtureRoot, 'app/islands/second.tsx', SECOND_ISLAND);
+  islandFile = await write(fixtureRoot, 'app/components/root.tsx', ISLAND_ROOT);
+  await write(fixtureRoot, 'app/components/second.tsx', SECOND_ISLAND);
   childFile = await write(fixtureRoot, 'app/components/child.tsx', CHILD);
   // Reachable from the island but NOT a recipe module: a helper the island
   // imports for a value, which only IMPORTS a component and never composes it.
@@ -108,7 +108,7 @@ beforeAll(async () => {
   );
   const seeds: RecipeModuleIslandSeed[] = [
     { file: islandFile, rootKind: 'light' },
-    { file: join(fixtureRoot, 'app/islands/second.tsx'), rootKind: 'shadow' },
+    { file: join(fixtureRoot, 'app/components/second.tsx'), rootKind: 'shadow' },
   ];
   scan = await scanFixture(seeds);
 });
@@ -146,8 +146,8 @@ test('resolver: authored specifier + importer stable id answers the recipe fact'
   });
   // An island target is a ROLE fact, not an unresolved module: the compiler owns
   // the role-conflict diagnostic.
-  expect(scan.resolve('../islands/second.tsx', islandStable)).toEqual({
-    moduleId: stableModuleId(join(fixtureRoot, 'app/islands/second.tsx'), fixtureRoot),
+  expect(scan.resolve('../components/second.tsx', islandStable)).toEqual({
+    moduleId: stableModuleId(join(fixtureRoot, 'app/components/second.tsx'), fixtureRoot),
     components: [],
     island: true,
   });
@@ -169,7 +169,7 @@ test('cycle: each module on the cycle carries its authored import and the chain'
   try {
     const cycleIsland = await write(
       cycleRoot,
-      'app/islands/loop.tsx',
+      'app/components/loop.tsx',
       `/** @jsxImportSource @openelement/element */\nimport { CyclA } from '../components/cycl-a.tsx';\nexport default function Loop() { return <div><CyclA /></div>; }\n`,
     );
     await write(
@@ -186,7 +186,7 @@ test('cycle: each module on the cycle carries its authored import and the chain'
     // Both kinds must travel around the cycle, even after A was first visited.
     const otherIsland = await write(
       cycleRoot,
-      'app/islands/other.tsx',
+      'app/components/other.tsx',
       `import { Bridge } from '../components/late-bridge.tsx';
        export default function Other() { return <Bridge />; }`,
     );

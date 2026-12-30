@@ -36,9 +36,8 @@ const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/recipe-modu
 
 /** Generated shadow page root: nests the composing light island by tag. */
 const PAGE_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'home-page', root: 'shadow' });
+export const openElement = ({ tag: 'home-page', root: 'shadow' });
 
 export default function HomePage() {
   return (
@@ -49,21 +48,21 @@ export default function HomePage() {
 }
 `;
 
-const ROUTE_TSX = `import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+const ROUTE_TSX = `import '../components/page-home.tsx';
 
-export default definePage(HomePage, {
-  renderIntent: { mode: 'dynamic' },
-  props() { return {}; },
-});
+export const render = 'dynamic';
+
+export default function HomeRoute() {
+  return <home-page></home-page>;
+}
 `;
 
 /** The composing LIGHT island: it imports the shared recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 import { Local, PublicChild as Child } from '../components/barrel.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',
@@ -119,18 +118,17 @@ function writeAmbientRecipe(): void {
     'export function Child(props: AmbientRecipeProps) { return <span {...props}>ambient</span>; }',
   );
   writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/ambient-panel.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-import { Child } from '../components/ambient-child.tsx';
-export const openElement = defineIslandConfig({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
+    join(FIXTURE_DIR, 'app/components/ambient-panel.tsx'),
+    `import { Child } from '../components/ambient-child.tsx';
+export const openElement = ({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
 export default function Panel() { return <section><Child title="recipe-title" /></section>; }
 `,
   );
   writeFileSync(
     join(FIXTURE_DIR, 'app/routes/ambient.tsx'),
-    `import { definePage } from '@openelement/router';
-import Panel from '../islands/ambient-panel.tsx';
-export default definePage(Panel, { renderIntent: { mode: 'dynamic' } });
+    `import '../components/ambient-panel.tsx';
+export const render = 'dynamic';
+export default function AmbientRoute() { return <ambient-panel></ambient-panel>; }
 `,
   );
 }
@@ -140,7 +138,7 @@ function writeFixture(): void {
   for (const dir of [
     'app/routes',
     'app/components',
-    'app/islands',
+    'app/components',
     'types',
     'node_modules/@openelement',
   ]) {
@@ -151,7 +149,7 @@ function writeFixture(): void {
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
   writeFileSync(CHILD_PATH, CHILD_TSX, 'utf8');
   writeFileSync(BARREL_PATH, BARREL, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/probe-card.tsx'), ISLAND_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
   writeFileSync(
     join(FIXTURE_DIR, 'package.json'),
@@ -190,7 +188,11 @@ async function bootDev(): Promise<DevHandle> {
       configFile: false,
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0 },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: openElement({
+        routesDir: 'app/routes',
+        islandsDir: 'app/components',
+        layout: false,
+      }),
     });
   } finally {
     if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -340,7 +342,6 @@ test(
           const island = host?.shadowRoot?.querySelector('probe-card');
           const defined = customElements.get('probe-card');
           return (
-            customElements.get('home-page') !== undefined &&
             defined !== undefined &&
             island instanceof defined &&
             (island.querySelector('#child-text')?.textContent?.includes(expected) ?? false)
@@ -464,7 +465,7 @@ test('a rewritten barrel edit invalidates its consumers and preserves recovery',
     (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
     'the authored island import to be rejected after the barrel stops re-exporting it',
   );
-  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:[0-9]+:[0-9]+/);
+  expect(rejected.body).toMatch(/app\/components\/probe-card\.tsx:[0-9]+:[0-9]+/);
   writeFileSync(BARREL_PATH, BARREL, 'utf8');
   const recovered = await waitForPage(
     handle,
@@ -483,7 +484,7 @@ test('a mixed recipe barrel forwards a default assignment in dev', async () => {
     ).replace('id="barrel-local"', 'id="barrel-default"'),
     'utf8',
   );
-  const islandPath = join(FIXTURE_DIR, 'app/islands/probe-card.tsx');
+  const islandPath = join(FIXTURE_DIR, 'app/components/probe-card.tsx');
   writeFileSync(
     islandPath,
     ISLAND_TSX.replace('import { Local, PublicChild as Child }', 'import Child, { Local }'),
@@ -531,7 +532,7 @@ test('a nested star arm becoming a competing export invalidates the dev recipe g
     'utf8',
   );
   writeFileSync(
-    join(FIXTURE_DIR, 'app/islands/probe-card.tsx'),
+    join(FIXTURE_DIR, 'app/components/probe-card.tsx'),
     ISLAND_TSX.replace('Local, PublicChild as Child', 'Local, Child'),
     'utf8',
   );
@@ -548,7 +549,7 @@ test('a nested star arm becoming a competing export invalidates the dev recipe g
     (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
     'the new competing export to make the island import ambiguous',
   );
-  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:14:38/);
+  expect(rejected.body).toMatch(/app\/components\/probe-card\.tsx:14:38/);
   writeFileSync(other, 'export const unrelated = true;', 'utf8');
   const recovered = await waitForPage(
     handle,

@@ -63,7 +63,7 @@
 
 import { dirname, relative } from 'node:path';
 import { registerStyleEdges } from '../style-requests.ts';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
 import {
   islandStyleDeclarationFor,

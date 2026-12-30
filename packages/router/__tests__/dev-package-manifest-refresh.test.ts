@@ -45,23 +45,21 @@ function elementVersion(): string {
 }
 
 function routeSource(): string {
-  return `import { definePage } from '@openelement/router';
-
+  return `
 export function HomePage() {
   return <main id="manifest-refresh">package manifest refresh probe</main>;
 }
 
-export default definePage(HomePage);
+export default HomePage;
 `;
 }
 
 /** A generated-element island that composes the package's precompiled component. */
 function islandSource(label: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-import { Leaf } from '${PACKAGE}/leaf';
+  return `import { Leaf } from '${PACKAGE}/leaf';
 import '${PACKAGE}/widget';
 
-export const openElement = defineIslandConfig({ tag: 'root-page', root: 'shadow' });
+export const openElement = ({ tag: 'root-page', root: 'shadow', hydrate: 'idle' });
 
 export default function Root() {
   return <div class="root" data-label="${label}"><Leaf label="hello" /></div>;
@@ -146,7 +144,7 @@ async function createFixture(): Promise<Fixture> {
   const packageDir = join(root, 'packages/manifest-refresh');
   const linkDir = join(root, 'node_modules/@probe');
   await mkdir(join(root, 'app/routes'), { recursive: true });
-  await mkdir(join(root, 'app/islands'), { recursive: true });
+  await mkdir(join(root, 'app/components'), { recursive: true });
   await mkdir(join(root, 'node_modules/@openelement'), { recursive: true });
   await mkdir(join(packageDir, 'dist'), { recursive: true });
   await mkdir(join(packageDir, 'styles'), { recursive: true });
@@ -158,7 +156,7 @@ async function createFixture(): Promise<Fixture> {
     JSON.stringify({ name: 'dev-manifest-refresh-app', private: true, type: 'module' }),
   );
   await writeFile(join(root, 'app/routes/index.tsx'), routeSource());
-  const islandFile = join(root, 'app/islands/root.tsx');
+  const islandFile = join(root, 'app/components/root.tsx');
   await writeFile(islandFile, islandSource('one'));
   const manifestFile = join(packageDir, 'manifest.js');
   const leafFile = join(packageDir, 'dist/leaf.js');
@@ -182,7 +180,7 @@ async function createFixture(): Promise<Fixture> {
   );
   await writeFile(
     join(packageDir, 'widget.tsx'),
-    `export const openElement = defineIslandConfig({ root: 'shadow' });
+    `export const openElement = ({ root: 'shadow' });
 
 export default function ProbeWidget() {
   return <span class="probe">probe</span>;
@@ -222,7 +220,11 @@ test('an edited linked-package manifest restarts the server and reaches both dev
       logLevel: 'silent',
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0, ws: false },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: openElement({
+        routesDir: 'app/routes',
+        islandsDir: 'app/components',
+        layout: false,
+      }),
     });
     await server.listen();
     const running = server;
@@ -261,6 +263,12 @@ test('an edited linked-package manifest restarts the server and reaches both dev
     // The admission sees the manifest's new content version and restarts the
     // dev server (a changed package plan needs a fresh Vite configuration).
     await expect.poll(() => restart.mock.calls.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    // The spy records the call before Vite's async restart settles. Wait for
+    // the returned promise before probing the restarted environments; calling
+    // transformRequest while the restart is still swapping them can hang
+    // under load.
+    const restartResult = restart.mock.results.at(-1)?.value;
+    if (restartResult instanceof Promise) await restartResult;
 
     // After the restart the recipe channel reads the SAME new bytes: the island
     // composes the newly declared entry…

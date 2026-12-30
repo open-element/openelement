@@ -9,6 +9,8 @@
 
 import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import ts from 'typescript';
+import { isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import { resolveIslandPropertyAttribute } from '@openelement/protocol/island';
 import type { IrDiagnostic } from '../types.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
@@ -16,7 +18,8 @@ import {
   type GeneratedElementPrimitiveType,
 } from './contract.ts';
 import type { IslandPropertyDeclaration } from './island-property-table.ts';
-import { readTypedProps } from './properties-typed.ts';
+import { readTypedProps, type TypedPropsRead } from './properties-typed.ts';
+import type { TypedPropsMember } from './properties-value-types.ts';
 import { propertyDiagnostic } from './site-syntax.ts';
 
 /**
@@ -55,21 +58,39 @@ type GeneratedElementPropertiesAdmission =
   | {
       readonly kind: 'admitted';
       readonly properties: readonly GeneratedElementPlatformProperty[];
+      /** True when at least one primitive row was inferred from the props type. */
+      readonly inferred: boolean;
     }
   | { readonly kind: 'refused'; readonly diagnostics: readonly IrDiagnostic[] };
+
+/**
+ * Synthesize the declaration row for one primitive typed props member the
+ * sidecar did not list: kebab-case attribute channel, no reflection and the
+ * primitive type's safe zero default unless the parameter carries a default.
+ */
+function inferredDeclaration(member: TypedPropsMember): IslandPropertyDeclaration {
+  return {
+    name: member.name,
+    attribute: resolveIslandPropertyAttribute(member.name, undefined),
+    attributeExplicit: false,
+    reflect: false,
+    inferred: true,
+    node: member.node,
+  };
+}
 
 /**
  * Cross-check the sidecar declaration against the typed props parameter and
  * resolve the descriptor rows.
  *
- * `none` means the sidecar declares no `properties` table at all: the M09-1a
- * behavior stands (a props parameter is refused by the later gate). A declared
- * table is a contract in BOTH directions — every typed member needs an entry
- * (so the shell's props record exposes it with a declared type/default) and
- * every entry needs a typed member (so a typo or a stale entry cannot silently
- * produce an attribute nobody reads). Nothing is inferred silently in either
- * direction; `properties: {}` with a type-literal `{}` parameter is the one
- * empty-match shape and emits `properties: []`.
+ * `none` means there is neither a sidecar `properties` table nor a typed
+ * primitive props parameter: the M09-1a behavior stands (an untyped or
+ * unsupported props parameter is refused by the later gate). A typed primitive
+ * member without an explicit entry is inferred as a declared row (kebab-case
+ * attribute, primitive coercion, safe default), while explicit entries always
+ * win. Every explicit entry still needs a typed member (so a typo or a stale
+ * entry cannot silently produce an attribute nobody reads), and a non-primitive
+ * member still requires an explicit `attribute: false` row.
  */
 export function admitGeneratedElementProperties(
   sourceFile: ts.SourceFile,
@@ -77,11 +98,24 @@ export function admitGeneratedElementProperties(
   declared: readonly IslandPropertyDeclaration[] | undefined,
   resolveTypeModule?: PropsTypeModuleResolver,
 ): GeneratedElementPropertiesAdmission {
-  if (declared === undefined) return { kind: 'none' };
+  if (declared === undefined) {
+    if (node.parameters.length === 0) return { kind: 'none' };
+    const typed = readTypedProps(sourceFile, node, resolveTypeModule);
+    // Undeclared untyped or non-primitive props keep the existing
+    // `UNDECLARED_PROPS` gate in `gateGeneratedElementRootProps`.
+    if (typed.kind !== 'read') return { kind: 'none' };
+    if (typed.members.some((member) => member.kind !== 'primitive')) return { kind: 'none' };
+    return admitResolvedProperties(
+      sourceFile,
+      typed,
+      typed.members.map(inferredDeclaration),
+      typed.members.length > 0,
+    );
+  }
   const typed = readTypedProps(sourceFile, node, resolveTypeModule);
   if (typed.kind === 'refused') return { kind: 'refused', diagnostics: [typed.diagnostic] };
   if (typed.kind === 'none') {
-    if (declared.length === 0) return { kind: 'admitted', properties: [] };
+    if (declared.length === 0) return { kind: 'admitted', properties: [], inferred: false };
     return {
       kind: 'refused',
       diagnostics: [
@@ -97,15 +131,18 @@ export function admitGeneratedElementProperties(
   }
   const declaredNames = new Set(declared.map((entry) => entry.name));
   const typedNames = new Set(typed.members.map((member) => member.name));
-  const missing = typed.members
-    .filter((member) => !declaredNames.has(member.name))
-    .map((member) => member.name);
+  const missing = typed.members.filter((member) => !declaredNames.has(member.name));
   const extra = declared.filter((entry) => !typedNames.has(entry.name)).map((entry) => entry.name);
-  if (missing.length > 0 || extra.length > 0) {
+  const missingNonPrimitive = missing
+    .filter((member) => member.kind !== 'primitive')
+    .map((member) => member.name);
+  if (missingNonPrimitive.length > 0 || extra.length > 0) {
     const parts: string[] = [];
-    if (missing.length > 0) {
+    if (missingNonPrimitive.length > 0) {
       parts.push(
-        `typed member(s) without a sidecar entry: ${missing.map((n) => `"${n}"`).join(', ')}`,
+        `typed member(s) without a sidecar entry: ${missingNonPrimitive
+          .map((n) => `"${n}"`)
+          .join(', ')}`,
       );
     }
     if (extra.length > 0) {
@@ -128,10 +165,61 @@ export function admitGeneratedElementProperties(
       ],
     };
   }
+  const inferredDeclarations = missing
+    .filter((member) => member.kind === 'primitive')
+    .map(inferredDeclaration);
+  return admitResolvedProperties(
+    sourceFile,
+    typed,
+    [...declared, ...inferredDeclarations],
+    inferredDeclarations.length > 0,
+  );
+}
+
+function admitResolvedProperties(
+  sourceFile: ts.SourceFile,
+  typed: Extract<TypedPropsRead, { readonly kind: 'read' }>,
+  declared: readonly IslandPropertyDeclaration[],
+  inferred: boolean,
+): GeneratedElementPropertiesAdmission {
   const byName = new Map(typed.members.map((member) => [member.name, member]));
   const properties: GeneratedElementPlatformProperty[] = [];
+  const attributes = new Map<string, string>();
   for (const declaration of declared) {
-    const member = byName.get(declaration.name)!;
+    const member = byName.get(declaration.name);
+    if (member === undefined) continue;
+    if (declaration.attribute !== null) {
+      if (
+        declaration.inferred === true &&
+        (declaration.attribute.length === 0 || !isSafeAttributeName(declaration.attribute))
+      ) {
+        return {
+          kind: 'refused',
+          diagnostics: [
+            propertyDiagnostic(
+              sourceFile,
+              declaration.node,
+              `the inferred property "${declaration.name}" attribute "${declaration.attribute}" ` +
+                'is not a safe HTML attribute name',
+            ),
+          ],
+        };
+      }
+      const conflict = attributes.get(declaration.attribute);
+      if (conflict !== undefined) {
+        return {
+          kind: 'refused',
+          diagnostics: [
+            propertyDiagnostic(
+              sourceFile,
+              declaration.node,
+              `openElement.properties declares attribute "${declaration.attribute}" more than once`,
+            ),
+          ],
+        };
+      }
+      attributes.set(declaration.attribute, declaration.name);
+    }
     if (RESERVED_GENERATED_ELEMENT_PROPERTY_NAMES.has(declaration.name)) {
       return {
         kind: 'refused',
@@ -167,6 +255,25 @@ export function admitGeneratedElementProperties(
         declaredDefault ??
         member.parameterDefaultValue ??
         zeroPropertyValue(member.type as GeneratedElementPrimitiveType);
+      if (declaration.inferred === true) {
+        // An inferred row uses the primitive type zero (or the authored
+        // parameter default) as its safe default. An optional string with no
+        // authored default must stay missing (`undefined`) until supplied:
+        // the runtime's string parameter-default carrier preserves that, while
+        // the type zero `""` would make the author's `undefined` branch dead.
+        const preservesMissing =
+          member.type === 'string' &&
+          member.optional === true &&
+          member.parameterDefaultValue === undefined;
+        properties.push({
+          name: declaration.name,
+          attribute: declaration.attribute,
+          type: member.type,
+          reflect: declaration.reflect,
+          ...(preservesMissing ? { parameterDefault: true } : { default: defaultValue }),
+        });
+        continue;
+      }
       if (declaration.default !== undefined && declaredDefault === undefined) {
         return {
           kind: 'refused',
@@ -342,5 +449,5 @@ export function admitGeneratedElementProperties(
       defaultGraph: graph,
     });
   }
-  return { kind: 'admitted', properties };
+  return { kind: 'admitted', properties, inferred };
 }

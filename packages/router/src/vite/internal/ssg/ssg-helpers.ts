@@ -5,7 +5,7 @@
  * This module sits at the bottom of the dependency graph.
  */
 
-import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
+import { normalizeRoutePatternForURLPattern } from '../../../internal/router/route-pattern.ts';
 import { buildError, SsgDynamicErrorCode } from '../../../internal/error-codes.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 

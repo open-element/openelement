@@ -40,16 +40,7 @@ async function buildFixture(): Promise<string> {
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
-      '',
-    ].join('\n'),
-  );
-  await write(
-    join(app, 'openelement.config.ts'),
-    [
-      "import { defineConfig } from '@openelement/router';",
-      '',
-      "export default defineConfig({ tailwind: { theme: ['app/theme.css'] } });",
+      "export default defineConfig({ base: '/', plugins: [openElement({ tailwind: { theme: ['app/theme.css'] } })] });",
       '',
     ].join('\n'),
   );
@@ -58,7 +49,7 @@ async function buildFixture(): Promise<string> {
   // without importing (and duplicating) the whole document stylesheet into
   // every shadow root.
   await write(
-    join(app, 'app', 'islands', 'styled-card.css'),
+    join(app, 'app', 'components', 'styled-card.css'),
     [
       "@reference 'tailwindcss';",
       ':host { display: block; }',
@@ -70,11 +61,10 @@ async function buildFixture(): Promise<string> {
     ].join('\n'),
   );
   await write(
-    join(app, 'app', 'islands', 'styled-card.tsx'),
+    join(app, 'app', 'components', 'styled-card.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'styled-card',",
       "  hydrate: 'idle',",
       '  ssr: true,',
@@ -91,9 +81,8 @@ async function buildFixture(): Promise<string> {
   await write(
     join(app, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'proof-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return <main><styled-card></styled-card></main>;',
@@ -104,10 +93,13 @@ async function buildFixture(): Promise<string> {
   await write(
     join(app, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      "export const render = 'static';",
+      '',
+      'export default function ProofRoute() {',
+      '  return <proof-page></proof-page>;',
+      '}',
       '',
     ].join('\n'),
   );

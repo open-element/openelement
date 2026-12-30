@@ -47,3 +47,5 @@ export function watchContent(
     },
   };
 }
+
+export { oros } from './adapter.js';

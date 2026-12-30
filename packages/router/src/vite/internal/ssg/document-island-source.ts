@@ -1,6 +1,7 @@
 import ts from '@openelement/compiler/internal/typescript';
 import { sidecarSourceFile } from '../component-declaration.ts';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
+import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 
 const EXECUTABLE_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'svg', 'math']);
 const SCRIPT_URL_ATTRIBUTES = new Set([
@@ -22,6 +23,20 @@ function literal(node: ts.Node): boolean {
   );
 }
 
+function staticSidecar(initializer: ts.Expression): boolean {
+  const node = unwrapStaticExpression(initializer);
+  if (!ts.isObjectLiteralExpression(node)) return false;
+  const object = node;
+  return object.properties.every(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      (literal(property.initializer) ||
+        (ts.isArrayLiteralExpression(property.initializer) &&
+          property.initializer.elements.every(literal))),
+  );
+}
+
 /**
  * A closed certificate for one small subset of already compiler-admitted
  * functions: literal JSX plus local primitive signal state. All other code
@@ -34,7 +49,6 @@ export function closedIslandSource(
 ): readonly string[] | undefined {
   const ast = sidecarSourceFile(source, file, sources);
   let signal: string | undefined;
-  let islandPolicy: string | undefined;
   let component: ts.FunctionDeclaration | undefined;
   let defaultComponent: string | undefined;
 
@@ -51,12 +65,6 @@ export function closedIslandSource(
         const specifier = statement.moduleSpecifier.text;
         if (specifier === '@openelement/element' && imported === 'signal' && !signal) {
           signal = binding.name.text;
-        } else if (
-          specifier === '@openelement/router' &&
-          imported === 'defineIslandConfig' &&
-          !islandPolicy
-        ) {
-          islandPolicy = binding.name.text;
         } else {
           return undefined;
         }
@@ -85,19 +93,7 @@ export function closedIslandSource(
         ts.isIdentifier(declaration.name) &&
         declaration.name.text === 'openElement' &&
         policy &&
-        ts.isCallExpression(policy) &&
-        ts.isIdentifier(policy.expression) &&
-        policy.expression.text === islandPolicy &&
-        policy.arguments.length === 1 &&
-        ts.isObjectLiteralExpression(policy.arguments[0]!) &&
-        policy.arguments[0]!.properties.every(
-          (property) =>
-            ts.isPropertyAssignment(property) &&
-            (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-            (literal(property.initializer) ||
-              (ts.isArrayLiteralExpression(property.initializer) &&
-                property.initializer.elements.every(literal))),
-        )
+        staticSidecar(policy)
       )
         continue;
     }
@@ -131,7 +127,6 @@ export function closedIslandSource(
         !ts.isIdentifier(declaration.name) ||
         locals.has(declaration.name.text) ||
         declaration.name.text === signal ||
-        declaration.name.text === islandPolicy ||
         !init ||
         !ts.isCallExpression(init) ||
         !ts.isIdentifier(init.expression) ||

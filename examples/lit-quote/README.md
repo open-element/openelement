@@ -1,6 +1,6 @@
 # A Lit quote with openElement Router
 
-This example uses the local Beta1 candidate. The server renders a notebook
+This example uses the local Beta 3 candidate. The server renders a notebook
 quote using Lit. Select two notebooks before the module loads. The original
 select stays in place and the estimate becomes 50 after upgrade. With scripts
 disabled the form still posts to the server and displays the calculated price
@@ -9,16 +9,16 @@ on a new page.
 ## Run outside the workspace
 
 Start at the repository root with the project dependencies installed.
-Use the two archives from the same pack run.
+Use the `@openelement/element` and `@openelement/router` archives from the same pack run.
 
 ```sh
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-version=$(node -p "require('./docs/release/release-state.json').sourceVersion")
+version=$(node --input-type=module -e "import state from './docs/release/release-state.json' with { type: 'json' }; console.log(state.sourceVersion)")
 root="$PWD"
 demo="$(mktemp -d)"
 cp -R examples/lit-quote "$demo/app"
 cd "$demo/app"
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
 npm run dev
 ```
 

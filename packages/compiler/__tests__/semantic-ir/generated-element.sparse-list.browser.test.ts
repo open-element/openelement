@@ -4,8 +4,8 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { bundleSsrIsland } from './testlib/generated-claim-bundle.ts';
 
 const TAG = 'oe-sparse-rows';
-const SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const SOURCE = `
+export const openElement = ({
   tag: '${TAG}', root: 'shadow', hydrate: 'load',
   properties: { rows: { attribute: false, default: [] } },
 });

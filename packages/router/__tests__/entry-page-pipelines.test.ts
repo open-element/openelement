@@ -18,6 +18,7 @@ import { expect, test } from 'vitest';
 import type { PageRouteDecl } from '@openelement/protocol/ssg';
 import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
 import {
+  documentWrapOptionsLines,
   pageRenderLines,
   pageRenderShapeOf,
 } from '../src/vite/internal/ssg/entry-route-helpers.ts';
@@ -40,6 +41,24 @@ function render404(route: PageRouteDecl): string {
   renderNotFoundRoute(lines, route, [], DOC_CONFIG, false);
   return lines.join('\n');
 }
+
+test('static chrome head scripts emit but do not feed the client island scanner', () => {
+  const wrap = (allowHeadExtrasScripts: boolean, headExtrasMayInjectIslands: boolean) =>
+    documentWrapOptionsLines({
+      contentExpr: 'content',
+      titleExpr: '"t"',
+      langExpr: '"en"',
+      headExtrasExpr: '__routeHeadExtras',
+      allowHeadExtrasScripts,
+      headExtrasMayInjectIslands,
+    }).join('\n');
+  const staticChrome = wrap(true, false);
+  expect(staticChrome).toContain('allowHeadExtrasScripts: true,');
+  expect(staticChrome).toContain('...__clientDocumentResources(content),');
+  expect(staticChrome).not.toContain('__clientDocumentResources(content, __routeHeadExtras)');
+  const dynamic = wrap(true, true);
+  expect(dynamic).toContain('...__clientDocumentResources(content, __routeHeadExtras),');
+});
 
 test('pageRenderShapeOf reads the SAME carried page-kind fact every channel uses', () => {
   expect(pageRenderShapeOf(pageRoute())).toEqual({

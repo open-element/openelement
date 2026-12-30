@@ -1,6 +1,4 @@
-import { definePage } from "@openelement/router";
-
-export function AboutPage() {
+export default function AboutPage() {
   return (
     <div class="page-content">
       <div>
@@ -20,7 +18,7 @@ export function AboutPage() {
             Copy the{" "}
             <a
               class="text-brand underline underline-offset-4"
-              href="https://openelement.org/guide/getting-started/#build-a-page"
+              href="https://openelement.org/start/getting-started/#edit-the-first-page"
             >
               page example
             </a>{" "}
@@ -28,7 +26,7 @@ export function AboutPage() {
             <code class="text-brand">/hello</code>.
           </li>
           <li class="py-4">
-            Add interactive islands in <code class="text-brand">app/islands/</code>.
+            Add interactive islands in <code class="text-brand">app/components/</code>.
           </li>
           <li>
             <a
@@ -45,9 +43,7 @@ export function AboutPage() {
   );
 }
 
-export default definePage(AboutPage, {
-  head: {
-    title: "About",
-    description: "A prerendered route with no client islands of its own.",
-  },
-});
+export const head = {
+  title: "About",
+  description: "A prerendered route with no client islands of its own.",
+};

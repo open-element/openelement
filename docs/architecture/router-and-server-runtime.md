@@ -60,10 +60,10 @@ framework can be swapped in, and the optional Hono adapters plus the thin Winter
 wrapper are deleted when the engine is replaced or when upstream/platform makes
 the bridge unnecessary (P5). The
 [ADR-0152 Current position](../adr/ADR-0152-product-router-and-alpha-convergence.md)
-is the decision record; the detailed entry, speculation and Protocol contract is
-in [ADR-0202](../adr/ADR-0202-beta1-http-entry-and-shared-protocol.md) and the
-dependency/Vite floor in
-[ADR-0203](../adr/ADR-0203-beta1-optional-framework-peers-and-vite-floor.md).
+is the decision record; Beta 3 package topology and private Protocol inlining are
+governed by [ADR-0205](../adr/ADR-0205-beta3-three-package-topology.md) and the
+[Beta 3 locked specification](./beta3-spec.md). The built-in development listener
+and Vite floor remain in force.
 
 ## Precedents and deliberate differences
 
@@ -74,8 +74,8 @@ deliberate: an island is a standard Custom Element activated by the browser's
 native upgrade mechanism, with no `<astro-island>` wrapper runtime; `visible`
 locates islands with a deep, shadow-root-aware query because islands live inside
 page-element DSD shadow roots (#562); and `media` gates delivery on a declarative
-media-query match. Use `hydrate: 'none'` with `ssr: true` for a server-rendered
-island without a client chunk.
+media-query match. Use `hydrate: 'none'` for a server-rendered island without a
+client chunk (`ssr` defaults to true for local islands).
 
 Speculation rules. The nearest precedents are Astro's `clientPrerender`, which
 drives Speculation Rules from its runtime prefetch machinery, and Next.js's
@@ -112,7 +112,7 @@ bar and announces browser-driven navigations.
 The History-API fallback driver was retired by A18-03 pilot P1, so the effective
 browser floor is **engines with the Navigation API** — the qualified
 Chromium/Firefox/WebKit builds all ship it, and the same native-only stance
-ADR-0154 already takes for `URLPattern`. An engine without the API fails at
+for `URLPattern` applies. An engine without the API fails at
 router creation instead of degrading to a second transport; there is no polyfill.
 The ruling, the measured engine surface and the pins (three-engine history and
 hash rows, unchanged public API and payload) are recorded in

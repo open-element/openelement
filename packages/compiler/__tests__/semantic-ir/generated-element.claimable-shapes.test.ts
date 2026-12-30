@@ -13,8 +13,8 @@ interface Row {
 /** The island sidecar: property-only channels, no attribute channel. */
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

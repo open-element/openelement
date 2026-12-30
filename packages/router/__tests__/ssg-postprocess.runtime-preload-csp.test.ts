@@ -161,7 +161,7 @@ test('finalizeHtmlDocuments (CSP) adds a head policy and preserves declarative s
 
     const content = readFileSync(htmlPath, 'utf8');
     expect(content.slice(0, content.indexOf('</head>'))).toContain(
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'">',
+      '<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; script-src &#39;self&#39;">',
     );
     expect(content.slice(content.indexOf('<body>'))).toBe(body);
     expect(content).not.toContain('<script');

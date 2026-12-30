@@ -12,8 +12,8 @@ import {
 import { bundleGeneratedIsland } from './testlib/generated-claim-bundle.ts';
 
 function sidecar(tag: string, properties: string): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { ${properties} } });
+  return `
+export const openElement = ({ tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { ${properties} } });
 `;
 }
 
@@ -78,7 +78,7 @@ async function drive<R>(
 
 /** Compile one island: an admission refusal fails here, it never skips a case. */
 function admitted(source: string, name: string, tag: string) {
-  const compiled = compileGeneratedElementIfAdmitted(source, `/proj/app/islands/${name}.tsx`, {
+  const compiled = compileGeneratedElementIfAdmitted(source, `/proj/app/components/${name}.tsx`, {
     site: { tag, root: 'shadow' },
   });
   expect(compiled, `${name}: the island is admitted`).not.toBeNull();

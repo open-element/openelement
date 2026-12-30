@@ -29,11 +29,10 @@ import {
   scanForeignTagsInto,
 } from '../src/vite/plugin-scan-surface.ts';
 
-const PAGE = `import { definePage } from '@openelement/router';
-export function ProbePage() {
+const PAGE = `export function ProbePage() {
   return <main>probe</main>;
 }
-export default definePage(ProbePage);
+export default ProbePage;
 `;
 
 const created: string[] = [];
@@ -43,7 +42,7 @@ async function makeProject(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'oe-project-root-'));
   created.push(dir);
   await mkdir(join(dir, 'app/routes'), { recursive: true });
-  await mkdir(join(dir, 'app/islands'), { recursive: true });
+  await mkdir(join(dir, 'app/components'), { recursive: true });
   await writeFile(join(dir, 'app/routes/index.tsx'), PAGE);
   return realpath(dir);
 }
@@ -108,7 +107,7 @@ test('foreign-tag discovery reads the PROJECT tree’s routesDir, not the cwd’
     routesDir = options.routesDir;
     return Promise.resolve({ foreignTags: [], unreadable: [] });
   };
-  await scanForeignTagsInto(state, [], join(root, 'app/islands'), [], scan as never);
+  await scanForeignTagsInto(state, [], join(root, 'app/components'), [], scan as never);
 
   expect(routesDir).toEqual(join(root, 'app/routes'));
   expect(routesDir).not.toEqual(join(process.cwd(), 'app/routes'));
@@ -116,7 +115,7 @@ test('foreign-tag discovery reads the PROJECT tree’s routesDir, not the cwd’
 
 test('dev watcher registers the PROJECT tree’s routes/islands dirs, not the cwd’s', async () => {
   const root = await makeProject();
-  const state = createOpenPluginState({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const state = createOpenPluginState({ routesDir: 'app/routes', islandsDir: 'app/components' });
   state.viteRoot = root;
 
   const added: string[] = [];
@@ -137,11 +136,11 @@ test('dev watcher registers the PROJECT tree’s routes/islands dirs, not the cw
   // produced an event and the dev server never reloaded.
   expect(added).toEqual([
     realPathKey(join(root, 'app/routes')),
-    realPathKey(join(root, 'app/islands')),
+    realPathKey(join(root, 'app/components')),
   ]);
   expect(added).not.toEqual([
     realPathKey(join(process.cwd(), 'app/routes')),
-    realPathKey(join(process.cwd(), 'app/islands')),
+    realPathKey(join(process.cwd(), 'app/components')),
   ]);
 });
 
@@ -151,7 +150,7 @@ test('package-island identity resolution anchors at the project root, not proces
   await mkdir(join(root, 'components'), { recursive: true });
   await writeFile(
     moduleFile,
-    `export const openElement = defineIslandConfig({ tag: 'fixture-card', root: 'shadow' });\n` +
+    `export const openElement = ({ tag: 'fixture-card', root: 'shadow' });\n` +
       `export function FixtureCard() { return <div>fixture</div>; }\n` +
       `export default FixtureCard;\n`,
   );

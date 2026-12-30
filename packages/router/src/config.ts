@@ -1,17 +1,16 @@
 /**
- * @openelement/router configuration in `openelement.config.ts`.
+ * @openelement/router configuration surface for `openElement({ ... })` in
+ * `vite.config.ts`.
  *
- * The file is optional. The framework applies these defaults where available.
+ * Framework options have exactly ONE home: the `openElement()` call in the
+ * project's `vite.config.ts`. The framework still applies these file
+ * conventions where an option is omitted:
  *
  *   - design tokens: `app/styles/tokens.css` in the document head. Including
  *     this file in `tailwind.theme` skips automatic inlining.
  *   - layout:        `app/layout.tsx` (auto-registered, deletable)
  *   - site title:    the `name` field of `package.json`
  *   - document head: `app/head.tsx` (structural head content, see below)
- *
- * Conflict rule (fail-closed, design principles P6): framework options have
- * exactly ONE home. Passing framework options inline to `openElement()` while a
- * non-empty config file exists is a hard error, never a silent merge.
  *
  * ## `dirs` — where the conventions resolve
  *
@@ -24,38 +23,32 @@
  * resolves the conventions as `src/styles/tokens.css` and
  * `src/layout.tsx` (and, for a site that keeps one, `src/data/...`).
  * A partial override that leaves the three roots without a shared leading
- * segment (`dirs: { routes: 'src/pages' }` against the default `app/islands`
- * and `app/components`) moves only the overridden root and leaves the
+ * segment (`dirs: { routes: 'src/pages' }` against the default `app/components`
+ * roots) moves only the overridden root and leaves the
  * conventions at their defaults — the shared base is then `app`, exactly as
  * when `dirs` is omitted. `dirs` never changes the Vite root: the project root
  * stays the process cwd, and every path stays project-root relative.
+ * The explicit `routesDir` / `islandsDir` / `componentsDir` options are the
+ * flat spellings of the same roots.
  *
  * ## Channels that are NOT part of this surface
  *
- * Raw markup has no home in the config file. Head content is expressed through the
- * structured `head` channel below and through the `app/head.tsx` convention,
- * and the framework option that names an SSR externalization list
- * (`ssr.noExternal`) is derived by the loader from `packageIslands` instead of
- * being configurable — an unknown key is rejected with the accepted-key list.
+ * Raw markup has no home in framework options. Head content is expressed
+ * through the structured `head` channel below and through the `app/head.tsx`
+ * convention, and an unknown key is rejected with the accepted-key list.
  *
  * This module is part of the runtime/public surface: it imports no host APIs
- * (no Node, no Vite) so an app config file can import `defineConfig`
- * from `@openelement/router` in any host. File reading and the actual loading
- * live in the host-tooling loader (src/vite/app-config.ts).
+ * (no Node, no Vite). Option resolution and the file conventions live in the
+ * host-tooling resolver (src/vite/app-config.ts).
  */
 
-export { assertValidUserConfig, frameworkOptionsConflict } from './internal/config-validation.ts';
-
-// `@openelement/element/authoring` is the kernel-free leaf: importing the
-// package root barrel here would pull the compiled runtime kernel into the
-// config surface (entry-graph-boundary.test.ts).
-export { OPEN_ELEMENT_CONFIG_FILE } from './config-schema.ts';
+import { trimCharacterEdges } from './internal/text-trim.ts';
 
 /** Default route directory (`app/routes`), the `dirs.routes` default. */
 export const CONVENTION_ROUTES_DIR = 'app/routes';
 
-/** Default island directory (`app/islands`), the `dirs.islands` default. */
-export const CONVENTION_ISLANDS_DIR = 'app/islands';
+/** Default island/component directory (`app/components`), the `dirs.islands` default. */
+export const CONVENTION_ISLANDS_DIR = 'app/components';
 
 /** Default component directory (`app/components`), the `dirs.components` default. */
 export const CONVENTION_COMPONENTS_DIR = 'app/components';
@@ -100,6 +93,16 @@ export interface OpenElementHeadScript {
   crossOrigin?: string;
   /** Subresource-integrity digest for the script. */
   integrity?: string;
+  /**
+   * Whether this script may add island hosts (or custom elements) at runtime.
+   * Defaults to `true`: an arbitrary head script keeps the client bootstrap
+   * available even on a page whose rendered markup has no islands. Set `false`
+   * only for static chrome scripts (theme preference, enhancement helpers)
+   * that never create or upgrade custom elements; such a script still emits
+   * unchanged, but zero-island pages stay zero-JS and the client build keeps
+   * the smaller document catalogue.
+   */
+  injectsIslands?: boolean;
 }
 
 /**
@@ -137,7 +140,7 @@ export interface OpenElementI18nConfig {
 export interface OpenElementDirsConfig {
   /** Route directory. Defaults to `app/routes`. */
   routes?: string;
-  /** Island directory. Defaults to `app/islands`. */
+  /** Island directory. Defaults to `app/components`. */
   islands?: string;
   /** Component directory. Defaults to `app/components`. */
   components?: string;
@@ -164,127 +167,88 @@ export interface TailwindOptions {
   theme?: string[];
 }
 
-/** Overrides accepted by an `openelement.config.ts` file (unknown keys fail closed). */
-export interface OpenElementUserConfig {
-  /** The native renderer is the only supported page renderer and the default. */
-  renderer?: 'native';
-  /** Source roots; moves the tokens/layout/head conventions with them. */
-  dirs?: OpenElementDirsConfig;
-  /**
-   * Layout. `false` opts out of the `layout.tsx` convention; an
-   * object registers the named module. `tagName` is derived from the import's
-   * basename, so it is not part of the surface.
-   */
-  layout?:
-    | false
-    | {
-        import: string;
-        props?: Record<string, unknown>;
-      };
-  /**
-   * How component packages are admitted. Omitted or `'auto'` (the default):
-   * the scan derives the set from the package element modules the app really
-   * imports, and an array adds explicit entries (explicit outranks a derived
-   * claim on a shared tag). `'manual'`: the escape hatch — derivation off,
-   * only listed packages are admitted, an imported-but-unlisted package is
-   * reported with the explicit fix.
-   */
-  packageIslands?: string[] | 'auto' | 'manual';
-  /** Document head channel (structured entries only). */
-  head?: OpenElementHeadConfig;
-  /** Stylesheet channel. */
-  styles?: {
-    /** Token stylesheet path; defaults to the `styles/tokens.css` convention. */
-    tokens?: string;
-  };
-  /** Locale-prefixed build configuration. */
-  i18n?: OpenElementI18nConfig;
-  /**
-   * Client-navigation View Transitions. Boolean for now; an object form
-   * (per-transition types) is a possible future widening of this key.
-   */
-  viewTransition?: boolean;
-  /**
-   * Set `true` or `{ theme }` to enable Tailwind. If omitted, Tailwind runs
-   * only when a component package supplies style sources or requires
-   * compilation. Setting `false` disables automatic compilation; the build
-   * then fails if a package requires it.
-   */
-  tailwind?: boolean | TailwindOptions;
-  /**
-   * With `true` embed route-derived rules in HTML. Use `'headers'` for
-   * a root-hosted site that serves _headers and speculation-rules.json.
-   * Omit or set to false to disable speculative loading.
-   */
-  speculation?: boolean | 'headers';
-  /** Build-output switches. */
-  build?: OpenElementBuildConfig;
-  /** Built-in middleware channel. */
-  middleware?: {
-    /** CORS allowlist; omitted means localhost-only reflection (production warning). */
-    corsOrigin?: string | string[];
-  };
+/** Token stylesheet override; defaults to the `styles/tokens.css` convention. */
+export interface OpenElementStylesConfig {
+  /** Token stylesheet path; defaults to the `styles/tokens.css` convention. */
+  tokens?: string;
 }
 
-/** `defineConfig()` — identity helper that pins the config file's shape. */
-export function defineConfig(config: OpenElementUserConfig): OpenElementUserConfig {
-  return config;
-}
+/**
+ * Layout option accepted by `openElement()`. `false` opts out of the
+ * `layout.tsx` convention; `'default'` uses the built-in layout; an object
+ * registers the named module. `tagName` is derived from the import's basename
+ * when omitted.
+ */
+export type OpenElementLayoutOption =
+  | false
+  | 'default'
+  | {
+      import: string;
+      props?: Record<string, unknown>;
+      tagName?: string;
+    };
 
 export {
   OPEN_ELEMENT_BUILD_KEYS,
-  OPEN_ELEMENT_CONFIG_KEYS,
+  OPEN_ELEMENT_CSP_KEYS,
+  OPEN_ELEMENT_CSRF_KEYS,
   OPEN_ELEMENT_DIRS_KEYS,
   OPEN_ELEMENT_HEAD_KEYS,
   OPEN_ELEMENT_HEAD_SCRIPT_KEYS,
   OPEN_ELEMENT_HEAD_STRING_KEYS,
+  OPEN_ELEMENT_HTML_KEYS,
   OPEN_ELEMENT_I18N_KEYS,
   OPEN_ELEMENT_LAYOUT_KEYS,
   OPEN_ELEMENT_MIDDLEWARE_KEYS,
+  OPEN_ELEMENT_OPTION_KEYS,
+  OPEN_ELEMENT_SPECULATION_KEYS,
+  OPEN_ELEMENT_SSG_KEYS,
   OPEN_ELEMENT_STYLES_KEYS,
   OPEN_ELEMENT_TAILWIND_KEYS,
 } from './config-schema.ts';
-
-/** True when a config-file export carries at least one override. */
-export function hasUserConfigEntries(config: OpenElementUserConfig): boolean {
-  return Object.keys(config).length > 0;
-}
-
-/**
- * True when an inline `openElement()` argument carries at least one framework
- * option (`undefined` values do not count: a caller may forward a sparse
- * options object). Used for the one-home conflict rule.
- */
-export function hasInlineFrameworkOptions(options: Record<string, unknown> | undefined): boolean {
-  if (!options) return false;
-  return Object.values(options).some((value) => value !== undefined);
-}
 
 /** Derive the layout tag name from its module basename (`open-layout.tsx` -> `open-layout`). */
 export function tagNameFromModule(importPath: string): string {
   const base = importPath.split('/').pop() ?? importPath;
   const withoutExtension = base.replace(/\.(tsx|ts|jsx|js)$/u, '');
-  return withoutExtension
-    .replace(/([a-z0-9])([A-Z])/gu, '$1-$2')
-    .replace(/[^a-zA-Z0-9-]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-    .toLowerCase();
+  return trimCharacterEdges(
+    withoutExtension.replace(/([a-z0-9])([A-Z])/gu, '$1-$2').replace(/[^a-zA-Z0-9-]+/gu, '-'),
+    '-',
+  ).toLowerCase();
+}
+
+/** Explicit flat source-root spellings accepted beside the `dirs` block. */
+export interface ResolveSourceRootOverrides {
+  routesDir?: string;
+  islandsDir?: string;
+  componentsDir?: string;
 }
 
 /**
- * Resolve `dirs` to the three absolute-in-project roots the scanner reads.
- * Omitted entries take the documented defaults.
+ * Resolve `dirs` (plus any flat root overrides) to the three project-relative
+ * roots the scanner reads. Omitted entries take the documented defaults.
  */
-export function resolveDirs(dirs: OpenElementDirsConfig | undefined): {
+export function resolveDirs(
+  dirs: OpenElementDirsConfig | undefined,
+  overrides: ResolveSourceRootOverrides = {},
+): {
   routes: string;
   islands: string;
   components: string;
   /** The shared leading directory the file conventions resolve under. */
   base: string;
 } {
-  const routes = stripTrailingSlash(dirs?.routes ?? CONVENTION_ROUTES_DIR);
-  const islands = stripTrailingSlash(dirs?.islands ?? CONVENTION_ISLANDS_DIR);
-  const components = stripTrailingSlash(dirs?.components ?? CONVENTION_COMPONENTS_DIR);
+  const routes = stripTrailingSlash(overrides.routesDir ?? dirs?.routes ?? CONVENTION_ROUTES_DIR);
+  const islands = stripTrailingSlash(
+    overrides.islandsDir ?? dirs?.islands ?? CONVENTION_ISLANDS_DIR,
+  );
+  const components = stripTrailingSlash(
+    overrides.componentsDir ??
+      dirs?.components ??
+      overrides.islandsDir ??
+      dirs?.islands ??
+      CONVENTION_COMPONENTS_DIR,
+  );
   return { routes, islands, components, base: conventionBaseDir([routes, islands, components]) };
 }
 

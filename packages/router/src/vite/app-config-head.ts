@@ -1,6 +1,5 @@
 /**
- * @openelement/router - `openelement.config.ts` document-head channel
- * (extracted from app-config.ts).
+ * @openelement/router - document-head channel (extracted from app-config.ts).
  *
  * The one writer for the site-level document-head fragments: the config-time
  * `head` block (favicon, Open Graph defaults, title/description) and the
@@ -8,13 +7,13 @@
  * declares. Both faces run through the same emitter table, so a property is
  * emitted once (P6), never by a second serializer.
  *
- * This module does not read config files: app-config.ts resolves the options
- * and calls into this channel.
+ * This module does not read files: app-config.ts resolves the `openElement()`
+ * options and calls into this channel.
  */
 
 import { escapeAttr } from '@openelement/protocol/framework';
 import { buildError } from '../internal/error-codes.ts';
-import { OPEN_ELEMENT_HEAD_KEYS, type OpenElementUserConfig } from '../config.ts';
+import { OPEN_ELEMENT_HEAD_KEYS, type OpenElementHeadConfig } from '../config.ts';
 import { headScriptsToInject } from './head-channel.ts';
 import { headStylesheetsToInject } from './head-channel.ts';
 
@@ -49,7 +48,7 @@ export function routeDeclaredOgProperties(
   return declared;
 }
 
-type HeadConfig = NonNullable<OpenElementUserConfig['head']>;
+type HeadConfig = OpenElementHeadConfig;
 /**
  * One site-level head fragment emitter. `suppressOg` carries the `og:`
  * properties a route declaration already owns — empty at config resolution,
@@ -128,11 +127,11 @@ function assertHeadSurfaceHandled(): void {
   if (unhandled.length > 0) {
     throw buildError(
       'CONFIG_INVALID',
-      `[openElement] openelement.config.ts head key(s) ${unhandled.join(
+      `[openElement] head key(s) ${unhandled.join(
         ', ',
       )} are accepted by the schema but not read by the loader. Accepted head keys: ${OPEN_ELEMENT_HEAD_KEYS.join(
         ', ',
-      )}. Wire the key into app-config.ts or remove it from the schema.`,
+      )}. Wire the key into app-config-head.ts or remove it from the schema.`,
     );
   }
 }
@@ -148,7 +147,7 @@ function assertHeadSurfaceHandled(): void {
  * site-level defaults.
  */
 export function headFragmentsFor(input: {
-  head: NonNullable<OpenElementUserConfig['head']> | undefined;
+  head: OpenElementHeadConfig | undefined;
   title: string | null;
   suppressOgProperties?: ReadonlySet<string>;
 }): string[] {
@@ -172,7 +171,7 @@ export function headFragmentsFor(input: {
  * a suppression set threaded through it, never a second serializer.
  */
 export function headFragmentsForRoute(
-  head: NonNullable<OpenElementUserConfig['head']> | undefined,
+  head: OpenElementHeadConfig | undefined,
   title: string | null,
   routeMeta: ReadonlyArray<Record<string, string | number | boolean>> | undefined,
 ): string[] {
@@ -197,7 +196,7 @@ export function headFragmentsForRoute(
  * suppression filter over the serializer's own output, not a second
  * serializer or a general HTML parser (P6: one writer beside the emitters).
  *
- * This module is build-host code (it reads config files), so the generated
+ * This module is build-host code (it resolves application options), so the generated
  * entries cannot import it: they carry an inline statement mirror
  * (`routeHeadExtrasStatements` in entry-codegen.ts — the
  * rendererScopeMatches ↔ `__matchingRenderers` keep-in-sync pattern), and

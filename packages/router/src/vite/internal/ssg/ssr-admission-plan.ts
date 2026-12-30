@@ -9,7 +9,7 @@
 
 import type { IslandDecl, SsrAdmissionPlan } from '@openelement/protocol/ssg';
 import type { CompatibilityClassification } from '../../framework.ts';
-import type { SsrAdmissionDecision } from '@openelement/element';
+import type { SsrAdmissionDecision } from '@openelement/protocol/render';
 import { expandIslandDeliveryDecl } from './island-scanner.ts';
 
 const tierRenderPath = new Map<

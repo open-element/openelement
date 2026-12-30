@@ -29,6 +29,68 @@ const LIFECYCLE_HOOK_INTRINSICS: ReadonlySet<string> = new Set([
   'onError',
 ]);
 
+/**
+ * Whether one authored lifecycle callback reads the env/event `states`
+ * property. The detection is syntactic and conservative:
+ * - a destructured `states` property or a rest element counts;
+ * - `env.states` / `env['states']` counts;
+ * - using the `env` identifier anywhere except reading a different property
+ *   (for example `env.host` or `env.signal`) counts, because passing the
+ *   object onward may read states.
+ */
+function callbackUsesStates(
+  callback: ts.ArrowFunction | ts.FunctionExpression,
+  parameter: ts.ParameterDeclaration,
+): boolean {
+  if (ts.isObjectBindingPattern(parameter.name)) {
+    for (const element of parameter.name.elements) {
+      if (element.dotDotDotToken !== undefined) return true;
+      if (!ts.isIdentifier(element.name)) return true;
+      const propertyName =
+        element.propertyName === undefined
+          ? element.name.text
+          : ts.isIdentifier(element.propertyName) || ts.isStringLiteral(element.propertyName)
+            ? element.propertyName.text
+            : element.name.text;
+      if (propertyName === 'states') return true;
+    }
+    return false;
+  }
+  if (!ts.isIdentifier(parameter.name)) return false;
+  const name = parameter.name.text;
+  let uses = false;
+  const visit = (node: ts.Node): void => {
+    if (uses) return;
+    if (ts.isPropertyAccessExpression(node)) {
+      if (ts.isIdentifier(node.expression) && node.expression.text === name) {
+        if (node.name.text === 'states') uses = true;
+        return;
+      }
+    } else if (
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === name
+    ) {
+      uses = true;
+      return;
+    } else if (ts.isIdentifier(node) && node.text === name) {
+      const parent = node.parent;
+      if (
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        ts.isParameter(parent)
+      ) {
+        return;
+      }
+      uses = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(callback.body);
+  return uses;
+}
+
 export const lifecycleMethods = {
   /**
    * `16b-LC` option 1a — admit one direct top-level lifecycle intrinsic
@@ -36,14 +98,12 @@ export const lifecycleMethods = {
    *
    * Recognition is binding provenance, exactly like the `element`/`property`
    * decorator intrinsics: the callee must be a value-position identifier whose
-   * resolved binding is a named import of '@openelement/element' or
-   * '@openelement/element/lifecycle' (aliases followed) whose imported name is
-   * `onConnect`/`onDispose`/`onPropertyChange`. The two specifiers name the
-   * same intrinsics — the subpath is the tree-shakeable spelling and admits
-   * under exactly the same rules. A local shadow, a namespace member, a third
-   * subpath or a foreign module's same-named function is NOT an intrinsic and
-   * falls through to the pre-existing component-body grammar (its
-   * `ExpressionStatement` refusal is the unchanged diagnostic).
+   * resolved binding is a named import of '@openelement/element' (aliases
+   * followed) whose imported name is `onConnect`/`onDispose`/`onPropertyChange`.
+   * The root entry is the canonical intrinsic module. A local shadow, a
+   * namespace member, a subpath or a foreign module's same-named function is
+   * NOT an intrinsic and falls through to the pre-existing component-body
+   * grammar (its `ExpressionStatement` refusal is the unchanged diagnostic).
    *
    * The callback is lowered as an ordinary authored expression in `handler`
    * mode (no tracked dependencies; type-erased). Its reads are classified by
@@ -165,14 +225,49 @@ export const lifecycleMethods = {
               : 'property-change',
       callback: lowered,
       receivesEnv: parameter !== undefined,
+      usesStates: parameter !== undefined && callbackUsesStates(callback, parameter),
+      span: spanOf(this.sourceFile, statement),
+    };
+  },
+
+  /**
+   * Auto-scope a direct top-level `effect(fn)` statement in a compiled
+   * component. The call is lowered verbatim in `handler` mode and emitted as a
+   * connection-scoped connect registration, equivalent to
+   * `onConnect(() => effect(fn))`: the runtime effect's returned unsubscribe
+   * becomes the connection cleanup, it never runs in the SSR producer, and a
+   * disconnect/reconnect unsubscribes and restarts it. Nested `effect(...)`
+   * inside `onConnect`/callbacks and plain non-component modules are untouched.
+   */
+  buildEffectHook(
+    this: FunctionFrontendBuilder,
+    statement: ts.ExpressionStatement,
+    componentName: string,
+  ): FunctionModelLifecycleHook | 'refused' | null {
+    if (!this.admitsLifecycle(componentName)) return null;
+    const expression = statement.expression;
+    if (!ts.isCallExpression(expression)) return null;
+    if (lifecycleIntrinsicImport(this, expression) !== 'effect') return null;
+    if (expression.typeArguments !== undefined || expression.arguments.length !== 1) {
+      this.fail(statement, CODES.form, 'effect(...) takes exactly one callback argument');
+      return 'refused';
+    }
+    const lowered = this.expression(expression, 'handler');
+    if (lowered === null) return 'refused';
+    return {
+      kind: 'connect',
+      callback: lowered,
+      receivesEnv: false,
+      usesStates: false,
+      wrapsEffect: true,
       span: spanOf(this.sourceFile, statement),
     };
   },
 
   /**
    * `16b-CTX` — the imported name when `call` invokes a canonical context
-   * intrinsic (a named import of `@openelement/element` or
-   * `@openelement/element/lifecycle`), or `null` for anything else.
+   * intrinsic (a named import of `@openelement/element`), or `null` for
+   * anything else.
    *
    * Recognition is BINDING PROVENANCE only: a local shadow, a namespace member
    * and a foreign module's same-named function are NOT the intrinsic and keep

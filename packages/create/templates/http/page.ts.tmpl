@@ -1,32 +1,30 @@
-import { definePage } from "@openelement/router";
-import { createPageHandler } from "@openelement/router/document";
+import type { HttpHandler } from "@openelement/router/http";
 import { renderDocument } from "./render.ts";
 
-function HomePage() {
-  return `<main>
+const body = `<main>
   <p class="eyebrow">openElement · explicit HTTP</p>
   <h1>Hello from an HTTP entry</h1>
-  <p>
-    This page is rendered by <code>createPageHandler</code> and returned by the
-    server entry in <code>server.ts</code>. The public boundary is a plain
-    WinterCG <code>Request</code>/<code>Response</code> handler.
-  </p>
+  <p>This page is returned by a WinterCG Request and Response handler.</p>
   <ul>
-    <li><a href="/api/hello">GET /api/hello</a> returns JSON from a host route.</li>
+    <li><a href="/api/hello">GET /api/hello</a> returns JSON.</li>
     <li>Edit <code>page.ts</code> for the page and its document.</li>
     <li>Edit <code>server.ts</code> for routes and the exported handler.</li>
   </ul>
 </main>`;
-}
 
-const page = definePage(HomePage, {
-  head: {
-    title: "openElement HTTP starter",
-    description: "An explicit HTTP entry with a server-rendered page.",
-  },
-});
+/** Shared response used by each HTTP host. */
+export const pageHandler: HttpHandler = () =>
+  new Response(
+    renderDocument(
+      {
+        title: "openElement HTTP starter",
+        description: "An explicit HTTP entry with a server-rendered page.",
+      },
+      body,
+    ),
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public" } },
+  );
 
-/** JSON route shared by every server entry variant. */
 export function hello() {
   return Response.json({
     message: "Hello from the openElement HTTP starter",
@@ -34,7 +32,3 @@ export function hello() {
     route: "/api/hello",
   });
 }
-
-export const pageHandler = createPageHandler(page, {
-  render: (view, document) => renderDocument(document, String(view)),
-});

@@ -43,11 +43,11 @@ test('buildApp completes Phase 1 closeBundle before Phase 2/3 run and writes fin
   );
   await writeFile(
     join(root, 'app/routes/index.tsx'),
-    `import { definePage } from '@openelement/router';
-export function Home() {
+    `export function Home() {
   return <main>pipeline ok</main>;
 }
-export default definePage(Home, { head: { title: 'pipeline' } });
+export const head = { title: 'pipeline' };
+export default Home;
 `,
   );
 

@@ -1,7 +1,6 @@
-import { defineIslandConfig, definePage } from '@openelement/router';
 // Side-effect imports admit the nested generated components (the fixture pattern).
-import '../islands/subpage-note.tsx';
-import '../islands/subpage-card.tsx';
+import '../components/subpage-note.tsx';
+import '../components/subpage-card.tsx';
 
 /**
  * The base-path fixture's static page — a SERVER FUNCTION PAGE that DECLARES its
@@ -18,13 +17,13 @@ import '../islands/subpage-card.tsx';
  * registered as a page-module declaration (unscoped, because a page owns no host
  * element) and the route's document link list seeds it.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'subpage-home',
   root: 'light',
   styles: ['./subpage-home.css'],
 });
 
-export function SubpageHome() {
+export default function SubpageHome() {
   return (
     <main class="subpage-shell">
       <h1>base-path fixture</h1>
@@ -35,6 +34,4 @@ export function SubpageHome() {
   );
 }
 
-export default definePage(SubpageHome, {
-  head: { title: 'base-path fixture' },
-});
+export const head = { title: 'base-path fixture' };

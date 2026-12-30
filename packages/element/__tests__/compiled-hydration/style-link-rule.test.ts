@@ -25,6 +25,8 @@ import { formatMarkedStyleLinkTag } from '../../src/internal/core/html-escape.ts
 import {
   MARKED_STYLE_LINK_SELECTOR,
   findMarkedStyleLinks,
+  hasMarkedInlineStyleNode,
+  isMarkedStyleDeliveryNode,
   isMarkedStyleLinkElement,
   isMarkedStyleLinkNode,
   serializeStyleLinks,
@@ -112,6 +114,51 @@ test('every near-miss shape is NOT the canonical delivery node', () => {
   expect(isMarkedStyleLinkNode({ nodeType: 3 } as unknown as Node)).toBe(false);
 });
 
+test('the marked inline DSD style is a delivery prefix node, not link-shaped', () => {
+  const inline = elementDouble({ [STATIC_STYLES_MARKER]: '' }, 'STYLE');
+  expect(isMarkedStyleDeliveryNode(inline)).toBe(true);
+  // The link-only adoption guard and its selector stay link-only.
+  expect(isMarkedStyleLinkElement(inline)).toBe(false);
+  expect(isMarkedStyleLinkNode(inline)).toBe(false);
+  // An unmarked style is authored content, never borrowed delivery markup.
+  expect(isMarkedStyleDeliveryNode(elementDouble({}, 'STYLE'))).toBe(false);
+  // The marked external link keeps working through the same delivery predicate.
+  expect(
+    isMarkedStyleDeliveryNode(
+      elementFromCanonicalTag(formatMarkedStyleLinkTag('/client/assets/a.css')),
+    ),
+  ).toBe(true);
+});
+
+test('the inline DSD style delivery check reads only the root own direct children', () => {
+  type FakeNode = Node & { nextSibling: Node | null };
+  const chainRoot = (children: readonly FakeNode[]): ParentNode => {
+    for (const [index, child] of children.entries()) {
+      child.nextSibling = children[index + 1] ?? null;
+    }
+    return { nodeType: 11, firstChild: children[0] ?? null } as unknown as ParentNode;
+  };
+  const markedStyle = {
+    ...elementDouble({ [STATIC_STYLES_MARKER]: '' }, 'STYLE'),
+    nextSibling: null,
+  } as unknown as FakeNode;
+  const markedLink = {
+    ...elementDouble({ rel: 'stylesheet', [STATIC_STYLES_MARKER]: '' }, 'LINK'),
+    nextSibling: null,
+  } as unknown as FakeNode;
+  const container = {
+    nodeType: 1,
+    nodeName: 'DIV',
+    hasAttribute: () => false,
+    firstChild: markedStyle,
+    nextSibling: null,
+  } as unknown as FakeNode;
+  expect(hasMarkedInlineStyleNode(chainRoot([markedStyle]))).toBe(true);
+  expect(hasMarkedInlineStyleNode(chainRoot([markedLink]))).toBe(false);
+  expect(hasMarkedInlineStyleNode(chainRoot([container]))).toBe(false);
+  expect(hasMarkedInlineStyleNode(chainRoot([markedLink, markedStyle]))).toBe(true);
+});
+
 test('the style-adoption guard is the consumer of writer shape + resource identity', () => {
   // The adoption guard asks the canonical reader for the node set, then the
   // S-C1.1 identity rule for the href match: the writer's tag is delivered and
@@ -147,7 +194,7 @@ test('the static-sibling parser and the generated claim consume the shared predi
     new URL('../../src/internal/compiled/runtime/static-sibling-ranges-parse.ts', import.meta.url),
     'utf8',
   );
-  expect(parserSource).toContain('isMarkedStyleLinkNode(');
+  expect(parserSource).toContain('isMarkedStyleDeliveryNode(');
   expect(parserSource).not.toContain('STATIC_STYLES_MARKER');
   expect(parserSource).not.toContain("nodeName !== 'LINK'");
 
@@ -158,7 +205,7 @@ test('the static-sibling parser and the generated claim consume the shared predi
     ),
     'utf8',
   );
-  expect(claimSource).toContain("state.helpers.use('isMarkedStyleLinkNode')");
+  expect(claimSource).toContain("state.helpers.use('isMarkedStyleDeliveryNode')");
   expect(claimSource).not.toContain('STATIC_STYLES_MARKER');
 });
 

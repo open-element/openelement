@@ -16,12 +16,12 @@ import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler
 
 /** The one refusal of every REFUSED cell: code and message. */
 const BRANCH_SHAPE = 'a conditional branch must be JSX or null';
-const FILE = '/proj/app/islands/page-return-slot.tsx';
+const FILE = '/proj/app/components/page-return-slot.tsx';
 
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

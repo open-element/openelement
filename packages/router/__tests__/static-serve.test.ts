@@ -71,6 +71,28 @@ test('dispatchRequest shares mutating and styled-fallback production semantics (
   }
 });
 
+test('dispatchRequest under a non-root httpApp base forwards a POST body', async () => {
+  const seen: string[] = [];
+  const serverMod = {
+    openElementHttpBase: '/sub/',
+    default: async (request: Request) => {
+      seen.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`);
+      return new Response('ok');
+    },
+  };
+  const response = await dispatchRequest(
+    new Request('http://example.test/sub/action?keep=1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'name=value',
+    }),
+    { distDir: '/nonexistent-dist', serverMod },
+  );
+  expect(response.status).toEqual(200);
+  expect(await response.text()).toEqual('ok');
+  expect(seen).toEqual(['POST /action name=value']);
+});
+
 test('dispatchRequest answers malformed percent-encoding with 400 on every path (M-R7)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   let serverCalls = 0;
@@ -98,6 +120,31 @@ test('dispatchRequest answers malformed percent-encoding with 400 on every path 
     });
     expect(staticSide.status).toEqual(400);
     expect(serverCalls).toEqual(0);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('static responses carry the documented headers and pure-static 405 carries only Allow', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-'));
+  try {
+    await writeFile(join(root, 'index.html'), '<h1>static home</h1>');
+    const home = await dispatchRequest(new Request('http://example.test/'), { distDir: root });
+    expect(home.status).toBe(200);
+    expect(home.headers.get('content-type')).toContain('text/html');
+    expect(home.headers.get('cache-control')).toBeTruthy();
+    expect(home.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(home.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+
+    const mutation = await dispatchRequest(
+      new Request('http://example.test/', { method: 'POST', body: 'x=1' }),
+      { distDir: root },
+    );
+    expect(mutation.status).toBe(405);
+    expect(mutation.headers.get('allow')).toBe('GET, HEAD');
+    expect(mutation.headers.get('content-type')).toBe('text/plain;charset=UTF-8');
+    expect(mutation.headers.get('x-content-type-options')).toBeNull();
+    expect(mutation.headers.get('referrer-policy')).toBeNull();
   } finally {
     await rm(root, { recursive: true });
   }

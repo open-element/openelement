@@ -8,7 +8,7 @@
 
 The framework is deliberately validation-agnostic: an action receives the
 standard `FormData`, and any schema library runs inside it. The contract is
-the [action protocol](../adr/ADR-0120-0-42-0-wc-application-loop-scope.md) and works with either library:
+the action protocol and works with either library:
 
 1. Parse `ctx.formData` with your schema.
 2. On failure `return fail(422, { error, ...submittedValues })` — the page

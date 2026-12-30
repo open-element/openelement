@@ -66,7 +66,10 @@ test('route scan: a file vanished before stat (dangling symlink) is race-toleran
   try {
     const routesDir = join(root, 'app', 'routes');
     await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'index.tsx'), 'export const x = 1;\n');
+    await writeFile(
+      join(routesDir, 'index.tsx'),
+      'export const x = 1;\nexport default function Index() { return null; }\n',
+    );
     // A dangling symlink appears in the directory listing but stats ENOENT —
     // the same shape the listing/stat race produces.
     await symlink(join(root, 'ghost-target'), join(routesDir, 'ghost.tsx'));
@@ -114,30 +117,21 @@ test('route scan: a route module that reads as missing is reported as unreadable
   }
 });
 
-test('route scan: a page route with no tagName export is an info advisory, deduped per path', async () => {
+test('route scan: direct pages without a tagName export emit no info advisory', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-route-scan-'));
   try {
     const routesDir = join(root, 'app', 'routes');
     await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'plain.ts'), 'export const x = 1;\n');
+    await writeFile(
+      join(routesDir, 'plain.tsx'),
+      'export default function Plain() { return <main>plain</main>; }\n',
+    );
 
     await scanRoutes(routesDir);
     const first = takeRouteScanDiagnostics();
-    const note = first.find(
-      (diagnostic) => diagnostic.code === ScanSurfaceErrorCode.ROUTE_TAG_NAME_MISSING,
-    );
-    expect(note).toEqual(expect.anything());
-    expect(note?.severity).toEqual('info');
-    expect(note?.file).toEqual(join(routesDir, 'plain.ts'));
-
-    // Dedup semantics: a second scan pass (the dev watcher's different
-    // routesDir spelling) does not re-report the same file.
-    await scanRoutes(join(root, 'app', 'routes'));
-    const second = takeRouteScanDiagnostics();
     expect(
-      second.some((diagnostic) => diagnostic.code === ScanSurfaceErrorCode.ROUTE_TAG_NAME_MISSING),
-      JSON.stringify(second),
-    ).toEqual(false);
+      first.filter((diagnostic) => diagnostic.code === ScanSurfaceErrorCode.ROUTE_TAG_NAME_MISSING),
+    ).toEqual([]);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -146,15 +140,13 @@ test('route scan: a page route with no tagName export is an info advisory, dedup
 test('route scan: the drained notes are envelope-shaped for the build pass', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-route-scan-'));
   try {
-    const routesDir = join(root, 'app', 'routes');
-    await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'plain.ts'), 'export const x = 1;\n');
-
     resetBuildExitRecords();
-    await scanRoutes(routesDir);
+    await scanRoutes(join(root, 'no-such-routes'));
     // The consumer contract (plugin-scanners): every drained note records as
     // a build-phase envelope with the same code, severity, message and file.
-    for (const diagnostic of takeRouteScanDiagnostics()) {
+    const notes = takeRouteScanDiagnostics();
+    expect(notes.length).toBeGreaterThan(0);
+    for (const diagnostic of notes) {
       // Shape guard: exactly the fields the envelope consumer maps.
       expect(Object.keys(diagnostic).sort()).toEqual(['code', 'file', 'message', 'severity']);
     }

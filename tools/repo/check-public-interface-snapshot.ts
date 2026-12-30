@@ -6,7 +6,7 @@
  * so the snapshot depends only on the checked-out sources — never on whatever
  * `node_modules/@openelement/*` layout the generating machine happens to have.
  */
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import ts from 'typescript';
 import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -20,8 +20,10 @@ import {
   resolveAlias,
 } from '../lib/typescript-ast.ts';
 import { workspacePaths, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
-const SNAPSHOT = 'docs/release/public-interface-snapshot.json';
+const PUBLIC_SNAPSHOT = 'docs/release/public-interface-snapshot.json';
+const INTERNAL_ABI_SNAPSHOT = 'docs/release/internal-abi-snapshot.json';
 const TYPE_FLAGS =
   ts.TypeFormatFlags.NoTruncation |
   ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope |
@@ -273,61 +275,146 @@ export async function publicInterfaceShape(
   return { publicShapeSha256, publicSymbols, localAnyTypeAliases };
 }
 
+function isInternalAbiExport(path: string): boolean {
+  return path.startsWith('./internal/');
+}
+
+interface SnapshotDeclaration {
+  readonly publicShapeSha256: string;
+  readonly publicSymbols?: readonly unknown[];
+  readonly publicSymbolDigests?: readonly unknown[];
+}
+
+interface SnapshotPackage {
+  readonly exports: Record<string, unknown>;
+  readonly declarations: Record<string, SnapshotDeclaration>;
+}
+
+function snapshotStats(
+  snapshot: { readonly packages: readonly SnapshotPackage[] },
+  text: string,
+): { readonly exports: number; readonly symbols: number; readonly bytes: number } {
+  let exports = 0;
+  let symbols = 0;
+  for (const pkg of snapshot.packages) {
+    exports += Object.keys(pkg.exports).length;
+    for (const declaration of Object.values(pkg.declarations)) {
+      symbols += (declaration.publicSymbols ?? declaration.publicSymbolDigests ?? []).length;
+    }
+  }
+  return { exports, symbols, bytes: Buffer.byteLength(text, 'utf8') };
+}
+
+async function readSnapshot(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
   const write = process.argv.slice(2).includes('--write');
   const packages = releasePublishOrder(await readPackages());
   const load = entryPrograms(workspacePaths(packages, isTypeScriptEntry));
   const degraded: string[] = [];
-  const snapshot = {
-    schema: 2,
-    packages: await Promise.all(
-      packages.map(async (pkg) => {
-        const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : pkg.exports;
-        const declarations = await Promise.all(
-          Object.entries(exports ?? {})
-            .filter(([, source]) => isTypeScriptEntry(source))
-            .map(async ([path, source]) => {
-              const entry = resolve(pkg.dir, String(source).replace(/^\.\//, ''));
-              const shape = await publicInterfaceShape(entry, pkg.dir, load);
-              for (const alias of shape.localAnyTypeAliases) {
-                degraded.push(`${pkg.name} ${path}: ${alias}`);
-              }
-              return [
-                path,
-                {
-                  publicShapeSha256: shape.publicShapeSha256,
-                  publicSymbols: shape.publicSymbols,
-                },
-              ] as const;
-            }),
-        );
-        return {
+  const generated = await Promise.all(
+    packages.map(async (pkg) => {
+      const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : (pkg.exports ?? {});
+      const publicExports: Array<[string, string]> = [];
+      const internalExports: Array<[string, string]> = [];
+      const publicDeclarations: Record<string, SnapshotDeclaration> = {};
+      const internalDeclarations: Record<string, SnapshotDeclaration> = {};
+      for (const [path, source] of Object.entries(exports).sort(([left], [right]) =>
+        left.localeCompare(right),
+      )) {
+        if (isInternalAbiExport(path)) internalExports.push([path, String(source)]);
+        else publicExports.push([path, String(source)]);
+        if (!isTypeScriptEntry(source)) continue;
+        const entry = resolve(pkg.dir, String(source).replace(/^\.\//, ''));
+        const shape = await publicInterfaceShape(entry, pkg.dir, load);
+        for (const alias of shape.localAnyTypeAliases) {
+          degraded.push(`${pkg.name} ${path}: ${alias}`);
+        }
+        if (isInternalAbiExport(path)) {
+          internalDeclarations[path] = {
+            publicShapeSha256: shape.publicShapeSha256,
+            publicSymbols: shape.publicSymbols,
+          };
+        } else {
+          publicDeclarations[path] = {
+            publicShapeSha256: shape.publicShapeSha256,
+            publicSymbolDigests: await Promise.all(
+              shape.publicSymbols.map(async (symbol) => {
+                const separator = symbol.indexOf('=');
+                const name = separator === -1 ? symbol : symbol.slice(0, separator);
+                const digest = await sha256Hex(new TextEncoder().encode(symbol));
+                return `${name}:${digest}`;
+              }),
+            ),
+          };
+        }
+      }
+      return {
+        publicPackage: {
           name: pkg.name,
-          exports: Object.fromEntries(Object.entries(exports ?? {}).sort()),
-          declarations: Object.fromEntries(declarations.sort()),
-        };
-      }),
-    ),
+          exports: Object.fromEntries(publicExports),
+          declarations: publicDeclarations,
+        },
+        internalPackage: {
+          name: pkg.name,
+          exports: Object.fromEntries(internalExports),
+          declarations: internalDeclarations,
+        },
+      };
+    }),
+  );
+  const publicSnapshot = {
+    schema: 3,
+    kind: 'public-author-surface',
+    packages: generated.map(({ publicPackage }) => publicPackage),
   };
-  const text = formatJson(snapshot);
+  const internalSnapshot = {
+    schema: 1,
+    kind: 'internal-abi',
+    packages: generated.map(({ internalPackage }) => internalPackage),
+  };
+  const publicText = formatJson(publicSnapshot);
+  const internalText = formatJson(internalSnapshot);
+  const publicStats = snapshotStats(publicSnapshot, publicText);
+  const internalStats = snapshotStats(internalSnapshot, internalText);
+
   if (write) {
     if (degraded.length > 0) {
       throw new Error(
-        `Refusing to write ${SNAPSHOT}: local type aliases resolved to \`any\` ` +
+        `Refusing to write interface snapshots: local type aliases resolved to \`any\` ` +
           `(unresolved imports — fix dependency resolution instead of pinning a degraded baseline):\n  ${degraded
             .sort()
             .join('\n  ')}`,
       );
     }
-    await writeFile(SNAPSHOT, text, 'utf8');
-  } else if ((await readFile(SNAPSHOT, 'utf8')) !== text) {
-    throw new Error(
-      `${SNAPSHOT} drifted; run node tools/repo/check-public-interface-snapshot.ts --write`,
-    );
+    await Promise.all([
+      writeFile(PUBLIC_SNAPSHOT, publicText, 'utf8'),
+      writeFile(INTERNAL_ABI_SNAPSHOT, internalText, 'utf8'),
+    ]);
+  } else {
+    const drifted: string[] = [];
+    if ((await readSnapshot(PUBLIC_SNAPSHOT)) !== publicText) drifted.push(PUBLIC_SNAPSHOT);
+    if ((await readSnapshot(INTERNAL_ABI_SNAPSHOT)) !== internalText)
+      drifted.push(INTERNAL_ABI_SNAPSHOT);
+    if (drifted.length > 0) {
+      throw new Error(
+        `${drifted.join(' and ')} drifted; run node tools/repo/check-public-interface-snapshot.ts --write`,
+      );
+    }
   }
   emitSummary(
-    `Public interface snapshot ${write ? 'written' : 'matches'} (${packages.length} packages).`,
+    `Public interface snapshot ${write ? 'written' : 'matches'} (` +
+      `${publicStats.exports} author exports, ${publicStats.symbols} symbols, ${publicStats.bytes} B); ` +
+      `internal ABI snapshot ${write ? 'written' : 'matches'} (` +
+      `${internalStats.exports} internal entries, ${internalStats.symbols} symbols, ${internalStats.bytes} B).`,
   );
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

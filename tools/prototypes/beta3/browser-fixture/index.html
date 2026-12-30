@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Beta 3 browser probe</title></head>
+  <body>
+    <main>
+      <div id="buttons">__BUTTONS__</div>
+      <form id="form">
+        <input name="native" value="native value">
+        <oe-input name="custom" value="initial" required>
+          <template shadowrootmode="open">
+            <link rel="stylesheet" href="https://placeholder.invalid/ds.css">
+            <input class="px-4 bg-brand" value="initial">
+          </template>
+        </oe-input>
+        <button type="reset">Reset</button>
+      </form>
+      <div id="dynamic"></div>
+    </main>
+    <script type="module" src="./client.js"></script>
+  </body>
+</html>

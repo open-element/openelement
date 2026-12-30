@@ -1,8 +1,9 @@
 /**
  * ONE reader for "is this module a component, and what did it declare?".
  *
- * WHY THIS MODULE EXISTS. The sidecar (`export const openElement =
- * defineIslandConfig({...})`) is the authored identity of a generated component.
+ * WHY THIS MODULE EXISTS. The pure-object sidecar
+ * (`export const openElement = { ... }`) is the authored identity of a
+ * generated component.
  * Before this module, four build passes each called the parser themselves and
  * each interpreted the result differently:
  *
@@ -56,6 +57,34 @@ export interface ComponentDeclaration {
 }
 
 /**
+ * Whether a sidecar under the component directory describes a path-addressed
+ * island (Beta 3 unifies components and islands in `app/components/`).
+ *
+ * - An explicit `tag` that differs from the path-derived tag is an authored
+ *   component identity (page-local or shared static component).
+ * - An explicit `tag` equal to the derived tag with NO delivery keys
+ *   (`hydrate`/`ssr`/`dsd`) is likewise an authored static component: the
+ *   tag was declared explicitly rather than left to the path convention.
+ * - A sidecar without `tag` keeps the path-derived island convention; a sidecar
+ *   with delivery keys and a matching tag is an island as well.
+ */
+export function isPathOwnedIslandConfig(
+  config: Pick<StaticIslandConfig, 'tag' | 'hydrate' | 'ssr' | 'dsd'>,
+  derivedTag: string,
+): boolean {
+  if (config.tag !== undefined && config.tag !== derivedTag) return false;
+  if (
+    config.tag !== undefined &&
+    config.hydrate === undefined &&
+    config.ssr === undefined &&
+    config.dsd === undefined
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * The result of asking. Three states, because the three CFM outcomes are
  * genuinely different and every consumer must handle each one explicitly:
  *
@@ -73,16 +102,11 @@ export type ComponentDeclarationReading =
 
 /**
  * A cheap, SOUND prefilter: almost every module has no sidecar, and the parser
- * builds a full `SourceFile` per call.
- *
- * It is only sound while `readIslandConfig` requires the callee to be spelled
- * literally `defineIslandConfig` (it does, and it does not follow import
- * aliases). If that parser ever learns aliases this predicate must move onto the
- * same rule, or an aliased sidecar is skipped here while the transform admits it
- * and the module silently loses its identity.
+ * builds a full `SourceFile` per call. The sidecar is always an `openElement`
+ * export, so that literal token keeps the prefilter sound.
  */
 export function mayDeclareComponent(source: string): boolean {
-  return source.includes('defineIslandConfig');
+  return source.includes('openElement');
 }
 
 /**

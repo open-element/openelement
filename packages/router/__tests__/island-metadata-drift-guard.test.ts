@@ -21,19 +21,16 @@
  * both. A partial agreement (one reads, the other refuses) is the drift this
  * test exists to catch; it is never waved through.
  *
- * The corpus is limited to the canonical `defineIslandConfig({...})` form on
- * purpose: a non-canonical callee is rejected by the scanner before any fact
- * exists, so the host never admits such a file and the compiler lane never
- * sees it (see `locateDefineIslandConfigCall`).
+ * The corpus uses the canonical pure object form (`export const openElement =
+ * { ... }`).
  */
 
 import { expect, test } from 'vitest';
-import { defineIslandConfig } from '../src/index.ts';
 import { readIslandConfig } from '../src/vite/internal/ssg/route-scanner.ts';
 import { typescriptParser } from '../../compiler/src/internal/compiler/semantic-core/parse-module.ts';
 import { readIslandMetadata } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/site.ts';
 
-const FILE = '/proj/app/islands/profile-card.tsx';
+const FILE = '/proj/app/components/profile-card.tsx';
 
 /** One sidecar property entry in the vocabulary both readers agree on. */
 interface PropertyFacts {
@@ -152,10 +149,9 @@ function descriptorRoot(family: string | undefined): string | undefined {
 function module(entries: string, imports = ''): string {
   return (
     imports +
-    "import { defineIslandConfig } from '@openelement/router';\n" +
     (entries === ''
-      ? 'export const openElement = defineIslandConfig({});\n'
-      : `export const openElement = defineIslandConfig({ ${entries} });\n`) +
+      ? 'export const openElement = {};\n'
+      : `export const openElement = { ${entries} };\n`) +
     'function ProfileCard() {\n' +
     '  return <p id="profile-card">hello</p>;\n' +
     '}\n' +
@@ -494,7 +490,7 @@ test('the delegatesFocus vocabulary is a boolean and needs a shadow root', () =>
   expect(light.kind).toBe('rejected');
 });
 
-test('attribute ownership agrees across runtime, scanner and compiler for implicit names', () => {
+test('attribute ownership agrees across scanner and compiler for implicit names', () => {
   for (const [attribute, expected] of [
     ['CARD-TITLE', 'rejected'],
     [false, 'read'],
@@ -511,8 +507,5 @@ test('attribute ownership agrees across runtime, scanner and compiler for implic
           ['label', { attribute: null, attributeExplicit: true, reflect: false }],
         ]);
     }
-    const configure = () => defineIslandConfig({ properties, hydrate: 'idle' });
-    if (expected === 'read') expect(configure).not.toThrow();
-    else expect(configure).toThrow('declare attribute "card-title" more than once');
   }
 });

@@ -1,0 +1,296 @@
+---
+title: 'Lit 与独立互操作'
+lede: '把 Lit 组件服务端渲染为声明式 Shadow DOM 并按需水合，让 Element Custom Element 与任意框架在没有桥接运行时的情况下共存。'
+---
+
+## 共享浏览器平台契约
+
+Element 组件和 Lit 组件都是标准 Custom Element，互操作不需要框架桥接或胶水运行时。共享浏览器契约即可：
+
+- **样式**：`:root` 上的 CSS 自定义属性会继承进两棵 shadow 树；`light-dark()` 与 `color-scheme` 在两边都有效。
+- **状态与消息**：带 `bubbles: true, composed: true` 的原生 DOM 事件可以穿过开放与封闭 shadow 边界；`detail` 载荷使用普通数据。
+- **组合**：原生 `<slot>` 投影以及 attribute/property 遵循平台规则。
+- **上下文**：Element 的 `createContext` / `provideContext` / `useContext` 使用以 `Symbol` 为键的 Community Context Protocol（冒泡且 composed 的 `context-request` 事件），实现同一协议的组件无需互相导入即可共享 token。
+
+`@openelement/router/lit` 在这份契约之上提供可选的 Lit SSG/SSR，`@openelement/router/lit/hydrate` 提供延迟客户端水合。没有使用 Lit 的页面不会导入它们，因此 Lit 运行时不会进入非 Lit 路由和首屏。
+
+## 把 Lit 服务端渲染为 DSD
+
+只在用到 Lit 适配器的应用里安装可选 peer：`lit`、`@lit-labs/ssr` 和 `@lit-labs/ssr-client`（Router 把它们声明为可选 peer 依赖）。`@openelement/router/lit` 会懒加载 `@lit-labs/ssr`；如果它缺失或 SSR 抛错，调用会明确失败，除非传入显式 `fallback` 字符串，此时返回 `tier: 'T0'` 与 `fallbackReason`，不会静默降级。
+
+该子路径导出：
+
+- `renderLitSsr(template, options?)`：异步，把 Lit `html` 模板渲染成 `LitSsrResult`（`{ html, tier: 'T2' | 'T0', fallbackReason? }`）。
+- `renderLitSsrSync(template, options?)`：同步版本；要求运行时已预加载（或传入带 `collectResultSync` 的自定义 `runtime`），否则在没有 `fallback` 时 fail closed。
+- `renderLitTrustedHtml(template, options?)`：异步，返回可直接用于 JSX `innerHTML` 接收点（带 `trustedHtml` 标记）的 `TrustedHtml` 值。
+- `createLitSsrAdapter(defaults?)`：创建可复用适配器并缓存预加载的元素模块；提供 `preload(loaders)`、异步/同步 `render`/`renderSync`、`renderTrustedHtml`/`renderTrustedHtmlSync`，以及 `renderElement`/`renderElementSync`/`renderElementTrustedHtml`/`renderElementTrustedHtmlSync(tag, attrs?, innerHtml?, options?)`。
+
+`LitSsrOptions` 控制渲染行为：
+
+| 选项 | 默认值 | 含义 |
+| --- | --- | --- |
+| `deferHydration` | `true` | 在 SSR 自定义元素宿主上输出 `defer-hydration`，让浏览器水合等待你的释放调用。 |
+| `trimOuterMarkers` | `true` | 去掉最外层 `<!--lit-part ...-->` 注释包装。 |
+| `minifyStyles` | `true` | 压缩 DSD `<style>` 块内的注释与多余空白。 |
+| `externalStyleHref` | 未设置 | 接收 CSS 文本并返回样式表 URL 的回调；用于严格 CSP 交付，把 DSD 里的内联 `<style>` 换成 `<link rel="stylesheet" href="...">`；不安全 URL 会被拒绝。 |
+| `requireDsd` | `false` | 要求输出中至少包含一个 `<template shadowrootmode=...>`，否则失败（或返回 fallback）。 |
+| `fallback` | 未设置 | 当 Lit SSR 不可用或抛错时返回的显式 light-DOM `T0` 回退 HTML。 |
+| `renderInfo` | 未设置 | 转发给 Lit 服务端渲染器的额外渲染信息。 |
+| `runtime` | 默认 SSR 运行时 | 可注入的运行时覆盖，主要用于测试或自定义加载器。 |
+
+服务端模块预加载一次组件定义，然后按标签渲染自定义元素：
+
+```ts
+// app/lit/lit-quote-ssr.ts
+import { trustedHtml, type TrustedHtml } from '@openelement/element';
+import { createLitSsrAdapter } from '@openelement/router/lit';
+
+const litSsr = createLitSsrAdapter({
+  deferHydration: true,
+  trimOuterMarkers: true,
+  minifyStyles: true,
+  requireDsd: true,
+});
+
+await litSsr.preload([() => import('./lit-quote-widget.ts')]);
+
+export interface LitQuoteOptions {
+  quantity?: number;
+  price?: number;
+}
+
+export function renderLitQuote(options: LitQuoteOptions = {}): TrustedHtml {
+  const result = litSsr.renderElementSync('lit-quote', {
+    quantity: options.quantity ?? 3,
+    price: options.price ?? 24,
+  });
+  if (result.tier !== 'T2') {
+    throw new Error(`Lit SSR did not reach DSD T2: ${result.fallbackReason ?? 'unknown reason'}`);
+  }
+  return trustedHtml(result.html);
+}
+```
+
+Lit 组件本身仍是普通的 `LitElement`；在模块求值时注册：
+
+```ts
+// app/lit/lit-quote-widget.ts
+import { LitElement, css, html } from 'lit';
+
+export class LitQuoteWidget extends LitElement {
+  static properties = {
+    quantity: { type: Number },
+    price: { type: Number },
+  };
+
+  static styles = css`
+    :host {
+      display: block;
+      color: var(--quote-foreground, #151515);
+      background: var(--quote-card, #fff);
+    }
+  `;
+
+  quantity = 3;
+  price = 24;
+
+  override render() {
+    return html`
+      <section part="card">
+        <output aria-live="polite">${this.quantity} × ${this.price} = ${this.quantity * this.price}</output>
+        <button type="button" @click=${() => (this.quantity = this.quantity + 1)}>+</button>
+      </section>
+    `;
+  }
+}
+
+if (!customElements.get('lit-quote')) {
+  customElements.define('lit-quote', LitQuoteWidget);
+}
+```
+
+然后在路由或服务器组件里注入可信标记；Router 的页面渲染器会原样输出 Lit SSR 宿主与 DSD 模板：
+
+```tsx
+// app/routes/index.tsx (excerpt)
+import { renderLitQuote } from '../lit/lit-quote-ssr.ts';
+
+export default function QuotePage() {
+  const litHtml = renderLitQuote({ quantity: 3, price: 24 });
+  return (
+    <main>
+      <h1>报价</h1>
+      <div innerHTML={litHtml} trustedHtml></div>
+    </main>
+  );
+}
+```
+
+`renderElement` 的属性值接受 `string | number | boolean | null | undefined`，会转义属性值，拒绝非法/不安全属性名与危险 URL 协议；`true` 输出布尔属性，`null`/`undefined`/`false` 省略。标签必须是包含连字符的小写自定义元素名。严格 CSP 场景可传 `externalStyleHref`，把 Lit 的内联 shadow 样式改成外部样式表链接；记得在构建时产出这些资源并做好缓存。
+
+## 浏览器中的延迟水合
+
+`@openelement/router/lit/hydrate` 会副作用导入 `@lit-labs/ssr-client/lit-element-hydrate-support.js`，并导出：
+
+- `hydrateLitElements(tagName, root?)`：移除 `root`（默认 `document`）内匹配实例上的 `defer-hydration`，遍历时递归进入开放 shadow root；返回释放的元素数量。
+- `hydrateLitTags(tagNames, root?)`：在一次 DOM/shadow 遍历中释放多个标签名。
+- `whenLitDefined(tagName, root?)`：等待 `customElements.whenDefined(tagName)` 后释放所有带 `defer-hydration` 的实例；返回释放数量。
+
+必须在导入任何 `LitElement` 或 Lit 组件库模块**之前**导入 hydrate 模块，让水合补丁在组件类注册前安装。把 Lit SSR 与 Router 的选择性交互岛交付配合起来：首屏不加载 Lit 分块，只在交互岛激活时释放 `defer-hydration`。
+
+```ts
+// app/components/lit-quote.ts
+import '@openelement/router/lit/hydrate';
+import { hydrateLitElements } from '@openelement/router/lit/hydrate';
+import { LitQuoteWidget } from '../lit/lit-quote-widget.ts';
+
+export const openElement = {
+  tag: 'lit-quote',
+  root: 'shadow',
+  hydrate: 'visible',
+  ssr: false,
+};
+
+hydrateLitElements('lit-quote');
+
+export default LitQuoteWidget;
+```
+
+为什么这个岛模块写 `ssr: false`？宿主标记来自 Lit 的服务端渲染（`renderLitQuote`），不是 Router 的页面渲染器。岛模块的职责是按所选 `hydrate` 策略（`visible`、`idle`、`load`、`media` 或 `only`）发送 Lit 客户端分块并原地释放水合；`ssr: false` 防止 Router 为同一个标签再输出一份宿主。保持 `root: 'shadow'`，因为 Lit SSR 默认生成开放 shadow root，而 `hydrateLitElements` 只遍历开放 shadow root（`element.shadowRoot`）。如果标签是延迟注册的，用 `await whenLitDefined('lit-quote')` 代替立即调用 `hydrateLitElements`。
+
+在 SSR Lit 宿主带有 `defer-hydration` 期间，用 `:host(:not(:defined))` 与 `:host([defer-hydration])` 隐藏尚未就绪的控件，同时保留服务端绘制的只读内容；不要隐藏服务端输出本身，它应该在任何 Lit JavaScript 到达前完成首绘。
+
+## 与 Element 共享 token 与事件
+
+CSS 自定义属性加上一个原生 `CustomEvent`，就足以让 Element 组件与 Lit 组件共享状态，而双方都不需要导入对方。把 token 定义在 `:root` 上一次，两棵 shadow 树都会继承：
+
+```css
+/* app/styles/theme.css */
+:root {
+  --quote-card: light-dark(#ffffff, #191919);
+  --quote-foreground: light-dark(#151515, #f2f2f2);
+  color-scheme: light dark;
+}
+```
+
+Element 组件的 shadow CSS 与 Lit 的 `static styles` 都读取 `var(--quote-card)` 和 `var(--quote-foreground)`。切换 `data-theme` 或系统配色方案时，两个组件会一起更新，因为自定义属性会跨 shadow 边界继承，`light-dark()` 跟随计算后的 `color-scheme`。
+
+交互方面，每个组件派发冒泡且 composed 的事件，并在 `document` 上监听。在编译态 Element 组件里，`emit` 就是一行完成原生派发的 intrinsic：
+
+```ts
+// Element 组件（放在事件处理器或顶层 effect 中）
+import { emit } from '@openelement/element';
+
+emit('quote-change', {
+  quantity: quantity.value,
+  total: quantity.value * price,
+  source: 'element',
+});
+
+// 双方监听对方的变更，并忽略自己的回声：
+document.addEventListener('quote-change', (event) => {
+  const detail = (event as CustomEvent<{ quantity: number; total: number; source: string }>).detail;
+  if (!detail || detail.source === 'element') return;
+  quantity.value = detail.quantity;
+});
+```
+
+`emit(name, detail?, options?)` 是编译器擦除的 intrinsic：它会降级为 `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`，返回 `dispatchEvent` 的布尔结果，并且不引入共享运行时辅助代码。只有需要覆盖默认的 `bubbles: true` 与 `composed: true` 时，才传 `EmitOptions`（`bubbles`、`composed`、`cancelable`）。
+
+在 Lit 中，于 `connectedCallback` 挂上同样的 document 监听，在 `disconnectedCallback` 移除，并用 `this.dispatchEvent(new CustomEvent('quote-change', { detail: { ..., source: 'lit' }, bubbles: true, composed: true }))` 派发。Element 侧则在 `onConnect` 返回的清理函数里调用 `document.removeEventListener('quote-change', onQuoteChange)`（或者只在连接期间挂监听）。`bubbles: true` 让事件到达 `document`，`composed: true` 让它离开 shadow root 向外传播。`source` 字段避免回声循环：每一侧都忽略自己发出的事件。跨边界只传可序列化的普通 `detail` 数据，不要传函数或框架对象。
+
+## 在 Vite、React、Vue 与静态 HTML 中独立使用 Element
+
+`@openelement/element` 不依赖 Router。安装 `@openelement/element` 和 Vite，并挂载独立 Vite 插件：
+
+```ts
+// vite.config.ts
+import { element } from '@openelement/element/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [element()],
+});
+```
+
+在使用方项目里配置 TypeScript 的 JSX 运行时：
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@openelement/element"
+  },
+  "include": ["src"]
+}
+```
+
+需要让 TypeScript 把导入的 `.css` 样式表类型化为 `StyleSheetLike` 时，把 `@openelement/element/css-modules` 加进 `compilerOptions.types`；它是仅类型的 `*.css` 环境声明，不解析任何运行时模块。`defineElement(Component, options)` 的第二个参数始终必填，没有选项时也要传 `{}`：
+
+```tsx
+// src/counter.tsx
+import { defineElement, signal } from '@openelement/element';
+import './counter.css';
+
+function Counter(props: { label: string }) {
+  const count = signal(0);
+  return (
+    <button type="button" onClick={() => count.value++}>
+      {props.label}: {count.value}
+    </button>
+  );
+}
+
+export const CounterElement = defineElement(Counter, {
+  tag: 'proof-counter',
+  root: 'shadow',
+  props: { label: { reflect: true } },
+});
+```
+
+模块求值时编译器会注册 `proof-counter`。TypeScript 基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性；独立 `defineElement` 的 `props` 只在需要 `reflect: true`、`attribute: false` 或自定义 `attribute` 名时覆盖属性。Router 组件使用同一套推导，只有这些覆盖情形以及非基础类型 props 的显式条目才需要写 `openElement.properties`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`root`（`'light' | 'shadow' | 'closed'`，默认 `'light'`）、`formAssociated`、`island` 与可选 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
+
+在普通静态 HTML 中，从浏览器入口脚本导入一次模块，然后使用标签：
+
+```html
+<proof-counter label="Count"></proof-counter>
+<script type="module" src="/src/main.ts"></script>
+```
+
+```ts
+// src/main.ts
+import './counter.tsx';
+```
+
+在 React 应用里，从应用入口或组件文件导入模块完成注册，然后渲染自定义元素标签（JSX 不认识内置自定义元素类型时，可用 `createElement` 或补充标签类型声明）：
+
+```tsx
+import { createElement } from 'react';
+import './counter.tsx';
+
+export function App() {
+  return createElement('proof-counter', { label: 'Count' });
+}
+```
+
+在 Vue 应用里，在应用入口导入同一模块一次，并在模板中使用标签；如果编译器给出警告，把 `proof-counter` 声明为自定义元素：
+
+```ts
+// src/main.ts
+import { createApp } from 'vue';
+import App from './App.vue';
+import './counter.tsx';
+
+createApp(App).mount('#app');
+```
+
+```html
+<!-- src/App.vue template -->
+<proof-counter label="Count"></proof-counter>
+```
+
+基础类型 props 会自动推导为响应式 kebab-case 属性（Router 组件用 `openElement.properties`，独立 `defineElement` 用 `props`；只在覆盖声明或非基础类型时才需要写）；数组、对象或函数请在元素连接后通过 DOM 引用设置 property，并用 `addEventListener` 监听 `CustomEvent`。非基础类型不要写进 attribute。
+
+## 部署提示
+
+把 `lit`、`@lit-labs/ssr` 与 Lit 组件 bundle 留在服务端图里，只通过岛策略（例如 `hydrate: 'visible'`）加载客户端水合分块。没有 Lit 岛的页面就不会发送任何 Lit 字节。服务端/客户端拆分与缓存清单见[部署与运行时](/zh/guides/deployment/)，共享 token 与暗色模式见[样式与 DSD](/zh/guides/styling/)。

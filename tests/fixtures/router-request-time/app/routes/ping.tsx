@@ -1,26 +1,24 @@
 /**
- * /ping — named-only actions route exercising ADR-0121 protocol edges:
- * - 'ping' returns nothing, so the default PRG target (action marker
- *   stripped, other query params kept) is observable; the Ping button is
- *   NAMED, so the enhanced path must include the submitter's name/value in
- *   the body or the action 422s (#544);
- * - 'mv307' redirects with an explicit 307, coerced to 303 on POST;
- * - 'raw' returns a Response — a contract violation, never a response.
- * v0.44: markup compiled in components/page-ping.tsx; the descriptor
- * projector replaces the render-scope useActionData() hook.
+ * /ping — named-only actions route exercising ADR-0121 protocol edges.
  */
 import {
-  definePage,
   fail,
-  type OpenElementActionFailure,
-  type PagePropsContext,
   redirect,
+  type OpenElementActionFailure,
+  type PageProps,
 } from '@openelement/router';
-import PingPage from '../components/page-ping.tsx';
+import '../components/page-ping.tsx';
 
 interface PingActionData {
   error?: string;
   intent?: string;
+}
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — ping' };
+
+export function loader(ctx: { request: Request }) {
+  return { moved: new URL(ctx.request.url).searchParams.get('moved') ?? '' };
 }
 
 export const actions = {
@@ -41,17 +39,12 @@ export const actions = {
   },
 };
 
-export default definePage(PingPage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — ping' },
-  props(context: PagePropsContext) {
-    const actionData = context.actionData as PingActionData | undefined;
-    const moved = context.request
-      ? new URL(context.request.url).searchParams.get('moved')
-      : undefined;
-    return {
-      movedText: `moved=${moved ?? ''}`,
-      hasError: actionData?.error ? 1 : 0,
-    };
-  },
-});
+export default function PingRoute({
+  data,
+  actionData,
+}: PageProps<typeof loader, typeof actions>) {
+  const action = actionData as PingActionData | undefined;
+  const movedText = `moved=${data!.moved}`;
+  const hasError = action?.error ? 1 : 0;
+  return <ping-page movedText={movedText} hasError={hasError}></ping-page>;
+}

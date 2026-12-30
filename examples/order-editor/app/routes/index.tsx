@@ -1,14 +1,15 @@
-import { definePage } from '@openelement/router';
+import type { PageProps } from '@openelement/router';
 import { initialOrder } from '../../order.ts';
-import '../islands/order-scope.tsx';
-import '../islands/order-jsx.jsx';
-import '../islands/order-tsx.tsx';
+import '../components/order-scope.tsx';
+import '../components/order-jsx.jsx';
+import '../components/order-tsx.tsx';
 
 export function loader() {
   return initialOrder;
 }
 
-export function Page(props: { product: string }) {
+export default function Page({ data }: PageProps<typeof loader>) {
+  const props = data!;
   return (
     <main>
       <h1>{props.product} order</h1>
@@ -23,4 +24,3 @@ export function Page(props: { product: string }) {
     </main>
   );
 }
-export default definePage(Page);

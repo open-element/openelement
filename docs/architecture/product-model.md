@@ -22,7 +22,7 @@ winner selection, method dispatch, cancellation and application outcomes.
 
 The `create` package is the supported creation entry for both products.
 [Compiler-native architecture](./compiler-native-architecture.md) describes the
-responsibilities of the compiler, Element and Router. `packages/ui` is an experimental product maintained in this repository outside the 1.0 stable promise. `www` is the official product surface. The website consumes the framework without extending its stable API.
+responsibilities of the compiler, Element and Router. `packages/ui` has been removed (P5: stopped publishing, no users); `www` is the official product surface. The website consumes the framework without extending its stable API.
 
 ## Accepted direction and evidence (2026-11-03; retirement executed 2026-11-08)
 
@@ -34,9 +34,9 @@ records the first-party Lit renderer retirement and the end of OhMyLit.
 Alpha16 retired class authoring without a compatibility adapter. Native Custom
 Elements still use generated classes internally. Alpha17 retired the serialized
 Part Program, its executor and validator, and the emitted-runtime entry points.
-See [ADR-0173](../adr/ADR-0173-component-execution-and-composition.md) and
-[ADR-0184](../adr/ADR-0184-alpha17-emitted-runtime-entry-retirement.md) for the
-decisions. The [runtime overview](./compiler-and-element-runtime.md) describes
+See [ADR-0173](../adr/ADR-0173-component-execution-and-composition.md) for the
+decision; the Alpha 17 retirement is preserved in Git history. The
+[runtime overview](./compiler-and-element-runtime.md) describes
 current props, lifecycle and ownership behavior. The
 [author candidate contract](./tsx-author-candidate-contract.md) records design
 examples and open questions.

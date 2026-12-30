@@ -3,10 +3,10 @@
  *
  * `ElementState` is the ONE record the shell's passes share: the props
  * primitive, the retained instance/connection scopes, the projection and owned
- * region, the form/style/context channels and the per-element feature map.
+ * region, the form/style channels and the per-element feature map.
  */
 import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
-import type { CompiledStyleScope } from '../../../open-element-styles.ts';
+import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { abortInstancePass } from '../runtime/instance-ledger-passes.ts';
 import { releaseRetainedChildren } from '../runtime/instance-ledger-retention.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
@@ -15,9 +15,10 @@ import type { Projection } from '../runtime/recipe.ts';
 import type { ElementInternalsRecord, GeneratedRootKind } from './root.ts';
 import type { GeneratedElementForm } from './form.ts';
 import type { createGeneratedElementContext } from './context.ts';
-import { descriptorError } from './descriptor.ts';
-import type { NormalizedDescriptor } from './descriptor.ts';
+import { descriptorError } from './descriptor-contract.ts';
+import type { NormalizedDescriptor } from './descriptor-contract.ts';
 import type { Connecting, RegionState } from './driver-ownership.ts';
+import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
 
 /** The element surface the shell adds beyond `HTMLElement`. */
 export interface GeneratedElement extends HTMLElement {
@@ -37,6 +38,44 @@ export interface GeneratedElement extends HTMLElement {
 
 /** Constructor type returned by {@linkcode createGeneratedElementClass}. */
 export type GeneratedElementConstructor = new () => GeneratedElement;
+
+/** The privileged style-scope operations used by the generated shell. */
+export interface GeneratedElementStyleScope {
+  connect(
+    root: HTMLElement | ShadowRoot,
+    component?: StyleSheetLike | readonly StyleSheetLike[],
+  ): void;
+  disconnect(): void;
+}
+
+/** The style/theme subsystem injected only where a class needs it. */
+export interface GeneratedElementStyleFeature {
+  readonly base: typeof HTMLElement;
+  createScope(): GeneratedElementStyleScope;
+  connectTheme(host: HTMLElement): void;
+  disconnectTheme(host: HTMLElement): void;
+  adopt(
+    scope: GeneratedElementStyleScope,
+    root: HTMLElement | ShadowRoot,
+    constructor: unknown,
+    styles: readonly StyleSheetLike[],
+    canAdoptDeclared: boolean,
+  ): void;
+}
+
+declare const internalsFeatureBrand: unique symbol;
+
+/** Opaque token for the ElementInternals capability injected for forms/states/closed roots. */
+export interface GeneratedElementInternalsFeature {
+  readonly [internalsFeatureBrand]: true;
+}
+
+declare const recoveryFeatureBrand: unique symbol;
+
+/** Opaque token for the initial-claim recovery feature. */
+export interface GeneratedElementRecoveryFeature {
+  readonly [recoveryFeatureBrand]: true;
+}
 
 export interface ElementState {
   readonly descriptor: NormalizedDescriptor;
@@ -88,9 +127,9 @@ export interface ElementState {
   rootCreatedByShell: boolean;
   /**
    * Owns stylesheet adoption, readiness and shadow-root disconnect cleanup.
-   * Descriptors without styles leave the scope disconnected.
+   * Null when the class has no style feature.
    */
-  readonly styleScope: CompiledStyleScope;
+  readonly styleScope: GeneratedElementStyleScope | null;
   /**
    * The ONE element-lifetime ElementInternals record: closed-root discovery and
    * form association share it. Null-safe until a lazy attach needs it.
@@ -116,7 +155,7 @@ export interface ElementState {
   /** The first connect reconciled pre-upgrade own data properties. */
   ownPropertiesReconciled: boolean;
   /** Explicit writes before the first connection win over the server seed. */
-  propSeedOverrides: Set<string> | null;
+  seedOverrides: Set<string> | null;
   /**
    * Element-lifetime `onPropertyChange` registrations. The compiled setup
    * registers through the internal `__oe_onPropertyChange` runtime property on
@@ -145,15 +184,8 @@ export interface ElementState {
    * cleared by teardown makes the reporter rethrow (the unchanged behaviour).
    */
   errorReporter: ((error: unknown) => void) | null;
-  /**
-   * The ONE `16b-CTX` context scope of this generated element (`null` until a
-   * module that uses the intrinsics asks for it). It is created by the compiled
-   * setup through the compiler-private `__oe_context` channel and retained for
-   * the element lifetime: the owner-scope tree, the provider intents and the
-   * consumer bridges all live there, and the shell drives its connection
-   * lifecycle beside the instance/connection scopes.
-   */
-  context: ReturnType<typeof createGeneratedElementContext> | null;
+  /** The injected feature hooks this class was built with. */
+  readonly hooks: readonly GeneratedElementFeatureHooks[];
   readonly features: GeneratedElementFeatures;
 }
 
@@ -220,6 +252,9 @@ export interface GeneratedElementFeatures {
   readonly context?: typeof createGeneratedElementContext;
   readonly ledger?: GeneratedElementLedgerFeature;
   readonly properties?: GeneratedElementPropertyFeature;
+  readonly styles?: GeneratedElementStyleFeature;
+  readonly internals?: GeneratedElementInternalsFeature;
+  readonly recovery?: GeneratedElementRecoveryFeature;
 }
 
 export const generatedElementLedger: GeneratedElementLedgerFeature = {

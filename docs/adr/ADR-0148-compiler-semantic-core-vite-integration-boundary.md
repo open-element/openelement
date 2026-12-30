@@ -1,7 +1,7 @@
 # ADR-0148: Compiler semantic core and Vite integration boundary
 
 - Status: ACCEPTED; AMENDED 2026-10-31
-- Amends: ADR-0143
+- Amends: the earlier compiled-element model (now [ADR-0173](./ADR-0173-component-execution-and-composition.md) and [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md))
 
 ## Decision
 

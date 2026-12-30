@@ -55,14 +55,13 @@ const fixtureRoots: string[] = [];
 function islandSource(tag: string): string {
   return [
     '/** Styled island of the style-edge proof fixture (#1558). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
     // GENERATED lane (F16: class → function): the class's `static override
     // styles = [sheet]` over a `.css` default import becomes the sidecar's
     // `styles` list, resolved relative to this module. `root: 'shadow-open'`
     // maps to `'shadow'` — the same open DSD root, which is also what makes
     // this module's sheet a shadow edge (verbatim bytes, no `@scope`).
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     `  tag: '${tag}',`,
     "  hydrate: 'idle',",
     '  ssr: true,',
@@ -100,9 +99,8 @@ function componentName(tag: string): string {
 function clientOnlyIslandSource(): string {
   return [
     '/** Client-only styled island (the chunk-level sheet adapter). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'oe-style-e',",
     "  hydrate: 'only',",
     '  ssr: false,',
@@ -128,9 +126,8 @@ function clientOnlyIslandSource(): string {
 function unreferencedIslandSource(): string {
   return [
     '/** Declared island no page references (S-C1.4, #1609). */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'oe-style-d',",
     "  hydrate: 'idle',",
     '  ssr: true,',
@@ -170,19 +167,19 @@ async function buildFixture(): Promise<string> {
   );
   // Two islands importing the IDENTICAL sheet bytes (multi-island reuse; the
   // shared sheet is its own .css file both import) and one with its own.
-  await write(join(appDir, 'app', 'islands', 'shared-sheet.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-a.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-b.css'), SHARED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-c.css'), C_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-a.tsx'), islandSource('oe-style-a'));
-  await write(join(appDir, 'app', 'islands', 'oe-style-b.tsx'), islandSource('oe-style-b'));
-  await write(join(appDir, 'app', 'islands', 'oe-style-c.tsx'), islandSource('oe-style-c'));
+  await write(join(appDir, 'app', 'components', 'shared-sheet.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-a.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-b.css'), SHARED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-c.css'), C_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-a.tsx'), islandSource('oe-style-a'));
+  await write(join(appDir, 'app', 'components', 'oe-style-b.tsx'), islandSource('oe-style-b'));
+  await write(join(appDir, 'app', 'components', 'oe-style-c.tsx'), islandSource('oe-style-c'));
   // The client-only island reuses C_SHEET's bytes, so the content-addressed
   // asset set is unchanged: one asset per distinct sheet, not per island.
-  await write(join(appDir, 'app', 'islands', 'oe-style-e.css'), C_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-e.tsx'), clientOnlyIslandSource());
-  await write(join(appDir, 'app', 'islands', 'oe-style-d.css'), UNREFERENCED_SHEET);
-  await write(join(appDir, 'app', 'islands', 'oe-style-d.tsx'), unreferencedIslandSource());
+  await write(join(appDir, 'app', 'components', 'oe-style-e.css'), C_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-e.tsx'), clientOnlyIslandSource());
+  await write(join(appDir, 'app', 'components', 'oe-style-d.css'), UNREFERENCED_SHEET);
+  await write(join(appDir, 'app', 'components', 'oe-style-d.tsx'), unreferencedIslandSource());
   // The page is a generated SHADOW page root: classification requires the
   // compiler-emitted DSD host producer, which a light root does not have. Its
   // tag is declared because `app/components/` is outside the islands directory.
@@ -190,9 +187,8 @@ async function buildFixture(): Promise<string> {
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
       '/** Page component referencing all three islands by tag. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-style-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'oe-style-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',
@@ -211,9 +207,8 @@ async function buildFixture(): Promise<string> {
     join(appDir, 'app', 'components', 'proof-live-page.tsx'),
     [
       '/** Dynamic-route page component (forces the request-time server entry). */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-style-live-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'oe-style-live-page', root: 'shadow' });",
       '',
       'export default function ProofLivePage() {',
       "  return <div class='proof-live'>request-time proof</div>;",
@@ -224,25 +219,24 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      'export default function ProofRoute() {',
+      '  return <oe-style-page></oe-style-page>;',
+      '}',
       '',
     ].join('\n'),
   );
   await write(
     join(appDir, 'app', 'routes', 'proof-live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofLivePage from '../components/proof-live-page.tsx';",
+      "import '../components/proof-live-page.tsx';",
       '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
+      "export const render = 'dynamic';",
+      '',
+      'export default function ProofLiveRoute() {',
+      '  return <oe-style-live-page></oe-style-live-page>;',
+      '}',
       '',
     ].join('\n'),
   );
@@ -335,7 +329,7 @@ test('the emitted .css assets carry the authored rules at content-addressed name
 
 /**
  * The RED consumer for the discovery gap S-C1.4 shipped with (#1609, packed
- * `@openelement/ui` consumer): an island module the generated SSR entry imports
+ * a legacy consumer): an island module the generated SSR entry imports
  * but no page references. Its `.css` edge is in the SSR build's graph, so the
  * asset must exist — and it must NOT be declared in the rendered page, because
  * nothing rendered the tag: admission is resource-level, the declarative
@@ -387,9 +381,7 @@ test('the client asset module records the emitted styles, including the unrefere
     await readFile(join(appDir, '.openElement', 'build-artifacts.json'), 'utf8'),
   );
   expect(buildEvidence.manifest.islands).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ tagName: 'oe-style-page', source: 'nested' }),
-    ]),
+    expect.arrayContaining([expect.objectContaining({ tagName: 'oe-style-a', source: 'local' })]),
   );
 });
 

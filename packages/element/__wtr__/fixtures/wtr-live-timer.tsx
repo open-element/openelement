@@ -17,7 +17,7 @@
  * default for a custom element), which is exactly what the test watches.
  */
 import { signal } from '@openelement/element';
-import { onConnect } from '@openelement/element/lifecycle';
+import { onConnect } from '@openelement/element';
 
 export const openElement = {
   hydrate: 'only',

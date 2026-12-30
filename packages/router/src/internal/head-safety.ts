@@ -29,14 +29,52 @@ function stripCssComments(css: string, context: string, code: string): string {
     const next = css[index + 1];
     if (quote) {
       out += char;
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === quote) quote = '';
+      if (escaped) {
+        // `\` + CRLF is one CSS line continuation; consume both code units so
+        // the LF is not mistaken for an unescaped newline.
+        if (char === '\r' && next === '\n') {
+          out += next;
+          index += 1;
+        }
+        escaped = false;
+        continue;
+      }
+      if (char === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (char === quote) {
+        quote = '';
+        continue;
+      }
+      if (char === '\n' || char === '\r' || char === '\f') {
+        // CSS Syntax L3 terminates a string at an unescaped newline
+        // (<bad-string-token>); a scanner that keeps reading the string would
+        // treat declarations after the newline as quoted data.
+        throw new OpenElementError(`Invalid CSS in ${context}: unescaped newline in string`, {
+          code,
+          statusCode: 400,
+          recoverable: false,
+        });
+      }
       continue;
     }
     if (char === '"' || char === "'") {
       quote = char;
       out += char;
+      continue;
+    }
+    if (char === '\\') {
+      // A backslash escape consumes the next code unit (CRLF counts as one),
+      // so `\/` cannot be read as the slash of a comment opener.
+      out += char;
+      if (next === '\r' && css[index + 2] === '\n') {
+        out += '\r\n';
+        index += 2;
+      } else if (next !== undefined) {
+        out += next;
+        index += 1;
+      }
       continue;
     }
     if (char === '/' && next === '*') {

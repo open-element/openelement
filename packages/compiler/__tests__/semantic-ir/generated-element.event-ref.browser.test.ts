@@ -607,9 +607,9 @@ test.each(['claim', 'mount'])(
   '%s refreshes list events without replacing listeners',
   async (phase) => {
     const compiled = compileGeneratedElementIfAdmitted(
-      `import { defineIslandConfig } from '@openelement/router';
+      `
 import { onError } from '@openelement/element';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow', hydrate: 'load', properties: {rows: {attribute:false, default:[]}}
 });
 export default function RowActions(props: { rows: { id:string; label:string; handler:()=>void; record:(name:string, index:number, type:string)=>void }[] }) {

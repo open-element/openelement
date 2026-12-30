@@ -15,13 +15,11 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({ root: "shadow" });\n';
+const SIDECAR = '\n' + 'export const openElement = ({ root: "shadow" });\n';
 
 function compile(body: string): string {
   const source = SIDECAR + 'function Icon() {\n' + body + '}\n' + 'export default Icon;\n';
-  return compileGeneratedElementIfAdmitted(source, 'app/islands/icon.tsx', {
+  return compileGeneratedElementIfAdmitted(source, 'app/components/icon.tsx', {
     site: { tag: 'open-icon' },
   }).code;
 }

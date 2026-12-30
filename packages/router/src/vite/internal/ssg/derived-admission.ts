@@ -28,7 +28,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 import {
   buildError,
@@ -459,7 +459,7 @@ export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): Merg
       PackageAdmissionErrorCode.TAG_CONFLICT,
       `Two derived component packages claim the tag <${firstConflict}>: "${names}". The scan cannot ` +
         'pick an owner for a tag two packages both declare. Declare the intended owner in ' +
-        '`packageIslands` in openelement.config.ts (an explicit entry outranks a derived ' +
+        '`packageIslands` in openElement() in vite.config.ts (an explicit entry outranks a derived ' +
         "claim), or stop importing one of the packages' element modules.",
     );
   }

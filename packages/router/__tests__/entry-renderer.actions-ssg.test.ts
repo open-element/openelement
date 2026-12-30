@@ -12,7 +12,7 @@ import { resetWarnOnceForTests } from '../../element/src/internal/core/logger.ts
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { basicRoutes, withSpecialRoutes } from './entry-renderer-testlib.ts';
 
-test('renderEntry: definePage descriptor feeds load and metadata wiring', () => {
+test('renderEntry: internal page descriptor feeds load and metadata wiring', () => {
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 
@@ -33,7 +33,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   );
   expect(code).toContain('const __doc = __resolvePageDocument(__page.head, __pageContext);');
   expect(code).toContain(
-    "import { resolvePageDocument as __resolvePageDocument } from '@openelement/router/document'",
+    "import { resolvePageDocument as __resolvePageDocument } from '@openelement/router/internal/document'",
   );
   expect(code).toContain('__ssr(__tag, __pageProps($pageIndex, __pageContext)');
   expect(code.includes('__openElementData')).toBeFalsy();
@@ -42,7 +42,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   // for the routeMeta.layout the layout resolver reads. The extractor is
   // imported runtime (ADR-0160 rule a); the entry pins the import binding.
   expect(code).toContain(
-    "import { routeMeta as __routeMeta } from '@openelement/router/server-runtime'",
+    "import { routeMeta as __routeMeta } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain('title: __doc.title || "openElement"');
   expect(code).toContain('meta: { description: __doc.description, tags: __doc.meta },');
@@ -52,15 +52,20 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   // The page-definition extractor is imported runtime (ADR-0160 rule a):
   // the entry pins the binding, not a local function body.
   expect(code).toContain(
-    "import { pageDefinition as __pageDefinition } from '@openelement/router/server-runtime'",
+    "import { pageDefinition as __pageDefinition } from '@openelement/router/internal/server-runtime'",
   );
   // The lifecycle guards stay the authoring imports; the action protocol
   // constants and classifier moved into the server-runtime action module
   // (ADR-0160 rule a, #1470 block c).
   expect(code).toContain(
-    "import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';",
+    "import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';",
+  );
+  expect(code).toContain(
+    "import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';",
   );
   expect(code.includes('function __isOpenElementRedirect(error) {')).toBeFalsy();
+  expect(code.includes('function __readOpenElementRedirect(error) {')).toBeFalsy();
+  expect(code.includes('function __readOpenElementRedirectResponse(response) {')).toBeFalsy();
   expect(code.includes('function __isOpenElementNotFound(error) {')).toBeFalsy();
   expect(code).toContain(
     'data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
@@ -69,7 +74,7 @@ test('renderEntry: definePage descriptor feeds load and metadata wiring', () => 
   expect(code).toContain('const __doc = __resolvePageDocument(page.head, __pageContext);');
   expect(code).toContain('filePath: "index.ts"');
   expect(code).toContain(
-    'rendering: (__pageDefinition($pageIndex).renderIntent?.mode || "static")',
+    'rendering: ($pageIndex.render || __pageDefinition($pageIndex).renderIntent?.mode || "static")',
   );
   expect(code).toContain('title: title || __doc.title || "openElement"');
   // #1217: ISR semantics were removed in v0.44 — generated route metadata
@@ -81,46 +86,75 @@ test('renderEntry: lifecycle control produces redirect and not-found responses',
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 
-  expect(code).toContain('return c.redirect(err.location, err.status)');
+  expect(code).toContain('const __redirect = __readOpenElementRedirect(err);');
+  expect(code).toContain('return c.redirect(__redirect.location, __redirect.status)');
   expect(code).toContain('__statusHtml("404 Not Found", err.message || "Not Found")');
-  expect(code).toContain('redirect: { location: error.location, status: error.status }');
+  expect(code).toContain('const __redirect = __readOpenElementRedirect(error);');
+  expect(code).toContain('redirect: { location: __redirect.location, status: __redirect.status }');
   expect(code).toContain('notFound: true');
-  expect(code).toContain('__pageErrorProps($pageIndex, err,');
+  // The retired descriptor `error` projector seam is gone; without an
+  // `_error.tsx` boundary the catch path stays on the built-in 500 fallback.
+  expect(code.includes('__pageErrorProps')).toBeFalsy();
+  expect(code.includes('typeof __page.error')).toBeFalsy();
+  expect(code.includes('__resolveErrorBoundary')).toBeFalsy();
 });
 
-test('renderEntry: SSG renderRoute renders the page error component on failure', () => {
+test('renderEntry: SSG renderRoute falls back to the built-in 500 without an _error boundary', () => {
   const desc = buildEntryDescriptor(basicRoutes, { ssg: true });
   const code = renderEntry(desc);
 
-  // Parity with the dev/server route handler: a page declaring an error
-  // component renders it with __openElementError inside the SSG renderRoute
-  // catch, and the failure still surfaces as a 500 result carrying the
-  // RenderError (no silent normal-page write).
-  expect(code).toContain('if (typeof page.error === "function") {');
-  expect(code).toContain('__pageErrorProps(info.module, error,');
-  // The boundary re-render forks on the page kind only when a server function
-  // page exists (alpha15). This descriptor has only class pages, so the entry
-  // keeps the plain __ssr expression with no kind check at all.
-  expect(code).not.toContain('page.kind === "function-page"');
+  expect(code.includes('__pageErrorProps')).toBeFalsy();
+  expect(code.includes('typeof page.error')).toBeFalsy();
+  expect(code.includes('__resolveErrorBoundary')).toBeFalsy();
   expect(code).toContain(
-    'const __errorPageHtml = __ssr(info.tagName, __pageErrorProps(info.module, error,',
+    'return { html, status: 500, errors: [renderError], componentCount: 0, renderTimeMs };',
   );
-  expect(code).toContain('__renderLayout(__errorPageHtml, routePath,');
-  expect(code).toContain(
-    'return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
-  );
-  // A failing error renderer falls back to the plain 500 status page.
-  expect(code).toContain("'[openElement] Route error renderer failed for ' + routePath + ':'");
   expect(code).toContain('__statusHtml("500 Internal Server Error", detail)');
   // The routeInfo emission no longer carries the dead streaming contract.
   expect(code.includes('renderIntent?.streaming')).toBeFalsy();
+});
+
+test('renderEntry: SSG renderRoute renders the nearest _error boundary on failure', () => {
+  const routes: RouteEntry[] = [
+    ...basicRoutes,
+    {
+      path: '/_error',
+      filePath: '_error.tsx',
+      type: 'special',
+      special: 'error',
+      varName: 'Special_error_root',
+    },
+  ];
+  const code = renderEntry(buildEntryDescriptor(routes, { ssg: true }));
+
+  expect(code).toContain('import * as $Special_error_root from "/app/routes/_error.tsx"');
+  expect(code).toContain('const __errorBoundaries = [');
+  expect(code).toContain('{ scope: "/", module: $Special_error_root }');
+  expect(code).toContain('function __resolveErrorBoundary(routePath, failedLayoutScope)');
+  expect(code).toContain('function __errorLayoutAllowed(layoutScope, failedLayoutScope)');
+  expect(code).toContain(
+    'const __errorBoundary = __resolveErrorBoundary(routePath, __failedLayoutScope);',
+  );
+  expect(code).toContain('const __boundaryPage = __pageDefinition(__errorBoundary.module);');
+  expect(code).toContain('__renderFunctionPageAwaited(__boundaryPage, { status: 500, error })');
+  expect(code).toContain(
+    "console.error('[openElement] Error boundary failed for ' + routePath + ':', errorBoundaryFailure);",
+  );
+  expect(code).toContain(
+    'return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
+  );
+  // A failure after the boundary block still reaches the built-in 500 page.
+  expect(code).toContain(
+    "console.error('[openElement] renderRoute failed for ' + routePath + ':', error);",
+  );
+  expect(code).toContain('__statusHtml("500 Internal Server Error", detail)');
 });
 
 test('renderEntry: complex scenario with all features', () => {
   const code = renderEntry(
     buildEntryDescriptor(withSpecialRoutes, {
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       middleware: {
         corsOrigin: 'https://example.com',
         csp: { policy: "default-src 'self'", nonce: true },
@@ -152,7 +186,6 @@ test('renderEntry: complex scenario with all features', () => {
   expect(code).toContain('__cspCreateNonce()');
   expect(code).toContain('"https://example.com"');
   expect(code).toContain('_renderer');
-  expect(code).toContain('_middleware');
   expect(code).toContain('open-layout');
   expect(code).toContain('lang: "zh-CN"');
   expect(code).toContain('openElement');
@@ -168,7 +201,7 @@ test('renderEntry: action POST wiring follows the ADR-0120 protocol', () => {
 
   // The protocol runner is the imported runtime module, bound once.
   expect(code).toContain(
-    "import { runActionProtocol as __runActionProtocol } from '@openelement/router/server-runtime'",
+    "import { runActionProtocol as __runActionProtocol } from '@openelement/router/internal/server-runtime'",
   );
   expect(code.includes('async function __runActionProtocol')).toBeFalsy();
 
@@ -194,7 +227,7 @@ test('renderEntry: action POST wiring follows the ADR-0120 protocol', () => {
   // The Vary negotiation header rides the shared wire constant, never a
   // literal (#743).
   expect(code).toContain(
-    "import { ACTION_FETCH_HEADER as __actionFetchHeader } from '@openelement/router/server-runtime'",
+    "import { ACTION_FETCH_HEADER as __actionFetchHeader } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain("c.header('Vary', __actionFetchHeader);");
   // The 422 re-render renders at the author's fail() status.
@@ -217,7 +250,9 @@ test('renderEntry: ADR-0121 hardening wiring is present in the action codegen', 
   expect(code).toContain('documentResponse: __documentResponse,');
   // #572: non-GET/POST methods on page routes are a defined 405.
   expect(code).toContain('const __routeRecords = [');
-  expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });');
+  expect(code).toContain(
+    'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed, csrfForRoute:',
+  );
   // The Hono↔WinterCG bridge is the factory's own bridge, destructured once
   // (ADR-0160 rule a, #1470 block e — the bridge creation moved into
   // createGeneratedApp; the 405 responder is the factory-bound dispatch
@@ -238,16 +273,45 @@ test('renderEntry: the action error/redirect channels are imported runtime calls
   // argument stays emitted at the call site so the bundler define keeps
   // owning the production flag.
   expect(code).toContain(
-    "import { actionRedirectResponse as __actionRedirectResponse } from '@openelement/router/server-runtime'",
+    "import { actionRedirectResponse as __actionRedirectResponse } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain(
-    "import { actionErrorResponse as __actionErrorResponse } from '@openelement/router/server-runtime'",
+    "import { actionErrorResponse as __actionErrorResponse } from '@openelement/router/internal/server-runtime'",
   );
   expect(code).toContain(
-    'return __actionRedirectResponse(c, err.location, __actionState.isFetch);',
+    'return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);',
   );
   expect(code).toContain('return __actionErrorResponse(c, "/", err, import.meta.env.PROD);');
   expect(code.includes("title: 'Internal Server Error'")).toBeFalsy();
+});
+
+test('renderEntry: GET and post-action loader redirect Responses use the shared safe-Location check', () => {
+  const desc = buildEntryDescriptor(basicRoutes, {});
+  const code = renderEntry(desc);
+
+  expect(code).toContain(
+    "import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';",
+  );
+  // GET loader: one snapshot read validates and supplies the rebuilt response;
+  // a 3xx with an invalid target still fails closed.
+  expect(code).toContain('const __loaderRedirect = __readOpenElementRedirectResponse(__data);');
+  expect(code).toContain('if (__loaderRedirect.kind === "redirect") {');
+  expect(code).toContain(
+    'if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header',
+  );
+  // Thrown 3xx Response uses the same snapshot instead of a leading-slash regex.
+  expect(code).toContain('const __thrownRedirect = __readOpenElementRedirectResponse(err);');
+  expect(code.includes('!/^[\\\\/]{2}/.test(err.headers.get("Location"))')).toBeFalsy();
+  expect(code).toContain(
+    'return __actionRedirectResponse(c, __thrownRedirect.redirect.location, __actionState.isFetch);',
+  );
+  // The POST action's post-action loader redirect is validated too (native
+  // channel only; the fetch channel answers before the loader runs).
+  expect(code).toContain(
+    'if (__loaderRedirect.kind === "invalid-redirect") throw new Error("loader redirect Response must carry a safe Location header");',
+  );
+  // Generated code never imports or re-reads the old string-only helper.
+  expect(code.includes('__redirectLocationFromResponse')).toBeFalsy();
 });
 
 test('renderEntry: the action protocol wiring is emitted once for many routes (#1098)', () => {
@@ -279,6 +343,13 @@ test('renderEntry: client script selection follows the wrapped 404 and error con
   const routes: RouteEntry[] = [
     ...basicRoutes,
     { path: '/404', filePath: '404.ts', type: 'page', varName: 'page404' },
+    {
+      path: '/_error',
+      filePath: '_error.tsx',
+      type: 'special',
+      special: 'error',
+      varName: 'Special_error_root',
+    },
   ];
   const code = renderEntry(buildEntryDescriptor(routes, {}));
 
@@ -315,9 +386,9 @@ test('renderEntry: GET catch keeps the author redirect status while POST coerces
   // The GET handler keeps the author's status; the POST handler delegates to
   // the imported 303-coercion helper (ADR-0121; behavior covered by
   // server-runtime-action-runtime.test.ts and the request-time-parity oracle).
-  expect(code).toContain('return c.redirect(err.location, err.status)');
+  expect(code).toContain('return c.redirect(__redirect.location, __redirect.status)');
   expect(code).toContain(
-    'return __actionRedirectResponse(c, err.location, __actionState.isFetch);',
+    'return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);',
   );
 });
 
@@ -352,7 +423,7 @@ test('renderEntry: middleware.corsOriginModule is imported and referenced, never
   const code = renderEntry(desc);
 
   expect(code).toContain('import * as __cors_origin_module from "/app/cors-origin.ts";');
-  expect(code).toContain("app.useHono('*', __cors({ origin: __cors_origin_module.default,");
+  expect(code).toContain("app.use('*', __cors({ origin: __cors_origin_module.default,");
 });
 
 test('renderEntry: no middleware.use keeps the single composed handler export', () => {

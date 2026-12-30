@@ -13,5 +13,6 @@
  */
 import postcss from 'postcss';
 
+/** The PostCSS root node type re-exported for style passes. */
 export type PostcssRoot = postcss.Root;
 export { postcss };

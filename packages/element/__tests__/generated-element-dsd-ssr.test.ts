@@ -282,6 +282,57 @@ test('styleLinks on a light root or with an invalid href is refused', () => {
   ).toBe('styleLinks');
 });
 
+test('a standalone shadow host delivers marked inline styles with safe end-tag escaping', () => {
+  const css = 'button::after { content: "</style><script>alert(1)</script>"; }';
+  for (const mode of ['open', 'closed'] as const) {
+    const html = serializeGeneratedElementHtml({
+      tag: 'x-card',
+      root: mode,
+      content: CONTENT,
+      inlineStyles: [css],
+    });
+    expect(html).toContain(`<template shadowrootmode="${mode}">`);
+    expect(html).toContain('<style data-oe-static-styles>');
+    expect(html).toContain('<\\/style><script>alert(1)</script>');
+    expect(html.match(/<\/style>/g)).toHaveLength(1);
+    expect(html).not.toContain('</style><script');
+    expect(html.indexOf('<style data-oe-static-styles>')).toBeLessThan(html.indexOf(CONTENT));
+  }
+});
+
+test('inlineStyles on a light root or with a non-string entry is refused', () => {
+  expect(
+    refusal(() =>
+      serializeGeneratedElementHtml({
+        tag: 'x-card',
+        root: 'light',
+        content: CONTENT,
+        inlineStyles: ['p { color: red }'],
+      }),
+    ).path,
+  ).toBe('inlineStyles');
+  expect(
+    refusal(() =>
+      serializeGeneratedElementHtml({
+        tag: 'x-card',
+        root: 'open',
+        content: CONTENT,
+        inlineStyles: [42 as unknown as string],
+      }),
+    ).path,
+  ).toBe('inlineStyles');
+  expect(
+    refusal(() =>
+      serializeGeneratedElementHtml({
+        tag: 'x-card',
+        root: 'open',
+        content: CONTENT,
+        inlineStyles: 'p{}' as unknown as readonly string[],
+      }),
+    ).path,
+  ).toBe('inlineStyles');
+});
+
 test('the producer leaf imports only the browser-safe set', () => {
   const source = readFileSync(
     new URL('../src/internal/compiled/generated-element/dsd-ssr.ts', import.meta.url),

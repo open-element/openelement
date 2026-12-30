@@ -1,3 +1,4 @@
+import { normalizeFormSource, normalizePageSource } from './page-source.ts';
 /**
  * style-assets — the server-rendered style-edge discovery pass.
  */
@@ -117,11 +118,12 @@ export function serverRenderedStyleEdgesPlugin(
   scanSources?: ModuleScanSources,
   /**
    * Optional site resolver for convention-derived island tags (e.g. an island
-   * under `app/islands/` whose sidecar omits an explicit `tag` and `styles`,
+   * under `app/components/` whose sidecar omits an explicit `tag` and `styles`,
    * yet still uses shadow-root utility classes that belong in the component
    * stylesheet).
    */
   generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  isDirectPage?: (file: string) => boolean,
 ): Plugin {
   let admitted = false;
   /**
@@ -183,6 +185,7 @@ export function serverRenderedStyleEdgesPlugin(
           project,
           scanSources,
           generatedElementSite,
+          isDirectPage,
         )
         .catch((error: unknown) => {
           // Preserve the same source diagnostics as the Compiler's transform
@@ -239,6 +242,7 @@ async function discoverServerRenderedModules(
   /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
   passSources?: ModuleScanSources,
   generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  isDirectPage?: (file: string) => boolean,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -316,6 +320,10 @@ async function discoverServerRenderedModules(
       continue;
     }
     if (source === undefined) continue;
+    if (isDirectPage?.(file)) {
+      source = normalizeFormSource(source, file);
+      source = normalizePageSource(source, file) ?? source;
+    }
     // The generated-element lane: an island module the scan declared carries the
     // function component + policy sidecar, so its class candidates are a SHADOW
     // fact exactly when the declared root is a shadow root. Registered here (and
@@ -324,7 +332,7 @@ async function discoverServerRenderedModules(
     // A PAGE-LOCAL generated component (P-2) has no island declaration: its
     // identity is the sidecar's own `tag`, and its scope is the sidecar's `root`.
     // Reading it here is what puts such a component's utilities in the shared
-    // component sheet — measured on `router-ui-dogfood`'s TSX-only Tailwind probe,
+    // component sheet — measured on the legacy TSX-only Tailwind probe,
     // whose shadow tree was unstyled until this branch registered it.
     // The compiler's stable module id for this module. The registration KEY and
     // the cross-module resolvers' IMPORTER key must be this same identity: the
@@ -366,7 +374,7 @@ async function discoverServerRenderedModules(
         // registered a fact no lookup could find (measured: 15 tokens in the
         // registry, 0 for the declaration's module).
         candidates.register(compilerModuleId, generated.classCandidates, {
-          shadow: declared.root === 'shadow',
+          shadow: declared.root === 'shadow' || declared.root === 'closed',
         });
         elementFiles?.push(file);
         continue;
@@ -488,7 +496,7 @@ function reportUnadmittedComponentPackages(
       `The component package "${packageName}" is imported by this app but not admitted: its ` +
         'components render as unknown elements (no declarative shadow root, no stylesheet link), ' +
         `and any Tailwind requirement it declares is not compiled. Add "${packageName}" to ` +
-        '`packageIslands` in openelement.config.ts to admit its declarations.',
+        '`packageIslands` in openElement() in vite.config.ts to admit its declarations.',
     );
   }
 }

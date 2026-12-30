@@ -25,7 +25,7 @@
  * keep-in-sync contract).
  */
 import { expect, test, vi } from 'vitest';
-import { documentStreamParts } from '@openelement/element';
+import { documentStreamParts } from '@openelement/element/html';
 import {
   createRequestScope,
   documentResponse,
@@ -111,14 +111,13 @@ const $plain_route = { default: { openElementPage: {} } };
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
 function __routeMeta() { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 ${WRAP_IN_DOCUMENT_MINIATURE}
 ${CREATE_DOCUMENT_STYLE_RESOURCES_MINIATURE}
 function __ssr(tag, props) { return '<main>' + tag + '</main>'; }
 function __pageProps(routeModule, context) { return {}; }
-function __pageErrorProps(routeModule, error, context) { return {}; }
 function __clientDocumentResources() { return { scripts: [] }; }
 function __resolvePageDocument(head, context, clientScripts) {
   const resolved = typeof head === 'function' ? head(context) : head;
@@ -197,7 +196,7 @@ function __mergeChannelHeaders(promise) { return promise; }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
 function __pageDefinition(m) { return m?.default?.openElementPage || {}; }
 function __routeMeta(m) { return {}; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __readOpenElementRedirect(e) { return e && e.__openRedirect === true ? { location: e.location, status: e.status } : undefined; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 function escapeHtml(text) { return String(text); }
@@ -208,7 +207,6 @@ ${WRAP_IN_DOCUMENT_MINIATURE}
 ${CREATE_DOCUMENT_STYLE_RESOURCES_MINIATURE}
 function __ssr(tag, props) { return '<main>' + tag + '</main>'; }
 function __pageProps(routeModule, context) { return {}; }
-function __pageErrorProps(routeModule, error, context) { return {}; }
 function __renderLayout(content) { return content; }
 function __clientDocumentResources() { return { scripts: [] }; }
 function __resolvePageDocument(head, context, clientScripts) {

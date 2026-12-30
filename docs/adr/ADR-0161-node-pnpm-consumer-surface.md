@@ -20,8 +20,8 @@ a generated project with the same toolchain.
   runtime-boundary gates before publication.
 - **The supported consumer surface is Node + pnpm.** The generated starter is
   a plain Node project. Dependencies moved from the import map to
-  `package.json` with exact release pins at adoption. ADR-0199 now
-  governs minimum versions. The starter manages its lifecycle
+  `package.json` with exact release pins at adoption. Published-minimum
+  policy now governs minimum versions. The starter manages its lifecycle
   through pnpm scripts and uses a generated `tsconfig.json` for types. A
   clean Node machine must `install` and `build` a generated project; the
   packed-starter consumer qualifications run dev, check, test, build, start,
@@ -87,3 +87,14 @@ policy.
 The repository retired the lockfile publish-date check and set
 `minimumReleaseAge: 0` in `pnpm-workspace.yaml` so the workspace can install
 packages as soon as the registry publishes them.
+
+## Amendment (2026-12-27, Beta 3 Node floor)
+
+[ADR-0205](./ADR-0205-beta3-three-package-topology.md) sets the Beta 3
+consumer floor to `node >=22.12.0` and moves the development pin to Node
+22.23.4. The earlier 24.2-floor rationale about the Router CLI gating on
+`import.meta.main` is retired: the CLI and repository entry guards use the
+`isMainModule` realpath fallback, so they hold on Node 22.12 where
+`import.meta.main` is undefined. The Node 24.2 statements above describe the
+Beta 2 line and are superseded for the three published Beta 3 packages by
+ADR-0205.

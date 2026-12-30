@@ -26,7 +26,6 @@ maintained by hand from those front matter records.
 | Compiler expression lowering and source maps | [Compiler expression lowering and source maps](./m03-expression-identity.md) | Expression identity, type erasure, evaluation order and authored source locations through generated output. |
 | Compiler IR and ABI boundary | [Compiler IR and ABI boundary (M01)](./compiler-ir-and-abi-boundary.md) | The M01 six-layer contract, IR, server/client backends, narrow ABI, build metadata and wire; ABI freeze belongs to Alpha17. |
 | Compiler lexical binding model | [Compiler lexical binding model](./m03-scope-resolution.md) | Binding identity, JavaScript scope and snapshot semantics, and the host's import classification contract. |
-| Cross-system seams | [Seams registry](./seams.md) | The live seam registry; every seam names one owner, derives what crosses it and carries a standing consumer-form test. |
 | Design principles (P1–P8) | [Design principles](./design-principles.md) ([设计原则](./design-principles.zh.md)) | The design constitution; every change is reviewed against it and amending it requires an ADR. |
 | Development and gate contract | [Shared development contract](../agent-contract.md) | Canonical commands, generated surfaces, gate semantics and the diagnostics consumption contract. |
 | JSX values and repeatable children | [JSX values and repeatable children](./jsx-value-and-children-model.md) | The compiler's mount-recipe model, per-read props semantics, projection ownership and evidence. |
@@ -36,7 +35,6 @@ maintained by hand from those front matter records.
 | M08 list wire protocol | [M08 list wire protocol](./m08-list-wire.md) | The private generated-leaf list wire, canonical primitive keys, occurrence matching, read-only claim verification and permitted seed state. |
 | M08 text boundary protocol | [M08 text boundary protocol](./m08-text-boundary.md) | Generated dynamic-text and condition markers, verification before activation, parser restrictions and claim failure behavior. |
 | M14 full-await definition | [M14 full await](./m14-full-await-definition.md) | The two admitted await positions in async server components and the located OEC9032 diagnostics. |
-| Packages and distribution | [Packages and distribution](./packages-and-distribution.md) | The six public packages for two core products, their boundaries and the distribution contract. |
 | Product scope and accepted direction | [Product model](./product-model.md) | The two public products (Element and Router) and the accepted 2026-11-03 direction. |
 | Production browser entry applicability | [Production browser entry applicability](./p1-applicability-record.md) | What counts as a production browser entry, how the emitted graph is observed, and where coverage requires an explicit candidate receipt. |
 | Router and server runtime | [Router and server runtime](./router-and-server-runtime.md) | HTML-first application layer, HTTP and Hono layering, the Vite adapter, the Nitro output path and the server contract boundary. |
@@ -49,6 +47,17 @@ maintained by hand from those front matter records.
 
 - [Active decision records](../adr/README.md)
 - [Release state](../release/release-state.json)
+
+## Beta 3 locked specification
+
+- [Beta 3 locked specification (Single Source of Truth)](./beta3-spec.md) — D1-D8 govern the spec drafts, migration table and ADR-0205; implementation checkpoints and release authorization remain separate.
+- [Beta 3 capability migration and single ownership](./beta3-capability-migration.md)
+
+## Frozen / superseded
+
+- [Seams registry](./seams.md) — frozen ownership registry, still the gated guard index read by `tools/repo/check-seams.ts`; new ownership decisions live in the capability migration table.
+- [Beta 3 architecture proposal](./beta3-step-by-step-plan.md) — superseded by the locked specification.
+- [Packages and distribution](./packages-and-distribution.md) — Beta 2 six-package baseline, superseded by ADR-0205; historical context only.
 
 A second active statement of the same topic is a defect. A change that alters which document is
 active updates the document front matter and this file in the same commit.

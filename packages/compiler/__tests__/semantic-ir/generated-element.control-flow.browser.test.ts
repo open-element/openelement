@@ -173,8 +173,8 @@ const withIslandPage = useGeneratedElementBrowser();
 
 function bundleScenario(scenario: ControlFlowScenario): Promise<string> {
   const withProbe = scenario.traces !== undefined;
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  const source = `
+export const openElement = ({
   tag: '${TAG}', root: 'shadow', hydrate: 'load',
   properties: { label: { default: '' }${withProbe ? ', probe: { attribute: false, default: {} }' : ''} },
 });

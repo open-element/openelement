@@ -31,6 +31,7 @@ import {
 import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
 import { NpmViewError, npmView } from './npm-release-verifier.ts';
 import { packPackage } from './publish-npm-pack.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 const COMMANDS = new Set(['pack', 'pack:dry-run', 'publish:npm', 'publish:npm:dry-run']);
 
@@ -302,7 +303,11 @@ async function main(): Promise<void> {
     if (publish && !dryRun) await assertCleanWorktree('Refusing to publish from a dirty worktree');
     cleanStaleTarballs(packages);
     const dependencyMap = deriveAllDependencies(allPackages);
-    await Promise.all(packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})));
+    await Promise.all(
+      packages.map((pkg) =>
+        packPackage(pkg, dependencyMap.get(pkg.name) ?? {}, allPackages, dependencyMap),
+      ),
+    );
   }
 
   let orderedPackages = packages;
@@ -347,4 +352,4 @@ async function main(): Promise<void> {
   for (const pkg of packages) console.log(`  ${tarballPath(pkg)}`);
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

@@ -11,9 +11,8 @@ const FIXTURE_DIR = join(
 );
 
 /** The generated page root the route renders through its compiler host producer. */
-const NOTES_PAGE_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const NOTES_PAGE_TSX = `
+export const openElement = ({
   tag: 'notes-index',
   root: 'shadow',
   properties: {
@@ -44,13 +43,16 @@ export default function NotesPage(props: {
 }
 `;
 
-const NOTES_ROUTE_TSX = `import { definePage, type PagePropsContext } from '@openelement/router';
-import NotesPage from '../../components/page-notes-index.tsx';
+const NOTES_ROUTE_TSX = `import type { PageProps } from '@openelement/router';
+import '../../components/page-notes-index.tsx';
 
 interface NotesData {
   rows: Array<{ id: string; title: string; href: string }>;
   count: number;
 }
+
+export const render = 'dynamic';
+export const head = { title: 'dev descriptor rescan events' };
 
 export function loader(): NotesData {
   return {
@@ -59,35 +61,30 @@ export function loader(): NotesData {
   };
 }
 
-export default definePage(NotesPage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'dev descriptor rescan events' },
-  props({ data }: PagePropsContext<NotesData>) {
-    return {
-      rows: data?.rows ?? [],
-      countText: \`count=\${data?.count ?? 0}\`,
-    };
-  },
-});
+export default function NotesRoute({ data }: PageProps<typeof loader>) {
+  const rows = data?.rows ?? [];
+  const countText = \`count=\${data?.count ?? 0}\`;
+  return <notes-index rows={rows} countText={countText}></notes-index>;
+}
 `;
 
 /** A second, unrelated route: its removal is the non-CI trigger spelling. */
-const EXTRA_PAGE_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'extra-index', root: 'shadow', properties: {} });
+const EXTRA_PAGE_TSX = `
+export const openElement = ({ tag: 'extra-index', root: 'shadow', properties: {} });
 
 export default function ExtraPage() {
   return <main><h1>extra page</h1></main>;
 }
 `;
 
-const EXTRA_ROUTE_TSX = `import { definePage } from '@openelement/router';
-import ExtraPage from '../components/page-extra-index.tsx';
+const EXTRA_ROUTE_TSX = `import '../components/page-extra-index.tsx';
 
-export default definePage(ExtraPage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'extra' },
-});
+export const render = 'dynamic';
+export const head = { title: 'extra' };
+
+export default function ExtraRoute() {
+  return <extra-index></extra-index>;
+}
 `;
 
 const COMPONENT_PATH = join(FIXTURE_DIR, 'app/components/page-notes-index.tsx');
@@ -95,14 +92,17 @@ const ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/notes/index.tsx');
 const EXTRA_ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/extra.tsx');
 const IMPORTED_TYPE_PATH = join(FIXTURE_DIR, 'app/types/typed-note.ts');
 const IMPORTED_TYPE = 'export interface NoteProps { label: string }';
-const TYPED_NOTE = `import { defineIslandConfig } from '@openelement/router';
-import type { NoteProps } from '../types/typed-note';
-export const openElement = defineIslandConfig({ tag: 'typed-note', root: 'shadow', properties: { label: {} } });
+const TYPED_NOTE = `import type { NoteProps } from '../types/typed-note';
+export const openElement = ({ tag: 'typed-note', root: 'shadow', properties: { label: {} } });
 export default function TypedNote(props: NoteProps) { return <p>{props.label}</p>; }
 `;
-const TYPED_ROUTE = `import { definePage } from '@openelement/router';
-import TypedNote from '../components/typed-note.tsx';
-export default definePage(TypedNote, { renderIntent: { mode: 'dynamic' }, props() { return { label: 'type ready' }; } });
+const TYPED_ROUTE = `import type { PageProps } from '@openelement/router';
+import '../components/typed-note.tsx';
+export const render = 'dynamic';
+export default function TypedRoute() {
+  const label = 'type ready';
+  return <typed-note label={label}></typed-note>;
+}
 `;
 
 function writeFixture(): void {
@@ -110,7 +110,7 @@ function writeFixture(): void {
   for (const dir of [
     'app/routes/notes',
     'app/components',
-    'app/islands',
+    'app/components',
     'app/types',
     'node_modules/@openelement',
   ]) {
@@ -172,7 +172,7 @@ async function bootDev(): Promise<DevHandle> {
       server: { host: '127.0.0.1', port: 0 },
       plugins: openElement({
         routesDir: 'app/routes',
-        islandsDir: 'app/islands',
+        islandsDir: 'app/components',
         layout: false,
       }),
     });

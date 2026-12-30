@@ -1,16 +1,15 @@
 /**
  * DUP-09 — the producer delegates package resolution to the shared host
  * adapter and adds its own fail-closed diagnostics. Exercise installed runtime
- * lookup, protocol ownership and deep library layouts through the producer.
+ * lookup and deep library layouts through the producer. Only
+ * `@openelement/element` is resolved; protocol is no longer a managed peer or
+ * a published component-package dependency.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import {
-  resolveProtocolVersion,
-  resolveRuntimeFromLibrary,
-} from '../../src/internal/compiler/component-package-build/installed-package.ts';
+import { resolveRuntimeFromLibrary } from '../../src/internal/compiler/component-package-build/installed-package.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC } from '../../src/package.ts';
 import { REPO_ROOT, expectBuildError } from './testlib.ts';
 
@@ -66,14 +65,6 @@ test('rule: a missing runtime fails closed with the producer diagnostic', () => 
     COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.RUNTIME_UNRESOLVED,
   );
   expect(error.message).toContain('@openelement/element');
-});
-
-test('rule: the protocol generation resolves to the compiler’s own installed copy', () => {
-  const protocolManifest = JSON.parse(
-    readFileSync(join(REPO_ROOT, 'packages/protocol/package.json'), 'utf8'),
-  ) as { version?: unknown };
-  expect(typeof protocolManifest.version).toBe('string');
-  expect(resolveProtocolVersion()).toBe(protocolManifest.version);
 });
 
 test('rule: the host resolution is not artificially bounded (deep library roots resolve)', () => {

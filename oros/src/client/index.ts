@@ -1,6 +1,7 @@
 // Each control enhances already readable markup independently.
 import { cleanPath } from '../paths.ts';
-import { createRouter } from '@openelement/router/router/client';
+import { createRouter } from '@openelement/router/client';
+import { syncSearchTriggerLabels } from './search-trigger.ts';
 
 class OrosCodeCopy extends HTMLElement {
   private timer: number | undefined;
@@ -21,13 +22,14 @@ class OrosCodeCopy extends HTMLElement {
       button.className = 'oros-copy';
       button.setAttribute('aria-label', label);
       button.title = label;
-      const status = document.createElement('span');
-      status.setAttribute('role', 'status');
-      button.append(status);
       this.append(button);
     }
-    const feedback = button.querySelector<HTMLElement>('[role=status]');
-    if (!feedback) return;
+    let feedback = this.querySelector<HTMLElement>('[role=status]');
+    if (!feedback) {
+      feedback = document.createElement('span');
+      feedback.setAttribute('role', 'status');
+      this.append(feedback);
+    }
 
     this.controller?.abort();
     const controller = new AbortController();
@@ -154,6 +156,7 @@ function enhanceSite(chapters: HTMLDetailsElement) {
   const layout = chapters.parentElement;
   const chapterSummary = chapters.querySelector('summary');
   if (!layout || !chapterSummary) return;
+  chapters.classList.add('enhanced');
   const chapterLabel = chapterSummary.textContent;
   const desktop = matchMedia('(min-width: 50.001rem)');
   const adaptChapters = () => {
@@ -213,7 +216,7 @@ function enhanceSite(chapters: HTMLDetailsElement) {
       replaceChildrenMatching(
         document.head,
         page.head,
-        'link[rel=canonical],link[rel=alternate],meta[name=description]',
+        'link[rel=canonical],link[rel=alternate],meta[name=description],meta[property^="og:"],meta[name^="twitter:"]',
       );
 
       if (header.dataset.header === replacement.dataset.header)
@@ -247,3 +250,67 @@ document.addEventListener('keydown', (event) => {
 
 const chapters = document.querySelector<HTMLDetailsElement>('.oros-pages');
 if (chapters) enhanceSite(chapters);
+
+// Browsers that do not yet honor `overscroll-behavior` on a non-scrollable
+// dialog/backdrop (Firefox < 150, Safari) would chain a wheel/touch gesture
+// over Pagefind's backdrop into the document. Listen on the <dialog> element
+// itself (never on document) and mount only when Pagefind creates it; block
+// gestures that start outside the dialog box so interactions inside still
+// scroll its results.
+function isBackdropPoint(dialog: Element, point: { clientX: number; clientY: number }) {
+  const rect = dialog.getBoundingClientRect();
+  return (
+    point.clientX < rect.left ||
+    point.clientX > rect.right ||
+    point.clientY < rect.top ||
+    point.clientY > rect.bottom
+  );
+}
+
+const guardedBackdropDialogs = new WeakSet<HTMLDialogElement>();
+
+function guardBackdropScroll(dialog: HTMLDialogElement): void {
+  if (guardedBackdropDialogs.has(dialog)) return;
+  guardedBackdropDialogs.add(dialog);
+  const blockBackdropScroll = (event: Event): void => {
+    const point = (event as TouchEvent).touches?.[0] ?? (event as MouseEvent);
+    if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
+    if (isBackdropPoint(dialog, point)) event.preventDefault();
+  };
+  dialog.addEventListener('wheel', blockBackdropScroll, { passive: false });
+  dialog.addEventListener('touchmove', blockBackdropScroll, { passive: false });
+}
+
+function guardBackdropScrollDialogs(root: ParentNode = document): void {
+  for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog.pf-modal')) {
+    guardBackdropScroll(dialog);
+  }
+}
+
+// Pagefind's trigger component owns the button and its visible shortcut text.
+// Sync its accessible name once the element upgrades, and again whenever the
+// component re-renders or a client navigation replaces header controls. The
+// same observer mounts the dialog-scoped backdrop guard when Pagefind creates
+// or re-renders its dialog.
+const syncSearchTriggers = () => syncSearchTriggerLabels(document);
+guardBackdropScrollDialogs();
+const searchUiObserver = (records: MutationRecord[]): void => {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches('dialog.pf-modal')) guardBackdropScroll(node as HTMLDialogElement);
+      guardBackdropScrollDialogs(node);
+    }
+  }
+  syncSearchTriggers();
+};
+if (!customElements.get('pagefind-modal-trigger')) {
+  void customElements.whenDefined('pagefind-modal-trigger').then(() => {
+    syncSearchTriggers();
+    queueMicrotask(syncSearchTriggers);
+  });
+}
+new MutationObserver(searchUiObserver).observe(document.body, {
+  childList: true,
+  subtree: true,
+});

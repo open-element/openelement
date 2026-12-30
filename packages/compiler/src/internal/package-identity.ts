@@ -43,7 +43,7 @@
  */
 
 import { readFileSync, realpathSync } from 'node:fs';
-import { findPackageJSON } from 'node:module';
+import { findPackageJSON } from './find-package-json.ts';
 import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 

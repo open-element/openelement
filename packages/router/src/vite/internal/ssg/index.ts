@@ -33,7 +33,6 @@ export type {
   ImportDecl,
   IslandDecl,
   MiddlewareDecl,
-  MiddlewareScopeDecl,
   PageRouteDecl,
   RendererDecl,
   ResolvedLayout,

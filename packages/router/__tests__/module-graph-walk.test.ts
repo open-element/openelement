@@ -423,7 +423,7 @@ test.each(['ts', 'tsx', 'js', 'jsx', 'mts'])(
   (extension) => {
     const hasJsx = extension.endsWith('x');
     const source = [
-      "import { definePage } from '@openelement/router';",
+      "import { attachPageDescriptor } from '@openelement/router/internal/page';",
       "import './runtime';",
       "import './runtime';",
       "export { value } from './other';",
@@ -439,22 +439,26 @@ test.each(['ts', 'tsx', 'js', 'jsx', 'mts'])(
       ...(hasJsx
         ? ['export function Page() { return <probe-card />; }']
         : ['export function Page() {}']),
-      'export default definePage(Page);',
+      'export default attachPageDescriptor(Page);',
     ].join('\n');
     const file = `app/probe.${extension}`;
     const scans = createDirectScanSources();
     const facts = scans.analyzeRouterModule(source, file);
     expect(scans.analyzeRouterModule(source, file)).toBe(facts);
-    expect(facts.moduleSpecifiers).toEqual(['@openelement/router', './runtime', './other']);
+    expect(facts.moduleSpecifiers).toEqual([
+      '@openelement/router/internal/page',
+      './runtime',
+      './other',
+    ]);
     expect(facts.dynamicImportSpecifiers).toEqual(['./lazy', '@probe/runtime', './lazy']);
     expect(facts.referencedCustomElementTags).toEqual(hasJsx ? ['probe-card'] : []);
-    expect(facts.definePage).toBe(true);
+    expect(facts.pageDefinition).toBe(true);
     expect(facts.pageComponentName).toBe(hasJsx ? 'Page' : undefined);
 
     const ordinary = analyzeModuleSemantics(source, file);
     expect(ordinary.relativeImports).toEqual(['./runtime', './other', './lazy']);
     expect(ordinary).not.toHaveProperty('dynamicImportSpecifiers');
     expect(ordinary).not.toHaveProperty('moduleSpecifiers');
-    expect(ordinary.definePage).toBe(false);
+    expect(ordinary.pageDefinition).toBe(false);
   },
 );

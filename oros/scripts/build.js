@@ -1,8 +1,23 @@
-import { compileServerComponentModule } from '@openelement/compiler';
+import { compileServerComponentIfAdmitted } from '@openelement/element/vite';
 import { execFileSync } from 'node:child_process';
 import { cp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
+
+// Keep the import.meta.main fallback for Node releases that lack it. Mirror
+// the tools/lib/is-main-module.ts fallback, including a false result when
+// argv[1] is missing or cannot be resolved.
+function isMainModule(meta) {
+  if (typeof meta.main === 'boolean') return meta.main;
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url));
+  } catch {
+    return false;
+  }
+}
+const isMain = isMainModule(import.meta);
 import { build, transformWithOxc } from 'vite';
 
 const product = join(import.meta.dirname, '..');
@@ -10,8 +25,13 @@ const product = join(import.meta.dirname, '..');
 async function compile(name) {
   const file = name + '.tsx';
   const source = await readFile(join(product, 'src/renderer', file), 'utf8');
-  const { code } = compileServerComponentModule(source, file);
-  return (await transformWithOxc(code, name + '.ts')).code;
+  const compiled = compileServerComponentIfAdmitted(source, file);
+  if (compiled === null) throw new Error(`Oros: ${file} is not an admitted server component`);
+  const { code } = compiled;
+  return (await transformWithOxc(code, name + '.ts')).code.replaceAll(
+    '@openelement/element/internal/server',
+    '@openelement/element/html',
+  );
 }
 
 // Only the bundled client and Element server views belong in the package.
@@ -25,6 +45,9 @@ export async function buildOros(root) {
   );
   await rm(join(out, 'client'), { recursive: true, force: true });
   await cp(join(product, 'src/theme'), join(out, 'theme'), { recursive: true });
+  await cp(join(product, 'src/starter-templates'), join(out, 'starter-templates'), {
+    recursive: true,
+  });
   for (const name of ['shell', 'reference-view'])
     await writeFile(join(out, 'renderer', name + '.js'), await compile(name));
 
@@ -44,4 +67,4 @@ export async function buildOros(root) {
   await writeFile(join(out, 'oros.js'), '/*!\n' + license.source + '\n*/\n' + client.code);
 }
 
-if (import.meta.main) await buildOros(product);
+if (isMain) await buildOros(product);

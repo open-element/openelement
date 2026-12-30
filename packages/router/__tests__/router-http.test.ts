@@ -52,11 +52,16 @@ test('Request chooses one URL before methods; WinterCG middleware composes with 
   expect(response.status).toEqual(202);
   expect(response.headers.get('x-explicit')).toEqual('yes');
   expect(await response.text()).toEqual('');
-  response = await app.request('/products/a%252Fb?q=x', { method: 'POST' });
+  response = await app.request('/products/a%252Fb?q=x', {
+    method: 'POST',
+    headers: { origin: 'http://localhost' },
+  });
   expect(await response.json()).toEqual({ params: { id: 'a%2Fb' } });
   expect(await (await app.request('/host')).text()).toEqual('host');
   expect((await app.request('/missing')).status).toEqual(404);
-  expect((await app.request('/products/new', { method: 'OPTIONS' })).status).toEqual(405);
+  response = await app.request('/products/new', { method: 'OPTIONS' });
+  expect(response.status).toEqual(204);
+  expect(response.headers.get('Allow')).toEqual('GET, HEAD, OPTIONS');
   expect(events).toEqual(Array.from({ length: 7 }, () => ['before', 'after']).flat());
 });
 

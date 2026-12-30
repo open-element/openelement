@@ -1,0 +1,3 @@
+# No legacy redirects: every public route is served directly at its canonical
+# trailing-slash URL. Kept as a minimal Cloudflare Pages file for the no-store
+# cache rule in `_headers`.

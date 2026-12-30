@@ -38,13 +38,6 @@ export const withSpecialRoutes: RouteEntry[] = [
     special: 'renderer',
     varName: 'guideRenderer',
   },
-  {
-    path: '/api/_middleware',
-    filePath: 'api/_middleware.ts',
-    type: 'special',
-    special: 'middleware',
-    varName: 'apiMiddleware',
-  },
 ];
 
 export function loadLayoutRuntime(layoutPlan: {

@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+.oros-fixture-theme {
+  @apply text-red-600 underline;
+}

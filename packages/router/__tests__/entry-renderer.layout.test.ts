@@ -106,6 +106,13 @@ test('renderEntry: every emitted __renderLayout call forwards the document style
   const routes: RouteEntry[] = [
     { path: '/', filePath: 'index.ts', type: 'page', varName: 'pageIndex' },
     { path: '/404', filePath: '404.tsx', type: 'page', varName: 'page404' },
+    {
+      path: '/_error',
+      filePath: '_error.tsx',
+      type: 'special',
+      special: 'error',
+      varName: 'Special_error_root',
+    },
   ];
   const requestTime = renderEntry(buildEntryDescriptor(routes));
   const staticSite = renderEntry(

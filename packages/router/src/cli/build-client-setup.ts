@@ -13,7 +13,7 @@ import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { StyleAssetRecord } from '../vite/internal/style-assets-identity.ts';
 import { clientStyleAssetPlugin } from '../vite/internal/style-assets-edge.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { clientEntryHasClientJs, generateClientEntry } from '../vite/internal/ssg/index.ts';
 import { buildClientIslandEntries } from '../vite/internal/ssg/client-island-entries.ts';
@@ -350,7 +350,7 @@ export async function prepareClientBuild(
   const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
   // A site-wide executable head already requires every admitted factory.
   // Put the imports in the shared module instead of repeating them per page.
-  const catalogue = ctx.phase3.allowHeadExtrasScripts ? 'site' : 'document';
+  const catalogue = ctx.phase3.headExtrasMayInjectIslands ? 'site' : 'document';
   const activationModules = createIslandActivationModules(islandEntries);
   const directActivationSources = new Set<string>();
 
@@ -401,6 +401,7 @@ export async function prepareClientBuild(
     // islands-directory convention.
     ctx.phase1.declaredElementTags,
     ctx,
+    new Set(ctx.phase1.islandFiles),
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
   // identities: one derivation, so scan and delivery cannot disagree.

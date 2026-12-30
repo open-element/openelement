@@ -127,7 +127,7 @@ outside this protocol. Compare [generated-leaf claims](./m07-5-protocol-record.m
 For a claimable component with two or more fully static element siblings
 after flattening, mount emits paired markers. The generated claim calls
 `openStaticSiblingDirectory` and `claimStaticSiblingRange` with literal
-ordinals. Pure-mount trees omit the markers under ADR-0175 D-2.
+ordinals. Pure-mount trees omit the markers under the accepted marker-suppression rule.
 
 **Internal contract: mount/claim node-set asymmetry.** For a directory, mount
 projection nodes include the `oe:r:` / `oe:/r:` marker comments; claim

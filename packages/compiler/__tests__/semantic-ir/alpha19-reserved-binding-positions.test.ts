@@ -19,8 +19,8 @@ interface Props {
 function sidecar(tag: string, properties = "label: { default: '' }"): string {
   return (
     "import { signal } from '@openelement/element';\n" +
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

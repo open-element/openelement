@@ -19,13 +19,13 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 
-const FILE = '/proj/app/islands/page-early-return.tsx';
+const FILE = '/proj/app/components/page-early-return.tsx';
 const RECIPE_FILE = '/proj/app/components/early-return-child.tsx';
 
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +
@@ -307,8 +307,8 @@ describe('16b-ER early-return guard grammar: generated element artifact', () => 
     expect(compiled.lightSsr).toBe(false);
     expect(compiled.tag).toBe('page-early-return');
     // The root class is the one the island entry registers; the page root wraps
-    // it through `definePage`, so the guard shape reaches SSR/claim through this
-    // exact emitted module.
+    // it through the page definition, so the guard shape reaches SSR/claim
+    // through this exact emitted module.
     expect(compiled.code).toContain('export const __oeElementTag = "page-early-return"');
   });
 });

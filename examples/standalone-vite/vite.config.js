@@ -1,4 +1,4 @@
-import { element } from '@openelement/compiler/vite';
+import { element } from '@openelement/element/vite';
 
 export default {
   plugins: [

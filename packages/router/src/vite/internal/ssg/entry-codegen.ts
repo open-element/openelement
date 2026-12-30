@@ -5,16 +5,17 @@
  * helpers used by entry-orchestrator.ts and entry-render-ssg.ts. Each
  * function generates a fragment of the virtual server entry. Client entry
  * emission lives in entry-client-codegen.ts. The page-render runtime is
- * imported from @openelement/router/server-runtime; the
+ * imported from @openelement/router/internal/server-runtime; the
  * descriptor data model lives in protocol/ssg.ts and is constructed by
  * entry-descriptor.ts. The per-route handlers are WinterCG route handlers
  * over the composition layer's request scope (#1560): the emitted chain
  * element receives `(request, route)` and binds `c` to the request scope.
  */
 
-import type { PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
+import type { ErrorBoundaryDecl, PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
+  documentResolutionSetupLines,
   documentWrapOptionsLines,
   pageDefinitionExpr,
   pageRenderLines,
@@ -33,6 +34,7 @@ interface RouteHandlerDocConfig {
   lang: string;
   headExtras: string;
   allowHeadExtrasScripts: boolean;
+  headExtrasMayInjectIslands?: boolean;
 }
 
 /**
@@ -63,7 +65,23 @@ export function routeHeadExtrasStatements(headExtrasExpr: string, indent: string
   ];
 }
 
-interface RenderRouteHandlerOptions {
+/** Compile-time CSRF policy for page actions (`openElement({ csrf })`). */
+export type RouteCsrfConfig = false | { readonly allowedOrigins?: readonly string[] };
+
+/** Extra per-entry route handler options (CSRF policy, route middleware chain). */
+export interface RouteHandlerRouteOptions {
+  csrf?: RouteCsrfConfig;
+  /** True when `app/middleware.ts` global middleware is imported as `__globalMiddleware`. */
+  hasGlobalMiddleware?: boolean;
+  /** Outer-to-inner matching `_layout` namespaces (`$Special_...` variable names). */
+  layoutMiddlewareVars?: readonly string[];
+  /** True when this page's module namespace (`route.varName`) may export `middleware`. */
+  hasPageMiddleware?: boolean;
+  /** Matching `_error.tsx` boundaries for this route, deepest scope first. */
+  errorBoundaries?: readonly ErrorBoundaryDecl[];
+}
+
+interface RenderRouteHandlerOptions extends RouteHandlerRouteOptions {
   method: 'get' | 'post';
   route: PageRouteDecl;
   renderers: RendererDecl[];
@@ -78,6 +96,8 @@ export interface RouteHandlerEmitContext {
   isAction: boolean;
   route: PageRouteDecl;
   matchingRenderers: RendererDecl[];
+  /** Route-matching `_error.tsx` boundaries, deepest scope first. */
+  errorBoundaries: readonly ErrorBoundaryDecl[];
   docConfig: RouteHandlerDocConfig;
   pathLiteral: string;
   tagNameExpr: string;
@@ -85,8 +105,51 @@ export interface RouteHandlerEmitContext {
   routeMeta: string;
   routeContext: string;
   headExtrasExpr: string;
+  headExtrasMayInjectIslands: boolean;
   /** True when this route has a build-only document stylesheet seed (task12). */
   routeStyleLinksSeed: boolean;
+  csrf?: RouteCsrfConfig;
+  hasGlobalMiddleware: boolean;
+  layoutMiddlewareVars: readonly string[];
+  hasPageMiddleware: boolean;
+}
+
+function hasRouteMiddleware(ctx: RouteHandlerEmitContext): boolean {
+  return ctx.hasGlobalMiddleware || ctx.layoutMiddlewareVars.length > 0 || ctx.hasPageMiddleware;
+}
+
+/** Runtime predicate: the page renders at request time (`render = 'dynamic'`). */
+function routeIsDynamicExpression(routeVarName: string): string {
+  return `(${routeVarName}.render || __pageDefinition(${routeVarName}).renderIntent?.mode || "static") === "dynamic"`;
+}
+
+/** Route middleware list expression: global -> outer-to-inner layout -> page. */
+export function routeMiddlewareListExpression(ctx: {
+  hasGlobalMiddleware: boolean;
+  layoutMiddlewareVars: readonly string[];
+  hasPageMiddleware: boolean;
+  routeVarName: string;
+}): string {
+  const parts: string[] = [];
+  if (ctx.hasGlobalMiddleware) {
+    parts.push(
+      '...(Array.isArray(__globalMiddleware.default) ? __globalMiddleware.default : __globalMiddleware.default ? [__globalMiddleware.default] : [])',
+    );
+  }
+  for (const varName of ctx.layoutMiddlewareVars) {
+    parts.push(
+      // D4: layout middleware is request-time only. A static page's handler
+      // (including its build-time prerender) must not run it; the page-level
+      // static+middleware combination is already rejected by OE-ROUTE-009.
+      `...((${routeIsDynamicExpression(ctx.routeVarName)}) ? [...(Array.isArray(${varName}.middleware) ? ${varName}.middleware : ${varName}.middleware ? [${varName}.middleware] : [])] : [])`,
+    );
+  }
+  if (ctx.hasPageMiddleware) {
+    parts.push(
+      `...(Array.isArray(${ctx.routeVarName}.middleware) ? ${ctx.routeVarName}.middleware : ${ctx.routeVarName}.middleware ? [${ctx.routeVarName}.middleware] : [])`,
+    );
+  }
+  return `[${parts.join(', ')}].filter((fn) => typeof fn === "function")`;
 }
 
 /**
@@ -137,15 +200,46 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
     // hitting a TDZ error when the action block never ran.
     lines.push(`  const __actionState = { isFetch: false };`);
   }
+  if (ctx.errorBoundaries.length > 0) {
+    // Layout attribution for the nearest `_error.tsx`: the success path records
+    // which `_layout.tsx` scope is currently wrapping, so a thrown layout is
+    // handed to a boundary strictly above it (root layout -> built-in 500).
+    lines.push(`  let __failedLayoutScope;`);
+  }
   lines.push(`  try {`);
   // The WinterCG route middleware resolved the winner; the bound request
   // scope owns request/response mechanics inside the handler body.
   lines.push(`    __params = __route.params`);
+  if (hasRouteMiddleware(ctx)) {
+    const listExpr = routeMiddlewareListExpression({
+      hasGlobalMiddleware: ctx.hasGlobalMiddleware,
+      layoutMiddlewareVars: ctx.layoutMiddlewareVars,
+      hasPageMiddleware: ctx.hasPageMiddleware,
+      routeVarName: route.varName,
+    });
+    lines.push(`    return await __composeRouteMiddleware(${listExpr}, async () => {`);
+  }
   requestLoadContextLines(lines, '    ');
   if (!isAction) {
     lines.push(
       `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
     );
+    // `return redirect(...)` (or a raw 3xx Response) from a GET loader: one
+    // snapshot read validates the Location/status and supplies the rebuilt
+    // response, so a stateful Response subclass cannot pass validation with
+    // one value and emit another. A 3xx with an invalid target still fails
+    // closed into the catch path.
+    lines.push(`    if (__data instanceof Response) {`);
+    lines.push(`      const __loaderRedirect = __readOpenElementRedirectResponse(__data);`);
+    lines.push(`      if (__loaderRedirect.kind === "redirect") {`);
+    lines.push(
+      `        return new Response(__loaderRedirect.redirect.body, { status: __loaderRedirect.redirect.status, statusText: __loaderRedirect.redirect.statusText, headers: __loaderRedirect.redirect.headers });`,
+    );
+    lines.push(`      }`);
+    lines.push(
+      `      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header (root-relative path or absolute http(s) URL)");`,
+    );
+    lines.push(`    }`);
   }
 }
 
@@ -192,12 +286,107 @@ function renderRouteContentLines(
   if (matchingRenderers.length > 0) {
     lines.push(`${indent}// Renderer tree wrapping (outer -> inner)`);
     for (const renderer of matchingRenderers) {
+      if (ctx.errorBoundaries.length > 0) {
+        lines.push(
+          `${indent}__failedLayoutScope = ${quoteGeneratedJavaScriptValue(renderer.scope)};`,
+        );
+      }
       lines.push(`${indent}__content = await ${renderer.varName}.default.wrap(__content, c)`);
     }
+  }
+  if (ctx.errorBoundaries.length > 0) {
+    lines.push(`${indent}__failedLayoutScope = "/";`);
   }
   lines.push(
     `${indent}const content = __renderLayout(__content, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
   );
+  if (ctx.errorBoundaries.length > 0) {
+    // The render completed: clear the layout-failure attribution so a
+    // middleware throw AFTER next() resolves to the nearest `_error.tsx`
+    // boundary instead of falling through the root-layout (`"/"`) guard.
+    lines.push(`${indent}__failedLayoutScope = undefined;`);
+  }
+}
+
+/**
+ * Emit the nearest `_error.tsx` boundary re-render for a non-redirect,
+ * non-notFound failure (and the native-form action failure; the fetch JSON
+ * channel keeps `__actionErrorResponse` and returns before this block).
+ *
+ * The boundary page is a compiled server function page and receives
+ * `{ status: 500, error }`. Route-matching renderers still wrap it unless the
+ * layout itself failed (then only layouts above the failing scope wrap). The
+ * response keeps the handler's document wrap, CSP nonce, no-store baseline and
+ * merged response-header channel. Any throw from the boundary or its layouts
+ * logs and falls through to the existing built-in 500 fallback.
+ */
+function renderRequestErrorBoundary(lines: string[], ctx: RouteHandlerEmitContext): void {
+  if (ctx.errorBoundaries.length === 0) return;
+  const { matchingRenderers, docConfig, pathLiteral, headExtrasExpr, routeStyleLinksSeed } = ctx;
+  lines.push(
+    `    const __errorBoundary = __resolveErrorBoundary(${pathLiteral}, __failedLayoutScope);`,
+  );
+  lines.push(`    if (__errorBoundary !== undefined) {`);
+  lines.push(`      try {`);
+  lines.push(`        const __boundaryPage = __pageDefinition(__errorBoundary.module);`);
+  lines.push(
+    `        const __errorContext = { status: 500, error: err, params: __params, request: c.req.raw, locale: __locales.length > 0 ? __localeFromPath(__locales, c.req.path, __getDefaultLocale()) : undefined, route: __routeContext, meta: __routeMetaValue };`,
+  );
+  lines.push(
+    ...documentResolutionSetupLines(
+      '__boundaryPage',
+      '__errorContext',
+      '        ',
+      routeStyleLinksSeed ? pathLiteral : undefined,
+    ),
+  );
+  lines.push(...routeHeadExtrasStatements(headExtrasExpr, '        '));
+  lines.push(
+    ...pageRenderLines({
+      indent: '        ',
+      binding: 'let',
+      name: '__errorHtml',
+      pageExpr: '__boundaryPage',
+      tagExpr: '__tag',
+      propsExpr: '{ status: 500, error: err }',
+      routeExpr: pathLiteral,
+      shape: { functionPage: true, generatedElementPage: false },
+      generatedElementPage: false,
+    }),
+  );
+  for (const renderer of matchingRenderers) {
+    lines.push(
+      `        if (__errorLayoutAllowed(${quoteGeneratedJavaScriptValue(
+        renderer.scope,
+      )}, __failedLayoutScope)) {`,
+    );
+    lines.push(`          __errorHtml = await ${renderer.varName}.default.wrap(__errorHtml, c);`);
+    lines.push(`        }`);
+  }
+  lines.push(
+    `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
+  );
+  lines.push(`        __failedLayoutScope = undefined;`);
+  lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
+  for (const optionLine of documentWrapOptionsLines({
+    contentExpr: 'errorContent',
+    titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
+    langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
+    headExtrasExpr: '__routeHeadExtras',
+    allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
+    cspNonce: true,
+  })) {
+    lines.push(`          ${optionLine}`);
+  }
+  lines.push(`        }), 500)`);
+  lines.push(`      } catch (__errorBoundaryFailure) {`);
+  lines.push(
+    `        console.error('[openElement] Error boundary failed for ' + ${pathLiteral} + ':', __errorBoundaryFailure)`,
+  );
+  lines.push(`      }`);
+  lines.push(`    }`);
 }
 
 /**
@@ -205,7 +394,7 @@ function renderRouteContentLines(
  * and the catch block (redirect, not-found, nearest error boundary, 500).
  */
 function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitContext): void {
-  const { isAction, matchingRenderers, docConfig, pathLiteral, headExtrasExpr } = ctx;
+  const { isAction, docConfig, pathLiteral, headExtrasExpr } = ctx;
 
   // #1326: one request-scoped context object feeds both the props projector
   // and the resolved-Document seam.
@@ -228,23 +417,48 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
     headExtrasExpr: '__routeHeadExtras',
     allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
     cspNonce: true,
   })) {
     lines.push(`      ${optionLine}`);
   }
   lines.push(`    })${isAction ? ', __actionStatus' : ''})`);
+  if (hasRouteMiddleware(ctx)) {
+    lines.push(`    })(request);`);
+  }
 
   lines.push(`  } catch (err) {`);
-  lines.push(`    if (__isOpenElementRedirect(err)) {`);
+  // One validated snapshot read: the location/status handed to the response
+  // are the exact values that passed the safe-target/status checks in
+  // __readOpenElementRedirect, never a second read of the thrown value.
+  lines.push(`    const __redirect = __readOpenElementRedirect(err);`);
+  lines.push(`    if (__redirect) {`);
   if (isAction) {
     // In the POST action context every 3xx is
     // coerced to 303 (PRG must be method-safe and non-cacheable); the
     // imported runtime helper answers the fetch channel with the ActionResult
     // redirect shape. GET handlers keep the author's status.
-    lines.push(`      return __actionRedirectResponse(c, err.location, __actionState.isFetch);`);
+    lines.push(
+      `      return __actionRedirectResponse(c, __redirect.location, __actionState.isFetch);`,
+    );
   } else {
-    lines.push(`      return c.redirect(err.location, err.status)`);
+    lines.push(`      return c.redirect(__redirect.location, __redirect.status)`);
   }
+  lines.push(`    }`);
+  lines.push(`    if (err instanceof Response) {`);
+  lines.push(`      const __thrownRedirect = __readOpenElementRedirectResponse(err);`);
+  lines.push(`      if (__thrownRedirect.kind === "redirect") {`);
+  if (isAction) {
+    lines.push(
+      `        return __actionRedirectResponse(c, __thrownRedirect.redirect.location, __actionState.isFetch);`,
+    );
+  } else {
+    lines.push(
+      `        return new Response(__thrownRedirect.redirect.body, { status: __thrownRedirect.redirect.status, statusText: __thrownRedirect.redirect.statusText, headers: __thrownRedirect.redirect.headers });`,
+    );
+  }
+  lines.push(`      }`);
   lines.push(`    }`);
   lines.push(`    if (__isOpenElementNotFound(err)) {`);
   lines.push(
@@ -257,7 +471,7 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     `        allowHeadExtrasScripts: ${JSON.stringify(docConfig.allowHeadExtrasScripts)},`,
   );
   lines.push(`        cspNonce: c.get('cspNonce'),`);
-  if (docConfig.allowHeadExtrasScripts) {
+  if (docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts) {
     lines.push(`        ...__clientDocumentResources('', ${headExtrasExpr}),`);
   }
   lines.push(`      }), 404)`);
@@ -272,61 +486,10 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     lines.push(`      return __actionErrorResponse(c, ${pathLiteral}, err, import.meta.env.PROD);`);
     lines.push(`    }`);
   }
-  // POST takes the same nearest-error-boundary
-  // channel as GET — the page's error variant renders with status 500.
-  {
-    lines.push(`    if (typeof __page.error === "function") {`);
-    lines.push(`      try {`);
-    requestTimePageContextLines(lines, {
-      dataExpr: 'undefined',
-      actionDataExpr: 'undefined',
-      indent: '        ',
-      ...(ctx.routeStyleLinksSeed ? { routePathExpr: pathLiteral } : {}),
-    });
-    // Per-property og dedup on the boundary re-render too: the fresh __doc
-    // above re-resolves the route's meta, and the wrap below serializes it.
-    lines.push(...routeHeadExtrasStatements(headExtrasExpr, '        '));
-    const errorShape = pageRenderShapeOf(ctx.route);
-    lines.push(
-      ...pageRenderLines({
-        indent: '        ',
-        binding: 'let',
-        name: '__errorHtml',
-        pageExpr: '__page',
-        tagExpr: '__tag',
-        propsExpr: `__pageErrorProps(${ctx.route.varName}, err, __pageContext)`,
-        routeExpr: pathLiteral,
-        shape: errorShape,
-        generatedElementPage: errorShape.generatedElementPage,
-      }),
-    );
-    if (matchingRenderers.length > 0) {
-      for (const renderer of matchingRenderers) {
-        lines.push(`        __errorHtml = await ${renderer.varName}.default.wrap(__errorHtml, c)`);
-      }
-    }
-    lines.push(
-      `        const errorContent = __renderLayout(__errorHtml, c.req.path || ${pathLiteral}, { routeMeta: __routeMetaValue, documentStyles: __documentStyles })`,
-    );
-    lines.push(`        return __documentResponse(c, errorContent, documentStreamParts({`);
-    for (const optionLine of documentWrapOptionsLines({
-      contentExpr: 'errorContent',
-      titleExpr: `__doc.title || ${quoteGeneratedJavaScriptValue(docConfig.title)}`,
-      langExpr: `__doc.lang || ${quoteGeneratedJavaScriptValue(docConfig.lang)}`,
-      headExtrasExpr: '__routeHeadExtras',
-      allowHeadExtrasScripts: docConfig.allowHeadExtrasScripts,
-      cspNonce: true,
-    })) {
-      lines.push(`          ${optionLine}`);
-    }
-    lines.push(`        }), 500)`);
-    lines.push(`      } catch (errorRenderFailure) {`);
-    lines.push(
-      `        console.error('[openElement] Route error renderer failed for ' + ${pathLiteral} + ':', errorRenderFailure)`,
-    );
-    lines.push(`      }`);
-    lines.push(`    }`);
-  }
+  // GET and native-form POST share the nearest `_error.tsx` boundary channel
+  // (status 500, layout/renderers still wrapping, built-in 500 on boundary
+  // failure). The fetch JSON action channel returned above.
+  renderRequestErrorBoundary(lines, ctx);
 
   const failureLabel = isAction ? 'Action POST failed' : 'Route render failed';
   lines.push(`    console.error('[openElement] ${failureLabel} for ' + ${pathLiteral} + ':', err)`);
@@ -354,12 +517,22 @@ export function renderRouteHandler(
     docConfig,
     isSSG,
     routeDocumentStyleLinks,
+    csrf,
+    hasGlobalMiddleware = false,
+    layoutMiddlewareVars = [],
+    hasPageMiddleware = false,
+    errorBoundaries = [],
   }: RenderRouteHandlerOptions,
 ): void {
+  const matchingRenderers = renderers.filter((r) => rendererScopeMatches(route.path, r.scope));
+  const matchingErrorBoundaries = errorBoundaries.filter((boundary) =>
+    rendererScopeMatches(route.path, boundary.scope),
+  );
   const ctx: RouteHandlerEmitContext = {
     isAction: method === 'post',
     route,
-    matchingRenderers: renderers.filter((r) => rendererScopeMatches(route.path, r.scope)),
+    matchingRenderers,
+    errorBoundaries: matchingErrorBoundaries,
     docConfig,
     pathLiteral: quoteGeneratedJavaScriptValue(route.path),
     // C08 (2026-11-24): the tag binding is a build fact for every page kind.
@@ -372,6 +545,12 @@ export function renderRouteHandler(
       route.filePath,
     )} }`,
     headExtrasExpr: isSSG ? '__headExtras' : quoteGeneratedJavaScriptValue(docConfig.headExtras),
+    headExtrasMayInjectIslands:
+      docConfig.headExtrasMayInjectIslands ?? docConfig.allowHeadExtrasScripts,
+    ...(csrf === undefined ? {} : { csrf }),
+    hasGlobalMiddleware,
+    layoutMiddlewareVars,
+    hasPageMiddleware,
   };
 
   renderRouteHandlerPreamble(lines, ctx);
@@ -389,6 +568,7 @@ export function renderPageRoute(
   docConfig: RouteHandlerDocConfig,
   isSSG: boolean,
   routeDocumentStyleLinks?: RouteDocumentStyleLinks,
+  extraOptions?: RouteHandlerRouteOptions,
 ): void {
   renderRouteHandler(lines, {
     method: 'get',
@@ -397,6 +577,7 @@ export function renderPageRoute(
     docConfig,
     isSSG,
     ...(routeDocumentStyleLinks === undefined ? {} : { routeDocumentStyleLinks }),
+    ...(extraOptions ?? {}),
   });
 }
 
@@ -407,6 +588,7 @@ export function renderActionRoute(
   docConfig: RouteHandlerDocConfig,
   isSSG: boolean,
   routeDocumentStyleLinks?: RouteDocumentStyleLinks,
+  extraOptions?: RouteHandlerRouteOptions,
 ): void {
   renderRouteHandler(lines, {
     method: 'post',
@@ -415,5 +597,6 @@ export function renderActionRoute(
     docConfig,
     isSSG,
     ...(routeDocumentStyleLinks === undefined ? {} : { routeDocumentStyleLinks }),
+    ...(extraOptions ?? {}),
   });
 }

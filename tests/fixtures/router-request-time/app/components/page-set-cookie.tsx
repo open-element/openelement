@@ -6,9 +6,8 @@
  * the route's action returns a raw Response that the request-time entry passes
  * through untouched, so the page body only ever proves the probe renders.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'set-cookie', root: 'shadow' });
+export const openElement = ({ tag: 'set-cookie', root: 'shadow' });
 
 export default function SetCookiePage() {
   return (

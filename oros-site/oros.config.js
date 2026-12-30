@@ -1,21 +1,6 @@
-import { compileServerComponentModule } from '@openelement/compiler';
 import oros from '@openelement/oros/package.json' with { type: 'json' };
-import { runnerImport } from 'vite';
-
-const {
-  module: { header },
-} = await runnerImport('./header.tsx', {
-  configFile: false,
-  plugins: [
-    {
-      name: 'site-header',
-      enforce: 'pre',
-      transform(source, id) {
-        if (id.endsWith('/header.tsx')) return compileServerComponentModule(source, id).code;
-      },
-    },
-  ],
-});
+import { decorateHtml } from './decorate.js';
+import { header } from './header.js';
 
 const assetFiles = {};
 for (const family of ['inter', 'jetbrains-mono']) {
@@ -29,14 +14,20 @@ export default {
     text.replaceAll('{{OROS_ARCHIVE}}', `openelement-oros-${oros.version}.tgz`),
   title: 'Oros by openElement',
   origin: 'https://oros.openelement.org',
+  image: '/og-default.png',
+  colorScheme: 'light dark',
   cleanCanonicalUrls: true,
   icon: '/mark.svg',
   assets: 'public',
   assetFiles,
   theme: 'theme.css',
-  scripts: ['/preference.js'],
+  headScripts: ['/preference.js'],
+  scripts: [{ src: '/site-ui.js', defer: true }],
+  fontPreloads: ['/inter.woff2', '/jetbrains-mono.woff2'],
+  decorateHtml,
   header,
+  headingId: (label) => (label === 'MDX 与 Markdoc' ? 'mdx-and-markdoc' : undefined),
   sectionAnchor: (lang, heading) => (lang === 'zh' ? `链接到“${heading}”` : `Link to “${heading}”`),
   alignedSections: true,
-  search: true,
+  search: 'lazy',
 };

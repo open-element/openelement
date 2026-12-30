@@ -7,7 +7,7 @@
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'pathe';
 import { build as viteBuild } from 'vite';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { readScannedSource } from '../vite/internal/scan-pass.ts';
 import { closedIslandSource } from '../vite/internal/ssg/document-island-source.ts';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
@@ -319,7 +319,11 @@ export async function finalizeClientBuild(
         .filter((fact) => fact.required)
         .map((fact) => fact.tagName),
       ...islandStyleDeclarations(ctx)
-        .filter((declaration) => declaration.root === 'shadow' && moduleHasCandidates(declaration))
+        .filter(
+          (declaration) =>
+            (declaration.root === 'shadow' || declaration.root === 'closed') &&
+            moduleHasCandidates(declaration),
+        )
         .map((declaration) => declaration.tagName),
       // Styleless local shadow islands (TSX-only Tailwind classes, no `styles`
       // sidecar array) are absent from `islandStyleDeclarations(ctx)` yet still
@@ -328,20 +332,23 @@ export async function finalizeClientBuild(
         .filter((island) => {
           if (!island.sourceFile) return false;
           const meta = ctx.phase1.islandMeta[island.entry.tagName] as
-            | { root?: 'shadow' | 'light' }
+            | { root?: 'shadow' | 'closed' | 'light' }
             | undefined;
-          return meta?.root === 'shadow' && moduleHasCandidates({ moduleId: island.sourceFile });
+          return (
+            (meta?.root === 'shadow' || meta?.root === 'closed') &&
+            moduleHasCandidates({ moduleId: island.sourceFile })
+          );
         })
         .map((island) => island.entry.tagName),
       // A page-local GENERATED shadow component (P-2) has no island declaration:
       // its `styles` may be empty (TSX-only Tailwind), so the class-candidate
       // registry is the only fact that says "this shadow tree's utilities live in
       // the shared component sheet". Without this row such a component ships an
-      // unstyled shadow root — measured on `router-ui-dogfood`'s tailwind probe.
+      // unstyled shadow root — measured on the TSX-only tailwind probe.
       ...(ctx.phase1.staticComponents ?? [])
         .filter(
           (component) =>
-            component.root === 'shadow' &&
+            (component.root === 'shadow' || component.root === 'closed') &&
             // `modulePath` is the SSR entry's project-relative `/app/...` spelling;
             // the registry is keyed by the compiler's stable id, so the probe's own
             // anchor is applied through the same function the registration used.

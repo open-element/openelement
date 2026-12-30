@@ -65,8 +65,8 @@ export function escapeAttr(value: string): string {
 export type ComponentLayer = 'dsd-static' | 'dsd-interactive' | 'pure-island' | 'light-dom';
 
 /** Runtime list of supported hydration strategies; the single source of truth
- * for the `HydrationStrategy` union. Consumed by island/registry validation and
- * re-exported from the element root for app and build adapters. */
+ * for the `HydrationStrategy` union. Consumed by Router island/registry
+ * validation and the actual delivery scheduler. */
 export const HYDRATION_STRATEGIES = ['load', 'idle', 'visible', 'only', 'none'] as const;
 /** How an island is scheduled for hydration, or whether it hydrates at all. */
 export type HydrationStrategy = (typeof HYDRATION_STRATEGIES)[number];
@@ -84,8 +84,12 @@ export interface OpenElementI18nContextOptions {
 
 // --- Routing types ------------------------------------------------
 
-/** Special file kinds the route scanner recognizes by filename: `renderer` and `middleware`. */
-export type SpecialFileType = 'renderer' | 'middleware';
+/**
+ * Reserved special file kind the route scanner recognizes by filename:
+ * - `renderer`: the `_layout.tsx`/`_renderer.ts` wrapper;
+ * - `error`: the `_error.tsx` nearest-enclosing error boundary.
+ */
+export type SpecialFileType = 'renderer' | 'error';
 
 /** Locale-aware resolved path contract. */
 export interface LocalePath {
@@ -115,7 +119,7 @@ type LayoutsConfig = Record<string, LayoutConfig | undefined>;
 /**
  * One route admitted by the scanner: URL `path`, source `filePath`, the
  * route `type`, the generated variable name (`varName`) the entry binds it to,
- * and the optional registration tag. {@link RouteEntry.definePage} and
+ * and the optional registration tag. {@link RouteEntry.pageDefinition} and
  * {@link RouteEntry.hasEnhancedForms} carry the two source-derived admission
  * facts the generated entries branch on.
  */
@@ -126,16 +130,15 @@ export interface RouteEntry {
   varName: string;
   tagName?: string;
   /**
-   * True when the route module's default export is a definePage() definition
-   * (#960 — registration decoupling). The generated entry
-   * registers the page class under the path-derived fallback tag and IGNORES
-   * the tagName export for registration: on a definePage route the export
-   * only names a content element. Plain element routes keep tagName as their
-   * registration tag.
+   * True when the route module's default export is the compiled direct-page
+   * definition (the transform lowered `export default function Page` to the
+   * internal page descriptor). The generated entry renders the page through
+   * its compiled function; a route `tagName` export never drives page
+   * registration.
    */
-  definePage?: boolean;
+  pageDefinition?: boolean;
   /**
-   * The server function component passed to `definePage(Component)`. The scanner
+   * The server function component the page definition names. The scanner
    * records a plain identifier only when this module declares and exports that
    * component. The generated entry renders it through the descriptor's compiled
    * render function without registering a custom element.
@@ -191,7 +194,7 @@ export interface FrameworkOptions {
   renderer?: 'native';
   /** Directory the route scanner walks, relative to the Vite root. Defaults to `app/routes`. */
   routesDir?: string;
-  /** Directory island modules are discovered in. Defaults to `app/islands`. */
+  /** Directory island/component modules are discovered in. Defaults to `app/components`. */
   islandsDir?: string;
   /**
    * How the build admits component packages whose modules the application

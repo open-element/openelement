@@ -30,7 +30,7 @@ import { SSR_REGISTRY_STUB_MARKER } from '@openelement/protocol/registry-markers
  */
 export function generateSsrPolyfillBanner(): string {
   return `\
-import { StyleSheet } from '@openelement/element';
+import { StyleSheet } from '@openelement/element/internal/style-sheet';
 if (typeof globalThis.CSSStyleSheet === 'undefined') {
   globalThis.CSSStyleSheet = StyleSheet;
 }

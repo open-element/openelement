@@ -4,7 +4,8 @@ import { checkOutput, emit } from '../output.js';
 import { escapeAttr, trustedHtml, wrapInDocument } from '@openelement/element/html';
 import { hash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { checkBase, cleanPath } from '../paths.js';
 import { siteLocale } from './locale.js';
 import { searchFiles } from '../search.js';
@@ -33,6 +34,52 @@ import {
   Heading,
 } from './shell.js';
 
+const THEME_ASSET = 'oros-theme.css';
+const EARLY_SCRIPT = 'oros-early.js';
+// Tiny same-origin classic head script. It marks the root before the body
+// paints so the mobile chapter list starts collapsed from the first frame
+// without inline script or a `scripting` media query. If the client has not
+// enhanced `.oros-pages` within 4 seconds (blocked/failed scripts), the class
+// is removed again and the native `<details>` disclosure stays usable.
+const EARLY_SCRIPT_SOURCE = `(function () {
+  var root = document.documentElement;
+  root.classList.add('oros-js');
+  setTimeout(function () {
+    if (!document.querySelector('.oros-pages.enhanced')) root.classList.remove('oros-js');
+  }, 4000);
+})();
+`;
+const DEFAULT_THEME_ENTRY = fileURLToPath(new URL('../theme/theme.css', import.meta.url));
+// A tiny inline favicon keeps `/favicon.ico` from 404ing on sites that do not
+// configure `icon` (notably the starter) without adding a network request.
+const DEFAULT_ICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#404fe2"/><path d="M9 8h14v16H9z" fill="#fff"/><path d="M12 12h8M12 16h8M12 20h5" stroke="#404fe2" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  );
+
+function scriptAssetSrc(entry) {
+  if (typeof entry === 'string') return entry;
+  if (
+    entry &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    Object.keys(entry).every((key) => key === 'src' || key === 'defer') &&
+    (entry.defer === undefined || typeof entry.defer === 'boolean') &&
+    typeof entry.src === 'string'
+  )
+    return entry.src;
+  return null;
+}
+
+function normalizeScripts(scripts) {
+  return scripts.map((entry) =>
+    typeof entry === 'string'
+      ? { src: entry }
+      : { src: entry.src, ...(entry.defer ? { defer: true } : {}) },
+  );
+}
+
 function canonicalUrl({ origin, cleanCanonicalUrls }, href) {
   return origin + (cleanCanonicalUrls ? cleanPath(href) : href);
 }
@@ -57,6 +104,10 @@ function render(page, index, options, locale, datedPosts) {
     base,
     stylesheet,
     search,
+    icon,
+    headScripts = [],
+    fontPreloads = [],
+    colorScheme,
     nav,
     feedHref,
     feedTitle,
@@ -89,13 +140,11 @@ function render(page, index, options, locale, datedPosts) {
         label: new Intl.DisplayNames([item.lang], { type: 'language' }).of(item.lang),
       }),
     );
-  const links = [{ rel: 'stylesheet', href: base + 'oros.css' }];
-  if (options.icon) links.push({ rel: 'icon', href: options.icon });
+  // The built-in Basecoat theme is the default; `theme: false` opts out.
+  const links = options.theme === false ? [] : [{ rel: 'stylesheet', href: base + THEME_ASSET }];
+  links.push({ rel: 'icon', href: icon ?? DEFAULT_ICON });
   if (stylesheet) links.push({ rel: 'stylesheet', href: stylesheet });
-  const scripts = [
-    ...options.scripts.map((src) => ({ src })),
-    { type: 'module', src: base + 'oros.js' },
-  ];
+  const scripts = [...normalizeScripts(options.scripts), { type: 'module', src: base + 'oros.js' }];
   const usedIslands = collectUsedIslands(html, options.islands);
   const seenLinks = new Set(links.map((item) => item.href));
   const seenScripts = new Set(scripts.map((item) => item.src));
@@ -109,13 +158,32 @@ function render(page, index, options, locale, datedPosts) {
       scripts.push({ type: 'module', src: island.script });
     }
   }
-  if (search) {
+  if (search && search !== 'lazy') {
     links.push({ rel: 'stylesheet', href: base + 'pagefind/pagefind-component-ui.css' });
     scripts.push({ type: 'module', src: base + 'pagefind/pagefind-component-ui.js' });
   }
-  const headExtras = feedHref
+  const feedHead = feedHref
     ? `<link rel="alternate" type="application/rss+xml" title="${escapeAttr(feedTitle ?? brand ?? 'RSS')}" href="${escapeAttr(feedHref)}">`
     : '';
+  // The default theme emits a tiny early helper before any site-declared
+  // classic scripts. Both are external same-origin files; no inline script is
+  // emitted, so a strict script-src CSP stays satisfied. `theme: false` opts
+  // out of the default theme and its helper.
+  const earlyHeadScripts = options.theme === false ? [] : [base + EARLY_SCRIPT];
+  const allHeadScripts = [...earlyHeadScripts, ...headScripts];
+  const headScriptTags = allHeadScripts
+    .map((src) => `<script src="${escapeAttr(src)}"></script>`)
+    .join('\n  ');
+  // Font preloads give the browser the woff2 files before layout so a stored
+  // webfont cannot reflow the first painted page. They are plain link tags,
+  // not inline script, so a strict script-src CSP stays satisfied.
+  const fontPreloadTags = fontPreloads
+    .map(
+      (href) =>
+        `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${escapeAttr(href)}">`,
+    )
+    .join('\n  ');
+  const headExtras = [feedHead, fontPreloadTags, headScriptTags].filter(Boolean).join('\n  ');
   if (origin) {
     links.push(
       { rel: 'canonical', href: canonicalUrl(options, href) },
@@ -126,18 +194,27 @@ function render(page, index, options, locale, datedPosts) {
       })),
     );
   }
-  const socialImage = resolveSocialImage(page.metadata.image, { origin, base });
+  const socialImage = resolveSocialImage(page.metadata.image ?? options.image, { origin, base });
   const metaTags = [
+    ...(colorScheme ? [{ name: 'color-scheme', content: colorScheme }] : []),
     { property: 'og:title', content: title },
     { property: 'og:description', content: page.description },
     { property: 'og:type', content: post ? 'article' : 'website' },
+    ...(brand ? [{ property: 'og:site_name', content: brand }] : []),
     ...(origin ? [{ property: 'og:url', content: canonicalUrl(options, href) }] : []),
     ...(socialImage
       ? [
           { property: 'og:image', content: socialImage },
           { name: 'twitter:card', content: 'summary_large_image' },
+          { name: 'twitter:title', content: title },
+          { name: 'twitter:description', content: page.description },
+          { name: 'twitter:image', content: socialImage },
         ]
-      : [{ name: 'twitter:card', content: 'summary' }]),
+      : [
+          { name: 'twitter:card', content: 'summary' },
+          { name: 'twitter:title', content: title },
+          { name: 'twitter:description', content: page.description },
+        ]),
   ];
   // Only developer-provided header markup and the sanitized article cross the
   // trusted HTML boundary. All authored labels are escaped by Element.
@@ -258,24 +335,37 @@ function render(page, index, options, locale, datedPosts) {
   });
   const body = Skip({ label: t('skip') }) + masthead + (search ? Modal() : '') + content;
   // Element's wrapper owns the full document except the locale direction.
-  return wrapInDocument(body, {
+  const document = wrapInDocument(body, {
     title: brand ? title + ' · ' + brand : title,
     lang,
     meta: { description: page.description, tags: metaTags },
     links,
     headExtras,
+    allowHeadExtrasScripts: allHeadScripts.length > 0,
     scripts,
   }).replace(/(<html lang="[^"]*")>/, '$1 dir="' + dir + '">');
+  // Trusted site hook for decorating generated markup (for example adding a
+  // component-library class to Markdown output that authors do not write by
+  // hand). Build-time code only; Oros never accepts it from page content.
+  return options.decorateHtml
+    ? options.decorateHtml(document, {
+        path: page.path,
+        href,
+        lang,
+        title,
+        description: page.description,
+      })
+    : document;
 }
 
-// Keep Vite in memory so the same ownership checks protect every emitted file.
+// Compile the active theme entry: the built-in default unless the site overrides it.
 async function buildTheme({ base = '/', theme }) {
   const [{ build }, { default: tailwind }] = await Promise.all([
     import('vite'),
     import('@tailwindcss/vite'),
   ]);
-  const entry = join(import.meta.dirname, '../theme/oros.css');
-  const input = theme ? { base: entry, theme } : { base: entry };
+  const name = 'oros-theme';
+  const input = { [name]: resolve(theme) };
   const { output } = await build({
     base,
     configFile: false,
@@ -283,7 +373,6 @@ async function buildTheme({ base = '/', theme }) {
     envDir: false,
     logLevel: 'error',
     plugins: [tailwind()],
-    resolve: { alias: { 'oros-theme': entry } },
     build: {
       write: false,
       cssTarget: 'esnext',
@@ -291,13 +380,9 @@ async function buildTheme({ base = '/', theme }) {
       rolldownOptions: { input, output: { assetFileNames: '[name][extname]' } },
     },
   });
-  return Object.keys(input)
-    .map((name) => {
-      const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
-      if (!css) throw Error('Oros: Vite produced no CSS for ' + name);
-      return css.source;
-    })
-    .join('\n');
+  const css = output.find((file) => file.type === 'asset' && file.fileName === name + '.css');
+  if (!css) throw Error('Oros: Vite produced no CSS for theme ' + theme);
+  return css.source;
 }
 
 export async function writeSite(articles, options) {
@@ -308,12 +393,25 @@ export async function writeSite(articles, options) {
     assets,
     search,
     stylesheet,
+    theme,
     scripts = [],
+    headScripts = [],
+    fontPreloads = [],
+    colorScheme,
     islands: rawIslands = [],
     feed = false,
     drafts = false,
   } = options;
   checkBase(base);
+  if (search !== undefined && typeof search !== 'boolean' && search !== 'lazy')
+    throw Error("Oros: search must be true, false or 'lazy'");
+  if (colorScheme !== undefined && !['light', 'dark', 'light dark'].includes(colorScheme))
+    throw Error("Oros: colorScheme must be 'light', 'dark' or 'light dark'");
+  if (options.decorateHtml !== undefined && typeof options.decorateHtml !== 'function')
+    throw Error('Oros: decorateHtml must be a function');
+  if (theme !== undefined && theme !== false && (typeof theme !== 'string' || !theme))
+    throw Error('Oros: theme must be false or a path to a local CSS file');
+  const effectiveColorScheme = colorScheme ?? (theme === false ? undefined : 'light dark');
   const islands = validateIslands(rawIslands, base);
   const feedConfig = feed
     ? {
@@ -331,9 +429,10 @@ export async function writeSite(articles, options) {
       throw Error('Oros: invalid feed path ' + JSON.stringify(feedConfig.path));
     }
   }
+  const scriptPaths = Array.isArray(scripts) ? scripts.map(scriptAssetSrc) : null;
   if (
-    !Array.isArray(scripts) ||
-    scripts.some(
+    !scriptPaths ||
+    scriptPaths.some(
       (src) =>
         typeof src !== 'string' ||
         !src.startsWith(base) ||
@@ -341,6 +440,28 @@ export async function writeSite(articles, options) {
     )
   ) {
     throw Error('Oros: expected root-relative .js asset paths under base');
+  }
+  if (
+    !Array.isArray(headScripts) ||
+    headScripts.some(
+      (src) =>
+        typeof src !== 'string' ||
+        !src.startsWith(base) ||
+        !/^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.js$/.test(src),
+    )
+  ) {
+    throw Error('Oros: expected root-relative .js head script paths under base');
+  }
+  if (
+    !Array.isArray(fontPreloads) ||
+    fontPreloads.some(
+      (src) =>
+        typeof src !== 'string' ||
+        !src.startsWith(base) ||
+        !/^\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.woff2$/.test(src),
+    )
+  ) {
+    throw Error('Oros: expected root-relative .woff2 font preload paths under base');
   }
   if (origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin !== origin))
     throw Error('Oros: expected a site origin without a path');
@@ -394,7 +515,15 @@ export async function writeSite(articles, options) {
       render(
         page,
         index,
-        { ...options, base, scripts, islands, feedHref, feedTitle: feedConfig?.title },
+        {
+          ...options,
+          colorScheme: effectiveColorScheme,
+          base,
+          scripts,
+          islands,
+          feedHref,
+          feedTitle: feedConfig?.title,
+        },
         locale(page.lang),
         datedPosts,
       ),
@@ -433,17 +562,22 @@ export async function writeSite(articles, options) {
   files.set('articles.json', JSON.stringify(index));
   const asset = (name) => readFile(new URL(name, import.meta.url));
   files.set('oros.js', await asset('../oros.js'));
-  files.set('oros.css', await buildTheme(options));
-  const pendingScripts = new Set(scripts);
+  if (theme !== false) {
+    files.set(EARLY_SCRIPT, EARLY_SCRIPT_SOURCE);
+    files.set(THEME_ASSET, await buildTheme({ base, theme: theme ?? DEFAULT_THEME_ENTRY }));
+  }
+  const pendingScripts = new Set([...scriptPaths, ...headScripts]);
+  const pendingPreloads = new Set(fontPreloads);
   async function addAsset(name, source) {
     if (
       files.has(name) ||
       name === state ||
-      /^(?:oros\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
+      /^(?:oros-theme\.css$|pagefind(?:\/|$)|agent-docs(?:\/|\.json$))/.test(name) ||
       name.split('/').includes('..')
     )
       throw Error('Oros: conflicting asset ' + name);
     pendingScripts.delete(base + name);
+    pendingPreloads.delete(base + name);
     files.set(name, await readFile(source));
   }
   if (assets) {
@@ -467,6 +601,8 @@ export async function writeSite(articles, options) {
 
   if (pendingScripts.size)
     throw Error('Oros: missing script assets: ' + [...pendingScripts].join(', '));
+  if (pendingPreloads.size)
+    throw Error('Oros: missing font preload assets: ' + [...pendingPreloads].join(', '));
 
   // Inspect actual output paths. A state file can never supply a deletion path.
   const entries = await checkOutput(output, [...files.keys(), state, 'pagefind']);

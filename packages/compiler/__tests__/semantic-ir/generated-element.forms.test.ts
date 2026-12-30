@@ -18,8 +18,8 @@ const SITE: GeneratedElementSite = { tag: 'x-form-card' };
 
 function island(options: string, propsType = '{ value: string }', body = '<div>x</div>') {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${options} });\n` +
+    '\n' +
+    `export const openElement = ({ ${options} });\n` +
     `function Field(props: ${propsType}) {\n` +
     `  return ${body};\n` +
     '}\n' +
@@ -54,7 +54,7 @@ describe('bounded formAssociated admission', () => {
     expect(compiled).not.toBeNull();
     expect(compiled!.code).toContain('formAssociated: true,');
     expect(compiled!.code).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { form: __oe_formFeature, properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { form: __oe_formFeature, internals: __oe_internalsFeature, properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(compiled!.code).toContain(
       '    { name: "value", attribute: "value", type: "string", reflect: false, default: "" },',
@@ -83,7 +83,7 @@ describe('bounded formAssociated admission', () => {
       'createGeneratedElementClassWithFeatures as __oe_createElementClass',
     );
     expect(absent!.code).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(explicitFalse!.code).toBe(absent!.code);
   });
@@ -169,8 +169,8 @@ describe('bounded formAssociated admission', () => {
 
   test('the minimal button shape needs no property table at all', () => {
     const compiled = compileGeneratedElementIfAdmitted(
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-        'export const openElement = defineIslandConfig({ formAssociated: true });\n' +
+      '\n' +
+        'export const openElement = ({ formAssociated: true });\n' +
         'function Field() { return <div>x</div>; }\n' +
         'export default Field;\n',
       FILE,

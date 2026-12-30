@@ -65,6 +65,7 @@ export default defineConfig({
         test: {
           name: 'router',
           include: ['packages/router/__tests__/**/*.test.ts'],
+          setupFiles: ['./tests/setup-urlpattern.ts'],
           // Router suites spawn real subprocesses per test/hook — cli/start
           // boots, fixture vite SSG builds, dev-server boots — so the 5s/10s
           // defaults only hold on an idle machine (same class as the tools
@@ -78,16 +79,10 @@ export default defineConfig({
         test: { name: 'create', include: ['packages/create/__tests__/**/*.test.ts'] },
       },
       {
-        test: {
-          name: 'ui',
-          include: ['packages/ui/__tests__/**/*.test.ts', 'packages/ui/tools/**/*.test.ts'],
-        },
-      },
-      {
         test: { name: 'oros', include: ['oros/__tests__/**/*.test.ts'] },
       },
       {
-        test: { name: 'www', include: ['www/__tests__/**/*.test.ts', 'www/tools/**/*.test.ts'] },
+        test: { name: 'www', include: ['www/tests/**/*.test.ts'] },
       },
       {
         test: {
@@ -150,7 +145,7 @@ export default defineConfig({
               ).toString('utf8');
               const css = await readFile(file, 'utf8');
               return [
-                "import { StyleSheet } from '@openelement/element';",
+                "import { StyleSheet } from '@openelement/element/internal/style-sheet';",
                 'const sheet = new StyleSheet();',
                 `sheet.replaceSync(${JSON.stringify(css)});`,
                 'export default sheet;',

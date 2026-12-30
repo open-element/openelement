@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — page descriptor and props projection.
+ * @openelement/router/internal/server-runtime — page descriptor and props projection.
  *
  * The request-time page semantics of the generated Hono entry: the canonical
  * page-definition/route-meta extractors, the page props projection seams
@@ -19,9 +19,10 @@
  * the narrow runtime reads mirror the generated helpers exactly.
  */
 
+import { PAGE_ROOT_ATTRIBUTE } from '@openelement/protocol/part-program';
 import { PageErrorCode, serveError } from './error-codes.ts';
 
-/** The page descriptor a definePage route module carries on its default export. */
+/** The internal page descriptor a direct page route module carries on its default export. */
 export type PageDefinition = Record<string, unknown>;
 
 /** A route module namespace as the generated entry imports it (`import * as $route`). */
@@ -94,18 +95,16 @@ export type ProjectedProps = Record<string, unknown>;
 
 /**
  * The page props projection runtime: the default projection from route
- * params/loader data plus the descriptor's `props`/`error` projector seams.
- * Every seam filters the canonical dangerous-key set (#1214) so hostile
- * params, loader data, or author projector output can never pollute the props
- * record that flows into the compiled serializer.
+ * params/loader data plus the descriptor's `props` projector seam. Every seam
+ * filters the canonical dangerous-key set (#1214) so hostile params, loader
+ * data, or author projector output can never pollute the props record that
+ * flows into the compiled serializer.
  */
 export interface PagePropsRuntime {
   /** The descriptor-less fallback: params + plain-object loader data. */
   defaultPageProps(context: PageContext): ProjectedProps;
   /** The descriptor `props` projector, falling back to the default projection. */
   pageProps(routeModule: unknown, context: PageContext): ProjectedProps;
-  /** The descriptor `error` projector for the error-boundary re-render. */
-  pageErrorProps(routeModule: unknown, error: unknown, context: PageContext): ProjectedProps;
 }
 
 /** The binding the generated-app factory hands {@linkcode createPagePropsRuntime}. */
@@ -142,7 +141,7 @@ export interface PagePropsRuntimeDeps {
  *
  * Full-await route rendering uses {@link renderFunctionPageAwaited}. Generated
  * entries import that function from this same published module
- * (`@openelement/router/server-runtime`); it is not a private binding.
+ * (`@openelement/router/internal/server-runtime`); it is not a private binding.
  * Both seams share {@link readFunctionPageRender}, so the function check,
  * the `children` refusal, and the call itself are not copied.
  */
@@ -152,7 +151,7 @@ export function readFunctionPageRender(page: unknown, props: ProjectedProps): un
     throw serveError(
       PageErrorCode.FUNCTION_RENDER,
       '[openElement] the server function page render is not a function — the route module must ' +
-        'default-export definePage(Component), and the compiler must have compiled the ' +
+        'default-export its page function, and the compiler must have compiled that ' +
         'component function into the route module.',
     );
   }
@@ -176,18 +175,117 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
+const WHITESPACE_RE = /\s/;
+
+function isWhitespace(char: string): boolean {
+  return WHITESPACE_RE.test(char);
+}
+
+/**
+ * Return the index just past the tag name when `start` begins a custom-element
+ * opening tag (`<` + lowercase letter + `[a-z0-9._-]*` containing at least one
+ * `-`, followed by whitespace, `/`, or `>`), or `-1` otherwise.
+ */
+function scanCustomElementTagEnd(html: string, start: number): number {
+  if (html[start] !== '<') return -1;
+  let pos = start + 1;
+  const first = html.charCodeAt(pos);
+  if (!(first >= 0x61 /* a */ && first <= 0x7a /* z */)) return -1;
+  pos += 1;
+  let sawHyphen = false;
+  while (pos < html.length) {
+    const code = html.charCodeAt(pos);
+    if (code === 0x2d /* - */) {
+      sawHyphen = true;
+      pos += 1;
+      continue;
+    }
+    if (
+      (code >= 0x61 && code <= 0x7a) /* a-z */ ||
+      (code >= 0x30 && code <= 0x39) /* 0-9 */ ||
+      code === 0x2e /* . */ ||
+      code === 0x5f /* _ */
+    ) {
+      pos += 1;
+      continue;
+    }
+    break;
+  }
+  if (!sawHyphen || pos >= html.length) return -1;
+  const terminator = html[pos]!;
+  if (terminator !== '/' && terminator !== '>' && !isWhitespace(terminator)) return -1;
+  return pos;
+}
+
+/**
+ * Whether `openTag` (the opening tag after its tag name) already carries
+ * `PAGE_ROOT_ATTRIBUTE` as a complete attribute name: preceded by the start of
+ * the slice or whitespace and followed by whitespace, `=`, or the end.
+ */
+function hasPageRootAttribute(openTag: string): boolean {
+  let from = 0;
+  while (from < openTag.length) {
+    const at = openTag.indexOf(PAGE_ROOT_ATTRIBUTE, from);
+    if (at === -1) return false;
+    const end = at + PAGE_ROOT_ATTRIBUTE.length;
+    const beforeOk = at === 0 || isWhitespace(openTag[at - 1]!);
+    const afterOk = end === openTag.length || isWhitespace(openTag[end]!) || openTag[end] === '=';
+    if (beforeOk && afterOk) return true;
+    from = at + 1;
+  }
+  return false;
+}
+
+/**
+ * A direct function page whose root is a custom element renders that host as
+ * the page root: the enhanced-form morph must preserve it (with its nested
+ * island state) and update its DSD shadow tree in place. The generated-element
+ * page lane already marks its host through the route classifier; a direct page
+ * returns HTML from the compiled constructor, so mark the leading top-level
+ * custom-element host here. Plain document roots (`<main>`, `<article>`, …)
+ * have no hyphen and are untouched.
+ *
+ * Every step is a linear scan: `markFunctionPageRoot` receives untrusted render
+ * output, and a backtracking regex over leading comments or tag names can be
+ * driven quadratic by hostile HTML.
+ */
+function markFunctionPageRoot(html: string): string {
+  let insertAt = 0;
+  while (insertAt < html.length) {
+    if (isWhitespace(html[insertAt]!)) {
+      insertAt += 1;
+      continue;
+    }
+    if (html.startsWith('<!--', insertAt)) {
+      const commentEnd = html.indexOf('-->', insertAt + 4);
+      if (commentEnd === -1) return html;
+      insertAt = commentEnd + 3;
+      continue;
+    }
+    break;
+  }
+  const tagNameEnd = scanCustomElementTagEnd(html, insertAt);
+  if (tagNameEnd === -1) return html;
+  insertAt = tagNameEnd;
+  const openEnd = html.indexOf('>', insertAt);
+  if (openEnd === -1) return html;
+  const openTag = html.slice(insertAt, openEnd);
+  if (hasPageRootAttribute(openTag)) return html;
+  return `${html.slice(0, insertAt)} ${PAGE_ROOT_ATTRIBUTE}=""${html.slice(insertAt)}`;
+}
+
 /**
  * Synchronous server function page render. A sync render returns its HTML
  * string on this turn. A thenable is still `String`'d, matching the previous
  * contract; production routes do not use this function for async components.
  */
 export function renderFunctionPage(page: unknown, props: ProjectedProps): string {
-  return String(readFunctionPageRender(page, props));
+  return markFunctionPageRoot(String(readFunctionPageRender(page, props)));
 }
 
 /**
  * Full-await server function page render. Published from
- * `@openelement/router/server-runtime` because the generated normal, error,
+ * `@openelement/router/internal/server-runtime` because the generated normal, error,
  * 404, and SSG entries import it from that module. A sync render becomes a
  * fulfilled promise of the same string. A thenable is adopted: fulfillment is
  * coerced with `String` after it settles, and rejection rejects this promise
@@ -196,15 +294,16 @@ export function renderFunctionPage(page: unknown, props: ProjectedProps): string
  */
 export function renderFunctionPageAwaited(page: unknown, props: ProjectedProps): Promise<string> {
   const value = readFunctionPageRender(page, props);
-  if (isThenable(value)) return Promise.resolve(value).then((settled) => String(settled));
-  return Promise.resolve(String(value));
+  if (isThenable(value)) {
+    return Promise.resolve(value).then((settled) => markFunctionPageRoot(String(settled)));
+  }
+  return Promise.resolve(markFunctionPageRoot(String(value)));
 }
 
 /**
  * Binds the page props projection to the generated entry's serialized
- * dangerous-key list. Returns the three projection seams under their
- * generated binding names (`__pageProps`, `__pageErrorProps` — the entry
- * destructures them).
+ * dangerous-key list. Returns the two projection seams under their generated
+ * binding names (`__pageProps` — the entry destructures it).
  */
 export function createPagePropsRuntime(deps: PagePropsRuntimeDeps): PagePropsRuntime {
   const { dangerousKeys } = deps;
@@ -247,17 +346,6 @@ export function createPagePropsRuntime(deps: PagePropsRuntimeDeps): PagePropsRun
           : {};
       }
       return defaultPageProps(context);
-    },
-    pageErrorProps(routeModule: unknown, error: unknown, context: PageContext): ProjectedProps {
-      const module = routeModule as RouteModule | undefined | null;
-      const page = module?.default?.openElementPage;
-      const projected =
-        page && typeof (page as { error?: unknown }).error === 'function'
-          ? (page.error as (error: unknown, context: PageContext) => unknown)(error, context)
-          : {};
-      return projected && typeof projected === 'object'
-        ? filterPageProps(projected as Record<string, unknown>)
-        : {};
     },
   };
 }

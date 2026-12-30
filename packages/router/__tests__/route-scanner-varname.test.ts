@@ -12,10 +12,7 @@ import { expect, test } from 'vitest';
 import { dirname, join } from 'node:path';
 import { scanRoutes } from '../src/vite/internal/ssg/index.ts';
 
-const ROUTE_SOURCE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const ROUTE_SOURCE = `export default function Page() { return <main></main>; }
 `;
 
 async function withRoutes(

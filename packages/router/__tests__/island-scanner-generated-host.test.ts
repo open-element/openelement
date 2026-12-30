@@ -37,7 +37,7 @@ import {
   compileGeneratedElementIfAdmitted,
   stableModuleId,
 } from '@openelement/compiler';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import {
@@ -49,24 +49,21 @@ import { phase1GeneratedHostFacts } from '../src/vite/internal/ssg/generated-hos
 import { rescanIslands } from '../src/vite/plugin-rescans.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
-const SHADOW_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_GENERATED = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
 }
 export default ProfileCard;
 `;
 
-const LIGHT_GENERATED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', hydrate: 'idle' });
+const LIGHT_GENERATED = `export const openElement = ({ root: 'light', hydrate: 'idle' });
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
 }
 export default ProfileCard;
 `;
 
-const LIGHT_CLASS = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', hydrate: 'idle' });
+const LIGHT_CLASS = `export const openElement = ({ root: 'light', hydrate: 'idle' });
 export default class ProfileCard extends HTMLElement {
   connectedCallback() {
     this.textContent = 'class-owned';
@@ -87,8 +84,7 @@ export default class ProfileCard extends HTMLElement {
  * preserve, and `value="x"` is the honest server artifact). The property shape
  * therefore has a producer now and can no longer stand in for this state.
  */
-const SHADOW_WITHOUT_SSR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_WITHOUT_SSR = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 function Field() {
   const on = true;
   return <table><tbody>{on ? <tr><td>y</td></tr> : <tr><td>n</td></tr>}</tbody></table>;
@@ -101,8 +97,7 @@ export default Field;
  * classification is admission-independent: the scan records what the compiler
  * did, and the existing client-only admission stays the consumer's decision.
  */
-const SHADOW_WITHOUT_SSR_CLIENT_ONLY = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'only', properties: { value: { default: '' } } });
+const SHADOW_WITHOUT_SSR_CLIENT_ONLY = `export const openElement = ({ root: 'shadow', hydrate: 'only', properties: { value: { default: '' } } });
 function Field(props: { value: string }) {
   return <input value={props.value} />;
 }
@@ -125,8 +120,7 @@ export default Field;
  * one thing a `<link>`-less island still needs a template for). Without the
  * sheet this fixture would be the `missing-producer` shape, not a producer.
  */
-const SHADOW_PRODUCER_CLIENT_ONLY = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'only', styles: ['./client-card.css'] });
+const SHADOW_PRODUCER_CLIENT_ONLY = `export const openElement = ({ root: 'shadow', hydrate: 'only', styles: ['./client-card.css'] });
 function ClientCard() {
   return <div class="card"><slot></slot></div>;
 }
@@ -134,8 +128,7 @@ export default ClientCard;
 `;
 
 /** A shadow sidecar on a class-owned module: the generated lane declines it. */
-const SHADOW_CLASS = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
+const SHADOW_CLASS = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
 export default class ShadowClass extends HTMLElement {
   connectedCallback() {
     this.textContent = 'class-owned';
@@ -143,10 +136,9 @@ export default class ShadowClass extends HTMLElement {
 }
 `;
 
-const SHADOW_REFUSED = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle' });
-function Refused(props: { label: string }) {
-  return <div>{props.label}</div>;
+const SHADOW_REFUSED = `export const openElement = ({ root: 'shadow', hydrate: 'idle' });
+function Refused(props: { rows: string[] }) {
+  return <div>{props.rows.length}</div>;
 }
 export default Refused;
 `;
@@ -164,8 +156,7 @@ function authoritativeRefusal(
   }
 }
 
-const NON_TSX_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+const NON_TSX_ISLAND = `export const openElement = ({ root: 'shadow' });
 export default function Widget() {
   return null;
 }
@@ -197,7 +188,7 @@ async function scanProject(files: Record<string, string>): Promise<{
   meta: Awaited<ReturnType<typeof scanIslandMeta>>;
 }> {
   const root = await project(files);
-  const islandsRoot = join(root, 'app', 'islands');
+  const islandsRoot = join(root, 'app', 'components');
   // The scan anchors compiler module ids on the project root
   // (`stableModuleId(fullPath, process.cwd())`, the same anchoring
   // island-blocks-scan uses). CLI/dev both run from the app root, so chdir
@@ -216,7 +207,7 @@ function identityOf(
 
 test('scan carries the compiler-owned host export name for a shadow generated island', async () => {
   const { islandsRoot, meta } = await scanProject({
-    'app/islands/profile-card.tsx': SHADOW_GENERATED,
+    'app/components/profile-card.tsx': SHADOW_GENERATED,
   });
   const identity = identityOf(meta, 'profile-card');
   expect(identity).toBeDefined();
@@ -225,7 +216,9 @@ test('scan carries the compiler-owned host export name for a shadow generated is
   // The name is the compiler's returned decision over the SAME source, read
   // through the same host-side site fact the transform uses. The test never
   // spells the emitted name itself.
-  const site = createGeneratedElementSiteResolver('app/islands')('app/islands/profile-card.tsx');
+  const site = createGeneratedElementSiteResolver('app/components')(
+    'app/components/profile-card.tsx',
+  );
   expect(site).toEqual({ tag: 'profile-card' });
   // The authoritative call uses the same stable module id the scan uses, not
   // the absolute machine path.
@@ -233,7 +226,7 @@ test('scan carries the compiler-owned host export name for a shadow generated is
     normalizeSeparators(join(islandsRoot, 'profile-card.tsx')),
     process.cwd(),
   );
-  expect(moduleId).toBe('app/islands/profile-card.tsx');
+  expect(moduleId).toBe('app/components/profile-card.tsx');
   const compiled = compileGeneratedElementIfAdmitted(SHADOW_GENERATED, moduleId, { site: site! });
   expect(compiled).not.toBeNull();
   expect(identity).toEqual({
@@ -249,7 +242,7 @@ test('scan carries the compiler-owned host export name for a shadow generated is
 });
 
 test('a shadow island without a host producer is recorded as missing-producer', async () => {
-  const { meta } = await scanProject({ 'app/islands/field-card.tsx': SHADOW_WITHOUT_SSR });
+  const { meta } = await scanProject({ 'app/components/field-card.tsx': SHADOW_WITHOUT_SSR });
   const identity = identityOf(meta, 'field-card');
   expect(identity).toEqual({ kind: 'missing-producer', component: 'Field' });
   // The static sidecar facts are unchanged by the carrier: the scan still
@@ -261,7 +254,7 @@ test('a shadow island without a host producer is recorded as missing-producer', 
 
 test('scan carries the absence of a producer for a light island with an unsupported SSR shape', async () => {
   const { meta } = await scanProject({
-    'app/islands/light-table.tsx': SHADOW_WITHOUT_SSR.replace(
+    'app/components/light-table.tsx': SHADOW_WITHOUT_SSR.replace(
       "root: 'shadow'",
       "root: 'light', ssr: true",
     ),
@@ -274,8 +267,8 @@ test('scan carries the absence of a producer for a light island with an unsuppor
 
 test('light generated and light class islands stay distinguishable', async () => {
   const { meta } = await scanProject({
-    'app/islands/light-card.tsx': LIGHT_GENERATED,
-    'app/islands/light-class.tsx': LIGHT_CLASS,
+    'app/components/light-card.tsx': LIGHT_GENERATED,
+    'app/components/light-class.tsx': LIGHT_CLASS,
   });
   // The light constructor supplies a static render producer.
   expect(identityOf(meta, 'light-card')).toEqual({
@@ -293,7 +286,7 @@ test('light generated and light class islands stay distinguishable', async () =>
 });
 
 test('a non-TSX island cannot enter the generated lane and is recorded as declined', async () => {
-  const { meta } = await scanProject({ 'app/islands/widget-island.ts': NON_TSX_ISLAND });
+  const { meta } = await scanProject({ 'app/components/widget-island.ts': NON_TSX_ISLAND });
   expect(identityOf(meta, 'widget-island')).toEqual({ kind: 'lane-declined', reason: 'non-tsx' });
   // The sidecar facts still reach the admission plan (existing behavior).
   expect(meta['widget-island']!.root).toBe('shadow');
@@ -301,7 +294,7 @@ test('a non-TSX island cannot enter the generated lane and is recorded as declin
 
 test('a compiler refusal is recorded with diagnostics, never thrown nor treated as valid', async () => {
   const { root, islandsRoot, meta } = await scanProject({
-    'app/islands/refused-card.tsx': SHADOW_REFUSED,
+    'app/components/refused-card.tsx': SHADOW_REFUSED,
   });
   const identity = identityOf(meta, 'refused-card');
   expect(identity).toBeDefined();
@@ -310,13 +303,15 @@ test('a compiler refusal is recorded with diagnostics, never thrown nor treated 
   // The carrier diagnostics are pinned against the authoritative compiler call
   // over the SAME source and the SAME stable module id the scan uses — never
   // hardcoded offsets and never a re-derived message.
-  const site = createGeneratedElementSiteResolver('app/islands')('app/islands/refused-card.tsx');
+  const site = createGeneratedElementSiteResolver('app/components')(
+    'app/components/refused-card.tsx',
+  );
   expect(site).toEqual({ tag: 'refused-card' });
   const moduleId = stableModuleId(
     normalizeSeparators(join(islandsRoot, 'refused-card.tsx')),
     process.cwd(),
   );
-  expect(moduleId).toBe('app/islands/refused-card.tsx');
+  expect(moduleId).toBe('app/components/refused-card.tsx');
   const authoritative = authoritativeRefusal(moduleId, { site: site! });
   expect(identity!.diagnostics).toEqual(authoritative);
   expect(identity!.diagnostics.length).toBeGreaterThan(0);
@@ -336,8 +331,8 @@ test('a compiler refusal is recorded with diagnostics, never thrown nor treated 
 });
 
 test('an explicit project root anchors refusal diagnostics when cwd is not the project root', async () => {
-  const root = await project({ 'app/islands/refused-card.tsx': SHADOW_REFUSED });
-  const islandsRoot = join(root, 'app', 'islands');
+  const root = await project({ 'app/components/refused-card.tsx': SHADOW_REFUSED });
+  const islandsRoot = join(root, 'app', 'components');
   const islandFiles = await scanIslands(islandsRoot);
   // Deliberately no chdir: the scan's project root is the fixture while the
   // process cwd stays the repository checkout. The explicit root argument is
@@ -352,8 +347,10 @@ test('an explicit project root anchors refusal diagnostics when cwd is not the p
   // Pinned against the authoritative call over the same explicit-root stable
   // id, and the file is project-relative, never the machine path.
   const moduleId = stableModuleId(normalizeSeparators(join(islandsRoot, 'refused-card.tsx')), root);
-  expect(moduleId).toBe('app/islands/refused-card.tsx');
-  const site = createGeneratedElementSiteResolver('app/islands')('app/islands/refused-card.tsx');
+  expect(moduleId).toBe('app/components/refused-card.tsx');
+  const site = createGeneratedElementSiteResolver('app/components')(
+    'app/components/refused-card.tsx',
+  );
   const authoritative = authoritativeRefusal(moduleId, { site: site! });
   expect(identity.diagnostics).toEqual(authoritative);
   for (const diagnostic of identity.diagnostics) {
@@ -373,7 +370,7 @@ test('ssr:false islands are still classified (one extra compile per island per s
   // the bounded cost of one scan-side compile per island, recorded here so a
   // later consumer can decide whether client-only islands need the fact.
   const { meta } = await scanProject({
-    'app/islands/field-client-only.tsx': SHADOW_WITHOUT_SSR_CLIENT_ONLY,
+    'app/components/field-client-only.tsx': SHADOW_WITHOUT_SSR_CLIENT_ONLY,
   });
   expect(meta['field-client-only']!.ssr).toBe(false);
   expect(identityOf(meta, 'field-client-only')).toEqual({
@@ -384,7 +381,7 @@ test('ssr:false islands are still classified (one extra compile per island per s
 
 test('an ssr:false island with a real host producer is still classified as producer', async () => {
   const { islandsRoot, meta } = await scanProject({
-    'app/islands/card-client-only.tsx': SHADOW_PRODUCER_CLIENT_ONLY,
+    'app/components/card-client-only.tsx': SHADOW_PRODUCER_CLIENT_ONLY,
   });
   expect(meta['card-client-only']!.ssr).toBe(false);
   const identity = identityOf(meta, 'card-client-only');
@@ -392,8 +389,8 @@ test('an ssr:false island with a real host producer is still classified as produ
   if (identity?.kind !== 'producer') throw new Error('expected a host producer');
   // The name is the compiler's decision over the same stable module id, not a
   // re-derivation from the client-only island's path.
-  const site = createGeneratedElementSiteResolver('app/islands')(
-    'app/islands/card-client-only.tsx',
+  const site = createGeneratedElementSiteResolver('app/components')(
+    'app/components/card-client-only.tsx',
   );
   const moduleId = stableModuleId(
     normalizeSeparators(join(islandsRoot, 'card-client-only.tsx')),
@@ -407,7 +404,7 @@ test('an ssr:false island with a real host producer is still classified as produ
 });
 
 test('a shadow class island is declined by the generated lane, not recorded as no-host', async () => {
-  const { meta } = await scanProject({ 'app/islands/shadow-class.tsx': SHADOW_CLASS });
+  const { meta } = await scanProject({ 'app/components/shadow-class.tsx': SHADOW_CLASS });
   // The shipping class lane owns the module; the generated lane declines it.
   // This stays distinct from `missing-producer` (lane admitted, host absent).
   expect(identityOf(meta, 'shadow-class')).toEqual({
@@ -423,9 +420,9 @@ test('the carrier is absent rather than invented for a record the scan did not p
 });
 
 test('dev rescan regenerates the carrier from the same scan (no stale identity)', async () => {
-  const root = await project({ 'app/islands/live-card.tsx': SHADOW_GENERATED });
+  const root = await project({ 'app/components/live-card.tsx': SHADOW_GENERATED });
   process.chdir(root);
-  const state = createOpenPluginState({ islandsDir: 'app/islands', routesDir: 'app/routes' });
+  const state = createOpenPluginState({ islandsDir: 'app/components', routesDir: 'app/routes' });
 
   // buildStart() and the dev watcher's rescanIslands() share this one producer
   // (scanIslandsIntoCtx -> scanIslandMeta); ctx.reset() clears the previous
@@ -437,7 +434,7 @@ test('dev rescan regenerates the carrier from the same scan (no stale identity)'
     ssrHostExport: expect.any(String),
   });
 
-  await writeFile(join(root, 'app', 'islands', 'live-card.tsx'), LIGHT_GENERATED, 'utf8');
+  await writeFile(join(root, 'app', 'components', 'live-card.tsx'), LIGHT_GENERATED, 'utf8');
   await rescanIslands(state);
   expect(readGeneratedElementHost(state.ctx.phase1.islandMeta['live-card'])).toEqual({
     kind: 'light-producer',
@@ -461,7 +458,7 @@ test('an unexpected compiler failure propagates instead of being recorded as a r
     expect(() =>
       isolated.resolveGeneratedElementHost({
         source: SHADOW_GENERATED,
-        moduleId: 'app/islands/profile-card.tsx',
+        moduleId: 'app/components/profile-card.tsx',
         filePath: 'profile-card.tsx',
         root: 'shadow',
         site: { tag: 'profile-card' },
@@ -485,9 +482,8 @@ test('an unexpected compiler failure propagates instead of being recorded as a r
  * compile (not a second compiler, not a guessed name) — and records the real
  * producer identity.
  */
-const COMPOSING_ISLAND = `import { defineIslandConfig } from '@openelement/router';
-import { Badge } from '../components/badge.tsx';
-export const openElement = defineIslandConfig({ tag: 'probe-page-root', root: 'shadow', hydrate: 'idle' });
+const COMPOSING_ISLAND = `import { Badge } from '../components/badge.tsx';
+export const openElement = ({ tag: 'probe-page-root', root: 'shadow', hydrate: 'idle' });
 export default function ProbePageRoot() {
   return <div class="page-root"><Badge label="composed" /></div>;
 }
@@ -499,7 +495,7 @@ const BADGE_CHILD = `export function Badge(props: { label: string }) {
 `;
 
 test('a composing module re-resolves through the cross-module entry when facts exist', () => {
-  const moduleId = 'app/islands/probe-page-root.tsx';
+  const moduleId = 'app/components/probe-page-root.tsx';
   const facts = (specifier: string): { moduleId: string; components: string[] } | null =>
     specifier.endsWith('badge.tsx')
       ? { moduleId: 'app/components/badge.tsx', components: ['Badge'] }
@@ -531,12 +527,12 @@ test('a composing module re-resolves through the cross-module entry when facts e
 
 test('the post-recipe-scan refresh upgrades a composing island carried as lane-refused', async () => {
   const root = await project({
-    'app/islands/probe-page-root.tsx': COMPOSING_ISLAND,
+    'app/components/probe-page-root.tsx': COMPOSING_ISLAND,
     'app/components/badge.tsx': BADGE_CHILD,
   });
   process.chdir(root);
   const state = createOpenPluginState({
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     routesDir: 'app/routes',
   });
   state.viteRoot = root;
@@ -558,12 +554,12 @@ test('the post-recipe-scan refresh upgrades a composing island carried as lane-r
     ssrHostExport: 'ProbePageRoot__ssrHost',
   });
   const facts = phase1GeneratedHostFacts(state.ctx.phase1);
-  expect(facts.declaredHostIdentities.get('app/islands/probe-page-root.tsx')).toEqual({
+  expect(facts.declaredHostIdentities.get('app/components/probe-page-root.tsx')).toEqual({
     kind: 'producer',
     component: 'ProbePageRoot',
     ssrHostExport: 'ProbePageRoot__ssrHost',
   });
-  expect(state.ctx.phase1.declaredElementHostExports.get('app/islands/probe-page-root.tsx')).toBe(
-    'ProbePageRoot__ssrHost',
-  );
+  expect(
+    state.ctx.phase1.declaredElementHostExports.get('app/components/probe-page-root.tsx'),
+  ).toBe('ProbePageRoot__ssrHost');
 });

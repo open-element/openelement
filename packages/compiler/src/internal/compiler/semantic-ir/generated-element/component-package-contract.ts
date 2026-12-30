@@ -21,7 +21,7 @@ export const COMPONENT_ABI_DIAGNOSTIC = {
   SCHEMA_UNSUPPORTED: 'OEIR_COMPONENT_PACKAGE_SCHEMA_UNSUPPORTED',
   /** `abiVersion` names a different entry/phase contract generation. */
   ABI_UNSUPPORTED: 'OEIR_COMPONENT_PACKAGE_ABI_UNSUPPORTED',
-  /** `runtime.package`/`runtime.version` do not match the runtime this build resolves. */
+  /** `runtime.package` does not equal `@openelement/element`, or the consumer's `runtimeVersion` is outside `runtimeVersionRange(runtime.version)`. */
   RUNTIME_MISMATCH: 'OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH',
   /** `phases` is not exactly the ABI v1 phase set. */
   PHASE_UNSUPPORTED: 'OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED',
@@ -57,7 +57,7 @@ export interface ComponentPackageFacts {
   readonly packageName: string;
   /** The installed `package.json` `version` the document must agree with. */
   readonly packageVersion: string;
-  /** The `@openelement/element` version this consumer build resolves. */
+  /** The `@openelement/element` version this consumer build resolves; must satisfy `runtimeVersionRange(manifest.runtime.version)`. */
   readonly runtimeVersion: string;
   /** The resolved runtime package root, for the mismatch message; omitted means unknown. */
   readonly runtimeRoot?: string;

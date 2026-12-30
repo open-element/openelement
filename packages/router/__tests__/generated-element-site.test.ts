@@ -26,14 +26,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { transformIslandSource } from '@openelement/element/build-utils';
+import { transformIslandSource } from '@openelement/element/internal/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
 import { createCompilerHooks } from '../src/vite/plugin-hmr.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/element/authoring';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'only' });\n";
+const SIDECAR = "export const openElement = { hydrate: 'only' };\n";
 
 const PROFILE = `${SIDECAR}
 function DevCard() {
@@ -50,9 +48,7 @@ export default DevCard;
 `;
 
 /** The same island with the M09-2a authored shadow root in its sidecar. */
-const SHADOW_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/element/authoring';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'only', root: 'shadow' });\n";
+const SHADOW_SIDECAR = "export const openElement = { hydrate: 'only', root: 'shadow' };\n";
 
 const SHADOW_PROFILE = `${SHADOW_SIDECAR}
 function DevCard() {
@@ -100,7 +96,7 @@ async function transformCapturing(
 
 function devHost(options: { islandsDir?: string; viteRoot?: string } = {}) {
   const state = createOpenPluginState({
-    islandsDir: options.islandsDir ?? 'app/islands',
+    islandsDir: options.islandsDir ?? 'app/components',
     ...(options.viteRoot === undefined ? {} : { root: options.viteRoot }),
   });
   state.viteRoot = options.viteRoot ?? process.cwd();
@@ -121,12 +117,12 @@ function transform(hooks: ReturnType<typeof devHost>['hooks'], code: string, id:
 
 describe('M09-1b generated element site resolver', () => {
   test('derives the island tag from the same path source the island pipeline uses', () => {
-    const site = createGeneratedElementSiteResolver('app/islands');
+    const site = createGeneratedElementSiteResolver('app/components');
     for (const [moduleId, tag] of [
-      ['app/islands/profile-card.tsx', 'profile-card'],
-      ['app/islands/nested/open-card.tsx', 'nested-open-card'],
-      ['app/islands/single.tsx', 'single-page'],
-      ['app/islands/Card_Probe.tsx', 'card-probe'],
+      ['app/components/profile-card.tsx', 'profile-card'],
+      ['app/components/nested/open-card.tsx', 'nested-open-card'],
+      ['app/components/single.tsx', 'single-page'],
+      ['app/components/Card_Probe.tsx', 'card-probe'],
     ] as const) {
       // Exact equality, not a partial match: the host fact carries the tag
       // only. A `root` (or any other) property appearing here is the stale
@@ -135,27 +131,28 @@ describe('M09-1b generated element site resolver', () => {
       // The pipeline's own derivation is the authority; a second spelling here
       // would let the class and the registration disagree.
       expect(
-        transformIslandSource('', { islandsDir: 'app/islands', filePath: moduleId }).islands[0],
+        transformIslandSource('', { islandsDir: 'app/components', filePath: moduleId }).islands[0],
       ).toEqual({ tagName: tag, filePath: moduleId });
     }
   });
 
   test('admits nothing outside islandsDir, including the layout convention', () => {
-    const site = createGeneratedElementSiteResolver('app/islands');
+    const site = createGeneratedElementSiteResolver('app/components');
     for (const moduleId of [
       'app/layout.tsx',
-      'app/components/profile-card.tsx',
-      'app/islands-backup/profile-card.tsx',
-      'app/islands/profile-card.css',
+      'app/routes/profile-card.tsx',
+      'app/site-ui/profile-card.tsx',
+      'app/components-backup/profile-card.tsx',
+      'app/components/profile-card.css',
     ]) {
       expect(site(moduleId), `${moduleId} must not be a generated element site`).toBeNull();
     }
   });
 
   test('a leading slash or an absolute project path still reduces to the tag', () => {
-    const site = createGeneratedElementSiteResolver('app/islands');
-    expect(site('/app/islands/profile-card.tsx')).toStrictEqual({ tag: 'profile-card' });
-    expect(site('/srv/app/app/islands/profile-card.tsx')).toStrictEqual({
+    const site = createGeneratedElementSiteResolver('app/components');
+    expect(site('/app/components/profile-card.tsx')).toStrictEqual({ tag: 'profile-card' });
+    expect(site('/srv/app/app/components/profile-card.tsx')).toStrictEqual({
       tag: 'profile-card',
     });
   });
@@ -165,8 +162,8 @@ describe('M09-1b router dev host', () => {
   function createIsland() {
     const root = mkdtempSync(join(tmpdir(), 'oe-m09-1b-dev-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    const islandFile = join(root, 'app/islands/dev-card.tsx');
-    mkdirSync(join(root, 'app/islands'), { recursive: true });
+    const islandFile = join(root, 'app/components/dev-card.tsx');
+    mkdirSync(join(root, 'app/components'), { recursive: true });
     writeFileSync(islandFile, PROFILE);
     return { root, islandFile };
   }
@@ -190,7 +187,7 @@ describe('M09-1b router dev host', () => {
     const { result } = await transformCapturing(
       hooks,
       SHADOW_PROFILE,
-      '/proj/app/islands/dev-card.tsx',
+      '/proj/app/components/dev-card.tsx',
     );
     expect(result).not.toBeNull();
     expect(result!.code).toContain(
@@ -204,7 +201,7 @@ describe('M09-1b router dev host', () => {
       [
         'const __oeElementDescriptor = {',
         '  tag: "dev-card",',
-        '  source: "app/islands/dev-card.tsx#DevCard",',
+        '  source: "app/components/dev-card.tsx#DevCard",',
         '  mount: DevCard__mount,',
         '  claim: DevCard__claim,',
         '};',
@@ -219,7 +216,7 @@ describe('M09-1b router dev host', () => {
 
   test('a hostless module never acquires the generated class', async () => {
     const { hooks } = devHost({ viteRoot: '/proj' });
-    const result = await transform(hooks, PROFILE, '/proj/app/components/dev-card.tsx');
+    const result = await transform(hooks, PROFILE, '/proj/app/site-ui/dev-card.tsx');
     expect(result === null || !result.code.includes('createGeneratedElementClass')).toBe(true);
   });
 
@@ -233,7 +230,7 @@ export default DevCard;
     const { diagnostics } = await transformCapturing(
       hooks,
       source,
-      '/proj/app/islands/dev-card.tsx',
+      '/proj/app/components/dev-card.tsx',
     );
     expect(diagnostics.map((item) => item.message).join('\n')).toMatch(
       /OEIR_GENERATED_ELEMENT_MISSING_SITE_MARKER/,
@@ -255,7 +252,7 @@ export default DevCard;
     const { diagnostics } = await transformCapturing(
       hooks,
       source,
-      '/proj/app/islands/dev-card.tsx',
+      '/proj/app/components/dev-card.tsx',
     );
     expect(diagnostics.map((item) => item.message).join('\n')).toMatch(
       /OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS/,
@@ -295,8 +292,7 @@ describe('alpha16 tag-source slice: a page-local component in the dev host', () 
     // declared-tag source the dev transform declined it and emitted nothing.
     const tag = 'open-artifact-panel';
     const source =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      `export const openElement = defineIslandConfig({ tag: '${tag}' });\n` +
+      `export const openElement = { tag: '${tag}' };\n` +
       'function ArtifactPanel() {\n' +
       '  return <section><slot></slot></section>;\n' +
       '}\n' +

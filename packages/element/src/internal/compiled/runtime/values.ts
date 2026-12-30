@@ -23,10 +23,15 @@
  */
 
 import {
-  AuthoringErrorCode,
+  AUTHORING_UNSAFE_URL_SINK_CODE,
   OpenElementError,
   raiseFrameworkError,
-  ServerErrorCode,
+  RUNTIME_MESSAGES_ENABLED,
+  SERVER_PROGRAM_INVALID_CODE,
+} from '@openelement/protocol/errors';
+export {
+  RUNTIME_MESSAGES_ENABLED,
+  SERVER_PROGRAM_INVALID_CODE,
 } from '@openelement/protocol/errors';
 import {
   unsafeStreamFrameAttribute,
@@ -49,7 +54,7 @@ import { trustedHtmlValue } from '../../core/security.ts';
 export class CompiledProgramValidationError extends OpenElementError {
   readonly path: string;
 
-  constructor(path: string, message: string, code: string = ServerErrorCode.PROGRAM_INVALID) {
+  constructor(path: string, message: string, code: string = SERVER_PROGRAM_INVALID_CODE) {
     super(`[compiled-program] ${path}: ${message}`, {
       code,
       severity: 'error',
@@ -145,7 +150,9 @@ export function classValueOf(value: unknown): string {
   }
   throw new CompiledProgramValidationError(
     'host.signals',
-    'class Part expects a string, array, or record',
+    RUNTIME_MESSAGES_ENABLED
+      ? 'class Part expects a string, array, or record'
+      : SERVER_PROGRAM_INVALID_CODE,
   );
 }
 
@@ -170,7 +177,9 @@ export function styleValueOf(value: unknown): string {
   }
   throw new CompiledProgramValidationError(
     'host.signals',
-    'style Part expects CSS text or a declaration record',
+    RUNTIME_MESSAGES_ENABLED
+      ? 'style Part expects CSS text or a declaration record'
+      : SERVER_PROGRAM_INVALID_CODE,
   );
 }
 
@@ -185,9 +194,11 @@ export function assertSafeUrlAttribute(name: string, value: string): void {
   if (!unsafeStreamFrameAttribute(name, value)) return;
   raiseFrameworkError(
     'render',
-    AuthoringErrorCode.UNSAFE_URL_SINK,
-    `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
-      `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`,
+    AUTHORING_UNSAFE_URL_SINK_CODE,
+    RUNTIME_MESSAGES_ENABLED
+      ? `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
+          `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`
+      : AUTHORING_UNSAFE_URL_SINK_CODE,
   );
 }
 
@@ -212,9 +223,11 @@ export function serializeHostAttribute(name: string, value: string): string {
   if (unsafeUrlSchemeAttribute(name, value)) {
     raiseFrameworkError(
       'render',
-      AuthoringErrorCode.UNSAFE_URL_SINK,
-      `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
-        `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`,
+      AUTHORING_UNSAFE_URL_SINK_CODE,
+      RUNTIME_MESSAGES_ENABLED
+        ? `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
+            `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`
+        : AUTHORING_UNSAFE_URL_SINK_CODE,
     );
   }
   return ` ${name}="${escapeAttr(value)}"`;

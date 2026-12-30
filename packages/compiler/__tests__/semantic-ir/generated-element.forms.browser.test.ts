@@ -545,7 +545,7 @@ describe('bounded generated-element form mechanism (Chromium)', () => {
   });
 
   test('the existing ui-form e2e contract subset re-runs on the generated CE (mirror, not composite-control parity)', async () => {
-    // Contract source: tests/fixtures/router-ui-dogfood/e2e/ui-form.spec.ts
+    // Contract source: the package-island form fixture
     // (open-input/open-button class lane). This test MIRRORS the subset that a
     // single-value FACE can express: activation-time initial value -> FormData,
     // property write, required/valueMissing blocked submit, native submit,

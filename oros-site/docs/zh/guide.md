@@ -73,4 +73,4 @@ Call `count(0)` to begin a new sequence at 1.
 - 用 `.mdoc` 写 Markdoc 标签，在配置里指定标签对应的 HTML 元素。
 - 用 `.mdx` 写 JavaScript 表达式或导入组件。构建过程会执行代码，只在信任作者和所有导入模块时启用。
 
-接着可以试试 [MDX 和 Markdoc 示例](./reference.md)，或[配置搜索和主题](./customize.md)。
+接着可以试试 [MDX 和 Markdoc 示例](./reference.md#mdx-and-markdoc)，或[配置搜索和主题](./customize.md)。

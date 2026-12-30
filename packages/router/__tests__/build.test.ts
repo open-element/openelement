@@ -22,24 +22,24 @@ describe('build - generateClientEntry', () => {
     const islands = [
       {
         tagName: 'my-counter',
-        modulePath: '/app/islands/my-counter.ts',
+        modulePath: '/app/components/my-counter.ts',
         strategy: 'idle' as const,
       },
       {
         tagName: 'theme-toggle',
-        modulePath: '/app/islands/theme-toggle.ts',
+        modulePath: '/app/components/theme-toggle.ts',
         strategy: 'idle' as const,
       },
     ];
     const code = generateClientEntry(islands);
     // All islands use dynamic import for CE auto-upgrade
-    expect(code).toContain('import("/app/islands/my-counter.ts")');
-    expect(code).toContain('import("/app/islands/theme-toggle.ts")');
+    expect(code).toContain('import("/app/components/my-counter.ts")');
+    expect(code).toContain('import("/app/components/theme-toggle.ts")');
   });
 
   test('idle islands install capture before scheduling and guard constructor registration', () => {
     const code = generateClientEntry([
-      { tagName: 'my-counter', modulePath: '/app/islands/my-counter.ts', strategy: 'idle' },
+      { tagName: 'my-counter', modulePath: '/app/components/my-counter.ts', strategy: 'idle' },
     ]);
     expect(code).toMatch(/if \(!customElements\.get\(['"]my-counter['"]\)\)/);
     expect(code).toMatch(/customElements\.define\(['"]my-counter['"], Ctor\)/);
@@ -53,7 +53,7 @@ describe('build - generateClientEntry', () => {
     // either kind of island activation.
     const captureIndex = code.indexOf(captureCall);
     expect(code.indexOf('var __scheduler')).toBeGreaterThan(captureIndex);
-    expect(code).toContain('return import("/app/islands/my-counter.ts")');
+    expect(code).toContain('return import("/app/components/my-counter.ts")');
     expect(code).not.toContain('__loadElementRuntime');
     // The declared list is assigned before the island module can define, and
     // the scheduler that starts activations comes after both.

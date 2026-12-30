@@ -27,7 +27,7 @@ const ELEMENT_DIR = resolve(REPO_ROOT, 'packages/element');
 function generatedLaneEntry(): ReturnType<typeof buildClientIslandEntries>[number] {
   return buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: ['gen-page'],
     islandFiles: ['gen-page.tsx'],
     islandMeta: {
@@ -250,11 +250,17 @@ test.each([
 
 test('a native island keeps document services available before form enhancement installs', () => {
   const code = generateClientEntry(
-    [{ tagName: 'native-card', modulePath: '/abs/app/islands/native-card.tsx', strategy: 'load' }],
+    [
+      {
+        tagName: 'native-card',
+        modulePath: '/abs/app/components/native-card.tsx',
+        strategy: 'load',
+      },
+    ],
     { enhancedForms: true },
   );
   expect(code).toContain(VIRTUAL_RUNTIME_SPECIFIERS.documentServices);
-  expect(code).toContain('return import("/abs/app/islands/native-card.tsx")');
+  expect(code).toContain('return import("/abs/app/components/native-card.tsx")');
   expect(code).not.toMatch(/^__loadElementRuntime\(\);/m);
   expect(code.match(/__installDeepFragments\(\);/g)).toHaveLength(1);
   expect(code.match(/__installPreHydrationCapture\(document, __tags\);/g)).toHaveLength(1);
@@ -267,7 +273,7 @@ test('the specifier resolves to the wrapper, and the wrapper reaches no executor
   const wrapper = readFileSync(wrapperPath!, 'utf8');
   // The wrapper re-exports from the narrow element subpath — never the root
   // entry (which installs the hydration executor and Block builders).
-  expect(wrapper).toContain("from '@openelement/element/document-services'");
+  expect(wrapper).toContain("from '@openelement/element/internal/document-services'");
 
   // Walk the element-side closure the wrapper pulls: the leaf modules must not
   // name any of the six P1 executor entries.

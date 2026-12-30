@@ -7,9 +7,8 @@
 > replaced the optional Hono peer with a regular `@openelement/router`
 > dependency and a thin WinterCG public boundary with Hono as the internal
 > default engine (see
-> [ADR-0152 Current position](../adr/ADR-0152-product-router-and-alpha-convergence.md),
-> [ADR-0202](../adr/ADR-0202-beta1-http-entry-and-shared-protocol.md) and
-> [ADR-0203](../adr/ADR-0203-beta1-optional-framework-peers-and-vite-floor.md)).
+> [ADR-0152 Current position](../adr/ADR-0152-product-router-and-alpha-convergence.md)
+> and the [Beta 3 locked specification](../architecture/beta3-spec.md)).
 > Statements below describe the state at their dated checkpoint and are not
 > updated.
 

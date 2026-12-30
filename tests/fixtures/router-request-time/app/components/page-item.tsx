@@ -6,9 +6,8 @@
  *
  * GENERATED lane (F16: class → function).
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'item-id',
   root: 'shadow',
   properties: {

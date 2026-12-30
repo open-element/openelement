@@ -5,7 +5,7 @@
  * the 404 terminal, and the never-rejecting dispatch.
  */
 import { expect, test, vi } from 'vitest';
-import { documentStreamParts, wrapInDocument } from '@openelement/element';
+import { documentStreamParts, wrapInDocument } from '@openelement/element/html';
 import {
   boundRequestScope,
   createRequestScope,

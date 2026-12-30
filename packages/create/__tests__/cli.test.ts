@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import ts from 'typescript';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createInstallCommand } from '../src/install-command.ts';
 import { detectPackageManager, devCommand } from '../src/pm.ts';
 import { inPlaceProjectName, validateProjectName } from '../src/template-builder.ts';
@@ -26,6 +26,11 @@ import {
   runCreateExpectingFailure,
   runCreateOk,
 } from './cli-fixture.ts';
+
+// Every case spawns the real CLI (and git init / tsc) as a subprocess; the
+// 5s default times out under a loaded machine even though assertions hold,
+// the same budget the router/tools projects declare in vitest.config.ts.
+vi.setConfig({ testTimeout: 60_000 });
 
 const gitAvailable = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
 
@@ -58,8 +63,8 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     // and no retired surface.
     expect(existsSync(join(appDir, 'app', 'routes', 'about.tsx'))).toBeTruthy();
     expect(existsSync(join(appDir, 'app', 'routes', 'api', 'ping.ts'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'app', 'islands', 'live-timer.tsx'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'app', 'islands', 'my-counter.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'components', 'live-timer.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'components', 'my-counter.tsx'))).toBeTruthy();
     expect(existsSync(join(appDir, 'app', 'routes', 'blog'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'routes', 'contact.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'styles', 'theme.css'))).toBeTruthy();
@@ -451,7 +456,8 @@ test('the template is never asked for: a bare run takes showcase even when stdio
   }
 });
 
-test.skipIf(process.platform === 'win32')(
+// Root ignores the 0o555 directory mode below, so the write cannot fail.
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'L9: CLI reports scaffolding write failures cleanly and actionably',
   async function fn() {
     const tmpRoot = mkdtempSync(join(tmpdir(), 'open-create-readonly-'));
@@ -493,6 +499,8 @@ test('the Oros template defaults to my-docs and hands off to its Markdown entry'
     expect(readFileSync(join(root, 'my-docs/docs/index.md'), 'utf8')).toContain(
       'Welcome to my-docs',
     );
+    expect(readFileSync(join(root, 'my-docs/oros.config.mjs'), 'utf8')).toContain('search: true');
+    expect(existsSync(join(root, 'my-docs/theme.css'))).toBeFalsy();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

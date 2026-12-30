@@ -6,9 +6,8 @@
  * GENERATED lane (F16: class → function). `root: 'shadow'` keeps the open DSD root
  * the region morph walks through.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'regions-page',
   root: 'shadow',
   properties: {

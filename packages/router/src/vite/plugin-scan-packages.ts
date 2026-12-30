@@ -25,7 +25,7 @@ import {
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { PackageAdmissionErrorCode } from '../internal/error-codes.ts';
 import { reportScanWarning } from './internal/build-diagnostics.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 
 const log = createLogger('router-vite');
 
@@ -185,7 +185,7 @@ export function publishPackageAdmission(
         'only through a dynamic import(), which the scan cannot prove statically, ' +
         'so the package is not admitted.',
       file: entry.importer,
-      hint: `Declare "${entry.packageName}" in \`packageIslands\` in openelement.config.ts to admit it.`,
+      hint: `Declare "${entry.packageName}" in \`packageIslands\` in openElement() in vite.config.ts to admit it.`,
     });
   }
   // The derivation's per-module exclusion notes (unreadable sources, refused

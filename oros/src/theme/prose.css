@@ -1,0 +1,284 @@
+/* Oros default theme: Markdown prose, tables, code samples and copy control.
+   Layered so site themes and utilities can extend or override the defaults. */
+
+@layer components {
+  /* Markdown prose. */
+  .oros-layout :is([id], :focus) {
+    @apply scroll-mt-[var(--anchor-offset)];
+  }
+
+  .oros-layout main:not(.oros-home) p,
+  .oros-layout main:not(.oros-home) li {
+    @apply text-pretty;
+  }
+
+  main a:not(.btn):not(.heading-anchor) {
+    color: var(--accent-fg);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  @media (hover: hover) {
+    main a:not(.btn):not(.heading-anchor):hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  .oros-layout main:not(.oros-home) > :is(p, ul, ol, blockquote) {
+    max-inline-size: 75ch;
+  }
+
+  .oros-layout main:not(.oros-home) p {
+    @apply my-4;
+  }
+
+  .oros-layout main:not(.oros-home) :is(ul, ol) {
+    @apply my-4 ps-10;
+  }
+
+  .oros-layout main:not(.oros-home) ul {
+    @apply list-disc;
+  }
+
+  .oros-layout main:not(.oros-home) ol {
+    @apply list-decimal;
+  }
+
+  .oros-layout main:not(.oros-home) li {
+    @apply my-0;
+  }
+
+  .oros-layout main:not(.oros-home) li > :is(ul, ol) {
+    @apply my-1;
+  }
+
+  .oros-layout main:not(.oros-home) :is(h1, h2, h3, h4) {
+    @apply text-balance font-bold tracking-tight text-foreground;
+  }
+
+  .oros-layout main:not(.oros-home) h1 {
+    @apply mx-[calc(var(--gutter)*-1)] mt-0 mb-6 border-b border-border px-[var(--gutter)] pb-8 text-4xl leading-[1.25];
+  }
+
+  .oros-layout main:not(.oros-home) h2 {
+    @apply mt-9 mb-4 text-3xl leading-[1.25];
+  }
+
+  .oros-layout main:not(.oros-home) h3 {
+    @apply mt-8 mb-3 text-xl leading-7;
+  }
+
+  .oros-layout main:not(.oros-home) h4 {
+    @apply mt-6 mb-2 text-[1.0625rem] leading-6 tracking-[-0.01em];
+  }
+
+  .oros-layout main:not(.oros-home) strong {
+    @apply font-bold;
+  }
+
+  .oros-layout main:not(.oros-home) blockquote {
+    @apply mx-10 my-4;
+  }
+
+  .oros-layout main:not(.oros-home) hr {
+    @apply my-8 border-0 border-t border-border;
+  }
+
+  .heading-anchor {
+    @apply inline-grid size-7 place-items-center align-middle text-accent-foreground no-underline;
+  }
+
+  .heading-anchor::after {
+    content: "#";
+    content: "#" / "";
+    @apply font-mono text-lg leading-none font-medium;
+  }
+
+  @media (hover: hover) {
+    :is(h2, h3):not(:hover, :focus-within, :target) .heading-anchor {
+      @apply opacity-0;
+    }
+  }
+
+  main code,
+  main pre,
+  main kbd,
+  .sample figcaption::before {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  main code,
+  main pre {
+    @apply font-mono text-sm leading-relaxed;
+  }
+
+  main :not(pre) > code {
+    @apply rounded-sm bg-muted px-1 text-foreground;
+  }
+
+  main pre {
+    @apply my-5 block max-w-full overflow-auto;
+  }
+
+  main table {
+    @apply my-5 block max-w-full overflow-auto border-collapse;
+  }
+
+  main th,
+  main td {
+    @apply border-b border-border p-3 text-start align-middle;
+  }
+
+  main th {
+    background: var(--muted);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  main tr:not(:last-child) {
+    border-block-end: 1px solid var(--border);
+  }
+
+  /* Basecoat `.table` / `.table-container` keep the old Oros cell rhythm. */
+  .table {
+    @apply w-full border-collapse text-base;
+  }
+
+  .table th,
+  .table td {
+    @apply h-auto border-b border-border p-3 align-middle text-start whitespace-normal;
+  }
+
+  .table td:first-child {
+    @apply whitespace-nowrap;
+  }
+
+  .table th {
+    @apply bg-muted font-bold text-foreground;
+  }
+
+  .table tr {
+    @apply border-0 hover:bg-transparent;
+  }
+
+  main img,
+  main svg {
+    max-inline-size: 100%;
+    height: auto;
+  }
+
+  /* Code samples, captions and the copy control. */
+  .sample {
+    @apply my-5 rounded-lg border border-input bg-card;
+  }
+
+  .sample figcaption {
+    @apply flex h-11 items-center rounded-t-lg border-b border-border bg-secondary ps-4 pe-1 text-sm leading-5 font-medium text-muted-foreground;
+  }
+
+  .sample figcaption::before {
+    content: "</>";
+    content: "</>" / "";
+    @apply me-2 font-mono text-base leading-none font-semibold text-accent-foreground;
+  }
+
+  .sample.terminal figcaption::before {
+    content: "›_";
+    content: "›_" / "";
+  }
+
+  .sample pre {
+    @apply m-0 rounded-b-lg p-4;
+    tab-size: 2;
+    background: transparent;
+  }
+
+  .sample pre code {
+    @apply border-0 bg-transparent p-0;
+    font: inherit;
+  }
+
+  oros-code-copy:not(:defined) {
+    display: none;
+  }
+
+  oros-code-copy {
+    @apply ms-auto inline-flex items-center gap-2;
+  }
+
+  .oros-copy {
+    @apply inline-flex min-h-10 min-w-11 items-center justify-center rounded-md px-2 text-sm leading-5 font-medium text-muted-foreground;
+  }
+
+  .oros-copy:hover {
+    @apply bg-accent text-accent-foreground;
+  }
+
+  .oros-copy::after {
+    content: "";
+    @apply size-4 bg-current;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='8' y='8' width='13' height='13' rx='2.5'/%3E%3Cpath d='M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+
+  oros-code-copy > [role="status"] {
+    @apply text-sm leading-5 font-medium text-accent-foreground;
+  }
+
+  oros-code-copy > [role="status"]:empty {
+    display: none;
+  }
+
+  @media (max-width: 50rem) {
+    .oros-layout main:not(.oros-home) h1 {
+      font-size: 1.875rem;
+      line-height: 1.25;
+    }
+
+    .oros-layout main:not(.oros-home) h2 {
+      font-size: 1.5rem;
+    }
+  }
+
+  @media (pointer: coarse), (max-width: 50rem) {
+    .oros-copy,
+    .sample figcaption {
+      min-block-size: 2.75rem;
+    }
+
+    .heading-anchor {
+      min-inline-size: 2.75rem;
+      min-block-size: 2.75rem;
+      margin-block: -0.25rem;
+    }
+  }
+
+  /* Pagefind's component UI reads these variables from its host page. */
+  body {
+    --pf-text: var(--ink);
+    --pf-text-secondary: var(--text);
+    --pf-text-muted: var(--muted-fg);
+    --pf-background: var(--paper);
+    --pf-border: var(--input);
+    --pf-border-focus: var(--accent-fg);
+    --pf-hover: var(--wash);
+    --pf-mark: var(--accent-fg);
+    --pf-font: var(--font-sans);
+    --pf-outline-focus: var(--accent-fg);
+    --pf-outline-width: 2px;
+    --pf-outline-offset: 2px;
+    --pf-skeleton: var(--chrome);
+    --pf-skeleton-shine: var(--caption);
+    --pf-modal-backdrop: var(--scrim);
+    --pf-border-radius: var(--radius);
+    --pf-result-title-font-size: 1rem;
+    --pf-result-excerpt-font-size: 0.875rem;
+    --pf-summary-font-size: 0.875rem;
+    --pf-input-height: 2.75rem;
+    --pf-error-bg: color-mix(in oklab, var(--destructive) 10%, var(--paper));
+    --pf-error-border: var(--destructive);
+    --pf-error-text: var(--destructive);
+    --pf-error-text-secondary: var(--destructive);
+  }
+}

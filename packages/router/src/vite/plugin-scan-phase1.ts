@@ -7,7 +7,9 @@
  * declarations, and regenerate/sync the entry descriptor.
  */
 
-import { join } from 'pathe';
+import { basename, dirname, isAbsolute, join, relative } from 'pathe';
+import { createHash } from 'node:crypto';
+import { orderAdapters, type AdapterContext } from './adapter.ts';
 import type { RouteEntry } from './framework.ts';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
@@ -37,10 +39,32 @@ import {
   recordBuildDiagnostic,
   reportScanWarning,
 } from './internal/build-diagnostics.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
+import { SOURCE_MODULE_EXTENSIONS } from './internal/source-extensions.ts';
+import { safeStat } from './internal/ssg/route-scanner-fs.ts';
 import { stableModuleId } from '@openelement/compiler';
 
 const log = createLogger('router-vite');
+
+/**
+ * Resolve `app/middleware.*` (the routes directory's sibling) to the import
+ * specifier the generated entry emits: root-relative (`/app/middleware.ts`)
+ * inside the project root, absolute outside it. `undefined` when absent.
+ */
+async function discoverGlobalMiddlewareModule(
+  root: string,
+  routeRoot: string,
+): Promise<string | undefined> {
+  const appDir = dirname(routeRoot);
+  for (const extension of SOURCE_MODULE_EXTENSIONS) {
+    const candidate = join(appDir, `middleware${extension}`);
+    const stat = await safeStat(candidate);
+    if (!stat?.isFile()) continue;
+    const relativePath = relative(root, candidate);
+    return relativePath.startsWith('..') ? candidate : `/${relativePath}`;
+  }
+  return undefined;
+}
 
 /** Scan routes + static components into ctx; returns the route entries. */
 export async function scanRoutesAndStaticComponents(
@@ -53,6 +77,96 @@ export async function scanRoutesAndStaticComponents(
     includeSource: state.produceMode === 'serve',
     sources,
   });
+  const adapters = orderAdapters(state.resolvedOptions.adapters);
+  const root = projectRoot(state);
+  const routeRoot = isAbsolute(state.resolvedOptions.routesDir!)
+    ? state.resolvedOptions.routesDir!
+    : join(root, state.resolvedOptions.routesDir!);
+  // Spec 01: the global middleware module is `app/middleware.ts` — the
+  // sibling of the routes directory. Discovery lives in this shared scan
+  // pass so buildStart, dev rescans and the SSG descriptor all read the
+  // same fact from ctx.phase1; without it the generated entry never imports
+  // the module and global middleware silently never runs.
+  state.ctx.phase1.globalMiddlewareModule = await discoverGlobalMiddlewareModule(root, routeRoot);
+  const watchFiles = state.adapterWatchFiles;
+  watchFiles.clear();
+  const context: AdapterContext = {
+    root,
+    base: state.ctx.phase3.base || '/',
+    command: state.produceMode,
+    addWatchFile(path) {
+      watchFiles.add(isAbsolute(path) ? path : join(root, path));
+    },
+  };
+  const identities = new Set(
+    routes.filter((r) => !r.special).map((r) => r.path.replace(/:[a-zA-Z0-9_]+/g, ':param')),
+  );
+  const adapterPageModuleIds = new Set<string>();
+  const adapterRouteModuleIds = new Set<string>();
+  for (const adapter of adapters) {
+    for (const declaration of (await adapter.virtualRoutes?.(context)) ?? []) {
+      const path = declaration.path;
+      if (
+        !path.startsWith('/') ||
+        /[?#\\]/.test(path) ||
+        path.includes('//') ||
+        path.split('/').some((part) => part === '.' || part === '..')
+      ) {
+        throw new Error(`Invalid route path from adapter ${adapter.name}: ${path}`);
+      }
+      const identity = path.replace(/:[a-zA-Z0-9_]+/g, ':param');
+      if (identities.has(identity))
+        throw new Error(`Duplicate route from adapter ${adapter.name}: ${path}`);
+      identities.add(identity);
+      if (!state.resolveModule) throw new Error('Adapter routes require a Vite resolver');
+      const resolved = await state.resolveModule.resolve(
+        declaration.moduleId,
+        join(root, '__adapter__.tsx'),
+      );
+      if (!resolved || resolved.external || !isAbsolute(resolved.id) || resolved.id.includes('?')) {
+        throw new Error(
+          `Adapter ${adapter.name} must resolve to a source file: ${declaration.moduleId}`,
+        );
+      }
+      const file = resolved.id;
+      context.addWatchFile(file);
+      adapterRouteModuleIds.add(declaration.moduleId);
+      adapterRouteModuleIds.add(resolved.id);
+      if ((declaration.type ?? 'page') === 'page') {
+        adapterPageModuleIds.add(declaration.moduleId);
+        adapterPageModuleIds.add(resolved.id);
+      }
+      const scanned = await scanRoutes(dirname(file), '', {
+        onlyFile: basename(file),
+        diagnostics: state.routeScanDiagnostics,
+        includeSource: state.produceMode === 'serve',
+        sources,
+      });
+      const source = scanned.find((entry) => entry.filePath === basename(file) && !entry.special);
+      if (!source) throw new Error(`Adapter route module is not a route source: ${file}`);
+      const staticPaths = await adapter.staticPaths?.(path, context);
+      routes.push({
+        ...source,
+        path,
+        filePath: relative(routeRoot, file),
+        type: declaration.type ?? 'page',
+        varName:
+          'Route_Adapter_' +
+          createHash('sha256')
+            .update(adapter.name + ':' + path)
+            .digest('hex')
+            .slice(0, 16),
+        params: [...path.matchAll(/:([a-zA-Z0-9_]+)/g)].map((match) => match[1]!),
+        ...(staticPaths === undefined ? {} : { adapterStaticPaths: staticPaths }),
+      } as typeof source);
+    }
+  }
+  // Adapter virtual `type: 'page'` modules live outside `routesDir` (or behind
+  // `virtual:` ids), so `directPagePlugin` needs their ids to run the same
+  // direct-page/Form lowering as filesystem route modules in dev, SSG and
+  // client inline builds.
+  state.ctx.phase1.adapterPageModuleIds = [...adapterPageModuleIds];
+  state.ctx.phase1.adapterRouteModuleIds = [...adapterRouteModuleIds];
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
   // the build log; the advisory class (the normal no-tagName-export note)
@@ -86,6 +200,10 @@ export async function scanRoutesAndStaticComponents(
     islandsDir: state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
     routes,
     resolve,
+    ...(state.compilerProject === undefined
+      ? {}
+      : { projectCompiler: state.compilerProject.compileGeneratedElement }),
+    ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     sources,
   });
   state.ctx.phase1.staticComponents = staticScan.declarations;
@@ -215,7 +333,7 @@ interface CarriedDeclaredFacts {
  *    DECLINED the module this pass (`lane-declined` / `compiler-declined`)
  *    while the previous pass OWNED it. A syntactically broken edit produces
  *    exactly this shape: the tolerant sidecar reader still finds
- *    `defineIslandConfig`, while the project compile declines the module — the
+ *    the `openElement` sidecar, while the project compile declines the module — the
  *    previous admitted identity is the last good host pairing.
  *
  * A module the walk no longer reaches, and every module whose sidecar parsed
@@ -321,12 +439,10 @@ export async function scanIslandsIntoCtx(
     state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
   );
   const islandFiles = await scanIslands(islandsRoot);
-  state.ctx.phase1.islandTagNames = islandFiles.map((f) => fileToTagName(f));
-  state.ctx.phase1.islandFiles = islandFiles;
   // The compiler identity anchor is the actual Vite root (configResolved's
   // `cfg.root`), not an assumption that the process cwd is the project root;
   // the cwd fallback only serves hosts that never resolved a Vite config.
-  state.ctx.phase1.islandMeta = await scanIslandMeta(
+  const islandMeta = await scanIslandMeta(
     islandsRoot,
     islandFiles,
     projectRoot(state),
@@ -335,6 +451,17 @@ export async function scanIslandsIntoCtx(
     state.ctx,
     { deferComposingShadowStyles: state.resolveModule !== undefined },
   );
+  // `app/components/` is the single component directory: modules whose
+  // sidecar pins an authored (non-path) tag are generated components, not
+  // path-addressed islands. Only modules the scan actually recorded as islands
+  // enter the island file/tag lists (keeping the two arrays index-aligned).
+  const activeIslandFiles = islandFiles.filter(
+    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  );
+  state.ctx.phase1.islandTagNames = activeIslandFiles.map((f) => fileToTagName(f));
+  state.ctx.phase1.islandFiles = activeIslandFiles;
+  state.ctx.phase1.islandMeta = islandMeta;
+  state.ctx.phase1.islandsScanned = true;
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no
   // islands-dir entry for the scan to rediscover, so the reset above would

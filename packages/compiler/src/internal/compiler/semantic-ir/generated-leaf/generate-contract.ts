@@ -49,6 +49,7 @@ export interface GeneratedLeafModule {
   /** Host runtime support required by the emitted recipes and their setup. */
   readonly hostFeatures: {
     readonly context: boolean;
+    readonly states: boolean;
     readonly ledger: boolean;
     readonly rootClaim: boolean;
   } | null;

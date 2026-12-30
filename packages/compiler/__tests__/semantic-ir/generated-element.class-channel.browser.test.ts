@@ -23,14 +23,14 @@ const CLAIM_TAG = 'oe-class-claim';
 const PARENT_TAG = 'oe-class-parent';
 const CHILD_MODULE_ID = 'app/components/class-badge.tsx';
 const CHILD_FILE = '/proj/app/components/class-badge.tsx';
-const PARENT_FILE = '/proj/app/islands/page-class-parent.tsx';
+const PARENT_FILE = '/proj/app/components/page-class-parent.tsx';
 
 const PROPERTIES = "active: { default: false }, tone: { default: '' }";
 
 function sidecar(tag: string, properties: string, root = 'shadow'): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     `  root: '${root}',\n` +
@@ -179,14 +179,14 @@ beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-class-channel-'));
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
-    '/proj/app/islands/class-mount.tsx',
+    '/proj/app/components/class-mount.tsx',
     {
       site: { tag: MOUNT_TAG, root: 'shadow' },
     },
   );
   const claim = compileGeneratedElementIfAdmitted(
     CLAIM_SOURCE,
-    '/proj/app/islands/class-claim.tsx',
+    '/proj/app/components/class-claim.tsx',
     {
       site: { tag: CLAIM_TAG, root: 'shadow' },
     },

@@ -1,11 +1,11 @@
-import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
+import { createPageHandler } from '@openelement/router/internal/document';
 
 const bytes = new TextEncoder();
 
 // Render the two quotes independently. Only send a module after its entire host.
 export function streamQuotes(native, lit, streamUrl, litUrl, onComplete) {
-  const page = definePage(
+  const page = attachPageDescriptor(
     async ({ quantity, repeat, signal }) => ({
       quantity,
       repeat,

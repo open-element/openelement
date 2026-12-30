@@ -15,6 +15,8 @@ on:
       - 'vitest.config.ts'
       - 'tools/**'
       - 'packages/**'
+      - 'oros/src/starter.js'
+      - 'oros/src/starter-templates/**'
       - 'docs/release/release-state.json'
       - 'tests/lib/**'
   workflow_dispatch:
@@ -70,3 +72,12 @@ jobs:
           pnpm exec vitest run --project tools
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+      # This lane proves the Windows packed artifacts without a browser: it
+      # checks the tarball shape and installs the three tarballs into an
+      # isolated Node consumer (typecheck, Vite build, HTTP dispatcher, Router
+      # CLI build and Create scaffold). Browser/Chromium packed-consumer proof
+      # stays in the Linux autoflow-ci.yml pack job.
+      - name: Prepacked artifact check (surface + publint + attw)
+        run: node tools/release/check-package-artifacts.ts --prepacked
+      - name: Packed consumer install and build proof (Node only, no browser)
+        run: node tools/release/verify-beta3-candidate.mjs --from-repo

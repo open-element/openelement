@@ -126,6 +126,24 @@ export interface GenerateElementModuleOptions {
    */
   readonly styles?: readonly string[];
   /**
+   * Standalone `defineElement` side-effect CSS specifiers, in authored order.
+   *
+   * Unlike `styles` (a client-only island's host-resolved sheet specifiers
+   * whose import is intercepted into sheet objects), these are authored
+   * `import './x.css'` paths with no host intercept. The tail imports each
+   * with Vite's `?inline` query, wraps the CSS text in a `StyleSheet`, and puts
+   * the sheet on the descriptor's `styles` row so the shell adopts it into the
+   * light document, open shadow root or closed shadow root.
+   */
+  readonly standaloneStyles?: readonly string[];
+  /**
+   * Standalone `defineElement` non-CSS side-effect import statements. Emitted
+   * verbatim at the top of the generated leaf module (before the runtime
+   * import) so module side effects such as polyfills survive; a mixed module
+   * keeps them through its authored base instead.
+   */
+  readonly standaloneScripts?: readonly string[];
+  /**
    * Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` when emitting a
    * browser-only bundle (`clientBundle: true`). Omitted/false preserves all SSR
    * exports byte-for-byte.

@@ -217,9 +217,36 @@ test('primitive generated state proves literal children while an opaque callback
   ).toBeUndefined();
 });
 
+test('a pure object openElement sidecar stays a closed island source', () => {
+  const source = `
+    import { signal as state } from '@openelement/element';
+    export const openElement = { root: 'light', hydrate: 'load', ssr: true };
+    export default function Parent() {
+      const show = state(false);
+      return <main>
+        <button onClick={() => (show.value = true)}>Show</button>
+        {show.value ? <future-counter /> : null}
+      </main>;
+    }
+  `;
+  expect(closedIslandSource(source, 'app/components/parent.tsx')).toEqual(['future-counter']);
+});
+
+test('a legacy defineIslandConfig sidecar is not admitted as a closed island source', () => {
+  const source = `
+    import { defineIslandConfig } from '@openelement/router';
+    import { signal as state } from '@openelement/element';
+    export const openElement = defineIslandConfig({ root: 'light', hydrate: 'load', ssr: true });
+    export default function Parent() {
+      return <main><future-counter /></main>;
+    }
+  `;
+  expect(closedIslandSource(source, 'app/components/parent.tsx')).toBeUndefined();
+});
+
 test('the activation manifest reuses syntax and semantic facts only for unchanged island text', () => {
   const pass = createScanPass(createDirectScanSources());
-  const file = '/app/islands/parent.tsx';
+  const file = '/app/components/parent.tsx';
   const source = 'export default function Parent() { return <future-counter />; }';
   expect(closedIslandSource(source, file, pass)).toEqual(['future-counter']);
   expect(pass.stats).toMatchObject({ parses: 1, analyses: 1 });

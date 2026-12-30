@@ -1,6 +1,6 @@
 {
   "name": "@openelement/protocol",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Cross-system contracts and tiny pure predicates for the OpenElement framework.",
   "keywords": [
     "openelement",
@@ -21,7 +21,6 @@
     "./forbidden-sinks": "./src/forbidden-sinks.ts",
     "./framework": "./src/framework.ts",
     "./island": "./src/island.ts",
-    "./island-admission": "./src/island-admission.ts",
     "./manifest": "./src/manifest.ts",
     "./module-descriptors": "./src/module-descriptors.ts",
     "./module-vocabulary": "./src/module-vocabulary.ts",
@@ -44,5 +43,6 @@
     "src",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "private": true
 }

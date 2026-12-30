@@ -56,6 +56,17 @@ export function emitAttributeWrite(
     return;
   }
   const literal = JSON.stringify(name);
+  if (
+    state.emission.compactDom === true &&
+    control === undefined &&
+    mode !== 'compare' &&
+    (channel === 'attribute' || channel === 'class') &&
+    !needsAttributeGuard(name)
+  ) {
+    const helper = state.helpers.use(channel === 'class' ? 'setClass' : 'syncAttr');
+    pushParts(state, [`${helper}(${elementVar}, ${literal}, (`, read, `${accessor}));`], anchor);
+    return;
+  }
   if (channel === 'boolean') {
     const boolean = state.helpers.global('Boolean');
     if (mode !== 'claim') {

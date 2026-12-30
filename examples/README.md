@@ -1,6 +1,12 @@
 # Examples
 
-Choose a project by what you want to try. Each linked README includes the commands to run it.
+The projects in `examples/` are internal repository reference fixtures, not
+standalone npm quickstarts. They are not published to npm and are not
+ready-to-run from a bare checkout: copy an example outside the workspace and
+install locally built or candidate package tarballs as described in each
+README and below. For the primary walkthrough, use the
+[documentation](https://openelement.org/) and the `npm create @openelement`
+starter.
 
 - **[Standalone Vite](./standalone-vite/README.md)** embeds one Custom Element in an existing Vite page without Router. Click **Count: 0** and watch it change to **Count: 1**.
 - **[CloudBase orders](./cloudbase-orders/README.md)** checks a Node container entry, two user sessions and private order notes.
@@ -25,13 +31,18 @@ npm run preview
 
 Open the URL printed by Vite. Edit [counter.tsx](./standalone-vite/counter.tsx) in your copy and run `npm run dev` for live changes.
 
+The counter pins the current candidate `@openelement/element` version. Until that
+version is published, install a packed `openelement-element-<version>.tgz`
+candidate (see [the standalone README](./standalone-vite/README.md)) or use the
+source checkout; after publication `npm install` resolves the pinned version.
+
 ## Package versions and checks
 
-Standalone Vite pins the published Element and Compiler versions in its package.json. Its gate (`packages/compiler/__tests__/standalone-vite-example.test.ts`) copies the example into a scratch project, links the workspace Element and Compiler packages in their place, runs its real Vite production build and asserts the emitted HTML and bundle; a browser click against the packed candidate archives remains a manual acceptance step. Order editor and Quote use the [six local candidate archives](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
+Standalone Vite pins the current candidate `@openelement/element` version in its package.json and imports the public `@openelement/element/vite` entry; the compiler capability ships inside Element. Its gate (`packages/compiler/__tests__/standalone-vite-example.test.ts`) copies the example into a scratch project, links the workspace packages in their place, runs its real Vite production build and asserts the emitted HTML and bundle; a browser click against the packed candidate archives remains a manual acceptance step. Order editor and Quote use the [three local candidate packages](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |
-| `standalone-vite` | gated | `packages/compiler/__tests__/standalone-vite-example.test.ts` copies the example to a scratch project with workspace Element and Compiler, runs its real Vite production build, and asserts the emitted HTML and bundle. |
+| `standalone-vite` | gated | `packages/compiler/__tests__/standalone-vite-example.test.ts` copies the example to a scratch project with the workspace Element package and its compiler dependency, runs its real Vite production build, and asserts the emitted HTML and bundle. |
 | `mixed-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `lit-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `cloudbase-orders` | manual | Test the built Node handler, container inputs and account boundaries. |
@@ -43,7 +54,7 @@ Standalone Vite pins the published Element and Compiler versions in its package.
 
 ## Rehearse an order app dependency upgrade
 
-Both order apps use `@openelement/router/vite/http`. Use Vite 8.1.7 and two builds that export this entry. Keep each Router and Protocol pair in its own directory. Reusing a tarball path can leave npm installing the previous bytes from its cache.
+Both order apps use `@openelement/router/vite/http`. Use Vite 8.1.7 and two builds that export this entry. Keep each Element and Router candidate pair in its own directory. Reusing a tarball path can leave npm installing the previous bytes from its cache.
 
 Start in a disposable copy of your working app after the initial install. Keep the original app, build and configuration intact. Save the files that npm changes and record the inputs you want to preserve. Use `nitro.config.ts` for the Worker or `Dockerfile` for CloudBase.
 

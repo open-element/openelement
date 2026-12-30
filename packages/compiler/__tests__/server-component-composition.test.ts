@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, test, afterAll } from 'vitest';
 import { compileServerComponentModule } from '../src/internal/compiler/semantic-core/server-component.ts';
 import { typeCheckEmittedModule } from '../src/compiler.ts';
-import { renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
 import {
   FILE,
   generatedHost,
@@ -308,8 +308,8 @@ describe('A1 — the compiled children channel', () => {
     async (root) => {
       const tag = 'oe-property-seed';
       const host = await generatedHost(
-        `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+        `
+export const openElement = ({
   tag: '${tag}',
   root: '${root}',
   properties: {
@@ -366,9 +366,9 @@ export default function Host(props: { details: { name: string }; onFoo: string; 
       expect(rows).toContain('<foreign-card title="&lt;&amp;&gt;"></foreign-card>');
 
       const { __ssr } = (await importEmitted(
-        "export { __ssr } from '@openelement/element/server';",
+        "export { __ssr } from '@openelement/element/internal/server';",
         FILE,
-      )) as typeof import('@openelement/element/server');
+      )) as typeof import('@openelement/element/internal/server');
       withRegistry(entries, () => {
         const declared = __ssr(tag, { onFoo: 'rendered' });
         expect(declared).toContain('rendered');
@@ -564,7 +564,7 @@ export default function Host(props: { details: { name: string }; onFoo: string; 
       '@openelement/element': [
         join(import.meta.dirname, '..', '..', '..', 'packages/element/src/index.ts'),
       ],
-      '@openelement/element/server': [
+      '@openelement/element/internal/server': [
         join(import.meta.dirname, '..', '..', '..', 'packages/element/src/server.ts'),
       ],
     };

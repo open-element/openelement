@@ -216,6 +216,26 @@ test('wrapInDocument: script descriptors serialize byte-identically to the retir
   expect(out.includes('nonce')).toEqual(false);
 });
 
+test('wrapInDocument: deferred script descriptors emit the defer attribute', () => {
+  const out = wrapInDocument('x', {
+    scripts: [
+      { src: '/site-ui.js', defer: true },
+      { src: '/plain.js' },
+      { type: 'module', src: '/client.js', defer: true },
+    ],
+  });
+  expect(out.includes('<script defer src="/site-ui.js"></script>')).toEqual(true);
+  expect(out.includes('<script src="/plain.js"></script>')).toEqual(true);
+  expect(out.includes('<script defer type="module" src="/client.js"></script>')).toEqual(true);
+  const nonced = wrapInDocument('x', {
+    cspNonce: 'nonce123',
+    scripts: [{ src: '/site-ui.js', defer: true }],
+  });
+  expect(nonced.includes('<script defer src="/site-ui.js" nonce="nonce123"></script>')).toEqual(
+    true,
+  );
+});
+
 test('wrapInDocument escapes island selectors on the external bootstrap', () => {
   const out = wrapInDocument('x', {
     cspNonce: 'nonce123',
@@ -348,7 +368,7 @@ test('wrapInDocument: a valid CSP nonce also reaches the structured data tag', (
 test('wrapInDocument: non-JSON structured data entries fail closed', () => {
   // Values JSON itself cannot represent (a function- or undefined-valued
   // property is silently DROPPED by JSON.stringify) are rejected a layer up,
-  // by the structured-data channel in @openelement/router/document; this
+  // by the structured-data channel in @openelement/router/internal/document; this
   // serializer throws for every input it cannot faithfully serialize.
   //
   // #1386 item 3: the rejection is an OpenElementError carrying

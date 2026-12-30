@@ -121,8 +121,7 @@ function corePluginOf(plugins: unknown[]): Hooked {
   return (plugins as Hooked[]).find((plugin) => plugin.name === 'open:core')!;
 }
 
-const PROBE_ROUTE = `import { definePage } from '@openelement/router';
-export default definePage({ render() { return null; } });
+const PROBE_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 /**
@@ -132,8 +131,7 @@ export default definePage({ render() { return null; } });
  * hands it to the generated lane — the lane the serve skip guards.
  */
 const FAILING_SPREAD_ISLAND = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 function Probe() {
   const rest = {};
   return <div {...(rest)}>probe</div>;

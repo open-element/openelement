@@ -10,13 +10,12 @@ const TAG = 'probe-route-only';
 const ENTRY = '/.openElement/tailwind.css';
 
 function route(importPackage: boolean): string {
-  return `import { definePage } from '@openelement/router';
-import '../components/package-edge.ts';
+  return `import '../components/package-edge.ts';
 ${importPackage ? `import '${PACKAGE}/widget';` : ''}
 export function HomePage() {
   return <main><${TAG}></${TAG}></main>;
 }
-export default definePage(HomePage);
+export default HomePage;
 `;
 }
 
@@ -87,16 +86,14 @@ export default { plugins: openElement() };
       await writeFile(
         join(installed, 'browser.tsx'),
         `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 export default function ProbeWidget() { return <span class='p-8'>probe from the browser export</span>; }
 `,
       );
       await writeFile(
         join(installed, 'widget.tsx'),
         `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 export default function ProbeWidget() { return <span class='p-8'>probe from the server export</span>; }
 `,
       );

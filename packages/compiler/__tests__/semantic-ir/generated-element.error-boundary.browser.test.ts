@@ -16,13 +16,13 @@ import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/s
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'
@@ -230,7 +230,7 @@ declare global {
     __oeEbNoHandlerEvent: PageRuntime;
     __oeEbNested: PageRuntime;
     __oeEbFallback: PageRuntime & {
-      renderToString: typeof import('../../../element/src/index.ts').renderToString;
+      renderToString: typeof import('../../../element/src/html.ts').renderToString;
     };
     __oeEbTick: () => Promise<void>;
     __oeEbErrors: string[];
@@ -278,7 +278,7 @@ async function buildBundle(
     `export { __oeElementTag } from './${name}-island.js';`,
     ...(ssrExport === null ? [] : [`export { ${ssrExport[1]} } from './${name}-island.js';`]),
     ...(includeServerRenderer
-      ? [`export { renderToString } from ${JSON.stringify(join(element, '../index.ts'))};`]
+      ? [`export { renderToString } from ${JSON.stringify(join(element, '../html.ts'))};`]
       : []),
     '',
   ];

@@ -74,6 +74,14 @@ export function emitClaimTake(
   where: string,
   anchor?: SpanLike,
 ): void {
+  if (state.emission.compactDom === true) {
+    push(
+      state,
+      `const ${name} = ${state.helpers.use('claimTake')}(${cursor}, ${JSON.stringify(where)});`,
+      anchor,
+    );
+    return;
+  }
   push(state, `const ${name} = ${cursor}.node;`);
   emitClaimMismatch(state, `${name} == null`, `missing node at ${where}`, anchor);
   push(state, `${cursor}.node = ${name}.nextSibling;`);
@@ -85,7 +93,46 @@ export function emitClaimCursorEnd(
   where: string,
   anchor?: SpanLike,
 ): void {
+  if (state.emission.compactDom === true) {
+    push(
+      state,
+      `${state.helpers.use('assertCursorEnd')}(${cursor}, ${JSON.stringify(where)});`,
+      anchor,
+    );
+    return;
+  }
   emitClaimMismatch(state, `${cursor}.node !== null`, `extra node at ${where}`, anchor);
+}
+
+/**
+ * Root-region completeness check for a single-root element claim, emitted
+ * BEFORE descending into the root element's children.
+ *
+ * A root-leading extra node that happens to share the expected root's tag and
+ * static attribute seed passes the `/0` checks. Without this check the mismatch
+ * only surfaces inside that foreign node (for example `expected element 'slot'
+ * at /0/0`), where the recovery gate sees a mid-position `element-tag`
+ * mismatch and would recover instead of failing closed as the spec requires
+ * for a root-leading extra node. The single expected root must consume the
+ * whole root region, so any remaining sibling is an extra root-level node and
+ * is reported at `/` (a non-`element-tag` mismatch, hence nonrecoverable).
+ *
+ * In shared-cursor mode the cursor owner owns the region; a nested recipe
+ * reusing the cursor is not authoritative for the root-region tail, so the
+ * check is guarded by the shared owner flag exactly like the existing final
+ * root tail check.
+ */
+export function emitClaimRootCursorEnd(state: EmitState, cursor: string, anchor?: SpanLike): void {
+  if (state.claimCursorShared) {
+    emitClaimMismatch(
+      state,
+      `${INTERNAL_PREFIX}cursorOwned && ${cursor}.node !== null`,
+      'extra node at /',
+      anchor,
+    );
+  } else {
+    emitClaimCursorEnd(state, cursor, '/', anchor);
+  }
 }
 
 interface PreparedSlot {

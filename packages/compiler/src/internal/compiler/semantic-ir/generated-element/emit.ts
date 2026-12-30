@@ -71,6 +71,19 @@ import { IDENTIFIER, emptyResult, hostTemplateRoot, moduleDiagnostic } from './e
 import { collidingGeneratedNames } from '../generated-names.ts';
 import { buildPropertyEmission } from './emit-property.ts';
 import { NESTED_HOST_RECORD_ARG, directElementFactory } from './emit-shadow-driver.ts';
+import { dedupeInlineStyleSpecifiers, inlineStyleSpecifier } from './standalone-styles.ts';
+
+/** Quote an authored module specifier; keep single quotes when safe. */
+function moduleSpecifierLiteral(specifier: string): string {
+  if (
+    !specifier.includes("'") &&
+    !specifier.includes('\\') &&
+    !/[\r\n\u2028\u2029]/.test(specifier)
+  ) {
+    return `'${specifier}'`;
+  }
+  return JSON.stringify(specifier);
+}
 
 export function generateElementModule(
   module: FunctionModelModule,
@@ -127,6 +140,16 @@ export function generateElementModule(
   // second delivery that the link-delivery guard then has to undo.
   const clientOnly = options.clientOnly === true;
   const clientStyles = clientOnly ? (options.styles ?? []) : [];
+  // A standalone `defineElement` module's authored CSS imports have no host
+  // intercept: the emitter inlines each stylesheet and wraps it in a
+  // StyleSheet object the shell adopts into the root it owns.
+  const standaloneStyles = dedupeInlineStyleSpecifiers(options.standaloneStyles ?? []);
+  // Only a shadow descriptor has a DSD template / adopted shadow root to
+  // receive inlined StyleSheet objects. A standalone light root keeps the
+  // authored native CSS import so Vite's CSS pipeline owns it (P4 HTML-first).
+  const inlineStandaloneStyles = templateRoot === null ? [] : standaloneStyles;
+  const nativeStandaloneStyles = templateRoot === null ? standaloneStyles : [];
+  const standaloneScripts = options.standaloneScripts ?? [];
   const names = {
     descriptor: '__oeElementDescriptor',
     element: `__oe${rootCandidate}Element`,
@@ -150,6 +173,12 @@ export function generateElementModule(
     // declared sheet. The name is compiler-owned and collision-checked against
     // the leaf text like every other tail identifier.
     styleImport: (index: number): string => `__oeStyle${index}`,
+    // Standalone inline-sheet bindings use their own compiler-owned prefix so
+    // they can never collide with the client-only `__oeStyle${index}` imports
+    // when both channels are present.
+    standaloneStyleImport: (index: number): string => `__oeInlineStyle${index}`,
+    standaloneStyleSheet: (index: number): string => `__oeInlineSheet${index}`,
+    styleSheetCtor: '__oeStyleSheetCtor',
   };
   const propertyEmission = buildPropertyEmission(options.properties ?? []);
   // A CLIENT-ONLY island with NO declared sheet has no server render, so it must
@@ -198,6 +227,17 @@ export function generateElementModule(
       : { externalComponents: options.externalComponents }),
     ...(directPropsSource === null ? {} : { ssrPropsSource: directPropsSource }),
     ...(omitSsr ? { omitSsr: true } : {}),
+    ...(options.clientBundle === true ? { omitClaimOrigins: true } : {}),
+    ...(nativeStandaloneStyles.length === 0 && standaloneScripts.length === 0
+      ? {}
+      : {
+          sideEffectImports: [
+            ...nativeStandaloneStyles.map(
+              (specifier) => `import ${moduleSpecifierLiteral(specifier)};`,
+            ),
+            ...standaloneScripts,
+          ],
+        }),
     ...(site === null ? {} : { deferArtifactParseCheck: true }),
   });
   const leafText = leaf.module;
@@ -276,8 +316,24 @@ export function generateElementModule(
   const delegatesFocus = options.delegatesFocus === true;
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
-  const direct = directElementFactory(module, leaf, options, clientStyles.length !== 0);
+  const hasClientStyles = clientStyles.length !== 0 || inlineStandaloneStyles.length !== 0;
+  const direct = directElementFactory(module, leaf, options, hasClientStyles);
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
+  const scalarProperties =
+    options.clientBundle === true &&
+    (options.properties?.length ?? 0) > 0 &&
+    (options.properties ?? []).every(
+      (property) =>
+        (property.type === 'string' || property.type === 'number' || property.type === 'boolean') &&
+        property.attribute !== null,
+    );
+  const propertiesFeatureExport = scalarProperties
+    ? 'generatedElementScalarProperties'
+    : 'generatedElementProperties';
+  const needsInternals =
+    formAssociated || supports?.states === true || options.root === 'shadow-closed';
+  const needsStyles =
+    direct === null && supports !== null && (options.clientBundle !== true || hasClientStyles);
   const rowless = supports !== null && !hasDeclaredProperties;
   const hostPropsSeedImport = rowless
     ? `seedGeneratedElementHostPropertiesWithoutRows as ${names.hostPropsSeed}`
@@ -286,11 +342,14 @@ export function generateElementModule(
     ? 'props, attributes'
     : `${names.descriptor}.properties, props, attributes`;
   const hostFeatures: readonly (readonly [field: string, exported: string, local: string])[] =
-    supports === null
+    supports === null || direct !== null
       ? []
       : [
           ...(formAssociated
             ? [['form', 'GeneratedElementForm', '__oe_formFeature'] as const]
+            : []),
+          ...(needsInternals
+            ? [['internals', 'generatedElementInternals', '__oe_internalsFeature'] as const]
             : []),
           ...(supports.context
             ? [['context', 'createGeneratedElementContext', '__oe_contextFeature'] as const]
@@ -299,7 +358,19 @@ export function generateElementModule(
             ? [['ledger', 'generatedElementLedger', '__oe_ledgerFeature'] as const]
             : []),
           ...(hasDeclaredProperties
-            ? [['properties', 'generatedElementProperties', '__oe_propertiesFeature'] as const]
+            ? [['properties', propertiesFeatureExport, '__oe_propertiesFeature'] as const]
+            : []),
+          ...(supports.rootClaim
+            ? [
+                [
+                  'recovery',
+                  omitSsr ? 'generatedElementClientClaimRecovery' : 'generatedElementClaimRecovery',
+                  '__oe_recoveryFeature',
+                ] as const,
+              ]
+            : []),
+          ...(needsStyles
+            ? [['styles', 'generatedElementStyles', '__oe_stylesFeature'] as const]
             : []),
         ];
   const fields = hostFeatures.map(([key, , local]) => `${key}: ${local}`).join(', ');
@@ -356,6 +427,11 @@ export function generateElementModule(
     names.shellImport,
     ...hostFeatures.map(([, , local]) => local),
     ...clientStyles.map((_, index) => names.styleImport(index)),
+    ...inlineStandaloneStyles.flatMap((_, index) => [
+      names.standaloneStyleImport(index),
+      names.standaloneStyleSheet(index),
+    ]),
+    ...(inlineStandaloneStyles.length === 0 ? [] : [names.styleSheetCtor]),
     ...propertyEmission.identifiers,
     ...(propertyEmission.usesPropsResolver && (hostWrapper !== null || directPropsSource !== null)
       ? [names.propsResolver]
@@ -414,9 +490,27 @@ export function generateElementModule(
     ...clientStyles.map(
       (specifier, index) => `import ${names.styleImport(index)} from ${JSON.stringify(specifier)};`,
     ),
+    // Standalone `defineElement` module CSS: the authored `import './x.css'`
+    // is inlined by Vite and wrapped in a StyleSheet the shell adopts into the
+    // root it owns (light, open shadow or closed shadow). The generated module
+    // is the element's only delivery, so the sheet must ride consumer JS.
+    ...inlineStandaloneStyles.map(
+      (specifier, index) =>
+        `import ${names.standaloneStyleImport(index)} from ${JSON.stringify(inlineStyleSpecifier(specifier))};`,
+    ),
+    ...(inlineStandaloneStyles.length === 0
+      ? []
+      : [
+          `import { StyleSheet as ${names.styleSheetCtor} } from "@openelement/element/internal/style-sheet";`,
+        ]),
     '',
     ...propertyEmission.factoryLines,
     ...(propertyEmission.factoryLines.length === 0 ? [] : ['']),
+    ...inlineStandaloneStyles.flatMap((_, index) => [
+      `const ${names.standaloneStyleSheet(index)} = new ${names.styleSheetCtor}();`,
+      `${names.standaloneStyleSheet(index)}.replaceSync(${names.standaloneStyleImport(index)});`,
+    ]),
+    ...(inlineStandaloneStyles.length === 0 ? [] : ['']),
     `const ${names.descriptor} = {`,
     `  tag: ${JSON.stringify(site.tag)},`,
     // No authored root → no descriptor property: the shell's own
@@ -424,14 +518,23 @@ export function generateElementModule(
     ...(root === undefined || direct ? [] : [`  root: ${JSON.stringify(root)},`]),
     ...(delegatesFocus ? ['  delegatesFocus: true,'] : []),
     ...(formAssociated ? ['  formAssociated: true,'] : []),
-    ...(direct ? [] : propertyEmission.rowLines),
+    ...(direct === 'createDirectScalarShadowClient' ||
+    direct === 'createDirectScalarLightElementClass' ||
+    direct === null
+      ? propertyEmission.rowLines
+      : []),
     // A client-only island's sheets are carried to the shell as imported sheet
     // objects; every other lane keeps its pre-slice descriptor bytes (the SSR
     // lane's sheet is the marked `<link>` inside the DSD template).
-    ...(clientStyles.length === 0
+    ...(clientStyles.length === 0 && inlineStandaloneStyles.length === 0
       ? []
-      : [`  styles: [${clientStyles.map((_, index) => names.styleImport(index)).join(', ')}],`]),
-    ...(direct && templateRoot !== null
+      : [
+          `  styles: [${[
+            ...clientStyles.map((_, index) => names.styleImport(index)),
+            ...inlineStandaloneStyles.map((_, index) => names.standaloneStyleSheet(index)),
+          ].join(', ')}],`,
+        ]),
+    ...(direct && (templateRoot !== null || direct === 'createDirectScalarLightElementClass')
       ? [
           `  source: ${JSON.stringify(`${module.file}#${rootName}`)},`,
           `  mount: ${rootName}${MOUNT_SUFFIX},`,
@@ -520,6 +623,13 @@ export function generateElementModule(
               : names.hostPropsVar
           }, ${options.scoped ? 'undefined' : NESTED_HOST_RECORD_ARG}),`,
           '    ...(lightChildren === undefined ? {} : { lightChildren }),',
+          ...(inlineStandaloneStyles.length === 0
+            ? []
+            : [
+                `    inlineStyles: [${inlineStandaloneStyles
+                  .map((_, index) => names.standaloneStyleImport(index))
+                  .join(', ')}],`,
+              ]),
           propertyEmission.emitsHostAttributeSeed
             ? `    ...(attributes === undefined && ${HOST_ATTRIBUTES_VAR} === undefined ? {} : { attributes: ${HOST_ATTRIBUTES_VAR} === undefined ? attributes : ${HOST_ATTRIBUTES_VAR} }),`
             : '    ...(attributes === undefined ? {} : { attributes }),',

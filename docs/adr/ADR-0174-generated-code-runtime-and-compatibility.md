@@ -1,8 +1,8 @@
 # ADR-0174: Generated code, shared runtime and compatibility
 
 - Status: ACCEPTED / AMENDED (2026-11-03, slice prerequisites; fourth-pass Part Program and class-authoring retirement approved; implementation pending)
-- Amends: ADR-0143, ADR-0148 and principle P2
-- Related: ADR-0158, ADR-0159, ADR-0171, ADR-0173
+- Amends: the earlier compiled-element model (now [ADR-0173](./ADR-0173-component-execution-and-composition.md)), [ADR-0148](./ADR-0148-compiler-semantic-core-vite-integration-boundary.md) and principle P2
+- Related: ADR-0171, ADR-0173
 
 ## Decision and current state
 
@@ -84,7 +84,7 @@ ordinary HTML/foreign-framework properties/events/slots/forms/SSR/claim for CE.
 
 Publish allowlists, content/serialization safety and request isolation are
 independent proofs (ADR-0171). Keep existing route/field streaming regression
-coverage under ADR-0158/0159. Their current admission, HTTP commitment, nonce,
+coverage. Its current admission, HTTP commitment, nonce,
 typed seeds, ownership, cancellation and bounded recovery are not broadened by
 this backend change. Identity/marker/installer changes require migration and
 rejection fixtures. Component defer remains separate Alpha18 qualification;

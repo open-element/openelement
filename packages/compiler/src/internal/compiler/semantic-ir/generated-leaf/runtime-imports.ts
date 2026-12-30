@@ -24,7 +24,9 @@ const RUNTIME_IMPORTS = [
 ] as const;
 
 type OptionalRuntimeImport =
+  | '__oe_bindPropWrites'
   | 'MARKERS'
+  | 'assertCursorEnd'
   | 'assertEachAnchor'
   | 'assertEachEndMarker'
   | 'assertElementInHtmlNamespace'
@@ -36,11 +38,18 @@ type OptionalRuntimeImport =
   | 'assertWhenAnchor'
   | 'assertWhenEndMarker'
   | 'beginInstancePass'
+  | 'claimElement'
+  | 'claimElementNs'
   | 'claimRecipe'
   | 'claimStaticSiblingRange'
+  | 'claimStaticText'
+  | 'claimTake'
+  | 'claimTextSlot'
   | 'classValueOf'
   | 'computed'
   | 'createRenderContextScope'
+  | 'createStaticElement'
+  | 'createTextSlot'
   | 'emitComment'
   | 'encodeListKey'
   | 'endInstancePass'
@@ -50,12 +59,14 @@ type OptionalRuntimeImport =
   | 'escapeText'
   | 'guardUpdate'
   | 'isExpandedLightRootHost'
-  | 'isMarkedStyleLinkNode'
+  | 'isMarkedStyleDeliveryNode'
   | 'isWhenEndMarker'
   | 'joinInstancePass'
   | 'leafClaimMismatch'
+  | 'listen'
   | 'leafRuntimeError'
   | 'markerText'
+  | 'mountTemplate'
   | 'nestedHost'
   | 'openStaticSiblingDirectory'
   | 'parseEntryKeyMarker'
@@ -68,10 +79,14 @@ type OptionalRuntimeImport =
   | 'runUntracked'
   | 'selectOptionSelected'
   | 'selectOptionValue'
+  | 'setClass'
+  | 'setTextSlot'
   | 'signal'
+  | 'syncAttr'
   | 'slotAnchorMarker'
   | 'textSlotMarker'
-  | 'tryEncodeListKey';
+  | 'tryEncodeListKey'
+  | 'writeAttr';
 
 type RuntimeImport = (typeof RUNTIME_IMPORTS)[number] | OptionalRuntimeImport;
 // Browser and language globals read inside the emitted phase bodies. The

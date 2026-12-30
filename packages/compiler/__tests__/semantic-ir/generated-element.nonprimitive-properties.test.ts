@@ -21,9 +21,9 @@ const FILE = '/proj/src/islands/nonprimitive.tsx';
 const SITE: GeneratedElementSite = { tag: 'x-np' };
 
 const SIDECAR = (entries: string): string =>
-  "import { defineIslandConfig } from '@openelement/router';\n" +
+  '\n' +
   "import { trustedHtml, type TrustedHtml } from '@openelement/element';\n" +
-  `export const openElement = defineIslandConfig({ root: 'shadow', properties: { ${entries} } });\n`;
+  `export const openElement = ({ root: 'shadow', properties: { ${entries} } });\n`;
 
 function island(entries: string, propsType: string, extra = ''): string {
   return (
@@ -201,9 +201,9 @@ describe('non-primitive grammar admission', () => {
     ];
     for (const [label, extra] of cases) {
       const source =
-        "import { defineIslandConfig } from '@openelement/router';\n" +
+        '\n' +
         "import { trustedHtml } from '@openelement/element';\n" +
-        `export const openElement = defineIslandConfig({ root: 'shadow', properties: { ${TRUSTED} } });\n` +
+        `export const openElement = ({ root: 'shadow', properties: { ${TRUSTED} } });\n` +
         extra +
         'function C(props: { articleHtml: TrustedHtml }) {\n' +
         '  return <div>{String(props.articleHtml)}</div>;\n' +
@@ -226,11 +226,11 @@ describe('non-primitive grammar admission', () => {
     ];
     for (const [label, extra] of cases) {
       const source =
-        "import { defineIslandConfig } from '@openelement/router';\n" +
+        '\n' +
         (label === 'non-canonical callee'
           ? extra
           : "import { trustedHtml } from '@openelement/element';\n") +
-        `export const openElement = defineIslandConfig({ root: 'shadow', properties: { ` +
+        `export const openElement = ({ root: 'shadow', properties: { ` +
         (label === 'non-canonical callee'
           ? "articleHtml: { attribute: false, default: th('<b>x</b>') }"
           : 'articleHtml: { attribute: false, default: trustedHtml(html) }') +
@@ -265,10 +265,10 @@ describe('non-primitive grammar admission', () => {
     ];
     for (const [label, extra, entries] of cases) {
       const source =
-        "import { defineIslandConfig } from '@openelement/router';\n" +
+        '\n' +
         "import { trustedHtml, type TrustedHtml } from '@openelement/element';\n" +
         extra +
-        `export const openElement = defineIslandConfig({ root: 'shadow', properties: { ${entries} } });\n` +
+        `export const openElement = ({ root: 'shadow', properties: { ${entries} } });\n` +
         'function C(props: { events: string[]; model: { x: number } }) {\n' +
         '  return <div>x</div>;\n' +
         '}\n' +
@@ -327,10 +327,10 @@ describe('authoritative dangerous-name and nested-brand boundaries', () => {
         extra = "import type { TrustedHtml as TH } from '@openelement/element';\n";
       }
       const source =
-        "import { defineIslandConfig } from '@openelement/router';\n" +
+        '\n' +
         "import { trustedHtml, type TrustedHtml } from '@openelement/element';\n" +
         extra +
-        `export const openElement = defineIslandConfig({ root: 'shadow', properties: { ${entries} } });\n` +
+        `export const openElement = ({ root: 'shadow', properties: { ${entries} } });\n` +
         `function C(props: ${propsType}) {\n` +
         `  return <div>{String(props.${member})}</div>;\n` +
         '}\n' +

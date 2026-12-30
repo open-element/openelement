@@ -8,9 +8,8 @@
  * page by module identity, and an undeclared tag would let the build derive
  * 'page-404' and register a tag no response ever carries.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'el-404', root: 'shadow' });
+export const openElement = ({ tag: 'el-404', root: 'shadow' });
 
 export default function NotFoundPage() {
   return (

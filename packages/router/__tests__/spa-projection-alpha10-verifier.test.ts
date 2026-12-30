@@ -12,9 +12,11 @@
 
 import { expect, test } from 'vitest';
 import { injectPropsSafe } from '../../element/src/internal/core/security.ts';
-import { projectPageProps } from '../src/index.ts';
+import { DANGEROUS_KEYS } from '@openelement/protocol/forbidden-sinks';
+import { createPagePropsRuntime } from '../src/internal/page-render.ts';
 
 const silentLog = { warn(): void {}, debug(): void {} };
+const projectPageProps = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS }).defaultPageProps;
 
 /** Host standing in for a live page element instance. */
 function makeHost(): { host: Record<string, unknown>; proto: object } {

@@ -1,4 +1,7 @@
-import { definePage } from '@openelement/router';
-import PanelStaticPage from '../components/page-panel-static.tsx';
+import '../components/page-panel-static.tsx';
 
-export default definePage(PanelStaticPage, { head: { title: 'panel static' } });
+export const head = { title: 'panel static' };
+
+export default function PanelStaticRoute() {
+  return <panel-static-page></panel-static-page>;
+}

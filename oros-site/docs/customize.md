@@ -30,19 +30,26 @@ If your own router writes more pages after Oros runs, leave search off during th
 
 Add `layout: home` between the two `---` lines at the top of `docs/index.md`. This hides the sidebar, outline and previous and next links. Write `[Read the guide](./guide.md)` in the body so readers can enter the tutorial. Repeat for each language’s `index.md`.
 
-## Customize the default theme
+## Use the default theme and customize it
 
-Oros includes Vite and Tailwind CSS. Create `theme.css` next to `oros.config.mjs`. Reference the default theme to use its colors and spacing. Try a thicker underline with more space below each link.
+Oros ships a built-in documentation theme on Tailwind CSS v4 and Basecoat Nova. A site build compiles it with Vite and Tailwind CSS into `dist/oros-theme.css`, links it on every page, and sets `<meta name="color-scheme" content="light dark">`. The starter needs no theme file.
+
+To customize colors, typography or spacing, create `theme.css` next to `oros.config.mjs`, declare `theme: './theme.css'` in the config, and import the default theme before overriding its tokens:
 
 ```css
-@reference "oros-theme";
+@import "@openelement/oros/theme.css";
 
-main a {
-  @apply decoration-2 underline-offset-4;
+:root {
+  --radius: 0.5rem;
+  --primary: light-dark(#404fe2, #a8b2ff);
 }
 ```
 
-Set the theme entry and choose a site name for each language.
+Use `light-dark()` (or a theme token such as `var(--key)`) for colour overrides so both colour schemes keep their intended contrast; a bare hex value would pin the light-mode colour in dark mode.
+
+A theme entry is ordinary CSS. Import `@openelement/oros/theme.css` to extend the built-in shell and prose, or import Tailwind and Basecoat (`basecoat-css/base/base.css` plus the component modules you use) directly to replace them and style the shell classes (`oros-layout`, `oros-pages`, `oros-outline`, `sample`). The default theme already includes `@openelement/oros/highlight.css`; a standalone theme that does not import it needs to include it for Shiki token colors. Install any other imported package in your project first.
+
+Set the theme entry, choose a site name for each language and return a header as HTML.
 
 ```js
 export default {
@@ -53,6 +60,6 @@ export default {
 };
 ```
 
-Restart the dev server. Edit and save `theme.css` to see the links change. Vite compiles the styles into `dist/oros.css`. For an existing stylesheet, set `stylesheet` to its URL. The header returns HTML, so escape any external text you insert.
+Restart the dev server after editing the config. Edit and save `theme.css` to see the compiled styles change. For an existing stylesheet, set `stylesheet` to its URL; also set `theme: false` to omit the built-in theme and its default `color-scheme` meta. `theme: false` alone emits semantic, unstyled HTML. The header returns HTML, so escape any external text you insert.
 
-See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header and local fonts. Ready to [deploy](./deploy.md)?
+See [this site’s configuration](https://github.com/open-element/openelement/blob/main/oros-site/oros.config.js) for a custom header, local fonts, Basecoat Nova overrides, font preloads, `decorateHtml` for Basecoat classes on generated markup, `headScripts` for first-paint preferences and `search: 'lazy'` for on-demand search. Ready to [deploy](./deploy.md)?

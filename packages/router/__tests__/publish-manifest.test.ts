@@ -225,6 +225,55 @@ test('the record carries the completeness stamp the consumer requires', () => {
   expect(() => checkPublishOutput(dist)).not.toThrow();
 });
 
+test('the record carries the build-time corsOriginConfigured boolean', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html'], { corsOriginConfigured: true });
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    corsOriginConfigured?: unknown;
+  };
+  expect(record.corsOriginConfigured).toEqual(true);
+  expect(checkPublishOutput(dist).corsOriginConfigured).toEqual(true);
+
+  writePublishOutput(dist, ['index.html'], { corsOriginConfigured: false });
+  const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    corsOriginConfigured?: unknown;
+  };
+  expect(updated.corsOriginConfigured).toEqual(false);
+  expect(checkPublishOutput(dist).corsOriginConfigured).toEqual(false);
+});
+
+test('legacy manifests without corsOriginConfigured still verify and report it as absent', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html'], { corsOriginConfigured: false });
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+  delete record['corsOriginConfigured'];
+  writeFileSync(manifestPath, `${JSON.stringify(record, null, 2)}\n`);
+
+  const verified = checkPublishOutput(dist);
+  expect(verified.files.has('index.html')).toBe(true);
+  expect(verified.corsOriginConfigured).toBeUndefined();
+});
+
+test('a non-boolean corsOriginConfigured flag fails closed', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+  record['corsOriginConfigured'] = 'yes';
+  writeFileSync(manifestPath, `${JSON.stringify(record, null, 2)}\n`);
+
+  expect(() => checkPublishOutput(dist)).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({
+        message: 'Invalid publish manifest corsOriginConfigured flag',
+      }),
+    }),
+  );
+});
+
 test('S5-01: an intermediate record is refused by consumers and readable only by its extending producer', () => {
   // The Site pipeline's Router step stages the framework subset: the record
   // attests real staged bytes but the pipeline still has public producers to
@@ -356,6 +405,13 @@ test('only a verified partial build may admit explicit additional files', () => 
   expect(() => finalizeStaticOutput(dist, produce)).toThrow();
   expect(produce).toHaveBeenCalledTimes(1);
   expect(checkPublishOutput(dist).root).toBe(root);
+});
+
+test('finalization preserves the recorded corsOriginConfigured flag', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html'], { complete: false, corsOriginConfigured: true });
+  finalizeStaticOutput(dist, () => []);
+  expect(checkPublishOutput(dist).corsOriginConfigured).toEqual(true);
 });
 
 function stageRules(headers = SPECULATION_HEADERS) {

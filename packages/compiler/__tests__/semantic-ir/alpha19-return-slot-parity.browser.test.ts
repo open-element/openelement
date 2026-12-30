@@ -24,7 +24,7 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 const TAG = 'oe-return-slot-parity';
-const FILE = '/proj/app/islands/return-slot-parity.tsx';
+const FILE = '/proj/app/components/return-slot-parity.tsx';
 const PHASES = ['mount', 'claim'] as const;
 type Phase = (typeof PHASES)[number];
 
@@ -83,8 +83,8 @@ interface ParityWindow extends Window {
 
 /** The authored module: the model file's props and sidecar, the sibling's island config. */
 function islandSource(body: string, log: true | undefined): string {
-  return `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  return `
+export const openElement = ({
   tag: '${TAG}', root: 'shadow', hydrate: 'load',
   properties: { a: { default: false }, b: { default: false }, label: { default: '' }${log === undefined ? '' : ', log: { attribute: false, default: [] }'} },
 });

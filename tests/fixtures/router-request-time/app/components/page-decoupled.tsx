@@ -14,9 +14,8 @@
  * is unaffected. The typed props record still needs a sidecar entry, so the row
  * keeps the property-only spelling.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'decoupled-page',
   root: 'shadow',
   properties: {

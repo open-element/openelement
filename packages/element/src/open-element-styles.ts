@@ -1,7 +1,12 @@
 import { STYLE_SHEET_READY, type StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { adoptStyles, ThemeHosts, type StyleAdoptionTarget } from './open-element-theme.ts';
 // Single error dialect (#1386 item 3): style-application failures carry codes.
-import { frameworkError, raiseFrameworkError, StyleErrorCode } from '@openelement/protocol/errors';
+import {
+  frameworkError,
+  raiseFrameworkError,
+  STYLE_ADOPTED_STYLES_UNSUPPORTED_CODE,
+  STYLE_SHEET_LOAD_FAILED_CODE,
+} from '@openelement/protocol/errors';
 import { reportError } from './internal/core/errors.ts';
 
 export const themeHosts: ThemeHosts = new ThemeHosts();
@@ -83,7 +88,7 @@ export class CompiledStyleScope {
     if (!target || !('adoptedStyleSheets' in target)) {
       raiseFrameworkError(
         'csr',
-        StyleErrorCode.ADOPTED_STYLES_UNSUPPORTED,
+        STYLE_ADOPTED_STYLES_UNSUPPORTED_CODE,
         shadow
           ? '[compiled-styles] the style adoption target does not support adoptedStyleSheets'
           : '[compiled-styles] a light root needs a containing tree that supports adoptedStyleSheets',
@@ -101,7 +106,7 @@ export class CompiledStyleScope {
       if (generation !== this.#generation) return;
       reportError(
         frameworkError(
-          StyleErrorCode.SHEET_LOAD_FAILED,
+          STYLE_SHEET_LOAD_FAILED_CODE,
           `[compiled-styles] a component style sheet could not be loaded: ${
             error instanceof Error ? error.message : String(error)
           }`,

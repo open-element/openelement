@@ -4,8 +4,13 @@
  */
 
 import { isSafeAttributeName } from '../../core/security.ts';
-import { serializeStyleLinks } from '../style-link-tags.ts';
-import { CompiledProgramValidationError, serializeHostAttribute } from '../runtime/values.ts';
+import { serializeInlineStyles, serializeStyleLinks } from '../style-link-tags.ts';
+import {
+  CompiledProgramValidationError,
+  RUNTIME_MESSAGES_ENABLED as verbose,
+  SERVER_PROGRAM_INVALID_CODE,
+  serializeHostAttribute,
+} from '../runtime/values.ts';
 import {
   serializeShadowTemplate,
   type CompiledDsdOptions,
@@ -53,6 +58,14 @@ export interface GeneratedElementSsrInput {
    */
   readonly styleLinks?: readonly string[];
   /**
+   * Standalone `defineElement` built stylesheet texts delivered INSIDE the DSD
+   * template as marked `<style data-oe-static-styles>` nodes. A standalone
+   * shadow/closed module has no host stylesheet URL resolver, so this is its
+   * no-JavaScript delivery channel; a light root carries no template and
+   * refuses the channel.
+   */
+  readonly inlineStyles?: readonly string[];
+  /**
    * The host's light children, placed AFTER the template. A shadow root
    * distributes them through its own `<slot>` elements; a light root
    * distributes nothing, so a non-empty value there is a caller defect.
@@ -68,14 +81,14 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
     if (!Array.isArray(pair) || pair.length !== 2) {
       throw new CompiledProgramValidationError(
         `attributes[${index}]`,
-        'host attributes must be [name, value] pairs',
+        verbose ? 'host attributes must be [name, value] pairs' : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const name: unknown = pair[0];
     if (typeof name !== 'string' || !isSafeAttributeName(name)) {
       throw new CompiledProgramValidationError(
         'attributes',
-        `unsafe attribute name ${String(name)}`,
+        verbose ? `unsafe attribute name ${String(name)}` : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const value: unknown = pair[1];
@@ -86,14 +99,16 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
       // caller before they cross.
       throw new CompiledProgramValidationError(
         `attributes[${index}]`,
-        `host attribute value for ${JSON.stringify(name)} must be a string`,
+        verbose
+          ? `host attribute value for ${JSON.stringify(name)} must be a string`
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     const key = name.toLowerCase();
     if (seen.has(key)) {
       throw new CompiledProgramValidationError(
         'attributes',
-        `duplicate attribute ${JSON.stringify(name)}`,
+        verbose ? `duplicate attribute ${JSON.stringify(name)}` : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     seen.add(key);
@@ -120,42 +135,77 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
 export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): string {
   const { tag, root, content } = input;
   if (typeof tag !== 'string' || tag.length === 0) {
-    throw new CompiledProgramValidationError('tag', 'the host tag must be a non-empty string');
+    throw new CompiledProgramValidationError(
+      'tag',
+      verbose ? 'the host tag must be a non-empty string' : SERVER_PROGRAM_INVALID_CODE,
+    );
   }
   if (root !== 'light' && root !== 'open' && root !== 'closed') {
     throw new CompiledProgramValidationError(
       'root',
-      `the host root must be "light", "open" or "closed", got ${JSON.stringify(root)}`,
+      verbose
+        ? `the host root must be "light", "open" or "closed", got ${JSON.stringify(root)}`
+        : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   if (typeof content !== 'string') {
-    throw new CompiledProgramValidationError('content', 'generated content must be a string');
+    throw new CompiledProgramValidationError(
+      'content',
+      verbose ? 'generated content must be a string' : SERVER_PROGRAM_INVALID_CODE,
+    );
   }
   const lightChildren = input.lightChildren ?? '';
   if (typeof lightChildren !== 'string') {
-    throw new CompiledProgramValidationError('lightChildren', 'light children must be a string');
+    throw new CompiledProgramValidationError(
+      'lightChildren',
+      verbose ? 'light children must be a string' : SERVER_PROGRAM_INVALID_CODE,
+    );
   }
   const attributes = hostAttributes(input.attributes);
   const styleLinks = input.styleLinks;
   if (styleLinks !== undefined && !Array.isArray(styleLinks)) {
     throw new CompiledProgramValidationError(
       'styleLinks',
-      'styleLinks must be an array of stylesheet URLs when present',
+      verbose
+        ? 'styleLinks must be an array of stylesheet URLs when present'
+        : SERVER_PROGRAM_INVALID_CODE,
+    );
+  }
+  const inlineStyles = input.inlineStyles;
+  if (inlineStyles !== undefined && !Array.isArray(inlineStyles)) {
+    throw new CompiledProgramValidationError(
+      'inlineStyles',
+      verbose
+        ? 'inlineStyles must be an array of CSS strings when present'
+        : SERVER_PROGRAM_INVALID_CODE,
     );
   }
   if (root === 'light') {
     if (lightChildren !== '') {
       throw new CompiledProgramValidationError(
         'lightChildren',
-        'lightChildren is for shadow-root hosts: a light root consumes its children ' +
-          'through projectedChildren',
+        verbose
+          ? 'lightChildren is for shadow-root hosts: a light root consumes its children ' +
+              'through projectedChildren'
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     if (styleLinks !== undefined && styleLinks.length > 0) {
       throw new CompiledProgramValidationError(
         'styleLinks',
-        'styleLinks is for shadow-root hosts: a light root delivers its sheets through ' +
-          'the document-level adoption channel, not its own subtree',
+        verbose
+          ? 'styleLinks is for shadow-root hosts: a light root delivers its sheets through ' +
+              'the document-level adoption channel, not its own subtree'
+          : SERVER_PROGRAM_INVALID_CODE,
+      );
+    }
+    if (inlineStyles !== undefined && inlineStyles.length > 0) {
+      throw new CompiledProgramValidationError(
+        'inlineStyles',
+        verbose
+          ? 'inlineStyles is for shadow-root hosts: a light root delivers its sheets through ' +
+              'the document-level CSS pipeline, not its own subtree'
+          : SERVER_PROGRAM_INVALID_CODE,
       );
     }
     // The marker is the light-root OWNERSHIP fact (its region is the host's
@@ -172,7 +222,7 @@ export function serializeGeneratedElementHtml(input: GeneratedElementSsrInput): 
   // channel (D-claim-prefix, M09-2e).
   const template = serializeShadowTemplate(
     root,
-    `${serializeStyleLinks(styleLinks)}${content}`,
+    `${serializeStyleLinks(styleLinks)}${serializeInlineStyles(inlineStyles)}${content}`,
     input.dsd ?? {},
   );
   return `<${tag}${attributes}>${template}${lightChildren}</${tag}>`;

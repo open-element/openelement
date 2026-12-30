@@ -2,8 +2,8 @@
  * @openelement/router — application-authoring, build-pipeline, and
  * serve-runtime error codes.
  *
- * Every failure raised by the authoring surface (`definePage`,
- * `defineIslandConfig`), the serve CLI, the optional-peer server adapters,
+ * Every failure raised by the authoring surface (direct page definitions, the
+ * `openElement` island sidecar), the serve CLI, the optional-peer server adapters,
  * the island-delivery build pipeline, the Document seam, the `.mdx` pipeline,
  * the route/island scanners, the dynamic prerender, and the generated entry's
  * server runtime carries a stable code, a phase and a severity, exactly like
@@ -20,17 +20,14 @@
  */
 
 /**
- * Stable codes for the page-authoring surfaces
- * (`definePage` — class and server function forms — plus the server function
- * page's render seam).
+ * Stable codes for the internal page-descriptor surfaces (the direct-page
+ * transform helper and the server function page's render seam).
  */
 export const PageErrorCode = {
-  /** First argument is not the compiled page element class (or component function). */
-  NOT_COMPILED_CLASS: 'OE_PAGE_NOT_COMPILED_CLASS',
   /**
    * The server function page render seam received a page whose render is
    * not a function (a malformed descriptor, or a route module whose default
-   * export never went through definePage's function branch).
+   * export never went through the direct-page lowering).
    */
   FUNCTION_RENDER: 'OE_PAGE_FUNCTION_RENDER',
   /**
@@ -41,17 +38,51 @@ export const PageErrorCode = {
    * before the render function runs.
    */
   FUNCTION_PROPS: 'OE_PAGE_FUNCTION_PROPS',
-  /** Descriptor is not an object, or carries a field the contract removed. */
+  /** The internal page descriptor is not an object, or carries a field the contract removed. */
   DESCRIPTOR_SHAPE: 'OE_PAGE_DESCRIPTOR_SHAPE',
-  /** `route` intent is unsupported (`route.path`, mistyped `layout`). */
-  ROUTE_INTENT: 'OE_PAGE_ROUTE_INTENT',
-  /** `props`/`error` are present but are not projector functions. */
-  PROJECTOR: 'OE_PAGE_PROJECTOR',
   /** `renderIntent.mode` is neither `static` nor `dynamic`. */
   RENDER_MODE: 'OE_PAGE_RENDER_MODE',
 } as const;
 
-/** Stable codes for the island-delivery surface (`defineIslandConfig`). */
+/** Direct file-route and route-table authoring diagnostics (Beta 3 spec 01). */
+export const RouteAuthoringErrorCode = {
+  /** Page route module has no default export (or a near-miss spelling). */
+  MISSING_DEFAULT_EXPORT: 'OE-ROUTE-001',
+  /** Route module exports both `action` and `actions`. */
+  ACTIONS_CONFLICT: 'OE-ROUTE-002',
+  /** API route module exports no uppercase HTTP method handler. */
+  MISSING_API_METHOD: 'OE-ROUTE-003',
+  /** A form targets a named action the route does not declare. */
+  ACTION_UNKNOWN: 'OE-ROUTE-004',
+  /** `_error.tsx` is missing its default export or is not a valid error-boundary function. */
+  ERROR_BOUNDARY: 'OE-ROUTE-005',
+  /** A `.tsx` page and a `.ts` API module claim the same route path. */
+  FILE_CONFLICT: 'OE-ROUTE-006',
+  /** A static dynamic route does not export `staticPaths`. */
+  STATIC_PATHS_REQUIRED: 'OE-ROUTE-007',
+  /** A dynamic route's `staticPaths()` returns duplicate parameter sets. */
+  STATIC_PATHS_DUPLICATE: 'OE-ROUTE-008',
+  /**
+   * A static page (`render` omitted or `'static'`) explicitly exports route
+   * middleware. Middleware is request-time only and static output bypasses it,
+   * so D4 rejects the combination at compile time instead of silently dropping
+   * the guard from the deployed page.
+   */
+  STATIC_MIDDLEWARE: 'OE-ROUTE-009',
+  /**
+   * `render` is a build-time page control export and must be declared locally
+   * (`export const render = 'dynamic'` or `'static'`). A named re-export
+   * (`export { render } from './mode'`, including aliases) is rejected so the
+   * static analysis and runtime never disagree about the rendering mode.
+   */
+  RENDER_NOT_LOCAL: 'OE-ROUTE-010',
+  /** Historical `_app`/`_middleware`/`_404`/`_500` file; migrate to the Beta 3 shape. */
+  MIGRATE_FILES: 'OE-MIGRATE-001',
+  /** Historical `app/islands/` directory; move components to `app/components/`. */
+  ISLANDS_DIR: 'OE-MIGRATE-002',
+} as const;
+
+/** Stable codes for the island-delivery (and `openElement` sidecar) surface. */
 export const IslandErrorCode = {
   /** Config is not an object, or carries a field outside the contract. */
   DESCRIPTOR_SHAPE: 'OE_ISLAND_DESCRIPTOR_SHAPE',

@@ -13,7 +13,7 @@
  * of the StyleSheetLike contract.
  */
 declare module '*.css' {
-  import type { StyleSheetLike } from '@openelement/element';
+  import type { StyleSheetLike } from '@openelement/element/internal/style-sheet';
 
   const sheet: StyleSheetLike;
   export default sheet;

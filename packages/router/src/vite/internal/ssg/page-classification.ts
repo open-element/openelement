@@ -33,7 +33,7 @@ export type PageKind = 'class-page' | 'function-page' | 'generated-element-page'
 export const PageClassificationCode = {
   /**
    * The page module is claimed by more than one owning lane, or its
-   * `definePage` argument shape contradicts the recorded page fact.
+   * page-definition argument shape contradicts the recorded page fact.
    */
   AMBIGUOUS_PAGE_MODULE: 'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
   UNCOMPILED_PAGE_FUNCTION: 'OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION',
@@ -42,7 +42,7 @@ export const PageClassificationCode = {
 } as const;
 
 /**
- * The `definePage(…)` first-argument shape the scan records for a page
+ * The page-definition call's first-argument shape the scan records for a page
  * module. The semantic core reports the admitted server function page
  * (`pageComponentName`) but not the argument's binding shape, so the build
  * classification parses the default export once to name what it saw.
@@ -63,12 +63,12 @@ export type PageArgument =
  */
 export interface PageModuleFacts {
   /** True when the module default-exports the host's page-definition binding. */
-  readonly definePage: boolean;
+  readonly pageDefinition: boolean;
   /** True when the route module itself carries the canonically bound `@element` decorator. */
   readonly compiledElement: boolean;
   /** The server function page fact (`RouteEntry.functionPage`), when recorded. */
   readonly functionPage: string | undefined;
-  /** The `definePage(…)` first-argument shape, when the page-definition call was found. */
+  /** The page-definition call's first-argument shape, when the call was found. */
   readonly pageArgument: PageArgument | undefined;
 }
 
@@ -318,7 +318,7 @@ export function readPageModuleFacts(route: RouteEntry | undefined): PageModuleFa
  *
  * Build-only, path-based (the same bounded resolution the classifier uses). The
  * client island reachability walk needs this edge: a generated page route
- * imports its island component as a VALUE (`definePage(ImportedCard)`), so the
+ * imports its island component as a VALUE (a legacy page-definition call), so the
  * route source carries no tag string and the island module carries no
  * registration; without this seed the island would never enter the client
  * entry and the SSR DSD would have no class to upgrade it. Shared with the
@@ -401,9 +401,9 @@ export function classifyPageRoute(
     throw Object.assign(
       buildError(
         PageClassificationCode.UNCOMPILED_PAGE_FUNCTION,
-        `[openElement] page route ${route.path} (${route.filePath}): the ${component} passed to definePage has no generated server renderer. ` +
-          'Export a named function returning JSX in the route module and pass its name, for example ' +
-          'export function Page() { return <main />; } export default definePage(Page);',
+        `[openElement] page route ${route.path} (${route.filePath}): the ${component} has no generated server renderer. ` +
+          'Default-export a local function returning JSX, for example ' +
+          'export default function Page() { return <main />; }.',
       ),
       { pagePath: route.path, pageFile: route.filePath },
     );
@@ -424,7 +424,7 @@ export function classifyPageRoute(
         ? ` — owning lanes: ${classification.owners.join(', ')}.`
         : '.') +
       ' Choose one page form. Pass a server function or a generated element with an SSR host ' +
-      'producer to definePage.',
+      'producer to the page definition.',
   );
 }
 

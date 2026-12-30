@@ -1,5 +1,5 @@
 /**
- * Unit tests for @openelement/router/server-runtime action runtime
+ * Unit tests for @openelement/router/internal/server-runtime action runtime
  * (ADR-0160 rule a, #1470 block c): the request-time action POST protocol
  * the generated entries import instead of carrying emitted function bodies —
  * the same-origin CSRF floor (#611, #921, #938, #1382), named-action
@@ -338,7 +338,30 @@ test('OPEN_ELEMENT_DISABLE_CSRF=1 turns the floor off', async () => {
   });
 });
 
-test('same-origin posts pass; the http loopback allowance covers host variety (#921)', async () => {
+test('OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS passes through env and invalid entries fail closed', async () => {
+  const allowed = formPost({ origin: 'https://partner.test' });
+  const admitted = await runActionProtocol(
+    allowed.context,
+    { action: () => 'ok' },
+    { env: { OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS: ['https://partner.test'] } },
+    statusPage,
+    allowed.state,
+  );
+  expect(admitted.response?.status).toEqual(303);
+
+  const invalid = formPost({ origin: 'https://pages.example.test' });
+  await expect(
+    runActionProtocol(
+      invalid.context,
+      { action: () => 'ok' },
+      { env: { OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS: ['https://partner.test', 42] } },
+      statusPage,
+      invalid.state,
+    ),
+  ).rejects.toMatchObject({ code: 'OE_CSRF_INVALID_ALLOWED_ORIGIN' });
+});
+
+test('loopback aliases require an explicit trusted origin', async () => {
   const raw = new Request('http://127.0.0.1:8000/form', {
     method: 'POST',
     headers: {
@@ -355,7 +378,7 @@ test('same-origin posts pass; the http loopback allowance covers host variety (#
     statusPage,
     { isFetch: false },
   );
-  expect(execution.response!.status).toEqual(303);
+  expect(execution.response!.status).toEqual(403);
 });
 
 test('production restricts cross-port http loopback posts fail-closed', async () => {
@@ -378,7 +401,7 @@ test('production restricts cross-port http loopback posts fail-closed', async ()
   expect(execution.response!.status).toEqual(403);
 });
 
-test('an Origin of literal null is the no-referrer case and is allowed (#938)', async () => {
+test('an Origin of literal null is rejected', async () => {
   const { context, state } = formPost({
     origin: 'null',
     fetchHeader: true,
@@ -390,7 +413,7 @@ test('an Origin of literal null is the no-referrer case and is allowed (#938)', 
     statusPage,
     state,
   );
-  expect((await execution.response!.json()).status).toEqual(303);
+  expect((await execution.response!.json()).status).toEqual(403);
 });
 
 test('same-site Fetch Metadata without a matching origin fails closed', async () => {
@@ -718,7 +741,7 @@ test('a success path with no loadContext env still answers PRG 303', async () =>
   expect(execution.response?.status).toEqual(303);
 });
 
-test('the http loopback allowance covers IPv6 loopback and rejects non-loopback http origins', async () => {
+test('IPv6 loopback does not implicitly authorize a different origin', async () => {
   const ipv6 = new Request('http://[::1]:8000/form', {
     method: 'POST',
     headers: {
@@ -734,7 +757,7 @@ test('the http loopback allowance covers IPv6 loopback and rejects non-loopback 
     statusPage,
     { isFetch: false },
   );
-  expect(ipv6Execution.response?.status).toEqual(303);
+  expect(ipv6Execution.response?.status).toEqual(403);
 
   const plain = new Request('http://example.test/form', {
     method: 'POST',
@@ -786,7 +809,7 @@ test('browser-shaped form bodies without Origin/Fetch Metadata: multipart and no
     statusPage,
     { isFetch: false },
   );
-  expect(jsonExecution.response?.status).toEqual(400);
+  expect(jsonExecution.response?.status).toEqual(403);
 });
 
 test('the action body limit fails closed on an unbound request and honours declared length', async () => {
@@ -854,7 +877,7 @@ test('actionErrorResponse surfaces a thrown scalar or object without a message a
   expect(((await fromObject.json()) as { detail: string }).detail).toEqual('[object Object]');
 });
 
-test('browser-shaped bodies: a same-origin Fetch Metadata verdict admits the action; non-navigation evidence admits it', async () => {
+test('same-origin fetch metadata admits a write and missing origin evidence rejects it', async () => {
   // `sec-fetch-site: same-origin` with no Origin: the metadata branch decides
   // first (not cross-site), then the no-Origin/no-Fetch-Site heuristic is
   // skipped because Fetch Metadata was present.
@@ -892,5 +915,5 @@ test('browser-shaped bodies: a same-origin Fetch Metadata verdict admits the act
     statusPage,
     { isFetch: false },
   );
-  expect(nonNavigationExecution.response?.status).toEqual(303);
+  expect(nonNavigationExecution.response?.status).toEqual(403);
 });

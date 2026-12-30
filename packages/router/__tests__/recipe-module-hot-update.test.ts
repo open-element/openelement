@@ -66,10 +66,7 @@ function pluginContext(
   };
 }
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 const LIGHT_ISLAND = (
@@ -77,10 +74,9 @@ const LIGHT_ISLAND = (
   imported: string,
   body: string,
 ): string => `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { ${imported} } from '${specifier}';
 
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 
 export default function Root() {
   return <article class="dev-root">${body}</article>;
@@ -130,9 +126,12 @@ async function bootCore(
   for (const entry of [...fixture.islands, ...fixture.files]) {
     await write(root, entry.relative, entry.source);
   }
-  const ctx = new OpenElementBuildContext({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const ctx = new OpenElementBuildContext({
+    routesDir: 'app/routes',
+    islandsDir: 'app/components',
+  });
   const plugins = createOpenPlugin(
-    { routesDir: 'app/routes', islandsDir: 'app/islands' },
+    { routesDir: 'app/routes', islandsDir: 'app/components' },
     ctx,
   ) as unknown as CoreHooks[];
   const core = plugins.find((plugin) => plugin.name === 'open:core')!;
@@ -141,7 +140,7 @@ async function bootCore(
   return core;
 }
 
-const frameIslandPath = 'app/islands/dev-frame.tsx';
+const frameIslandPath = 'app/components/dev-frame.tsx';
 const framePath = 'app/components/frame.tsx';
 const frameIslandSource = LIGHT_ISLAND(
   '../components/frame.tsx',
@@ -156,7 +155,7 @@ export function Frame(props: { label: string }) {
 }
 `;
 
-const midIslandPath = 'app/islands/dev-mid.tsx';
+const midIslandPath = 'app/components/dev-mid.tsx';
 const midPath = 'app/components/mid.tsx';
 const leafPath = 'app/components/grand.tsx';
 const midIslandSource = LIGHT_ISLAND('../components/mid.tsx', 'Mid', '<Mid label="dev" />');
@@ -295,8 +294,8 @@ test('dev transform refuses a cross-module cycle at the authored import', async 
   try {
     await write(
       cycleRoot,
-      'app/islands/loop.tsx',
-      `/** @jsxImportSource @openelement/element */\nimport { defineIslandConfig } from '@openelement/router';\nimport { CyclA } from '../components/cycl-a.tsx';\nexport const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });\nexport default function Loop() { return <div><CyclA /></div>; }\n`,
+      'app/components/loop.tsx',
+      `/** @jsxImportSource @openelement/element */\nimport { CyclA } from '../components/cycl-a.tsx';\nexport const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });\nexport default function Loop() { return <div><CyclA /></div>; }\n`,
     );
     const cyclA = await write(
       cycleRoot,
@@ -331,7 +330,7 @@ test('dev transform refuses a cross-module cycle at the authored import', async 
       );
       // The island entry the scan is rooted at is not itself a recipe module: the
       // cycle is reported for the composed modules, never for the seed.
-      expect(diagnostic.message).not.toContain('app/islands/loop.tsx');
+      expect(diagnostic.message).not.toContain('app/components/loop.tsx');
     } finally {
       process.chdir(root);
     }

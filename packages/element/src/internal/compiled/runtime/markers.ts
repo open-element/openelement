@@ -41,22 +41,23 @@ import { decodeUtf8Hex, encodeUtf8Hex } from './utf8-hex.ts';
  * emitted-module type check rather than quietly inventing a second spelling —
  * the constraint is the type system, not a linter, a registry or a test.
  */
-const MARKER_BRAND: unique symbol = /* @__PURE__ */ Symbol('openelement.marker');
+declare const MARKER_BRAND: unique symbol;
 
-export interface Marker {
-  readonly [MARKER_BRAND]: true;
-  /** The comment text. Read it with `markerText`, never by string building. */
-  readonly text: string;
-}
+/**
+ * Compile-time brand over a plain marker string. The runtime value is the
+ * exact comment text (no wrapper allocation), while TypeScript keeps the
+ * "only marker factories produce a Marker" contract.
+ */
+export type Marker = string & { readonly [MARKER_BRAND]: true };
 
 /* @__NO_SIDE_EFFECTS__ */
 function makeMarker(text: string): Marker {
-  return { [MARKER_BRAND]: true, text };
+  return text as Marker;
 }
 
 /** The fixed condition anchor and its closing marker (no ordinal, no branch id). */
-const WHEN_OPEN = 'oe:when';
-const WHEN_CLOSE = 'oe:/when';
+export const WHEN_OPEN: Marker = 'oe:when' as Marker;
+export const WHEN_CLOSE: Marker = 'oe:/when' as Marker;
 
 /** The fixed list anchor and its list-level closing marker. */
 const EACH_OPEN = 'oe:each';
@@ -196,7 +197,7 @@ export function slotAnchorMarker(ordinal: number, name: string, end = false): Ma
 
 /** Read a marker's text. The only sanctioned way to get the string out. */
 export function markerText(marker: Marker): string {
-  return marker.text;
+  return marker as string;
 }
 
 /**
@@ -204,7 +205,7 @@ export function markerText(marker: Marker): string {
  * generated module cannot create an unregistered comment through this path.
  */
 export function emitComment(marker: Marker): Comment {
-  return document.createComment(marker.text);
+  return document.createComment(marker as string);
 }
 
 /**

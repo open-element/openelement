@@ -18,7 +18,7 @@ import {
   type ModuleWalkResolver,
 } from '../vite/internal/module-graph-walk.ts';
 import type { ModuleScanSources } from '../vite/internal/scan-module-sources.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
 import type { IslandDeliveryMeta } from '../vite/internal/ssg/delivery.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
@@ -95,7 +95,7 @@ export function packageIslandIdentity(
  *    SSR entry imports: the entry registers each admitted tag so any of them
  *    can appear in server-rendered markup, whether or not a page references it.
  *    A package island no page references (the packed consumer's installed
- *    `@openelement/ui/open-input`) is such a root — its `.css` edge is loaded by
+ *    `@acme/ui/open-input`) is such a root — its `.css` edge is loaded by
  *    the SSR build like any other, and the client build owns that emitted asset.
  *
  * Island modules are returned as SPECIFIERS: a package island is addressable
@@ -109,7 +109,7 @@ export function serverRenderedSeeds(
 ): ServerRenderedSeeds {
   const seeds = new Set(scanned);
   for (const route of ctx.phase1.cachedRoutes) {
-    if (route.type !== 'page' && route.type !== 'api') continue;
+    if (route.type !== 'page' && route.type !== 'api' && route.special !== 'error') continue;
     const file = resolve(root, route.filePath);
     if (existsSync(file)) seeds.add(file);
   }
@@ -186,7 +186,7 @@ export interface ReachableIslandScanOptions {
 /**
  * Select only admitted island tags that are observable in the rendered site
  * or in a request-time page source. This keeps a declaration from becoming a
- * client-bundle tax merely because it exists in app/islands/.
+ * client-bundle tax merely because it exists in app/components/.
  *
  * The traversal is the resolver-driven `walkModuleGraph` (S-C1.4, #1609): the
  * previous hand walk followed `.`-relative specifiers only and probed
@@ -241,8 +241,10 @@ export async function findReachableIslandTags(
   // configured layout shells. Both are resolved by the BUNDLER when they are
   // specifiers; a route module is known as an absolute file already.
   const routesDir = ctx.phase3.routesDir || 'app/routes';
+  // Error-boundary modules are server-rendered roots too: an island or styled
+  // component used only by `_error.tsx` must reach the client bundle.
   const pageRoutes = (ctx.phase1.cachedRoutes ?? []).filter(
-    (route) => route.type === 'page' && !route.special,
+    (route) => (route.type === 'page' && !route.special) || route.special === 'error',
   );
   const roots = new Set<string>();
   for (const route of pageRoutes) {
@@ -309,7 +311,7 @@ export async function findReachableIslandTags(
   }
 
   // A generated page route imports its island component as a VALUE
-  // (`definePage(ImportedCard)`): the route source carries no tag string and the
+  // (an imported page component): the route source carries no tag string and the
   // island module registers no element, so the source walk above cannot see the
   // tag. The page-classification context (ONE builder, shared with the entry
   // descriptor) resolves that import edge to the local island, and the tag joins

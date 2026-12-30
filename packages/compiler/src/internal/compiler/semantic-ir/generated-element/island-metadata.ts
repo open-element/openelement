@@ -2,10 +2,10 @@
  * The island sidecar read: root, focus, styles, form and property facts.
  *
  * Split from `generated-element/site.ts` (Alpha18 L1). The sidecar is the
- * authored `defineIslandConfig({...})` literal; this module owns the one walk
- * over it, the structural facts it produces and the fail-closed diagnostics for
- * a shape it does not model. The per-property default graph it validates lives
- * in `island-property-table.ts`.
+ * authored pure-object `openElement = { ... }` sidecar; this module owns the
+ * one walk over it, the structural facts it produces and the fail-closed
+ * diagnostics for a shape it does not model. The per-property default graph it
+ * validates lives in `island-property-table.ts`.
  */
 
 import ts from 'typescript';
@@ -448,15 +448,15 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         : declaredRoot === 'closed'
           ? 'shadow-closed'
           : 'shadow-open';
-  if (delegatesFocus && root !== 'shadow-open') {
+  if (delegatesFocus && root !== 'shadow-open' && root !== 'shadow-closed') {
     return {
       kind: 'refused',
       diagnostic: diagnosticAt(
         sourceFile,
         delegatesFocusSpan ?? descriptor,
         GENERATED_ELEMENT_DIAGNOSTIC.DELEGATES_FOCUS_WITHOUT_SHADOW,
-        'openElement.delegatesFocus requires root: "shadow" — a light root has no shadow ' +
-          'boundary to delegate focus through',
+        'openElement.delegatesFocus requires root: "shadow" or "closed" — a light root has no ' +
+          'shadow boundary to delegate focus through',
       ),
     };
   }

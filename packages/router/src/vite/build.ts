@@ -12,7 +12,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import process from 'node:process';
 import { createIdResolver, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import { basename, dirname, join, normalize, resolve } from 'pathe';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { OpenElementBuildContext } from './build-context.ts';
 import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';

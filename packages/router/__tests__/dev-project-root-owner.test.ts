@@ -7,24 +7,19 @@ import { openElement } from '../src/vite/app-vite.ts';
 
 const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-project-root-owner');
 
-const INDEX_PAGE = `import { definePage } from '@openelement/router';
-export function HomePage() {
+const INDEX_PAGE = `export default function HomePage() {
   return <main id='project-root-probe'>the project-root page rendered</main>;
 }
-export default definePage(HomePage);
 `;
 
-const ADDED_PAGE = `import { definePage } from '@openelement/router';
-export function AddedPage() {
+const ADDED_PAGE = `export default function AddedPage() {
   return <main id='added-route-probe'>the added project route rendered</main>;
 }
-export default definePage(AddedPage);
 `;
 
 const docs = ['getting-started', 'overview'] as const;
-const nestedTsx = (slug: string, extra = '') => `import { definePage } from '@openelement/router';
-
-export function DocsPage() {
+const nestedTsx = (slug: string, extra = '') => `
+export default function DocsPage() {
   return (
     <main data-route="docs-${slug}">
       <h1>Nested TSX page</h1>
@@ -32,14 +27,12 @@ export function DocsPage() {
     </main>
   );
 }
-
-export default definePage(DocsPage);
 `;
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
   mkdirSync(join(FIXTURE_DIR, 'app/routes/docs'), { recursive: true });
-  mkdirSync(join(FIXTURE_DIR, 'app/islands'), { recursive: true });
+  mkdirSync(join(FIXTURE_DIR, 'app/components'), { recursive: true });
   mkdirSync(join(FIXTURE_DIR, 'node_modules/@openelement'), { recursive: true });
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
   writeFileSync(
@@ -72,7 +65,7 @@ async function bootDev(): Promise<DevHandle> {
     server: { host: '127.0.0.1', port: 0, ws: false },
     plugins: openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       layout: false,
     }),
   });
@@ -206,37 +199,14 @@ test('rapid edits refresh each nested route outside cwd', async () => {
   }
 });
 
-test('a broken definePage edit reports the build diagnostic and recovers without restarting', async () => {
-  const file = join(FIXTURE_DIR, 'app/routes/index.tsx');
-  writeFileSync(
-    file,
-    `import {definePage} from '@openelement/router';
- export default definePage(() => <main>broken</main>);`,
-  );
-  try {
-    await expect
-      .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
-      .toContain('OE_ROUTE_SCAN_UNCOMPILED_PAGE_FUNCTION');
-    const broken = await page(handle, '/');
-    expect(broken.status).toBe(500);
-    expect(broken.body).toContain('app/routes/index.tsx');
-  } finally {
-    writeFileSync(file, INDEX_PAGE);
-  }
-  await expect
-    .poll(async () => (await page(handle, '/')).body, { timeout: 10000 })
-    .toContain('the project-root page rendered');
-});
-
 test('a direct request during a broken TSX syntax edit reports OEC9000 with source coordinates and recovers', async () => {
   const file = join(FIXTURE_DIR, 'app/routes/index.tsx');
   writeFileSync(
     file,
-    `import {definePage} from '@openelement/router';
-export function HomePage() {
+    `export function HomePage() {
   return <main><h1>broken;
 }
-export default definePage(HomePage);`,
+export default HomePage;`,
   );
   try {
     await expect

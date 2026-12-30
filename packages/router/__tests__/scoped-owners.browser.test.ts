@@ -13,7 +13,7 @@ test('local definitions require static value imports and an open shadow owner', 
   const read = (map: string, root = 'shadow') =>
     readIslandConfig(`
     import Card, { type Other } from './card';
-    export const openElement = defineIslandConfig({root:'${root}',scopedElements:{${map}}});
+    export const openElement = ({root:'${root}',scopedElements:{${map}}});
   `);
   const entry = "'x-card': Card";
   expect(read(entry)?.scopedElements).toEqual({
@@ -36,34 +36,31 @@ beforeAll(async () => {
     }`,
     );
     await file(
-      'islands/owner-' + name + '.tsx',
+      'components/owner-' + name + '.tsx',
       `
-      import { defineIslandConfig } from '@openelement/router';
-      import { Card as Local } from '../${name}.ts';
-      export const openElement = defineIslandConfig({root:'shadow',hydrate:'load',ssr:true,scopedElements:{'x-card':Local}});
+            import { Card as Local } from '../${name}.ts';
+      export const openElement = ({root:'shadow',hydrate:'load',ssr:true,scopedElements:{'x-card':Local}});
       export default function Panel(){return <div><input/><x-card>${name}</x-card></div>}`,
     );
   }
   await file(
-    'islands/x-card.tsx',
+    'components/x-card.tsx',
     `
-    import { defineIslandConfig } from '@openelement/router';
-    export const openElement=defineIslandConfig({root:'shadow',hydrate:'load',ssr:true});
+        export const openElement=({root:'shadow',hydrate:'load',ssr:true});
     export default function Card(){return <p>Global</p>}`,
   );
   await file(
     'components/example.tsx',
     `
-    import { defineIslandConfig } from '@openelement/router';
-    export const openElement=defineIslandConfig({root:'shadow',tag:'example-page'});
+        export const openElement=({root:'shadow',tag:'example-page'});
     export default function Example(){return <main><owner-left/><owner-right/><x-card/></main>}`,
   );
   await file(
     'routes/index.tsx',
     `
-    import { definePage } from '@openelement/router';
-    import Example from '../components/example.tsx';
-    export default definePage(Example,{renderIntent:{mode:'static'}});`,
+        import '../components/example.tsx';
+    export const render = 'static';
+export default function ExampleRoute() { return <example-page></example-page>; }`,
   );
   const { code, output } = await runBuild(root);
   expect(code, output).toBe(0);

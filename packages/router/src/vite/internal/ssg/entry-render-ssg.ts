@@ -42,11 +42,18 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   }
 
   const lines: string[] = [];
+  const adapterStaticPaths =
+    (
+      desc as EntryDescriptor & {
+        adapterStaticPaths?: Record<string, readonly Record<string, string>[]>;
+      }
+    ).adapterStaticPaths ?? {};
   // task12: build-only route → document stylesheet facts. Empty means no seed
   // lines at all, keeping a project without light-root generated styles
   // byte-identical.
   const routeDocumentStyleLinks = readRouteDocumentStyleLinks(desc);
   const hasRouteDocumentStyles = Object.keys(routeDocumentStyleLinks).length > 0;
+  const hasErrorBoundaries = (desc.errorBoundaries?.length ?? 0) > 0;
 
   lines.push('');
   lines.push('// - DSD-first rendering API -');
@@ -77,7 +84,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
         .map(quoteGeneratedJavaScriptValue)
         .join(
           ', ',
-        )}], rendering: (__pageDefinition(${r.varName}).renderIntent?.mode || "static"), hasAction: (typeof ${r.varName}.action === "function" || (typeof ${r.varName}.actions === "object" && ${r.varName}.actions !== null))${pageKindField} },`,
+        )}], rendering: (${r.varName}.render || __pageDefinition(${r.varName}).renderIntent?.mode || "static"), hasAction: (typeof ${r.varName}.action === "function" || (typeof ${r.varName}.actions === "object" && ${r.varName}.actions !== null))${pageKindField} },`,
     );
   }
   lines.push('];');
@@ -112,9 +119,20 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('  const { params = {}, locale, title, lang, headExtras } = options;');
   lines.push('  const page = __pageDefinition(info.module);');
   lines.push('  const routeMeta = __routeMeta(info.module);');
+  // One concrete Request per render: the loader, page/head context and error
+  // boundary all read the same request/url/searchParams. The build passes a
+  // Request carrying the actual static path (locale + base included); direct
+  // callers without one keep the route-path fallback.
+  lines.push(
+    '  const __request = options.request || new Request(new URL(routePath, "http://localhost"));',
+  );
+  lines.push('  const __requestUrl = new URL(__request.url);');
   lines.push('  const loadContext = {');
   lines.push('    params,');
-  lines.push('    request: options.request,');
+  lines.push('    request: __request,');
+  lines.push('    url: __requestUrl,');
+  lines.push('    searchParams: __requestUrl.searchParams,');
+  lines.push('    locale: locale || lang || "en",');
   // At build time there is no per-request response to merge into;
   // the channel exists so loader code can write to it without crashing.
   lines.push('    responseHeaders: new Headers(),');
@@ -123,6 +141,11 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('    route: { path: routePath, filePath: info.filePath },');
   lines.push('  };');
   lines.push('  const startTime = typeof performance !== "undefined" ? performance.now() : 0;');
+  if (hasErrorBoundaries) {
+    // Which `_layout.tsx` scope was wrapping when a render threw; a layout
+    // failure resolves to an `_error.tsx` boundary strictly above it.
+    lines.push('  let __failedLayoutScope;');
+  }
   lines.push(
     '  const headExtrasValue = headExtras !== undefined ? headExtras : (typeof __headExtras !== "undefined" ? __headExtras : "");',
   );
@@ -130,11 +153,22 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(
     '    const data = typeof info.module.loader === "function" ? await info.module.loader(loadContext) : undefined;',
   );
+  lines.push('    if (data instanceof Response) {');
+  lines.push('      const __loaderRedirect = __readOpenElementRedirectResponse(data);');
+  lines.push('      if (__loaderRedirect.kind === "redirect") {');
+  lines.push(
+    '        return { html: "", status: __loaderRedirect.redirect.status, redirect: { location: __loaderRedirect.redirect.location, status: __loaderRedirect.redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+  );
+  lines.push('      }');
+  lines.push(
+    '      if (__loaderRedirect.kind === "invalid-redirect") throw new Error("GET loader redirect Response must carry a safe Location header");',
+  );
+  lines.push('    }');
   // #1326: one render-scoped context object feeds both the props projector
   // and the resolved-Document seam — the head resolver never sees a second,
   // divergent view of the render.
   lines.push(
-    '    const __pageContext = { data, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
+    '    const __pageContext = { data, actionData: undefined, params, request: __request, locale, route: loadContext.route, meta: routeMeta };',
   );
   lines.push('    const props = __pageProps(info.module, __pageContext);');
   lines.push(
@@ -199,9 +233,23 @@ export function renderSsgSection(desc: EntryDescriptor): string {
       }),
     );
   }
-  lines.push('    for (const renderer of __matchingRenderers(routePath)) {');
-  lines.push('      content = await renderer.wrap(content, __rendererContext(routePath, params));');
-  lines.push('    }');
+  if (hasErrorBoundaries) {
+    lines.push(
+      '    for (const { scope: __layoutScope, renderer } of __matchingRendererScopes(routePath)) {',
+    );
+    lines.push('      __failedLayoutScope = __layoutScope;');
+    lines.push(
+      '      content = await renderer.wrap(content, __rendererContext(routePath, params));',
+    );
+    lines.push('    }');
+    lines.push('    __failedLayoutScope = "/";');
+  } else {
+    lines.push('    for (const renderer of __matchingRenderers(routePath)) {');
+    lines.push(
+      '      content = await renderer.wrap(content, __rendererContext(routePath, params));',
+    );
+    lines.push('    }');
+  }
   lines.push(
     '    content = __renderLayout(content, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
   );
@@ -218,6 +266,8 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
     headExtrasExpr: '__routeHeadExtras',
     allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
   })) {
     lines.push(`      ${optionLine}`);
   }
@@ -229,9 +279,18 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push('      renderTimeMs,');
   lines.push('    };');
   lines.push('  } catch (error) {');
-  lines.push('    if (__isOpenElementRedirect(error)) {');
+  lines.push('    if (error instanceof Response) {');
+  lines.push('      const __thrownRedirect = __readOpenElementRedirectResponse(error);');
+  lines.push('      if (__thrownRedirect.kind === "redirect") {');
   lines.push(
-    '      const html = wrapInDocument(__statusHtml("Redirect", "Redirecting to " + error.location), {',
+    '        return { html: "", status: __thrownRedirect.redirect.status, redirect: { location: __thrownRedirect.redirect.location, status: __thrownRedirect.redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+  );
+  lines.push('      }');
+  lines.push('    }');
+  lines.push('    const __redirect = __readOpenElementRedirect(error);');
+  lines.push('    if (__redirect) {');
+  lines.push(
+    '      const html = wrapInDocument(__statusHtml("Redirect", "Redirecting to " + __redirect.location), {',
   );
   lines.push('        title: "Redirect",');
   lines.push(
@@ -243,7 +302,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   );
   lines.push('      });');
   lines.push(
-    '      return { html, status: error.status, redirect: { location: error.location, status: error.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
+    '      return { html, status: __redirect.status, redirect: { location: __redirect.location, status: __redirect.status }, errors: [], componentCount: 0, renderTimeMs: 0 };',
   );
   lines.push('    }');
   lines.push('    if (__isOpenElementNotFound(error)) {');
@@ -274,87 +333,85 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(
     '    const renderTimeMs = typeof performance !== "undefined" ? performance.now() - startTime : 0;',
   );
-  // Error-boundary parity with the dev/server route handler
-  // (renderRouteHandler): a page declaring an error projector renders its
-  // compiled error variant through the descriptor seam; the failure still
-  // surfaces as a 500 result carrying the caught RenderError.
-  lines.push('    if (typeof page.error === "function") {');
-  lines.push('      try {');
-  lines.push(
-    '        const __errorPageContext = { data: undefined, actionData: undefined, params, request: options.request, locale, route: loadContext.route, meta: routeMeta };',
-  );
-  // The resolved document is set up BEFORE the boundary re-render: the
-  // render reports its light-root stylesheets into `__documentStyles`
-  // (alpha15 S lane, S-C1.2), and the wrap below reads both. Same context
-  // object, same order as the success path.
-  lines.push(
-    ...documentResolutionSetupLines(
-      'page',
-      '__errorPageContext',
-      '        ',
-      hasRouteDocumentStyles ? 'routePath' : undefined,
-    ),
-  );
-  lines.push(...routeHeadExtrasStatements('headExtrasValue', '        '));
-  // Same fork on the boundary re-render: the alpha15 server function page
-  // takes the typed seam — the error channel re-renders through the compiled
-  // component function with the error-projected props. Armed exactly when the
-  // success path is (hasFunctionPages above), so the seam import cannot be
-  // referenced unbound.
-  if (hasFunctionPages) {
+  // Error-boundary parity with the request-time route handler: render the
+  // nearest enclosing `_error.tsx` boundary at status 500 inside the same
+  // renderer/layout/document wraps, then report the caught failure as a
+  // RenderError. A throwing boundary falls back to the built-in 500 page.
+  if (hasErrorBoundaries) {
+    lines.push(
+      '    const __errorBoundary = __resolveErrorBoundary(routePath, __failedLayoutScope);',
+    );
+    lines.push('    if (__errorBoundary !== undefined) {');
+    lines.push('      try {');
+    lines.push('        const __boundaryPage = __pageDefinition(__errorBoundary.module);');
+    lines.push(
+      '        const __errorContext = { status: 500, error, data: undefined, actionData: undefined, params, request: __request, locale, route: loadContext.route, meta: routeMeta };',
+    );
+    // The resolved document is set up BEFORE the boundary re-render: the
+    // render reports its light-root stylesheets into `__documentStyles`
+    // (alpha15 S lane, S-C1.2), and the wrap below reads both. Same context
+    // object, same order as the success path.
+    lines.push(
+      ...documentResolutionSetupLines(
+        '__boundaryPage',
+        '__errorContext',
+        '        ',
+        hasRouteDocumentStyles ? 'routePath' : undefined,
+      ),
+    );
+    lines.push(...routeHeadExtrasStatements('headExtrasValue', '        '));
     lines.push(
       ...pageRenderLines({
         indent: '        ',
-        binding: 'assign',
-        name: '__errorPageHtml',
-        pageExpr: 'page',
+        binding: 'let',
+        name: '__errorHtml',
+        pageExpr: '__boundaryPage',
         tagExpr: 'info.tagName',
-        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
+        propsExpr: '{ status: 500, error }',
         routeExpr: 'routePath',
-        generatedElementPage: generatedPageRootChannel,
-        runtimePageKindExpr: 'info.pageKind',
+        shape: { functionPage: true, generatedElementPage: false },
+        generatedElementPage: false,
       }),
     );
-  } else {
     lines.push(
-      ...pageRenderLines({
-        indent: '        ',
-        binding: 'const',
-        name: '__errorPageHtml',
-        pageExpr: 'page',
-        tagExpr: 'info.tagName',
-        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
-        routeExpr: 'routePath',
-        generatedElementPage: generatedPageRootChannel,
-      }),
+      '        for (const { scope: __layoutScope, renderer } of __matchingRendererScopes(routePath)) {',
     );
+    lines.push(
+      '          if (!__errorLayoutAllowed(__layoutScope, __failedLayoutScope)) continue;',
+    );
+    lines.push(
+      '          __errorHtml = await renderer.wrap(__errorHtml, __rendererContext(routePath, params));',
+    );
+    lines.push('        }');
+    lines.push(
+      '        const errorContent = __renderLayout(__errorHtml, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
+    );
+    lines.push(
+      '        const errorComponentCount = (errorContent.match(/<template shadowrootmode="open"/g) || []).length;',
+    );
+    lines.push('        const errorHtml = wrapInDocument(errorContent, {');
+    for (const optionLine of documentWrapOptionsLines({
+      contentExpr: 'errorContent',
+      titleExpr: `title || __doc.title || ${quoteGeneratedJavaScriptValue(desc.document.title)}`,
+      langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
+      headExtrasExpr: '__routeHeadExtras',
+      allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+      headExtrasMayInjectIslands:
+        desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
+    })) {
+      lines.push(`          ${optionLine}`);
+    }
+    lines.push('        });');
+    lines.push(
+      '        return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
+    );
+    lines.push('      } catch (errorBoundaryFailure) {');
+    lines.push(
+      "        console.error('[openElement] Error boundary failed for ' + routePath + ':', errorBoundaryFailure);",
+    );
+    lines.push('      }');
+    lines.push('    }');
   }
-  lines.push(
-    '        const errorContent = __renderLayout(__errorPageHtml, routePath, { locale, routeMeta, documentStyles: __documentStyles });',
-  );
-  lines.push(
-    '        const errorComponentCount = (errorContent.match(/<template shadowrootmode="open"/g) || []).length;',
-  );
-  lines.push('        const errorHtml = wrapInDocument(errorContent, {');
-  for (const optionLine of documentWrapOptionsLines({
-    contentExpr: 'errorContent',
-    titleExpr: `title || __doc.title || ${quoteGeneratedJavaScriptValue(desc.document.title)}`,
-    langExpr: `lang || __doc.lang || ${quoteGeneratedJavaScriptValue(desc.document.lang)}`,
-    headExtrasExpr: '__routeHeadExtras',
-    allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
-  })) {
-    lines.push(`          ${optionLine}`);
-  }
-  lines.push('        });');
-  lines.push(
-    '        return { html: errorHtml, status: 500, errors: [renderError], componentCount: errorComponentCount, renderTimeMs };',
-  );
-  lines.push('      } catch (errorRenderFailure) {');
-  lines.push(
-    "        console.error('[openElement] Route error renderer failed for ' + routePath + ':', errorRenderFailure);",
-  );
-  lines.push('      }');
-  lines.push('    }');
   lines.push(
     "    console.error('[openElement] renderRoute failed for ' + routePath + ':', error);",
   );
@@ -391,8 +448,25 @@ export function renderSsgSection(desc: EntryDescriptor): string {
     lines.push("  // Dispatch to the route module's getStaticPaths()");
     for (const r of dynamicRoutes) {
       lines.push(`  if (routePath === ${quoteGeneratedJavaScriptValue(r.path)}) {`);
+      if (Object.hasOwn(adapterStaticPaths, r.path)) {
+        lines.push(`    return ${JSON.stringify(adapterStaticPaths[r.path])};`);
+      }
+      lines.push(
+        `    if (typeof ${r.varName}.staticPaths === 'function') return await ${r.varName}.staticPaths();`,
+      );
       lines.push(`    if (typeof ${r.varName}.getStaticPaths === 'function') {`);
       lines.push(`      return await ${r.varName}.getStaticPaths();`);
+      lines.push(`    }`);
+      // OE-ROUTE-007 runtime guard: a non-function staticPaths export
+      // (re-export, mistyped expression, or an export only the runtime can
+      // inspect) must fail the build instead of silently emitting zero pages.
+      // Request-time dynamic routes legitimately have no staticPaths.
+      lines.push(`    if (info.rendering !== "dynamic") {`);
+      lines.push(
+        `      const error = new Error("OE-ROUTE-007 staticPaths() for " + routePath + " must be a function returning an array of parameter objects (check its export type/value)");`,
+      );
+      lines.push(`      error.code = "OE-ROUTE-007";`);
+      lines.push(`      throw error;`);
       lines.push(`    }`);
       lines.push(`    return [];`);
       lines.push(`  }`);

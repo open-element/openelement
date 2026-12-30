@@ -5,7 +5,7 @@
 
 ## Decision
 
-Retire [ADR-0189](./ADR-0189-file-size-ceiling.md). Remove the source and
+Retire the former file-size ceilings (their record is preserved in Git history). Remove the source and
 test line counters, report, exclusions and enforcement in check and release.
 The required CI jobs and behavioral checks remain in place.
 

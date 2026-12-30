@@ -96,7 +96,7 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
   test('every errored node is invalidated, clean siblings are not', () => {
     const entry = nodeOf('\0entry', new Error('stale child failure'));
     const page = nodeOf('/app/page.tsx', new Error('stale page failure'));
-    const clean = nodeOf('/app/islands/panel.tsx');
+    const clean = nodeOf('/app/components/panel.tsx');
     const graph = fakeGraph([entry, page, clean]);
     const server = fakeServer({ ssr: graph });
     expect(recoverDevSsrErrors(server)).toBe(true);
@@ -134,9 +134,8 @@ describe('the recovery clears exactly the cached evaluation errors', () => {
 const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-ssr-error-recovery');
 
 const PAGE_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'home-page', root: 'shadow' });
+export const openElement = ({ tag: 'home-page', root: 'shadow' });
 
 export default function HomePage() {
   return (
@@ -148,9 +147,8 @@ export default function HomePage() {
 `;
 
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',
@@ -163,15 +161,23 @@ export default function ProbeCard(props: { label: string }) {
 }
 `;
 
-const ROUTE_TSX = `import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+const ROUTE_TSX = `import '../components/page-home.tsx';
 
-export default definePage(HomePage, { renderIntent: { mode: 'dynamic' } });
+export const render = 'dynamic';
+
+export default function HomeRoute() {
+  return <home-page></home-page>;
+}
 `;
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  for (const dir of ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement']) {
+  for (const dir of [
+    'app/routes',
+    'app/components',
+    'app/components',
+    'node_modules/@openelement',
+  ]) {
     mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
   }
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
@@ -181,7 +187,7 @@ function writeFixture(): void {
     'utf8',
   );
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/probe-card.tsx'), ISLAND_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
   writeFileSync(
     join(FIXTURE_DIR, 'probe.js'),
@@ -216,7 +222,7 @@ beforeAll(async () => {
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0 },
       plugins: [
-        openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+        openElement({ routesDir: 'app/routes', islandsDir: 'app/components', layout: false }),
         {
           name: 'test:ssr-transient-failure',
           transform(code, id) {

@@ -48,12 +48,15 @@ import { validateIslandModuleSpecifier } from './entry-generators.ts';
 import { renderActionRoute, renderPageRoute } from './entry-codegen.ts';
 import { renderNotFoundRoute } from './entry-not-found-codegen.ts';
 import {
+  renderErrorBoundaryRuntime,
   readRouteDocumentStyleLinks,
   renderImport,
+  rendererScopeMatches,
   routeDocumentStyleLinksLiteralLines,
 } from './entry-route-helpers.ts';
 import { renderApiRoute, renderMiddleware } from './entry-server-codegen.ts';
 import { renderSsgSection } from './entry-render-ssg.ts';
+import type { RouteHandlerRouteOptions } from './entry-codegen.ts';
 import { NOT_FOUND_ROUTE_PATH, pageUrlVariants } from './page-url-forms.ts';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
@@ -91,6 +94,29 @@ function assertEmittableModuleImportPath(
   }
 }
 
+interface EntryMiddlewareCsrfSideChannels {
+  csrf?: false | { readonly allowedOrigins?: readonly string[] };
+  globalMiddlewareModule?: string;
+}
+
+function readEntrySideChannels(desc: EntryDescriptor): EntryMiddlewareCsrfSideChannels {
+  const raw = desc as EntryDescriptor & EntryMiddlewareCsrfSideChannels;
+  return {
+    ...(raw.csrf !== undefined ? { csrf: raw.csrf } : {}),
+    ...(typeof raw.globalMiddlewareModule === 'string'
+      ? { globalMiddlewareModule: raw.globalMiddlewareModule }
+      : {}),
+  };
+}
+
+function declHasMiddleware(decl: unknown): boolean {
+  return (
+    decl !== null &&
+    typeof decl === 'object' &&
+    (decl as { hasMiddleware?: unknown }).hasMiddleware === true
+  );
+}
+
 /**
  * Render an EntryDescriptor into a complete virtual module string.
  *
@@ -105,9 +131,13 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   const { ssrIslands, generatedHostExports } = resolveGeneratedHostProducers(desc);
 
   const hasPages = desc.pageRoutes.length > 0;
+  const errorBoundaries = hasPages ? (desc.errorBoundaries ?? []) : [];
   if (hasPages) {
     lines.push(
-      `import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
+      `import { isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
+    );
+    lines.push(
+      `import { readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';`,
     );
   }
   // Component stylesheet URLs for DSD link emission.
@@ -234,10 +264,10 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       `import * as ${renderer.varName} from ${quoteGeneratedJavaScriptValue(renderer.importPath)}`,
     );
   }
-  for (const mwScope of desc.middlewareScopes) {
-    assertEmittableModuleImportPath(mwScope.importPath, 'middleware');
+  for (const boundary of errorBoundaries) {
+    assertEmittableModuleImportPath(boundary.importPath, 'error boundary');
     lines.push(
-      `import * as ${mwScope.varName} from ${quoteGeneratedJavaScriptValue(mwScope.importPath)}`,
+      `import * as ${boundary.varName} from ${quoteGeneratedJavaScriptValue(boundary.importPath)}`,
     );
   }
   // middleware.use entries are MODULE PATHS — the entry imports each module
@@ -250,7 +280,18 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     lines.push(`import * as ${varName} from ${quoteGeneratedJavaScriptValue(importPath)}`);
     return varName;
   });
+  const entrySideChannels = readEntrySideChannels(desc);
+  const hasGlobalMiddleware = entrySideChannels.globalMiddlewareModule !== undefined;
+  if (hasGlobalMiddleware) {
+    assertEmittableModuleImportPath(entrySideChannels.globalMiddlewareModule, 'global middleware');
+    lines.push(
+      `import * as __globalMiddleware from ${quoteGeneratedJavaScriptValue(
+        entrySideChannels.globalMiddlewareModule as string,
+      )};`,
+    );
+  }
   lines.push('');
+  renderErrorBoundaryRuntime(lines, errorBoundaries, desc.renderers);
 
   // --- Serialized route-descriptor data ---
   // The admission plan, shell plan, and locale declaration are per-project
@@ -289,6 +330,9 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   // path-derived locale resolution and layout href localization agree with
   // the pages the build emits (see expandI18nLocales).
   lines.push('const __app = createGeneratedApp({');
+  // Deployment base: the generated app strips it for route matching while
+  // middleware/loaders keep the public request URL (Vite inlines BASE_URL).
+  lines.push('  base: import.meta.env.BASE_URL,');
   lines.push('  islands: __islandMap,');
   lines.push(`  clientIslandTags: ${quoteGeneratedJavaScriptValue(clientIslandTags)},`);
   lines.push(`  layoutPlan: ${quoteGeneratedJavaScriptValue(desc.layout, 2)},`);
@@ -334,7 +378,6 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   if (hasPages) {
     lines.push('  ssr: __ssr,');
     lines.push('  pageProps: __pageProps,');
-    lines.push('  pageErrorProps: __pageErrorProps,');
     lines.push('  statusHtml: __statusHtml,');
     lines.push('  resolveLayout: __resolveLayout,');
     lines.push('  renderLayout: __renderLayout,');
@@ -397,22 +440,25 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     renderMiddleware(lines, mw);
   }
 
-  // --- Middleware scopes: _middleware.ts files ---
-  // Authors export the dialect-free WinterCG shape (request, next) =>
-  // Promise<Response>; the facade adapts it into Hono middleware.
-  for (const mwScope of desc.middlewareScopes) {
-    lines.push(`// Middleware scope: ${mwScope.scope} (${mwScope.importPath})`);
-    lines.push(
-      `app.use(${quoteGeneratedJavaScriptValue(
-        mwScope.scope === '/' ? '/*' : `${mwScope.scope}/*`,
-      )}, ${mwScope.varName}.default)`,
-    );
-    lines.push('');
-  }
-
   // --- API routes ---
   for (const route of desc.apiRoutes) {
     renderApiRoute(lines, route);
+  }
+  if (hasGlobalMiddleware && desc.apiRoutes.length > 0) {
+    // Global `app/middleware.ts` also wraps API route handlers (outermost on
+    // each record's method chains, before user handlers; record CSRF unchanged).
+    lines.push(`for (let __i = 0; __i < __apiRouteRecords.length; __i++) {`);
+    lines.push(`  const __rec = __apiRouteRecords[__i];`);
+    lines.push(`  if (typeof __rec.handlers === 'function') {`);
+    lines.push(
+      `    __apiRouteRecords[__i] = { ...__rec, handlers: __wrapHttpRouteFunction(__rec.handlers, __globalMiddleware.default) };`,
+    );
+    lines.push(`  } else if (__rec.handlers && typeof __rec.handlers === 'object') {`);
+    lines.push(
+      `    __apiRouteRecords[__i] = { ...__rec, handlers: __wrapHttpRouteHandlers(__rec.handlers, __globalMiddleware.default) };`,
+    );
+    lines.push(`  }`);
+    lines.push(`}`);
   }
 
   // task12: build-only route → document stylesheet facts. Empty emits NO line,
@@ -426,14 +472,55 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
     lang: desc.document.lang,
     headExtras: desc.document.headExtras,
     allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands:
+      desc.document.headExtrasMayInjectIslands ?? desc.document.allowHeadExtrasScripts,
+  };
+  const routeHandlerOptionsFor = (
+    route: (typeof desc.pageRoutes)[number],
+  ): RouteHandlerRouteOptions => {
+    // `desc.renderers` is sorted deepest-first; route middleware runs
+    // outer-to-inner (shallowest matching `_layout` first). The emitted list
+    // gates layout middleware on the page's runtime `render = 'dynamic'` mode
+    // (D4): static page handlers — including the build-time prerender — must
+    // not run request-time layout middleware.
+    const layoutMiddlewareVars = desc.renderers
+      .filter(
+        (renderer) =>
+          declHasMiddleware(renderer) && rendererScopeMatches(route.path, renderer.scope),
+      )
+      .reverse()
+      .map((renderer) => renderer.varName);
+    return {
+      ...(entrySideChannels.csrf !== undefined ? { csrf: entrySideChannels.csrf } : {}),
+      hasGlobalMiddleware,
+      layoutMiddlewareVars,
+      hasPageMiddleware: declHasMiddleware(route),
+      errorBoundaries,
+    };
   };
   for (const route of desc.pageRoutes) {
-    renderPageRoute(lines, route, desc.renderers, docConfig, desc.isSSG, routeDocumentStyleLinks);
+    renderPageRoute(
+      lines,
+      route,
+      desc.renderers,
+      docConfig,
+      desc.isSSG,
+      routeDocumentStyleLinks,
+      routeHandlerOptionsFor(route),
+    );
   }
 
   // --- Action POST handlers ---
   for (const route of desc.pageRoutes) {
-    renderActionRoute(lines, route, desc.renderers, docConfig, desc.isSSG, routeDocumentStyleLinks);
+    renderActionRoute(
+      lines,
+      route,
+      desc.renderers,
+      docConfig,
+      desc.isSSG,
+      routeDocumentStyleLinks,
+      routeHandlerOptionsFor(route),
+    );
   }
 
   // --- Shared dispatch: register ordered records after their handlers exist. ---
@@ -468,8 +555,31 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
   // The app owns exactly one strict route layer, with no fallback: a variant
   // record is an ordinary GET-only record, so a method it does not serve is
   // answered 405 by the route layer.
+  // Page actions own their response protocol and CSRF errors. API routes use
+  // the same origin policy through the HTTP dispatcher.
+  const apiPolicy = !desc.apiRoutes.length
+    ? '() => false'
+    : entrySideChannels.csrf === false
+      ? '() => false'
+      : entrySideChannels.csrf !== undefined
+        ? `(request, route) => {
+        if (!__apiRouteRecords.some((record) => record.id === route.id)) return false;
+        const env = __requestScope(request).env || {};
+        if (env.OPEN_ELEMENT_DISABLE_CSRF === '1') return false;
+        const compileAllowed = ${quoteGeneratedJavaScriptValue(
+          entrySideChannels.csrf.allowedOrigins ?? [],
+        )};
+        const envAllowed = Array.isArray(env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS) ? env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS : [];
+        return { allowedOrigins: [...compileAllowed, ...envAllowed] };
+      }`
+        : `(request, route) => {
+        if (!__apiRouteRecords.some((record) => record.id === route.id)) return false;
+        const env = __requestScope(request).env || {};
+        if (env.OPEN_ELEMENT_DISABLE_CSRF === '1') return false;
+        return { allowedOrigins: Array.isArray(env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS) ? env.OPEN_ELEMENT_CSRF_ALLOWED_ORIGINS : undefined };
+      }`;
   lines.push(
-    `${desc.isSSG ? 'export const __ssgMatchRouteId = ' : ''}app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`,
+    `${desc.isSSG ? 'export const __ssgMatchRouteId = ' : ''}app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed, csrfForRoute: ${apiPolicy} });`,
   );
   if (desc.isSSG && desc.apiRoutes.length > 0) {
     lines.push(

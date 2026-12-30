@@ -3,7 +3,7 @@
  *
  * Focused tests for the internal plugin factory (plugin.ts):
  * Tests the raw `createOpenPlugin()` function which is NOT part of the public API —
- * consumers should use `openPipeline()` from the main entry.
+ * consumers should use `openElement()` from the main entry.
  *
  * Complements index-plugin.test.ts which tests the public API surface.
  */
@@ -34,10 +34,7 @@ type TestConfigHook = (
 type TestLoadHook = (id: string) => unknown;
 type TestResolveIdHook = (id: string) => unknown;
 
-/**
- * #1411: the core `config` hook is async — it loads `openelement.config.ts`
- * through Vite's config loader — so every caller awaits it.
- */
+/** The core `config` hook is async — it resolves options and head conventions — so every caller awaits it. */
 async function callConfig(
   plugin: unknown,
   config: Record<string, unknown> = {},
@@ -66,6 +63,7 @@ function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
   expect(plugins.map((plugin) => plugin.name)).toEqual([
     'open:browser-entry-boundary',
     'open:compiled-element',
+    'open:direct-page',
     'open:core',
     // ADR-0164: the dev half of the island style asset protocol — serves the
     // sheet adapters for the requests the open:core compiled-element
@@ -174,29 +172,35 @@ async function renderVirtualEntry(
 
 function writeRouteIndex(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'index.ts'), 'export default () => "<h1>Hello</h1>"');
+  writeFileSync(
+    join(dir, 'index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
 }
 
 function writeIsland(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'my-counter.ts'), 'export const tagName = "my-counter"');
+  writeFileSync(
+    join(dir, 'my-counter.ts'),
+    'export const openElement = {};\nexport const tagName = "my-counter";',
+  );
 }
 
 test('openPlugin: defaults routesDir to app/routes', async () => {
   const code = await renderVirtualEntry({}, (tmp) => writeRouteIndex(join(tmp, 'app', 'routes')));
-  expect(code).toContain('/app/routes/index.ts');
+  expect(code).toContain('/app/routes/index.tsx');
 });
 
-test('openPlugin: defaults islandsDir to app/islands', async () => {
-  const code = await renderVirtualEntry({}, (tmp) => writeIsland(join(tmp, 'app', 'islands')));
-  expect(code).toContain('/app/islands/my-counter.ts');
+test('openPlugin: defaults islandsDir to app/components', async () => {
+  const code = await renderVirtualEntry({}, (tmp) => writeIsland(join(tmp, 'app', 'components')));
+  expect(code).toContain('/app/components/my-counter.ts');
 });
 
 test('openPlugin: respects custom routesDir', async () => {
   const code = await renderVirtualEntry({ routesDir: 'src/pages' }, (tmp) =>
     writeRouteIndex(join(tmp, 'src', 'pages')),
   );
-  expect(code).toContain('/src/pages/index.ts');
+  expect(code).toContain('/src/pages/index.tsx');
 });
 
 test('openPlugin: respects custom islandsDir', async () => {
@@ -209,7 +213,7 @@ test('openPlugin: respects custom islandsDir', async () => {
 // ─── Upgrade Strategy ─────────────────────────────────────────
 
 test('openPlugin: island.upgradeStrategy flows into the SSR admission plan', async () => {
-  const setup = (tmp: string) => writeIsland(join(tmp, 'app', 'islands'));
+  const setup = (tmp: string) => writeIsland(join(tmp, 'app', 'components'));
 
   // Default ('idle'): local islands are SSR-admitted and imported by the entry.
   const defaultCode = await renderVirtualEntry({}, setup);
@@ -382,7 +386,7 @@ test('openPlugin: accepts multiple packageIslands', () => {
 
 // ─── packageIslands → the resolved config's ssr.noExternal (KR-10a) ───
 //
-// The config LOADER derives the list (app-config.ts, covered by
+// The option resolver derives the list (app-config.ts, covered by
 // app-config.test.ts); these pin the OTHER half of the wiring: the derived
 // list must reach the config object Vite actually resolves, because the dev
 // server's SSR environment externalizes by that list. Only the packed
@@ -390,11 +394,11 @@ test('openPlugin: accepts multiple packageIslands', () => {
 // consumers masked it through the pnpm symlink layout.
 
 test('openPlugin: packageIslands reaches the config return as ssr.noExternal', async () => {
-  const plugins = createOpenPlugin({ packageIslands: ['@acme/components', '@openelement/ui'] });
+  const plugins = createOpenPlugin({ packageIslands: ['@acme/components', '@acme/ui'] });
   const corePlugin = plugins.find((p) => p.name === 'open:core')!;
   const result = await callConfig(corePlugin);
   const ssr = result.ssr as { noExternal?: string[] };
-  expect(ssr?.noExternal).toEqual(['@acme/components', '@openelement/ui']);
+  expect(ssr?.noExternal).toEqual(['@acme/components', '@acme/ui']);
 });
 
 test('openPlugin: no packageIslands leaves the config return without an ssr key', async () => {

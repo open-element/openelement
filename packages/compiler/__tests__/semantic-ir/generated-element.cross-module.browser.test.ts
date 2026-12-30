@@ -24,13 +24,13 @@ import {
   type SsrProducer,
 } from './testlib/cross-module-browser.ts';
 
-const CHILD_FILE = '/proj/app/islands/child.tsx';
-const CHILD_MODULE_ID = 'app/islands/child.tsx';
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
+const CHILD_FILE = '/proj/app/components/child.tsx';
+const CHILD_MODULE_ID = 'app/components/child.tsx';
+const SIDECAR = `
+export const openElement = ({ root: 'shadow', ssr: true });
 `;
-const LIGHT_SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'light', ssr: true });
+const LIGHT_SIDECAR = `
+export const openElement = ({ root: 'light', ssr: true });
 `;
 
 const CHILD_SOURCE = `export function Child(props) {
@@ -127,14 +127,18 @@ async function buildFixture(): Promise<Fixture> {
     if (compiled === null) throw new Error(`the island lane refused the parent fixture ${file}`);
     return compiled;
   };
-  const root = compileParent(PARENT_SOURCE, '/proj/app/islands/root.tsx', 'x-root');
-  const light = compileParent(LIGHT_PARENT_SOURCE, '/proj/app/islands/light.tsx', 'x-root-light');
+  const root = compileParent(PARENT_SOURCE, '/proj/app/components/root.tsx', 'x-root');
+  const light = compileParent(
+    LIGHT_PARENT_SOURCE,
+    '/proj/app/components/light.tsx',
+    'x-root-light',
+  );
   const shadow = compileParent(
     SHADOW_PARENT_SOURCE,
-    '/proj/app/islands/shadow.tsx',
+    '/proj/app/components/shadow.tsx',
     'x-root-shadow',
   );
-  const list = compileParent(LIST_PARENT_SOURCE, '/proj/app/islands/list.tsx', 'x-root-list');
+  const list = compileParent(LIST_PARENT_SOURCE, '/proj/app/components/list.tsx', 'x-root-list');
 
   const dir = mkdtempSync(join(tmpdir(), 'oe-b5-cross-module-'));
   fixtureRoots.push(dir);

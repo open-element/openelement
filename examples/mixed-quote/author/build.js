@@ -1,4 +1,4 @@
-import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
+import { compileGeneratedElementIfAdmitted } from '@openelement/element/vite';
 import { readFile, writeFile } from 'node:fs/promises';
 
 for (const name of ['editor', 'quantity']) {

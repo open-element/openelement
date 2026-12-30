@@ -47,7 +47,7 @@ export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
 /** The host already admitted this site, so it can use a plain static object. */
 export const islandPolicyObjectLiteral = (
   sourceFile: ts.SourceFile,
-): ts.ObjectLiteralExpression | null => locateIslandPolicyObjectLiteral(sourceFile, true);
+): ts.ObjectLiteralExpression | null => locateIslandPolicyObjectLiteral(sourceFile);
 
 export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
   islandPolicyObjectLiteral(sourceFile) !== null;

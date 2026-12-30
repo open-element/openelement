@@ -9,7 +9,7 @@ translationKey: start
 
 Oros turns Markdown into a static website. This guide uses the same tools that built the page you’re reading. You’ll edit a page, see it reload and preview the HTML you can deploy.
 
-Use Node.js 24.2 or newer with npm. Choose one of the two starting points below.
+Use Node.js 22.18 or newer with npm. Choose one of the two starting points below.
 
 ## Create a new site
 

@@ -44,6 +44,19 @@ class Phase1Meta {
   /** Cached routes from buildStart() for virtual entry regeneration */
   cachedRoutes: RouteEntry[] = [];
 
+  /** Resolved module specifier of global `app/middleware.ts` when present. */
+  globalMiddlewareModule: string | undefined = undefined;
+
+  /**
+   * Module ids (and query/clean variants) of adapter virtual `type: 'page'`
+   * routes, so `directPagePlugin({ isAdapterPage })` lowers them in dev, SSG
+   * and client inline builds outside `routesDir` or behind `virtual:` ids.
+   */
+  adapterPageModuleIds: string[] = [];
+
+  /** Resolved module ids of every adapter virtual route (for dev SSR invalidation). */
+  adapterRouteModuleIds: string[] = [];
+
   /** Compiled non-island components reachable from local page imports. */
   staticComponents: StaticComponentDecl[] = [];
 
@@ -55,6 +68,9 @@ class Phase1Meta {
 
   /** Relative file paths for local islands */
   islandFiles: string[] = [];
+
+  /** True after a Phase-1 island scan populated `islandFiles`/`islandTagNames`. */
+  islandsScanned = false;
 
   /**
    * The tags the app's modules declare EXPLICITLY in their island sidecar
@@ -182,6 +198,15 @@ class Phase3Meta {
   /** Whether headExtras scripts were produced by structured injection APIs. */
   allowHeadExtrasScripts: boolean = false;
 
+  /**
+   * Whether the structured head scripts can dynamically create island hosts.
+   * Static chrome scripts (`head.scripts[].injectsIslands: false`) keep
+   * `allowHeadExtrasScripts` true for serialization while leaving this false,
+   * so zero-island documents stay zero-JS and the client keeps the smaller
+   * document catalogue.
+   */
+  headExtrasMayInjectIslands: boolean = false;
+
   /** Layout rendered around routes. */
   layout: FrameworkOptions['layout'] = undefined;
 
@@ -295,18 +320,18 @@ export class OpenElementBuildContext {
     this.options = options;
     // Locale declaration is user configuration, not build state: it is
     // resolved once here so reset() (watch mode) cannot drop it, and refreshed
-    // by refreshDerivedState() when a config file resolves later (#1411).
+    // by refreshDerivedState() after option resolution.
     this.plugins.i18nOptions = normalizeI18nOptions(options.i18n);
   }
 
   /**
    * Re-derive the plugin data that is a PROJECTION of the framework options.
    *
-   * `openelement.config.ts` resolves after this context is constructed (the
-   * plugin applies it in its `config` hook), so any state derived in the
-   * constructor from `options` would otherwise keep the pre-file value and the
-   * build would render with the wrong locale set. Called by the plugin's
-   * `applyResolvedOptions` right after the merge.
+   * `openElement()` options resolve against the Vite project root after this
+   * context is constructed (the plugin applies them in its `config` hook), so
+   * any state derived in the constructor from `options` is refreshed here after
+   * the resolution. Called by the plugin's `applyResolvedOptions` right after
+   * the merge.
    */
   refreshDerivedState(): void {
     this.plugins.i18nOptions = normalizeI18nOptions(this.options.i18n);
@@ -333,7 +358,11 @@ export class OpenElementBuildContext {
 
   /** Populate Phase 3 invariants from resolved Vite config and framework options. */
   populatePhase3(
-    options: FrameworkOptions & { headExtras?: string; allowHeadExtrasScripts?: boolean },
+    options: FrameworkOptions & {
+      headExtras?: string;
+      allowHeadExtrasScripts?: boolean;
+      headExtrasMayInjectIslands?: boolean;
+    },
     config: ResolvedConfig,
     ssrNoExternal: (string | { __type: 'RegExp'; source: string; flags: string })[],
   ): void {
@@ -354,6 +383,10 @@ export class OpenElementBuildContext {
     this.phase3.headExtras = options.headExtras || '';
     this.phase3.manifestBudget = options.build?.manifestBudget;
     this.phase3.allowHeadExtrasScripts = options.allowHeadExtrasScripts || false;
+    // Existing callers that only pass `allowHeadExtrasScripts` keep the
+    // conservative full catalogue; explicit static chrome scripts pass false.
+    this.phase3.headExtrasMayInjectIslands =
+      options.headExtrasMayInjectIslands ?? this.phase3.allowHeadExtrasScripts;
     this.phase3.layout = options.layout;
     this.phase3.layouts = options.layouts;
   }

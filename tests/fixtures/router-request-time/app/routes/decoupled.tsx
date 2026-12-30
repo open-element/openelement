@@ -1,25 +1,20 @@
 /**
- * /decoupled — regression fixture for #960 (registration decoupling), v0.44
- * compiled shape.
- *
- * The page class (components/page-decoupled.tsx, @element('decoupled-page'))
- * registers under the path-derived fallback tag and nests the compiled
- * content island <decoupled-view> (app/islands/decoupled-view.tsx). The
- * request-scoped marker flows: request -> loader-free props projector -> the
- * page's compiled `marker` property -> host attribute -> the island's
- * compiled `marker` property. Before #960 the self-registered content
- * element shadowed the page class and the request context never arrived.
+ * /decoupled — regression fixture for #960 (registration decoupling).
+ * The page component is a generated element nested in a direct page; the
+ * request-scoped marker flows request -> loader data -> page attribute -> host.
  */
-import { definePage, type PagePropsContext } from '@openelement/router';
-import DecoupledPage from '../components/page-decoupled.tsx';
+import type { PageProps } from '@openelement/router';
+import '../components/page-decoupled.tsx';
 
-export default definePage(DecoupledPage, {
-  renderIntent: { mode: 'dynamic' },
-  head: { title: 'request-time fixture — decoupled' },
-  props(context: PagePropsContext) {
-    const marker = context.request ? new URL(context.request.url).searchParams.get('marker') : null;
-    return {
-      marker: marker === null ? 'content element: no marker' : `content element: ${marker}`,
-    };
-  },
-});
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — decoupled' };
+
+export function loader(ctx: { request: Request }) {
+  return { marker: new URL(ctx.request.url).searchParams.get('marker') };
+}
+
+export default function DecoupledRoute({ data }: PageProps<typeof loader>) {
+  const raw = data!.marker;
+  const marker = raw === null ? 'content element: no marker' : `content element: ${raw}`;
+  return <decoupled-page marker={marker}></decoupled-page>;
+}

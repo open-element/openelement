@@ -204,7 +204,7 @@ test('one external bootstrap selects route-local tags and replays a click before
     'subpage-styled',
   ];
   const unrelatedModule = new RegExp(
-    `(?:app/base-path/islands/|virtual:open-island-activation:)(?:${unrelatedTags.join('|')})(?:\\.|$)`,
+    `(?:app/base-path/components/|virtual:open-island-activation:)(?:${unrelatedTags.join('|')})(?:\\.|$)`,
   );
   const unrelatedRequests = requestedChunks
     .flatMap((chunk) => chunk.modules)

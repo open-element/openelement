@@ -41,29 +41,44 @@ export function directElementFactory(
   | 'createDirectLightElementClass'
   | 'createDirectShadowElementClassWithProjection'
   | 'createDirectShadowClient'
+  | 'createDirectShadowClientLean'
+  | 'createDirectScalarShadowClient'
+  | 'createDirectScalarLightElementClass'
   | null {
   const light = options.root === undefined || options.root === 'light';
+  const shadow = options.root === 'shadow-open';
   if (
     options.allowDirectDriver !== true ||
     leaf.hostFeatures === null ||
-    (light
-      ? options.clientBundle !== true || options.clientOnly !== true
-      : options.root !== 'shadow-open' || !leaf.hostFeatures.rootClaim) ||
     options.formAssociated === true ||
-    (options.properties?.length ?? 0) !== 0 ||
     module.components.length !== 1 ||
     leaf.hostFeatures.context ||
-    leaf.hostFeatures.ledger ||
-    leaf.requiresPropsChanged ||
-    leaf.requiredProps.length !== 0
+    leaf.hostFeatures.ledger
   ) {
     return null;
   }
+  const properties = options.properties ?? [];
+  const production = options.clientBundle === true;
+  const scalarProperties =
+    properties.length > 0 &&
+    properties.every(
+      (property) =>
+        (property.type === 'string' || property.type === 'number' || property.type === 'boolean') &&
+        property.attribute !== null &&
+        property.reflect !== true &&
+        property.parameterDefault !== true,
+    );
+  const allowShadowSlot = shadow && production;
   function isDirectNode(node: FunctionModelNode): boolean {
     switch (node.kind) {
       case 'text':
       case 'dynamic-text':
         return true;
+      case 'condition':
+        return (
+          node.consequent.every(isDirectNode) &&
+          (node.alternate === null || node.alternate.every(isDirectNode))
+        );
       case 'list':
         return node.template.every(isDirectNode);
       case 'fragment':
@@ -71,7 +86,7 @@ export function directElementFactory(
       case 'element':
         return (
           !node.tag.includes('-') &&
-          node.tag !== 'slot' &&
+          (allowShadowSlot || node.tag !== 'slot') &&
           node.attributes.every(
             (attribute) =>
               attribute.kind === 'static' ||
@@ -86,17 +101,54 @@ export function directElementFactory(
 
   const component = module.components[0]!;
   if (
-    component.propsParam !== null ||
     component.recipes.length !== 0 ||
     component.contextProviders.length !== 0 ||
-    component.resources.some(({ kind }) => kind !== 'signal' && kind !== 'local') ||
-    component.lifecycle.some((hook) => hook.kind !== 'connect' || hook.receivesEnv) ||
+    component.resources.some(
+      ({ kind }) => kind !== 'signal' && kind !== 'computed' && kind !== 'local',
+    ) ||
+    component.lifecycle.some(
+      (hook) => hook.kind !== 'connect' || (hook.receivesEnv && (!production || hook.usesStates)),
+    ) ||
     !component.roots.every(isDirectNode)
   ) {
     return null;
   }
-  if (light) return 'createDirectLightElementClass';
+  if (
+    production &&
+    options.scoped !== true &&
+    scalarProperties &&
+    component.propsParam !== null &&
+    component.propsPattern === undefined &&
+    !hasClientStyles
+  ) {
+    if (shadow) return leaf.hostFeatures.rootClaim ? 'createDirectScalarShadowClient' : null;
+    if (light && options.clientOnly !== true) {
+      return leaf.hostFeatures.rootClaim ? 'createDirectScalarLightElementClass' : null;
+    }
+    return null;
+  }
+  if (
+    properties.length !== 0 ||
+    component.propsParam !== null ||
+    component.propsPattern !== undefined ||
+    leaf.requiresPropsChanged ||
+    leaf.requiredProps.length !== 0
+  ) {
+    return null;
+  }
+  if (light) {
+    if (!production || options.clientOnly !== true) return null;
+    return 'createDirectLightElementClass';
+  }
+  if (!shadow || !leaf.hostFeatures.rootClaim) return null;
   // Dev may attach live sheets after registration. Only production can omit this capability.
-  if (options.clientBundle && !hasClientStyles) return 'createDirectShadowClient';
+  if (production && !hasClientStyles) {
+    // Env-lifecycle production islands were previously outside the direct
+    // lane, so they use the lean unthemed factory (matching the full shell's
+    // own no-theme-mirror behavior when no style feature is injected).
+    return component.lifecycle.some((hook) => hook.receivesEnv)
+      ? 'createDirectShadowClientLean'
+      : 'createDirectShadowClient';
+  }
   return 'createDirectShadowElementClassWithProjection';
 }

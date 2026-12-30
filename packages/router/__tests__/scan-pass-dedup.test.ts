@@ -48,7 +48,7 @@ import {
 } from '../src/vite/internal/scan-module-sources.ts';
 import { createScanPass, readScannedSource } from '../src/vite/internal/scan-pass.ts';
 import { walkModuleGraph } from '../src/vite/internal/module-graph-walk.ts';
-import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { fileToTagName, scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import { scanForeignTags } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
@@ -208,8 +208,19 @@ async function runRealBuildStartComposition(makeSources: () => ModuleScanSources
   const pass = 'stats' in sources ? (sources as ReturnType<typeof createScanPass>) : undefined;
   const resolver = relativeResolver();
   const routes = await scanRoutes(routesDir, '', { root, sources });
-  const islandFiles = await scanIslands(islandsRoot);
-  await scanIslandMeta(islandsRoot, islandFiles, root, undefined, sources);
+  const candidateIslandFiles = await scanIslands(islandsRoot);
+  const islandMeta = await scanIslandMeta(
+    islandsRoot,
+    candidateIslandFiles,
+    root,
+    undefined,
+    sources,
+  );
+  // Match the production island set: `app/components/` also holds plain and
+  // page-local components, which the metadata read does not record as islands.
+  const islandFiles = candidateIslandFiles.filter(
+    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  );
   const walk = await walkModuleGraph(resolver, [routeFile], { sources });
   const foreign = await scanForeignTags({
     routesDir,
@@ -236,7 +247,7 @@ beforeAll(async () => {
   routesDir = join(root, 'app', 'routes');
   routeFile = join(routesDir, 'index.tsx');
   contentFile = join(root, 'app', 'components', 'content.tsx');
-  islandsRoot = join(root, 'app', 'islands');
+  islandsRoot = join(root, 'app', 'components');
   islandFile = join(islandsRoot, 'my-island.tsx');
   styleEntry = join(root, 'app', 'style-graph', 'entry.tsx');
   styleChild = join(root, 'app', 'style-graph', 'child.ts');
@@ -244,9 +255,8 @@ beforeAll(async () => {
     [
       routeFile,
       [
-        "import { definePage } from '@openelement/router';",
-        "import Content from '../components/content.tsx';",
-        'export default definePage(Content);',
+        "import '../components/content.tsx';",
+        'export default function Page() { return <main><oe-proof></oe-proof></main>; }',
         '',
       ].join('\n'),
     ],
@@ -254,8 +264,7 @@ beforeAll(async () => {
     [
       islandFile,
       [
-        "import { defineIslandConfig } from '@openelement/router';",
-        'export const openElement = defineIslandConfig({ ssr: false });',
+        'export const openElement = ({ ssr: false });',
         'export default function MyIsland() {',
         '  return <div class="island"><sl-button /></div>;',
         '}',
@@ -303,9 +312,11 @@ test('a pass remembers a missing source but retries a failed read', async () => 
 });
 
 test('the pass reads and analyzes each module once, however many stages run', () => {
-  // Two authored modules (the route and the component it imports).
+  // Two authored modules (the route and the component it imports); the route
+  // is analyzed once in its authored form (the walk) and once in its lowered
+  // direct-page form (the scan), so the pass sees three analysis keys.
   expect(passStats.reads).toBe(2);
-  expect(passStats.analyses).toBe(2);
+  expect(passStats.analyses).toBe(3);
   // The page-facts syntax read is the ONE TypeScript parse the pass performs.
   expect(passStats.parses).toBe(1);
   // The disk counter agrees with the memo: one read per module, not per stage.
@@ -382,7 +393,7 @@ test('the REAL buildStart stage order reads each module exactly once', async () 
   // — three distinct modules, one analysis each (DUP-06: the foreign-tag scan
   // reads the pass's facts under the module's real path instead of running its
   // own analyzer twice with a fake file name).
-  expect(pass.stats.analyses).toBe(3);
+  expect(pass.stats.analyses).toBe(4);
   // The syntax-only parses are the page-facts read AND the island sidecar read
   // (DUP-06: the sidecar AST is served by the pass's parse memo, one per
   // module), never one per calling stage.

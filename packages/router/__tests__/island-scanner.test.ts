@@ -13,16 +13,54 @@ test('readIslandConfig: returns null without openElement export', () => {
 });
 
 test('readIslandConfig: parses static literal metadata', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ ssr: false, dsd: false, hydrate: 'only' });
+  const source = `
+export const openElement = ({ ssr: false, dsd: false, hydrate: 'only' });
 `;
   expect(readIslandConfig(source)).toEqual({ ssr: false, dsd: false, hydrate: 'only' });
 });
 
+test('readIslandConfig: parses a pure object sidecar without any runtime import', () => {
+  const source = `export const openElement = {
+  ssr: false,
+  dsd: false,
+  hydrate: 'only',
+};
+`;
+  expect(readIslandConfig(source)).toEqual({ ssr: false, dsd: false, hydrate: 'only' });
+});
+
+test('readIslandConfig: accepts parenthesized and satisfies-wrapped pure object sidecars', () => {
+  expect(
+    readIslandConfig(
+      `export const openElement = ({ root: 'shadow', hydrate: 'idle' } satisfies IslandConfig);\n`,
+    ),
+  ).toEqual({ root: 'shadow', hydrate: 'idle' });
+  expect(readIslandConfig(`export const openElement = ({ root: 'light' } as const)!\n`)).toEqual({
+    root: 'light',
+  });
+});
+
+test('readIslandConfig: refuses a dynamic pure object sidecar with a static-literal diagnostic', () => {
+  assertThrowsIncludes(
+    () =>
+      readIslandConfig(
+        `const configured = 'light';\nexport const openElement = { root: configured };\n`,
+      ),
+    Error,
+    'openElement.root must be a static literal',
+  );
+  assertThrowsIncludes(
+    () =>
+      readIslandConfig(`const config = { root: 'light' };\nexport const openElement = config;\n`),
+    Error,
+    'openElement export must be a static object literal',
+  );
+});
+
 test('readIslandConfig: throws on dynamic ssr value (#771)', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
+  const source = `
 const isProd = true;
-export const openElement = defineIslandConfig({ ssr: isProd });
+export const openElement = ({ ssr: isProd });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -32,9 +70,9 @@ export const openElement = defineIslandConfig({ ssr: isProd });
 });
 
 test('readIslandConfig: throws on dynamic hydrate value (#771)', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
+  const source = `
 const strategy = 'idle';
-export const openElement = defineIslandConfig({ hydrate: strategy });
+export const openElement = ({ hydrate: strategy });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -44,8 +82,8 @@ export const openElement = defineIslandConfig({ hydrate: strategy });
 });
 
 test('readIslandConfig: throws on computed dsd value (#771)', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ dsd: !import.meta.env?.DEV });
+  const source = `
+export const openElement = ({ dsd: !import.meta.env?.DEV });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -55,15 +93,15 @@ export const openElement = defineIslandConfig({ dsd: !import.meta.env?.DEV });
 });
 
 test('readIslandConfig: throws on unsupported hydrate literal', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ hydrate: 'hover' });
+  const source = `
+export const openElement = ({ hydrate: 'hover' });
 `;
   assertThrowsIncludes(() => readIslandConfig(source), Error, 'unsupported value');
 });
 
 test('readIslandConfig: tolerates comments inside the config object', () => {
-  const source = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+  const source = `
+export const openElement = ({
   // don't server-render during campaigns
   ssr: false,
   /* } */
@@ -81,18 +119,16 @@ export const openElement = defineIslandConfig({
  */
 test('readIslandConfig: accepts the documented root key', () => {
   expect(
-    readIslandConfig(
-      `export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow' });\n`,
-    ),
+    readIslandConfig(`export const openElement = ({ hydrate: 'idle', root: 'shadow' });\n`),
   ).toEqual({ hydrate: 'idle', root: 'shadow' });
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ root: 'light' });\n`),
-  ).toEqual({ root: 'light' });
+  expect(readIslandConfig(`export const openElement = ({ root: 'light' });\n`)).toEqual({
+    root: 'light',
+  });
 });
 
 test('readIslandConfig: throws on dynamic root value', () => {
   const source = `const configuredRoot = 'light';
-export const openElement = defineIslandConfig({ root: configuredRoot });
+export const openElement = ({ root: configuredRoot });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -102,18 +138,18 @@ export const openElement = defineIslandConfig({ root: configuredRoot });
 });
 
 test('readIslandConfig: throws on unsupported root literal', () => {
-  const source = `export const openElement = defineIslandConfig({ root: 'shadow-closed' });
+  const source = `export const openElement = ({ root: 'shadow-closed' });
 `;
   assertThrowsIncludes(() => readIslandConfig(source), Error, 'unsupported value');
 });
 
 test('readIslandConfig: the diagnostic shows an accepted SSR-only closed root', () => {
   const error = assertThrowsIncludes(
-    () => readIslandConfig(`export const openElement = defineIslandConfig({ root: 1 });\n`),
+    () => readIslandConfig(`export const openElement = ({ root: 1 });\n`),
     Error,
     'openElement.root must be a static literal',
   );
-  const example = error.message.match(/export const openElement = defineIslandConfig\(\{[^}]+\}\)/);
+  const example = error.message.match(/export const openElement = \{[^}]+\}/);
   expect(example).not.toBeNull();
   expect(readIslandConfig(example![0])).toMatchObject({
     root: 'closed',
@@ -132,27 +168,25 @@ test('readIslandConfig: the diagnostic shows an accepted SSR-only closed root', 
  */
 test('readIslandConfig: accepts delegatesFocus beside a shadow root', () => {
   expect(
-    readIslandConfig(
-      `export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: true });\n`,
-    ),
+    readIslandConfig(`export const openElement = ({ root: 'shadow', delegatesFocus: true });\n`),
   ).toEqual({ root: 'shadow', delegatesFocus: true });
   // `false` is the documented default and carries no shadow requirement.
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ delegatesFocus: false });\n`),
-  ).toEqual({ delegatesFocus: false });
+  expect(readIslandConfig(`export const openElement = ({ delegatesFocus: false });\n`)).toEqual({
+    delegatesFocus: false,
+  });
 });
 
 test('readIslandConfig: accepts a static formAssociated boolean', () => {
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ formAssociated: true });\n`),
-  ).toEqual({ formAssociated: true });
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ formAssociated: false });\n`),
-  ).toEqual({ formAssociated: false });
+  expect(readIslandConfig(`export const openElement = ({ formAssociated: true });\n`)).toEqual({
+    formAssociated: true,
+  });
+  expect(readIslandConfig(`export const openElement = ({ formAssociated: false });\n`)).toEqual({
+    formAssociated: false,
+  });
   for (const source of [
-    `const form = true;\nexport const openElement = defineIslandConfig({ formAssociated: form });\n`,
-    `export const openElement = defineIslandConfig({ formAssociated: 1 });\n`,
-    `export const openElement = defineIslandConfig({ formAssociated: true, formAssociated: false });\n`,
+    `const form = true;\nexport const openElement = ({ formAssociated: form });\n`,
+    `export const openElement = ({ formAssociated: 1 });\n`,
+    `export const openElement = ({ formAssociated: true, formAssociated: false });\n`,
   ]) {
     assertThrowsIncludes(() => readIslandConfig(source), Error, 'formAssociated');
   }
@@ -160,7 +194,7 @@ test('readIslandConfig: accepts a static formAssociated boolean', () => {
 
 test('readIslandConfig: throws on a dynamic delegatesFocus value', () => {
   const source = `const configuredFocus = true;
-export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: configuredFocus });
+export const openElement = ({ root: 'shadow', delegatesFocus: configuredFocus });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -170,7 +204,7 @@ export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: 
 });
 
 test('readIslandConfig: throws on a non-boolean delegatesFocus literal', () => {
-  const source = `export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: 1 });
+  const source = `export const openElement = ({ root: 'shadow', delegatesFocus: 1 });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(source),
@@ -181,7 +215,7 @@ test('readIslandConfig: throws on a non-boolean delegatesFocus literal', () => {
 
 test('readIslandConfig: delegatesFocus true requires root "shadow"', () => {
   for (const entries of ['delegatesFocus: true', "root: 'light', delegatesFocus: true"]) {
-    const source = `export const openElement = defineIslandConfig({ ${entries} });
+    const source = `export const openElement = ({ ${entries} });
 `;
     assertThrowsIncludes(
       () => readIslandConfig(source),
@@ -201,7 +235,7 @@ test('readIslandConfig: delegatesFocus true requires root "shadow"', () => {
 test('readIslandConfig: accepts a property table and resolves attributes', () => {
   expect(
     readIslandConfig(
-      `export const openElement = defineIslandConfig({ properties: { ` +
+      `export const openElement = ({ properties: { ` +
         `count: { reflect: true, default: 0 }, label: { default: 'untitled' }, ` +
         `padding: { attribute: false }, slug: { attribute: 'data-Slug' } } });\n`,
     ),
@@ -217,7 +251,7 @@ test('readIslandConfig: accepts a property table and resolves attributes', () =>
 
 test('readIslandConfig: property rows are own keys on a null-prototype record', () => {
   const config = readIslandConfig(
-    `export const openElement = defineIslandConfig({ properties: { ` +
+    `export const openElement = ({ properties: { ` +
       `count: { default: 0 }, label: { attribute: false, default: 'x' } } });\n`,
   );
   expect(config?.properties).toBeDefined();
@@ -230,7 +264,7 @@ test('readIslandConfig: dangerous property names are refused', () => {
     assertThrowsIncludes(
       () =>
         readIslandConfig(
-          `export const openElement = defineIslandConfig({ properties: { ${name}: { attribute: false, default: {} } } });\n`,
+          `export const openElement = ({ properties: { ${name}: { attribute: false, default: {} } } });\n`,
         ),
       Error,
       'not an admissible property name',
@@ -247,7 +281,7 @@ test('readIslandConfig: trustedHtml provenance matches the compiler on type-only
       () =>
         readIslandConfig(
           `${importLine}\n` +
-            `export const openElement = defineIslandConfig({ properties: { html: { attribute: false, default: trustedHtml('<b>x</b>') } } });\n`,
+            `export const openElement = ({ properties: { html: { attribute: false, default: trustedHtml('<b>x</b>') } } });\n`,
         ),
       Error,
       'canonical trustedHtml import',
@@ -257,7 +291,7 @@ test('readIslandConfig: trustedHtml provenance matches the compiler on type-only
   expect(
     readIslandConfig(
       `import { trustedHtml as th } from '@openelement/element';\n` +
-        `export const openElement = defineIslandConfig({ properties: { html: { attribute: false, default: th('<b>x</b>') } } });\n`,
+        `export const openElement = ({ properties: { html: { attribute: false, default: th('<b>x</b>') } } });\n`,
     ),
   ).toEqual({
     properties: {
@@ -275,7 +309,7 @@ test('readIslandConfig: trustedHtml provenance matches the compiler on type-only
       readIslandConfig(
         `import { trustedHtml as canonicalHtml } from '@openelement/element';\n` +
           `const trustedHtml = () => ({ html: 'local' });\n` +
-          `export const openElement = defineIslandConfig({ properties: { html: { attribute: false, default: trustedHtml('<b>x</b>') } } });\n`,
+          `export const openElement = ({ properties: { html: { attribute: false, default: trustedHtml('<b>x</b>') } } });\n`,
       ),
     Error,
     'canonical trustedHtml import',
@@ -283,9 +317,9 @@ test('readIslandConfig: trustedHtml provenance matches the compiler on type-only
 });
 
 test('readIslandConfig: accepts an empty property table', () => {
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ properties: {} });\n`),
-  ).toEqual({ properties: {} });
+  expect(readIslandConfig(`export const openElement = ({ properties: {} });\n`)).toEqual({
+    properties: {},
+  });
 });
 
 test('readIslandConfig: throws on malformed property tables', () => {
@@ -317,7 +351,7 @@ test('readIslandConfig: throws on malformed property tables', () => {
   ];
   for (const [entries, message] of cases) {
     assertThrowsIncludes(
-      () => readIslandConfig(`export const openElement = defineIslandConfig({ ${entries} });\n`),
+      () => readIslandConfig(`export const openElement = ({ ${entries} });\n`),
       Error,
       message,
     );
@@ -329,7 +363,7 @@ test('readIslandConfig: reads literal array/object defaults and refuses dynamic 
   // with the typed non-primitive member and rejects misuse.
   expect(
     readIslandConfig(
-      `export const openElement = defineIslandConfig({ properties: { ` +
+      `export const openElement = ({ properties: { ` +
         `events: { attribute: false, default: [{ id: 'a' }] }, ` +
         `model: { attribute: false, default: { nested: { x: 1 } } } } });\n`,
     ),
@@ -350,18 +384,18 @@ test('readIslandConfig: reads literal array/object defaults and refuses dynamic 
     },
   });
   const dynamic = `const defaultValue = 1;
-export const openElement = defineIslandConfig({ properties: { count: { default: defaultValue } } });
+export const openElement = ({ properties: { count: { default: defaultValue } } });
 `;
   assertThrowsIncludes(() => readIslandConfig(dynamic), Error, 'must be a static string, number');
   const spread = `const rows = [1];
-export const openElement = defineIslandConfig({ properties: { count: { default: [...rows] } } });
+export const openElement = ({ properties: { count: { default: [...rows] } } });
 `;
   assertThrowsIncludes(() => readIslandConfig(spread), Error, 'must not contain spreads');
 });
 
 test('readIslandConfig: requires an object literal for properties', () => {
   assertThrowsIncludes(
-    () => readIslandConfig(`export const openElement = defineIslandConfig({ properties: 1 });\n`),
+    () => readIslandConfig(`export const openElement = ({ properties: 1 });\n`),
     Error,
     'openElement.properties must be an object of static property entries',
   );
@@ -374,7 +408,7 @@ test('readIslandConfig: throws on duplicate property names independent of the at
   ];
   for (const entries of cases) {
     assertThrowsIncludes(
-      () => readIslandConfig(`export const openElement = defineIslandConfig({ ${entries} });\n`),
+      () => readIslandConfig(`export const openElement = ({ ${entries} });\n`),
       Error,
       'declares property "label" more than once',
     );
@@ -391,18 +425,18 @@ test('readIslandConfig: throws on duplicate property names independent of the at
 test('readIslandConfig: reads a declared tag and keeps every other fact', () => {
   expect(
     readIslandConfig(
-      `export const openElement = defineIslandConfig({ tag: 'open-artifact-panel', hydrate: 'idle' });\n`,
+      `export const openElement = ({ tag: 'open-artifact-panel', hydrate: 'idle' });\n`,
     ),
   ).toEqual({ hydrate: 'idle', tag: 'open-artifact-panel' });
   // Absent stays absent: every existing sidecar is unaffected.
-  expect(
-    readIslandConfig(`export const openElement = defineIslandConfig({ hydrate: 'idle' });\n`),
-  ).toEqual({ hydrate: 'idle' });
+  expect(readIslandConfig(`export const openElement = ({ hydrate: 'idle' });\n`)).toEqual({
+    hydrate: 'idle',
+  });
 });
 
 test('readIslandConfig: throws on a dynamic or invalid tag instead of guessing', () => {
   const dynamic = `const configuredTag = 'open-artifact-panel';
-export const openElement = defineIslandConfig({ tag: configuredTag });
+export const openElement = ({ tag: configuredTag });
 `;
   assertThrowsIncludes(
     () => readIslandConfig(dynamic),
@@ -411,10 +445,7 @@ export const openElement = defineIslandConfig({ tag: configuredTag });
   );
   for (const spelling of ['openartifactpanel', 'Open-Panel', 'open_panel', '']) {
     assertThrowsIncludes(
-      () =>
-        readIslandConfig(
-          `export const openElement = defineIslandConfig({ tag: '${spelling}' });\n`,
-        ),
+      () => readIslandConfig(`export const openElement = ({ tag: '${spelling}' });\n`),
       Error,
       'is not a valid custom-element name',
     );
@@ -423,10 +454,33 @@ export const openElement = defineIslandConfig({ tag: configuredTag });
 
 test('readIslandConfig: requires a string literal for tag', () => {
   assertThrowsIncludes(
-    () => readIslandConfig(`export const openElement = defineIslandConfig({ tag: 1 });\n`),
+    () => readIslandConfig(`export const openElement = ({ tag: 1 });\n`),
     Error,
     'openElement.tag must be a static literal',
   );
+});
+
+test('readIslandConfig: refuses the removed legacy config call with migration guidance', () => {
+  const legacyForms = [
+    `defineIslandConfig({ root: 'shadow' })`,
+    `(defineIslandConfig({ root: 'shadow' }))`,
+    `defineIslandConfig({ root: 'shadow' } as const)`,
+    `defineIslandConfig({ root: 'shadow' } satisfies IslandConfig)`,
+    `defineIslandConfig({ root: 'shadow' }) satisfies IslandConfig`,
+    `defineIslandConfig({ root: 'shadow' })!`,
+    `(defineIslandConfig({ root: 'shadow' }) as const).tag`,
+    `defineIslandConfig(makeConfig() satisfies IslandConfig)`,
+  ];
+  for (const form of legacyForms) {
+    try {
+      readIslandConfig(`export const openElement = ${form};\n`);
+      expect.unreachable(`legacy call must be refused: ${form}`);
+    } catch (error) {
+      expect(error, form).toBeInstanceOf(Error);
+      expect((error as Error).message, form).toContain('defineIslandConfig() is removed');
+      expect((error as Error).message, form).toContain('export const openElement = { ... }');
+    }
+  }
 });
 
 /**
@@ -442,13 +496,14 @@ test('readIslandConfig: requires a string literal for tag', () => {
  */
 test('readIslandConfig: reads the sidecar through TypeScript wrapper syntax', () => {
   const forms = [
-    `defineIslandConfig({ root: 'shadow' })`,
-    `defineIslandConfig({ root: 'shadow' } as const)`,
-    `(defineIslandConfig({ root: 'shadow' }))`,
-    `defineIslandConfig(({ root: 'shadow' }))`,
-    `defineIslandConfig({ root: 'shadow' } satisfies IslandConfig)`,
-    `defineIslandConfig({ root: 'shadow' as const })`,
-    `defineIslandConfig({ root: 'shadow' }) satisfies IslandConfig`,
+    `{ root: 'shadow' }`,
+    `({ root: 'shadow' })`,
+    `({ root: 'shadow' } as const)`,
+    `(({ root: 'shadow' }))`,
+    `({ root: 'shadow' } satisfies IslandConfig)`,
+    `({ root: 'shadow' as const })`,
+    `({ root: 'shadow' }) satisfies IslandConfig`,
+    `({ root: 'shadow' })!`,
   ];
   for (const form of forms) {
     expect(readIslandConfig(`export const openElement = ${form};\n`), form).toEqual({
@@ -458,7 +513,7 @@ test('readIslandConfig: reads the sidecar through TypeScript wrapper syntax', ()
   // The unwrap is per-value, so every other literal position is read too.
   expect(
     readIslandConfig(
-      `export const openElement = defineIslandConfig({ ` +
+      `export const openElement = ({ ` +
         `root: 'shadow' as const, ssr: (false), hydrate: 'idle' satisfies string, ` +
         `tags: ['open-a' as const, ('open-b')], properties: { count: { default: (0) as const } } } as const);\n`,
     ),
@@ -482,40 +537,40 @@ test('readIslandConfig: reads the sidecar through TypeScript wrapper syntax', ()
 test('readIslandConfig: still refuses genuinely non-static metadata behind wrappers', () => {
   const cases: Array<[string, string]> = [
     [
-      `const config = { root: 'shadow' };\nexport const openElement = defineIslandConfig(config);\n`,
-      'argument must be a static object literal',
+      `const config = { root: 'shadow' };\nexport const openElement = (config);\n`,
+      'openElement export must be a static object literal',
     ],
     [
-      `const config = { root: 'shadow' };\nexport const openElement = defineIslandConfig(config as IslandConfig);\n`,
-      'argument must be a static object literal',
+      `const config = { root: 'shadow' };\nexport const openElement = (config as IslandConfig);\n`,
+      'openElement export must be a static object literal',
     ],
     [
-      `export const openElement = defineIslandConfig(makeConfig() satisfies IslandConfig);\n`,
-      'argument must be a static object literal',
+      `export const openElement = (makeConfig() satisfies IslandConfig);\n`,
+      'openElement export must be a static object literal',
     ],
     [
-      `const root = 'shadow';\nexport const openElement = defineIslandConfig({ root } as const);\n`,
+      `const root = 'shadow';\nexport const openElement = ({ root } as const);\n`,
       'metadata must contain key/value pairs',
     ],
     [
-      `const root = 'shadow';\nexport const openElement = defineIslandConfig({ root: root } satisfies IslandConfig);\n`,
+      `const root = 'shadow';\nexport const openElement = ({ root: root } satisfies IslandConfig);\n`,
       'openElement.root must be a static literal',
     ],
     [
-      `export const openElement = defineIslandConfig({ root: getRoot() as const });\n`,
+      `export const openElement = ({ root: getRoot() as const });\n`,
       'openElement.root must be a static literal',
     ],
     [
-      `const key = 'root';\nexport const openElement = defineIslandConfig({ [key]: 'shadow' } as const);\n`,
+      `const key = 'root';\nexport const openElement = ({ [key]: 'shadow' } as const);\n`,
       'metadata keys must be identifiers or string literals',
     ],
     [
-      `const base = { root: 'shadow' };\nexport const openElement = defineIslandConfig({ ...base } as const);\n`,
+      `const base = { root: 'shadow' };\nexport const openElement = ({ ...base } as const);\n`,
       'metadata must contain key/value pairs',
     ],
     [
-      `export const openElement = (defineIslandConfig({ root: 'shadow' }) as const).tag;\n`,
-      'must be one static object literal',
+      `export const openElement = (({ root: 'shadow' }) as const).tag;\n`,
+      'openElement export must be a static object literal',
     ],
   ];
   for (const [source, message] of cases) {

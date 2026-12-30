@@ -1,12 +1,13 @@
+import { isMainModule } from './is-main-module.ts';
 /**
- * @openelement/router/cli/build - CLI: Full Static Build
+ * OpenElement CLI (`openelement build` / `oe build`): Full Static Build
  *
  * One-command build entry. Calls `buildApp()` (Vite 8 `createBuilder` +
  * `build-pipeline.ts`) to run Phase 1 (route/island scan) → Phase 2 (client
  * island bundles) → Phase 3 (SSR bundle + SSG prerender) explicitly.
  *
  * Usage:
- *   openelement build  (or: node <this module> — the bin's build subcommand)
+ *   openelement build  (or: oe build — the package bin's build subcommand)
  *
  * The machine-readable exit (#1612): `--diagnostics=json` prints one JSON
  * diagnostics report line on stderr, and `--diagnostics-file=<path>` writes
@@ -81,6 +82,6 @@ export async function runBuildCli(argv: string[] = []): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runBuildCli(process.argv.slice(2));
 }

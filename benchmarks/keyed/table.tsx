@@ -1,15 +1,14 @@
 import { signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 
 export interface BenchRow {
   id: number;
   label: string;
 }
 
-export const openElement = defineIslandConfig({
+export const openElement = {
   root: 'light',
   properties: { rows: { attribute: false, default: [] } },
-});
+};
 
 // The micro suite's keyed ID and label workload, driven here by a real button
 // in the browser. Assignment replaces the array but retains every row key.

@@ -9,9 +9,8 @@
  * per member (the lane cross-checks the two), so each row keeps the
  * property-only spelling.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'ping-page',
   root: 'shadow',
   properties: {

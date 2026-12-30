@@ -17,7 +17,7 @@ const DIRECT = 'createDirectShadowElementClassWithProjection as __oe_createEleme
 const GENERIC = 'createGeneratedElementClassWithFeatures as __oe_createElementClass';
 
 function compile(tag: string, source: string): string {
-  const result = compileGeneratedElementIfAdmitted(source, `app/islands/${tag}.tsx`, {
+  const result = compileGeneratedElementIfAdmitted(source, `app/components/${tag}.tsx`, {
     site: { tag },
   });
   if (!result) throw new Error(`fixture ${tag} was not admitted`);
@@ -26,10 +26,10 @@ function compile(tag: string, source: string): string {
 
 function starter(tag: string, clientBundle = false): string {
   const source = readFileSync(
-    join(REPO_ROOT, 'packages/create/templates/app/islands', `${tag}.tsx.tmpl`),
+    join(REPO_ROOT, 'packages/create/templates/app/components', `${tag}.tsx.tmpl`),
     'utf8',
   );
-  return compileGeneratedElementCrossModuleIfAdmitted(source, `app/islands/${tag}.tsx`, {
+  return compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
     site: { tag },
     componentModules: null,
     clientBundle,
@@ -37,9 +37,9 @@ function starter(tag: string, clientBundle = false): string {
 }
 
 const genericSource = `
-import { defineIslandConfig } from '@openelement/router';
+
 import { signal } from '@openelement/element';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow', properties: { label: { default: 'default' } },
 });
 export default function MixedGeneric(props: { label: string }) {
@@ -49,9 +49,9 @@ export default function MixedGeneric(props: { label: string }) {
 `;
 
 const retainedChildSource = `
-import { defineIslandConfig } from '@openelement/router';
+
 import { signal } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 function Child() {
   return <button id="child" onClick={({ currentTarget }: Event) => {
     (currentTarget as HTMLElement).title = 'hit';
@@ -198,10 +198,10 @@ beforeAll(async () => {
   const reentrant = compile(
     'oe-reentrant',
     `
-import { defineIslandConfig } from '@openelement/router';
+
 import { signal, onConnect } from '@openelement/element';
 import { interruptFirstConnect } from './reenter.ts';
-export const openElement = defineIslandConfig({ root: 'shadow' });
+export const openElement = ({ root: 'shadow' });
 export default function Reentrant() {
   const count = signal(0);
   onConnect(() => interruptFirstConnect());
@@ -295,10 +295,10 @@ test.each(['mount', 'claim'] as const)(
 
 test('an explicit empty table with an authored props parameter retains the generic host', () => {
   const source = `
-import { defineIslandConfig } from '@openelement/router';
-import { onConnect } from '@openelement/element/lifecycle';
+
+import { onConnect } from '@openelement/element';
 import { publish } from './observer.ts';
-export const openElement = defineIslandConfig({ root: 'shadow', properties: {} });
+export const openElement = ({ root: 'shadow', properties: {} });
 export default function Handoff(props: {}) {
   onConnect(() => publish(props));
   return <p>handoff</p>;
@@ -310,14 +310,13 @@ export default function Handoff(props: {}) {
 });
 
 test('an ordinary JSX ref and an env lifecycle keep the generic driver', () => {
-  const sidecar =
-    "import { defineIslandConfig } from '@openelement/router'; export const openElement = defineIslandConfig({ root: 'shadow' });";
+  const sidecar = "export const openElement = ({ root: 'shadow' });";
   const withRef = `${sidecar}
 export default function WithRef() {
   return <button ref={(node) => { if (node !== null) node.tabIndex = 0; }}>a</button>;
 }`;
   const withEnv = `${sidecar}
-import { onConnect } from '@openelement/element/lifecycle';
+import { onConnect } from '@openelement/element';
 export default function WithEnv() {
   onConnect((env) => { env.states.add('ready'); });
   return <button>b</button>;
@@ -641,9 +640,9 @@ test('direct shadow lists replay once, reorder keyed rows and reconnect in place
   const code = compile(
     'oe-rows',
     `
-import { defineIslandConfig } from '@openelement/router';
+
 import { signal } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow', delegatesFocus: true });
+export const openElement = ({ root: 'shadow', delegatesFocus: true });
 export default function Rows(){
   const rows = signal([1,2]);
   return <section><button onClick={() => rows.value = [rows.value[1], rows.value[0]]}>swap</button>

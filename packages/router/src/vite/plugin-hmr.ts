@@ -15,11 +15,17 @@ import type { ModuleNode, Plugin } from 'vite';
 import {
   CompiledElementError,
   compiledArtifactClassCandidates,
+  definedElementSite,
   diagnosticPluginError,
+  finalizeDefinedElementModule,
+  generatedSiteRootIsShadow,
   isJsxModuleId,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
+  isNodeModulesModuleId,
+  normalizeDefinedElement,
   prepareServerComponentImports,
   recordCompilerDiagnostics,
+  resolveDefinedElementBaseSource,
   stableModuleId,
 } from '@openelement/compiler';
 import {
@@ -133,6 +139,19 @@ export function createCompilerHooks(
   // path rather than an in-place patch.
   const generatedShape = (code: string): string => JSON.stringify({ generatedElement: code });
   const recipeShape = (code: string): string => JSON.stringify({ generatedRecipe: code });
+  const definedElementShape = (
+    definition: NonNullable<ReturnType<typeof normalizeDefinedElement>>,
+    code: string,
+  ): string =>
+    JSON.stringify({
+      definedElement: {
+        tag: definition.tag,
+        root: definition.root,
+        source: definition.source,
+        generated: code,
+        base: definition.merge?.baseSource ?? null,
+      },
+    });
 
   return {
     async transform(code, id) {
@@ -148,12 +167,25 @@ export function createCompilerHooks(
       state.compilerProject?.clearWatch(this.environment, id);
       try {
         const moduleId = stableModuleId(id, state.viteRoot, state.workspaceRoot);
+        // `defineElement` declarations own their tag/root fact; normalize them
+        // before every lane so the generated lane compiles the synthetic default
+        // view and a mixed page/element module keeps its page/other exports
+        // through the same merge the build plugin uses.
+        const definition = isNodeModulesModuleId(id)
+          ? null
+          : normalizeDefinedElement(code, moduleId);
+        if (definition !== null) code = definition.source;
+        const compiledTags = serverComponentAdmissionTags(
+          state.ctx.phase1.staticComponents,
+          state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
+        );
         // The generated Native Custom Element lane (M09-1b): when the host
         // resolved an island tag for this module, the lane emits the generated
         // class instead of leaving the island's function default export to throw
         // at `customElements.define`. The site closure is the host's admission
         // decision and the only one the lane has.
-        const site = generatedElementSite(moduleId);
+        const site =
+          definition !== null ? definedElementSite(definition) : generatedElementSite(moduleId);
         // ADR-0185 D-2 (PR2 B4): the RECIPE lane is asked BEFORE the server
         // function lane, with the admission fact the buildStart recipe-graph scan
         // derived from the island entries' import closure. A marked module is a
@@ -187,12 +219,34 @@ export function createCompilerHooks(
         if (generatedResult === null && recipeResult === null) {
           const options = {
             ...(resolveModule === undefined ? {} : { resolveModule }),
-            compiledTags: serverComponentAdmissionTags(
-              state.ctx.phase1.staticComponents,
-              state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
-            ),
+            compiledTags,
           };
           serverResult = compiler.compileServerComponent(code, moduleId, id, options, observation);
+        }
+        // A mixed page/element module keeps its base (page default and other
+        // exports) through the same base-resolution path the build plugin uses
+        // (page bases go through the server lane; preserve bases stay authored).
+        let mergedBaseCode: string | undefined;
+        if (generatedResult !== null && definition !== null && definition.merge !== undefined) {
+          mergedBaseCode = await resolveDefinedElementBaseSource(definition, async (baseSource) => {
+            const resolveBase = await prepareServerComponentImports(
+              baseSource,
+              moduleId,
+              (specifier) =>
+                resolveViteServerComponentSource(specifier, (target) => this.resolve(target, id)),
+            );
+            const baseResult = compiler.compileServerComponent(
+              baseSource,
+              moduleId,
+              id,
+              {
+                ...(resolveBase === undefined ? {} : { resolveModule: resolveBase }),
+                compiledTags,
+              },
+              observation,
+            );
+            return baseResult?.code ?? baseSource;
+          });
         }
         // The class-candidate channel (alpha15 S lane) travels with the same
         // host binding: the compile's statically admitted class tokens are
@@ -222,7 +276,7 @@ export function createCompilerHooks(
           // migrated shadow island's dev sheet compiled empty while the build
           // stayed correct.
           state.classCandidates.register(id, generatedResult.classCandidates, {
-            shadow: site?.root === 'shadow',
+            shadow: generatedSiteRootIsShadow(site),
           });
         } else if (serverResult !== null) {
           // A server function component has no element class and no root —
@@ -285,6 +339,25 @@ export function createCompilerHooks(
                 message: `${warning.file}:${warning.line}:${warning.character} - warning ${warning.code}: ${warning.message}`,
               });
             }
+          }
+          if (definition !== null) {
+            const finalized = finalizeDefinedElementModule({
+              definition,
+              generatedCode: generatedResult.code,
+              ...(mergedBaseCode === undefined ? {} : { mergedBaseCode }),
+            });
+            // Record the authored-shape fact now (not only after the first
+            // hot update): any edit to a module that registers a custom element
+            // must take the bounded full-reload path, never re-execute an
+            // already-registered tag through an accepting HMR boundary.
+            generatedModuleShapes.set(
+              id.split('?', 1)[0] ?? id,
+              definedElementShape(definition, generatedResult.code),
+            );
+            return {
+              code: finalized.code,
+              map: finalized.merged ? null : generatedResult.map,
+            };
           }
           // Same shape as the build host: the leaf's unchanged map, no authored
           // source for the appended tail, no inline map comment to strip.
@@ -351,7 +424,7 @@ export function createCompilerHooks(
         const ordinary = ordinarySheetModules(hmr.file, hmr.modules);
         return ordinary.length === 0 ? [] : ordinary;
       }
-      if (!isJsxModuleId(hmr.file)) return;
+      if (!/\.[cm]?[jt]sx?$/.test(hmr.file)) return;
       let source: string;
       try {
         source = await readFile(hmr.file, 'utf8');
@@ -361,11 +434,24 @@ export function createCompilerHooks(
       }
       try {
         const moduleId = stableModuleId(hmr.file, state.viteRoot, state.workspaceRoot);
+        const definition =
+          isNodeModulesModuleId(hmr.file) || isNodeModulesModuleId(moduleId)
+            ? null
+            : normalizeDefinedElement(source, moduleId);
+        // Non-JSX modules only participate in the generated shape path when
+        // they carry a defineElement declaration; every other .ts module keeps
+        // Vite's ordinary HMR handling.
+        if (!isJsxModuleId(hmr.file) && definition === null) {
+          generatedModuleShapes.delete(hmr.file);
+          return;
+        }
+        if (definition !== null) source = definition.source;
         // The generated and recipe lanes are part of the dev transform (M09-1b,
         // ADR-0185), so the HMR comparison must see the same module: its emitted
         // text is its shape, because a changed class construction (island) or a
         // changed frozen entry (recipe) is unsafe to patch in place.
-        const site = generatedElementSite(moduleId);
+        const site =
+          definition !== null ? definedElementSite(definition) : generatedElementSite(moduleId);
         // The SAME options the transform used (G1): the hot-update comparison
         // must compile the module it is comparing, or a children-projecting /
         // depth-2 recipe edit always falls into the catch below and loses its
@@ -386,7 +472,9 @@ export function createCompilerHooks(
         const nextShape =
           recipeResult !== null
             ? recipeShape(recipeResult.code)
-            : generatedShape(generatedResult!.code);
+            : definition !== null
+              ? definedElementShape(definition, generatedResult!.code)
+              : generatedShape(generatedResult!.code);
         const previousShape = generatedModuleShapes.get(hmr.file);
         generatedModuleShapes.set(hmr.file, nextShape);
         if (previousShape !== undefined && previousShape !== nextShape) {
@@ -395,16 +483,16 @@ export function createCompilerHooks(
           // emitted text shape retains the element module's live state through
           // ordinary Vite HMR.
           // The browser can request its new document as soon as this hook
-          // sends the reload. Evict the edited recipe and its ESM importers
-          // now, before Vite's normal post-hook update walks the graphs.
-          if (recipeResult !== null) {
-            for (const { moduleGraph } of Object.values(hmr.server.environments ?? {})) {
-              for (const module of moduleGraph.getModulesByFile(hmr.file) ?? []) {
-                invalidateModuleNode(moduleGraph, module, {
-                  timestamp: hmr.timestamp,
-                  isHmr: true,
-                });
-              }
+          // sends the reload. Evict the edited generated/recipe/defineElement
+          // module and its ESM importers now in EVERY environment, before
+          // Vite's normal post-hook update walks the graphs; otherwise the
+          // reloaded document could still read a stale SSR transform.
+          for (const { moduleGraph } of Object.values(hmr.server.environments ?? {})) {
+            for (const module of moduleGraph.getModulesByFile(hmr.file) ?? []) {
+              invalidateModuleNode(moduleGraph, module, {
+                timestamp: hmr.timestamp,
+                isHmr: true,
+              });
             }
           }
           hmr.server.ws.send({ type: 'full-reload' });

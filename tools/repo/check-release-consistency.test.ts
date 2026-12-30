@@ -6,17 +6,17 @@ import {
   checkReleaseConsistency,
   CREATE_VERSION_PATH,
   PACKAGE_MANIFEST_PATHS,
+  PRIVATE_PACKAGE_MANIFEST_PATHS,
   PRIVATE_MANIFEST_PATHS,
   readReleaseConsistencyInput,
   RELEASES_CATALOG_PATH,
   RELEASE_STATE_PATH,
   releaseStage,
-  UI_MANIFEST_PATH,
 } from './check-release-consistency.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 
-const CURRENT = '1.0.0-beta.2';
-const PREVIOUS = '1.0.0-beta.1';
+const CURRENT = '1.0.0-beta.3';
+const PREVIOUS = '1.0.0-beta.2';
 
 interface ManifestFixture {
   version: string;
@@ -30,7 +30,7 @@ interface ReleaseStateFixture {
 }
 
 /**
- * A complete beta.1 fixture. `registryLatest` only proves that neither the
+ * A complete beta.3 fixture. `registryLatest` only proves that neither the
  * pre-publish nor the post-publish registry shape affects the stamp checks;
  * the catalog is always derived from the state, never hand-written.
  */
@@ -53,11 +53,13 @@ function releaseFiles(registryLatest: string): Record<string, string> {
     ...Object.fromEntries(
       PACKAGE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
     ),
+    ...Object.fromEntries(
+      PRIVATE_PACKAGE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
+    ),
     [CREATE_VERSION_PATH]: `export const CREATE_VERSION = '${CURRENT}';\n`,
     ...Object.fromEntries(
       PRIVATE_MANIFEST_PATHS.map((path) => [path, JSON.stringify({ version: CURRENT })]),
     ),
-    [UI_MANIFEST_PATH]: JSON.stringify({ version: CURRENT }),
     'README.md':
       '# OpenElement\n\n## Preview the source checkout\n\n' +
       `This checkout previews \`${CURRENT}\` from source. To try a local framework change, ` +
@@ -96,13 +98,13 @@ describe('releaseStage', () => {
 });
 
 describe('passing release stamps', () => {
-  test('pre-publish beta.1 passes while registry latest is the previous alpha', () => {
+  test('pre-publish beta.3 passes while registry latest is the previous beta', () => {
     const report = checkReleaseConsistency(prePublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);
   });
 
-  test('post-publish beta.1 passes when registry latest is the source version', () => {
+  test('post-publish beta.3 passes when registry latest is the source version', () => {
     const report = checkReleaseConsistency(postPublishFiles());
     expect(report.violations).toEqual([]);
     expect(report.sourceVersion).toBe(CURRENT);
@@ -119,6 +121,8 @@ describe('passing release stamps', () => {
 describe('version stamp drift', () => {
   test.each([
     ['retained package', 'packages/router/package.json'],
+    ['private compiler package', 'packages/compiler/package.json'],
+    ['private protocol package', 'packages/protocol/package.json'],
     ['www member', 'www/package.json'],
     ['tools repo member', 'tools/repo/package.json'],
     ['tools release member', 'tools/release/package.json'],
@@ -142,29 +146,16 @@ describe('version stamp drift', () => {
     expect(report.violations[0]).toContain(CURRENT);
   });
 
-  test('stale generated UI manifest version fails', () => {
-    const files = prePublishFiles();
-    editJson<ManifestFixture>(files, UI_MANIFEST_PATH, (manifest) => {
-      manifest.version = PREVIOUS;
-    });
-    const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(1);
-    expect(report.violations[0]).toContain('generated-manifest.json');
-    expect(report.violations[0]).toContain(CURRENT);
-  });
-
   test('a single run reports every version mismatch', () => {
     const files = prePublishFiles();
     editJson<ManifestFixture>(files, 'www/package.json', (manifest) => {
       manifest.version = PREVIOUS;
     });
-    files[UI_MANIFEST_PATH] = JSON.stringify({ version: PREVIOUS });
     files['README.md'] = files['README.md']!.replace(CURRENT, PREVIOUS);
     const report = checkReleaseConsistency(files);
-    expect(report.violations).toHaveLength(3);
+    expect(report.violations).toHaveLength(2);
     const text = report.violations.join('\n');
     expect(text).toContain('www/package.json');
-    expect(text).toContain('generated-manifest.json');
     expect(text).toContain('README.md');
   });
 });
@@ -246,11 +237,10 @@ describe('invalid and missing inputs', () => {
 
   test('invalid manifest JSON fails with its file path', () => {
     const files = prePublishFiles();
-    files[UI_MANIFEST_PATH] = '{';
+    const path = PACKAGE_MANIFEST_PATHS[0]!;
+    files[path] = '{';
     const report = checkReleaseConsistency(files);
-    expect(report.violations).toEqual([
-      expect.stringContaining(`${UI_MANIFEST_PATH}: invalid JSON`),
-    ]);
+    expect(report.violations).toEqual([expect.stringContaining(`${path}: invalid JSON`)]);
   });
 });
 

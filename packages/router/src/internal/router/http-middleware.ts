@@ -1,5 +1,12 @@
+// Server HTTP boundary: install the URLPattern polyfill only when the runtime
+// has no native global URLPattern, before any routing table is constructed.
+// Pure matching modules (url-pattern-router.ts, router.ts, router-client.ts)
+// never import this side-effect module.
+import './url-pattern-init.ts';
+import { csrfResponse, isCsrfAllowed, type CsrfOptions } from './csrf.ts';
 import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
 import { resolveRouteMethod, URLPatternRouter, type RouteOptions } from './url-pattern-router.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../deployment-base.ts';
 
 function runHandlers(
   handlers: readonly HttpHandler[],
@@ -22,8 +29,25 @@ export type ServerRouteRecord =
   | HttpRouteRecord
   | (Omit<HttpRouteRecord, 'handlers'> & { handlers: HttpHandler });
 
+/** Options for the generated-route HTTP middleware, including CSRF policy. */
 export type HttpRouteMiddlewareOptions = RouteOptions & {
+  /** Disable only for endpoints that independently authenticate writes. */
+  csrf?: false | CsrfOptions;
+  /** Resolve policy for a matched generated route (`undefined` falls back to `csrf`). `record.csrf` wins. */
+  csrfForRoute?: (
+    request: Request,
+    route: { readonly id?: string; readonly path: string },
+  ) => false | CsrfOptions | undefined;
   methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
+  /**
+   * Optional deployment base (for example `/sub/`). When the incoming Request
+   * carries this prefix, it is stripped for route matching only; matched
+   * handlers and middleware still receive the original public Request, and
+   * {@linkcode HttpRouteContext.url} is that public URL too (never the
+   * stripped match URL). Requests without the prefix keep matching
+   * route-relative paths.
+   */
+  deploymentBase?: string;
 };
 
 /**
@@ -48,6 +72,20 @@ export function disposeHeadResponse(response: Response): Response {
     statusText: response.statusText,
     headers: response.headers,
   });
+}
+
+function resolveCsrfPolicy(
+  recordCsrf: false | CsrfOptions | undefined,
+  options: HttpRouteMiddlewareOptions,
+  request: Request,
+  route: { readonly id?: string; readonly path: string },
+): false | CsrfOptions | undefined {
+  if (recordCsrf !== undefined) return recordCsrf;
+  if (options.csrfForRoute) {
+    const resolved = options.csrfForRoute(request, route);
+    if (resolved !== undefined) return resolved;
+  }
+  return options.csrf;
 }
 
 export function createHttpRouteMiddleware(
@@ -78,19 +116,37 @@ export function createHttpRouteMiddleware(
     return { ...record, methods, dispatch };
   });
   const table = new URLPatternRouter(routes, undefined, options);
+  const deploymentBase = deploymentBasePath(options.deploymentBase);
+  const matchUrlFor = (url: URL): URL => {
+    if (deploymentBase === '') return url;
+    const routePathname = stripDeploymentBase(url.pathname, deploymentBase);
+    if (routePathname === url.pathname) return url;
+    const matchUrl = new URL(url.href);
+    matchUrl.pathname = routePathname;
+    return matchUrl;
+  };
   const dispatch = async (request: Request, next: () => Promise<Response>): Promise<Response> => {
-    const url = new URL(request.url);
+    const publicUrl = new URL(request.url);
+    const url = matchUrlFor(publicUrl);
     const match = table.match(url);
+    // Unmatched URLs belong to the host, never to this route layer's CSRF/method policy.
     if (!match) return next();
     const { route } = match;
-    const finish = (response: Response) =>
-      request.method === 'HEAD' ? disposeHeadResponse(response) : response;
+    const isHead = request.method.toUpperCase() === 'HEAD';
+    const finish = (response: Response) => (isHead ? disposeHeadResponse(response) : response);
     let handlers: readonly HttpHandler[];
     if ('handlers' in route) {
       handlers = route.handlers;
     } else {
       const resolution = resolveRouteMethod(match, request.method);
       if (resolution.kind === 'method-not-allowed') {
+        // Implicit OPTIONS answers Allow; explicit OPTIONS handlers matched above.
+        if (request.method.toUpperCase() === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: { Allow: [...resolution.allow, 'OPTIONS'].join(', ') },
+          });
+        }
         return finish(
           options.methodNotAllowed
             ? await options.methodNotAllowed(request, resolution.allow)
@@ -105,12 +161,16 @@ export function createHttpRouteMiddleware(
       }
       handlers = route.dispatch.get(resolution.method)!;
     }
+    const csrf = resolveCsrfPolicy(route.csrf, options, request, route);
+    if (csrf !== false && !isCsrfAllowed(request, csrf)) return finish(csrfResponse());
     const context: HttpRouteContext = {
       params: match.params,
-      searchParams: match.searchParams,
-      url,
+      searchParams: publicUrl.searchParams,
+      url: publicUrl,
     };
     return finish(await runHandlers(handlers, request, context, next));
   };
-  return Object.assign(dispatch, { matchRouteId: (url: URL) => table.match(url)?.id });
+  return Object.assign(dispatch, {
+    matchRouteId: (url: URL) => table.match(matchUrlFor(url))?.id,
+  });
 }

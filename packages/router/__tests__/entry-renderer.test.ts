@@ -3,7 +3,7 @@
  *
  * Snapshot tests for renderEntry output covering:
  * - CSP middleware (with/without nonce)
- * - _renderer.ts / _middleware.ts special routes
+ * - _renderer.ts / _layout.tsx special routes
  * - Island upgrade strategies (load/idle/visible/only)
 // Package islands
 // Code structure validation
@@ -49,7 +49,7 @@ test('renderEntry: CSP with nonce generates per-request nonce', () => {
   const code = renderEntry(desc);
 
   // ADR-0160 rule a: nonce creation and policy instantiation are calls into
-  // the imported @openelement/router/server-runtime module; the template is
+  // the imported @openelement/router/internal/server-runtime module; the template is
   // generated data (the nonce semantics themselves are pinned by
   // server-runtime-response-channel.test.ts). The prerender pass
   // binds no nonce — static bytes cannot be per-request — so binding is
@@ -65,7 +65,7 @@ test('renderEntry: CSP with nonce generates per-request nonce', () => {
     "__withMutableHeaders(response, (headers) => headers.set('Content-Security-Policy', policy))",
   );
   expect(code).toContain(
-    "import { withMutableHeaders as __withMutableHeaders } from '@openelement/router/server-runtime'",
+    "import { withMutableHeaders as __withMutableHeaders } from '@openelement/router/internal/server-runtime'",
   );
   // v0.3.1: NONCE_PLACEHOLDER template approach (fixes missing closing quote bug)
   expect(code).toContain('NONCE_PLACEHOLDER');
@@ -119,7 +119,7 @@ test('renderEntry: CSP nonce with existing script-src in policy', () => {
 
   // When script-src already exists, nonce is injected into existing directive
   expect(code).toContain('NONCE_PLACEHOLDER');
-  expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER'");
+  expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER' 'self' 'unsafe-inline'");
 });
 
 test('renderEntry: CSP nonce without existing script-src', () => {
@@ -136,6 +136,22 @@ test('renderEntry: CSP nonce without existing script-src', () => {
   // When no script-src, one is appended
   expect(code).toContain('NONCE_PLACEHOLDER');
   expect(code).toContain("script-src 'nonce-NONCE_PLACEHOLDER'");
+});
+
+test('renderEntry: CSP nonce inserts script-src when only script-src-elem is configured', () => {
+  const desc = buildEntryDescriptor(basicRoutes, {
+    middleware: {
+      csp: {
+        policy: "default-src 'self'; script-src-elem 'self'",
+        nonce: true,
+      },
+    },
+  });
+  const code = renderEntry(desc);
+
+  expect(code).toContain(
+    "default-src 'self'; script-src-elem 'self'; script-src 'nonce-NONCE_PLACEHOLDER'",
+  );
 });
 
 test('renderEntry: CORS with array origins', () => {

@@ -29,8 +29,8 @@ A link must lose its destination while disabled. Restore only the URL
 captured from that same link and run the normal URL guard on restoration.
 
 Alpha20 Element rejects the new reflecting descriptor. Upgrade UI and
-Element together and check the published minimum under
-[ADR-0199](./ADR-0199-published-minimums.md). The packed UI journey checks the
+Element together and check the published minimum under the current published
+minimums policy. The packed UI journey checks the
 install, delayed upgrade, keyboard, validation, focus, selection, submission and
 branch changes against browser behavior.
 

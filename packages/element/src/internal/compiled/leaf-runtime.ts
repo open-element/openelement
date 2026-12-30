@@ -38,6 +38,27 @@ export {
   selectOptionSelected,
   selectOptionValue,
 } from './runtime/values.ts';
+// Compact production DOM writes: generated client bundles call these instead
+// of repeating the same slot/attribute/event boilerplate per island.
+export {
+  __oe_bindPropWrites,
+  assertCursorEnd,
+  claimElement,
+  claimStaticText,
+  claimTextSlot,
+  mountTemplate,
+  setTextSlot,
+  syncAttr,
+  writeAttr,
+} from './runtime/dom-write.ts';
+export { claimElementNs } from './runtime/dom-write-ns.ts';
+export {
+  claimTake,
+  createStaticElement,
+  createTextSlot,
+  listen,
+  setClass,
+} from './runtime/dom-write-optional.ts';
 // The escaping pair lives in the shared core (one HTML-escape contract with
 // the server serializer); `escapeText` is its text-node half.
 export { escapeAttrValue } from '../core/html-escape.ts';
@@ -71,16 +92,18 @@ export {
   leafClaimMismatch,
   leafRuntimeError,
 } from './runtime/claim-invariants.ts';
+export { assertTextSlotMarker } from './runtime/claim-markers.ts';
 export {
   assertEachAnchor,
   assertEachEndMarker,
-  assertTextSlotMarker,
-  assertWhenAnchor,
-  assertWhenEndMarker,
   entrySeedMismatch,
-  isWhenEndMarker,
   readEntryKeyMarker,
 } from './runtime/claim-markers.ts';
+export {
+  assertWhenAnchor,
+  assertWhenEndMarker,
+  isWhenEndMarker,
+} from './runtime/claim-when-markers.ts';
 export { assertNestedHostStaticAttributeSeed } from './runtime/nested-host-claims.ts';
 
 // Recipes and their projection ownership.
@@ -120,11 +143,12 @@ export {
   openStaticSiblingDirectory,
 } from './runtime/static-sibling-ranges.ts';
 
-// The canonical marked-stylesheet-link reader (S1-05): the emitted Strict Claim
+// The canonical marked-style-delivery reader (S1-05): the emitted Strict Claim
 // prefix walk consumes the ONE shape rule instead of re-deriving
 // `nodeName === "LINK"` + marker inline; the static-sibling directory parser
-// and the style-adoption guard read the same predicate from its owner module.
-export { isMarkedStyleLinkNode } from './style-link-tags.ts';
+// reads the same predicate from its owner module (the style-adoption guard
+// keeps the link-only predicate).
+export { isMarkedStyleDeliveryNode } from './style-link-tags.ts';
 
 // List keys.
 export { encodeListKey, tryEncodeListKey } from './runtime/list-key.ts';

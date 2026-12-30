@@ -1,6 +1,5 @@
-import { definePage } from '@openelement/router';
 
-export function NestedDocsPage() {
+export default function NestedDocsPage() {
   return (
     <main>
       <h1>Nested static route page</h1>
@@ -9,6 +8,4 @@ export function NestedDocsPage() {
   );
 }
 
-export default definePage(NestedDocsPage, {
-  head: { title: 'static-only fixture — nested docs' },
-});
+export const head = { title: 'static-only fixture — nested docs' };

@@ -1,5 +1,71 @@
 # Changelog
 
+## 1.0.0-beta.3
+
+Status: local release candidate from source (`sourceVersion` `1.0.0-beta.3`); not yet
+published to npm. Registry read-back on 2026-12-27 still serves `1.0.0-beta.2` as
+`latest`/`beta` for the three active release-line packages.
+
+Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
+`npm create @openelement@1.0.0-beta.3 my-app`.
+
+### Three-package publish closure
+
+- The npm release line is now three packages, published in dependency order:
+  `@openelement/element`, `@openelement/router`, and `@openelement/create`.
+  `@openelement/compiler` and `@openelement/protocol` remain workspace-only source
+  packages (`private: true`) inlined into `@openelement/element` JavaScript and
+  declarations; `@openelement/ui` stops publishing (`private: true`).
+- Packed manifests carry `engines.node` `>=22.12.0`, derived from each package's
+  own `package.json` instead of the root workspace engine floor. Dependencies in
+  packed manifests are derived from emitted JavaScript externals, never
+  `workspace:*` ranges or unpublished workspace packages.
+- `@openelement/router` declares `@openelement/element` as a single-direction
+  runtime dependency in its packed manifest: Router imports Element at runtime
+  for the Native renderer and the shared inlined Protocol helpers, and Element
+  never depends on Router. Generated component packages declare a peer range of
+  `@openelement/element` (e.g. `>=1.0.0-beta.3 <1.0.0` for a beta compile) and
+  validate the consumer runtime version against that range (`RUNTIME_MISMATCH`).
+
+### Authoring, routing and component packages
+
+- `defineElement` / `element(options?)` / `openElement(options?)` form the public
+  component and application Vite entry surface (`@openelement/element/vite`,
+  `@openelement/router/vite`).
+- Component package manifests import `ComponentManifest` from
+  `@openelement/element/package` (also exported from the Element root) and carry
+  `componentManifest.runtime` version range compatibility instead of exact
+  version equality, with zero `@openelement/protocol` or `@openelement/compiler`
+  references in staged `.js`, `.d.ts` or `package.json` files.
+- Routing and form lifecycle add CSRF protection, structured error codes,
+  canonical route contracts, production claim validation and hydration recovery,
+  and Declarative Shadow DOM (DSD) style delivery contracts.
+
+### Breaking removals (Step 4 cleanup)
+
+- `openPipeline()` and its `OpenPipelineConfig` type are removed from
+  `@openelement/router/vite` (including the default export). Use
+  `openElement()` with `routesDir` / `islandsDir` /
+  `island: { upgradeStrategy }` / `build: { outDir }` instead of the old
+  `routes.dir` / `island.dir` / `output.outDir` spellings.
+- `defineConfig()` and `OpenElementUserConfig` are removed from
+  `@openelement/router`. `openelement.config.ts` is no longer read; configure
+  the framework with `openElement({ ... })` in `vite.config.ts`, alongside
+  Vite's own `defineConfig()`.
+- `definePage`, `defineIslandConfig`, `defineConfig` and `openPipeline` are
+  removed from the author surface with no compatibility shims. Page modules
+  default-export a function page and declare optional named `head`, `render`,
+  `loader`, `action`, `actions`, `staticPaths` and `middleware` exports; an
+  island sidecar is a plain `openElement` object. `app/components` is the
+  island directory (`app/islands` fails with `OE-MIGRATE-002`), nested
+  `routes/_middleware.ts` is refused with `OE-MIGRATE-001`, and `_error.tsx`
+  boundaries catch nearest-up page, layout and render errors while preserving
+  `redirect()`, `notFound()` and fetch-action channels. The `./lifecycle`
+  entry and public `./cli/*` subpaths are no longer exported. Lit is retained
+  as an optional renderer (`./lit`, `./lit/hydrate`) alongside the Element
+  native renderer, and Hono remains the default composition engine inside
+  the WinterCG runtime, encapsulated behind the WinterCG author contract.
+
 ## 1.0.0-beta.2
 
 Beta2 slims down `@openelement/router`'s installed dependency tree, adds a
@@ -487,7 +553,7 @@ Node.js 24.2 or newer.
 - The `@openelement/element` export subpaths `./client-only`, `./no-blocks`,
   `./base` and `./internal/compiled/runtime` are removed; generated code imports
   `./internal/compiled/generated-element/shell`, `./internal/compiled/leaf-runtime`
-  and the surviving public subpaths instead ([ADR-0184](./docs/adr/ADR-0184-alpha17-emitted-runtime-entry-retirement.md)).
+  and the surviving public subpaths instead ([ADR-0177](./docs/adr/ADR-0177-internal-artifact-resolution-subpaths.md)).
 - `validatePartProgram`, `PART_PROGRAM_VERSION` and the component exchange
   schema no longer exist. A consumer that imported them must move to the
   generated component API.

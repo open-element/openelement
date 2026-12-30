@@ -1,5 +1,6 @@
+import { isMainModule } from './is-main-module.ts';
 /**
- * @openelement/router/cli/start - CLI: serve built output (start | preview)
+ * OpenElement CLI (`openelement start` / `oe start`): serve built output
  *
  * Modes:
  *   start (default)  - serve dist/ via the node:http fetch server
@@ -32,8 +33,8 @@
  *                      project ships no preview script.)
  *
  * Argument contract (CLI-01): `--help`/`-h` prints the command's usage and
- * exits 0 BEFORE any filesystem or port work (the missing-dist check, config
- * load and listen all come after it), and start mode fails closed on any
+ * exits 0 BEFORE any filesystem or port work (the missing-dist check, publish
+ * manifest verification and listen all come after it), and start mode fails closed on any
  * argument it does not own — exit code 2, one actionable line naming the
  * environment variables. Start mode takes no `--port`/`--host` flags; the
  * listen address is the environment only (OPEN_ELEMENT_PORT / PORT,
@@ -61,11 +62,6 @@ import {
   type RequestTimeServerModule,
 } from '../vite/internal/static-serve.ts';
 import { isHttpAppExport } from '../internal/http-app-dispatch.ts';
-import {
-  detectAppConfigFile,
-  importAppConfigModule,
-  resolveAppConfig,
-} from '../vite/app-config.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
 // Resolved per-invocation, never snapshotted at module load (M-R5): a
@@ -94,8 +90,8 @@ function resolveHostname(): string {
  * and keeps the plain `http://<Host>` origin.
  */
 function resolveOriginPolicy(): RequestOriginPolicy {
-  // The policy is exactly the historical one; the parser only adds diagnostics
-  // for values the policy silently ignores (see deployment-env.ts).
+  // OPEN_ELEMENT_PUBLIC_ORIGIN is accepted only as a strict bare origin;
+  // malformed values are omitted with a warning by the parser.
   const { env, warnings } = parseDeploymentEnv(process.env);
   for (const warning of warnings) console.warn(`[openElement start] ${warning}`);
   return {
@@ -104,32 +100,20 @@ function resolveOriginPolicy(): RequestOriginPolicy {
   };
 }
 
+const CORS_ORIGIN_WARNING =
+  '[openElement start] middleware.corsOrigin is not configured: the built server only ' +
+  'reflects localhost origins. Set it in openElement({ middleware: { corsOrigin } }) in ' +
+  'vite.config.ts before deploying.';
+
 /**
- * #1411: `cli/start` is the third reader of `openelement.config.ts`. It reads
- * the file through the host runtime (a plain dynamic import) and never through
- * Vite, so serving a built app needs no Vite config bundling. Nothing else in
- * this CLI consumes framework options: `dist/` already carries the built
- * document (head, layouts, middleware) from the build-time resolution.
+ * Production startup reads the build's recorded `corsOriginConfigured` flag
+ * from the publish manifest and never executes the project's Vite config.
+ * Legacy manifests that predate the flag cannot prove configuration, so they
+ * warn conservatively.
  */
-async function loadProductionConfig(mode: ServeMode): Promise<void> {
-  const { root } = resolveServePaths();
-  const configFile = detectAppConfigFile(root);
-  if (configFile === null) return;
-  try {
-    const imported = await importAppConfigModule(configFile);
-    const resolved = resolveAppConfig({ root, configFile, importedConfig: imported });
-    // `start` is the deployment server, so an unconfigured CORS allowlist is a
-    // production concern there. `preview` is local-only: same silence as dev.
-    if (mode === 'start' && resolved.options.middleware?.corsOrigin === undefined) {
-      console.warn(
-        '[openElement start] middleware.corsOrigin is not configured: the built server only ' +
-          'reflects localhost origins. Set it in openelement.config.ts before deploying.',
-      );
-    }
-  } catch (error) {
-    console.error(formatError(error));
-    process.exit(1);
-  }
+function warnIfCorsOriginUnconfigured(corsOriginConfigured: boolean | undefined): void {
+  if (corsOriginConfigured === true) return;
+  console.warn(CORS_ORIGIN_WARNING);
 }
 
 /**
@@ -232,8 +216,6 @@ async function main(argv: string[]): Promise<void> {
     );
     process.exit(1);
   }
-
-  await loadProductionConfig(parsed.mode);
 
   if (parsed.mode === 'preview') {
     await runPreview(parsed.rest);
@@ -410,6 +392,7 @@ async function runPreview(rest: string[]): Promise<void> {
     publicFiles: publicOutput.files,
     serverMod: null,
     env: processEnvRecord(),
+    ...(publicOutput.base === undefined ? {} : { deploymentBase: publicOutput.base }),
   });
 
   // vite-preview parity: a busy port probes the next one upward until one
@@ -452,6 +435,7 @@ async function runStart(): Promise<void> {
   const rawPort = process.env['OPEN_ELEMENT_PORT'] ?? process.env['PORT'] ?? '4173';
   const port = parsePortValue(rawPort, 'OPEN_ELEMENT_PORT / PORT', 'start');
   const publicOutput = checkPublishOutput(distDir);
+  warnIfCorsOriginUnconfigured(publicOutput.corsOriginConfigured);
 
   let serverMod: RequestTimeServerModule | null = null;
   if (existsSync(serverEntry)) {
@@ -470,6 +454,7 @@ async function runStart(): Promise<void> {
     publicFiles: publicOutput.files,
     serverMod,
     env: processEnvRecord(),
+    ...(publicOutput.base === undefined ? {} : { deploymentBase: publicOutput.base }),
   });
 
   const server: Server = serveFetch({ hostname, port, handler, ...resolveOriginPolicy() });
@@ -510,6 +495,6 @@ export async function runServeCli(argv: string[]): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runServeCli(process.argv.slice(2));
 }

@@ -1,4 +1,4 @@
-import { createRouter } from '@openelement/router/router/client';
+import { createRouter } from '@openelement/router/client';
 
 export function compareQuotes(setQuantity) {
   const router = createRouter({

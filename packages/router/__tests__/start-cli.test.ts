@@ -8,11 +8,11 @@
 import { expect, test } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
-import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { join } from 'node:path';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { extractServeMode } from '../src/internal/serve-mode.ts';
 import { writePublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import { ServeErrorCode } from '../src/internal/error-codes.ts';
@@ -105,6 +105,59 @@ async function runCommand(
   return { code: await exited, output };
 }
 
+async function startServerCapture(
+  cwd: string,
+  args: string[],
+  env: Record<string, string>,
+  port: number,
+): Promise<{ output: () => string; stop: () => Promise<void> }> {
+  const child = spawn(process.execPath, [startCli, ...args], {
+    cwd,
+    env: { ...process.env, ...env },
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  child.stderr.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  const exited = new Promise<number>((resolve) => {
+    child.once('exit', (code) => resolve(code ?? -1));
+  });
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/`);
+      if (response.status === 200) {
+        await response.text();
+        ready = true;
+        break;
+      }
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (!ready) {
+    child.kill('SIGTERM');
+    await exited;
+    throw new Error(`start server did not respond on port ${port}:\n${output}`);
+  }
+  return {
+    output: () => output,
+    stop: async () => {
+      child.kill('SIGTERM');
+      await Promise.race([
+        exited,
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 5000).unref();
+        }),
+      ]);
+    },
+  };
+}
+
 test('start cli: both modes refuse when dist/ is missing', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
   try {
@@ -159,6 +212,96 @@ test('start and publish reject missing, modified, and unexpected public output',
     await rejects();
   } finally {
     await rm(dir, { recursive: true });
+  }
+});
+
+test('start cli: manifest corsOriginConfigured controls the warning', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
+  try {
+    await mkdir(join(dir, 'dist'), { recursive: true });
+    await writeFile(join(dir, 'dist', 'index.html'), '<h1>manifest warning</h1>\n');
+
+    const warningPort = await freePort();
+    writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: false });
+    const warned = await startServerCapture(
+      dir,
+      [],
+      {
+        OPEN_ELEMENT_PORT: String(warningPort),
+        OPEN_ELEMENT_HOST: '127.0.0.1',
+      },
+      warningPort,
+    );
+    await warned.stop();
+    expect(warned.output().match(/middleware\.corsOrigin is not configured/g)).toHaveLength(1);
+
+    const quietPort = await freePort();
+    writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: true });
+    const quiet = await startServerCapture(
+      dir,
+      [],
+      {
+        OPEN_ELEMENT_PORT: String(quietPort),
+        OPEN_ELEMENT_HOST: '127.0.0.1',
+      },
+      quietPort,
+    );
+    await quiet.stop();
+    expect(quiet.output()).not.toContain('middleware.corsOrigin is not configured');
+
+    const previewPort = await freePort();
+    writePublishOutput(join(dir, 'dist'), ['index.html'], { corsOriginConfigured: false });
+    const previewed = await startServerCapture(
+      dir,
+      ['--mode=preview', '--port', String(previewPort), '--host', '127.0.0.1'],
+      {},
+      previewPort,
+    );
+    await previewed.stop();
+    expect(previewed.output()).not.toContain('middleware.corsOrigin is not configured');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('start cli: legacy manifests without corsOriginConfigured warn without loading project config', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'start-cli-'));
+  const manifestPath = join(dir, 'dist', 'publish-manifest.json');
+  const stripFlag = async (): Promise<void> => {
+    const record = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+    delete record['corsOriginConfigured'];
+    await writeFile(manifestPath, `${JSON.stringify(record, null, 2)}\n`);
+  };
+  const runStart = async (): Promise<string> => {
+    const port = await freePort();
+    const started = await startServerCapture(
+      dir,
+      [],
+      {
+        OPEN_ELEMENT_PORT: String(port),
+        OPEN_ELEMENT_HOST: '127.0.0.1',
+      },
+      port,
+    );
+    await started.stop();
+    return started.output();
+  };
+  try {
+    await mkdir(join(dir, 'dist'), { recursive: true });
+    await writeFile(join(dir, 'dist', 'index.html'), '<h1>legacy manifest</h1>\n');
+    // Production start must never execute the project's Vite config.
+    await writeFile(
+      join(dir, 'vite.config.ts'),
+      "throw new Error('vite.config.ts must not execute during oe start');\n",
+    );
+
+    writePublishOutput(join(dir, 'dist'), ['index.html']);
+    await stripFlag();
+    const output = await runStart();
+    expect(output).toContain('middleware.corsOrigin is not configured');
+    expect(output).not.toContain('must not execute');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

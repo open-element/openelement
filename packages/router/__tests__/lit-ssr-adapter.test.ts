@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { StyleSheet } from '@openelement/element';
+import { StyleSheet } from '@openelement/element/internal/style-sheet';
 import {
   createLitSsrAdapter,
   renderLitSsr,

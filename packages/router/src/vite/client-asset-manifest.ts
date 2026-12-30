@@ -28,7 +28,7 @@ import { readFile } from 'node:fs/promises';
 import { relative as hostRelative } from 'node:path';
 import { relative } from 'pathe';
 import { normalizePath } from 'vite';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { normalizeModuleId } from './internal/module-id.ts';
 import { buildError, ClientAssetErrorCode } from '../internal/error-codes.ts';
 import {

@@ -246,7 +246,7 @@ test('runtime membership handles installed and linked modules, queries and packa
       expect(isElementRuntimeModule(identity.packageRoot + path, identity)).toBe(false);
     }
   }
-  expect(isElementRuntimeModule('/site/app/islands/open-counter.ts', WORKSPACE_IDENTITY)).toBe(
+  expect(isElementRuntimeModule('/site/app/components/open-counter.ts', WORKSPACE_IDENTITY)).toBe(
     false,
   );
   expect(isElementRuntimeModule('/site/packages/element/src/index.ts', null)).toBe(false);
@@ -363,7 +363,7 @@ test('requireEntryStaticGraphFreeOfRuntime accepts the post-B2 entry graph', () 
         emittedChunk(RUNTIME_FILE, ['/site/packages/element/src/index.ts'], []),
         emittedChunk(
           ISLAND_FILE,
-          ['/site/app/islands/open-search.tsx'],
+          ['/site/app/components/open-search.tsx'],
           [RUNTIME_FILE, HELPER_FILE],
         ),
       ],
@@ -384,7 +384,7 @@ test('requireEntryStaticGraphFreeOfRuntime fails closed on the measured pre-fix 
           emittedChunk('islands/client.js', ['\0virtual:open-client-entry'], [ISLAND_FILE], true),
           emittedChunk(
             ISLAND_FILE,
-            ['/site/app/islands/open-search.tsx'],
+            ['/site/app/components/open-search.tsx'],
             [RUNTIME_FILE, 'islands/rolldown-runtime-DK3Fl9T5.js'],
           ),
           emittedChunk(RUNTIME_FILE, ['/site/packages/element/src/index.ts'], []),
@@ -411,7 +411,7 @@ test('requireEntryStaticGraphFreeOfRuntime ignores dynamic edges', () => {
       [
         emittedChunk('islands/client.js', ['\0virtual:open-client-entry'], [HELPER_FILE], true),
         emittedChunk(HELPER_FILE, ['\0virtual:shared-dependency'], []),
-        emittedChunk(ISLAND_FILE, ['/site/app/islands/open-search.tsx'], [RUNTIME_FILE]),
+        emittedChunk(ISLAND_FILE, ['/site/app/components/open-search.tsx'], [RUNTIME_FILE]),
         emittedChunk(RUNTIME_FILE, ['/site/packages/element/src/index.ts'], []),
       ],
       WORKSPACE_IDENTITY,

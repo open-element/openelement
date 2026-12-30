@@ -190,6 +190,7 @@ export const expressionMethods = {
       }
       return null;
     }
+    if (record.usesHostElement === true) this.currentComponentUsesHostElement = true;
     return { id: record.id, mode, span: record.authoredSpan };
   },
 

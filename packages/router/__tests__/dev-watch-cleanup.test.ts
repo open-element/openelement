@@ -34,11 +34,8 @@ vi.mock('../src/vite/plugin-rescans.ts', async (importOriginal) => {
 
 const { createOpenPlugin } = await import('../src/vite/plugin.ts');
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-index-page';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export const tagName = 'test-index-page';
+export default function Page() { return <main></main>; }
 `;
 
 type Hooked = {
@@ -97,6 +94,10 @@ async function createHarness(dir: string) {
   const routesDir = join(dir, 'routes');
   await mkdir(routesDir, { recursive: true });
   await mkdir(join(dir, 'islands'));
+  await writeFile(
+    join(dir, 'islands', 'card.tsx'),
+    'export const openElement = { hydrate: "idle" };\nexport default function Card() { return null; }\n',
+  );
   await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
   const plugins = createOpenPlugin({ routesDir, islandsDir: join(dir, 'islands') }) as Hooked[];
   const core = plugins.find((plugin) => (plugin as { name?: string }).name === 'open:core')!;

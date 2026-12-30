@@ -33,7 +33,7 @@
 import { mkdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { checkPublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
 import { extractSsrAdmissionPlan } from '../../lib/qualify-harness/admission-plan.ts';
 import type { QualifyBrowserName } from '../../lib/qualify-harness/drive-chromium.ts';
@@ -50,6 +50,7 @@ import { verifyAdapter } from './qualify-adapter.ts';
 import { measureDelivery } from './qualify-delivery.ts';
 import { verifyBrowser } from './qualify-browser.ts';
 import { prepareFixtureApp, verifySsrHtml } from './qualify-ssr.ts';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 async function main(): Promise<void> {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'openelement-third-party-wc-'));
@@ -307,6 +308,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await main();
 }

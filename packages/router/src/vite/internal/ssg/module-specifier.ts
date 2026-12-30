@@ -3,7 +3,7 @@
  *
  * Island and route scanning produces absolute filesystem paths via node:path.
  * On Windows those paths contain backslashes and a drive letter
- * (`C:\proj\app\islands\x.tsx`), which are neither valid module specifiers nor
+ * (`C:\proj\app\components\x.tsx`), which are neither valid module specifiers nor
  * valid URL paths: Vite cannot resolve a bare `C:/...` import, and the island
  * specifier validator rejects drive-letter paths as URL schemes (#460).
  *
@@ -13,7 +13,7 @@
  * and Windows drive paths use Vite's `/@fs/` convention.
  */
 
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 
 const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:\//;
 

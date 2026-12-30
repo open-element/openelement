@@ -39,8 +39,8 @@ Compiled component ecosystems such as Svelte, Solid and Marko use static package
 
 On 2026-11-29, `64f9a859d` established the three claim cases. The [integration run](https://github.com/open-element/openelement/actions/runs/46220262578) at `c725c9b1a` and [candidate run](https://github.com/open-element/openelement/actions/runs/46234995207/job/141258973383) at `2ef7b0b75` passed 25/25 C3 rows. On 2026-12-01, `d15fee6b3` recorded 28/28 packed checks with stock Router, including lifecycle, independent instances, styling before and after activation and declaration checks.
 
-The `@openelement/tools-repo` tasks use distinct evidence:
-
-- The compiler test suite exercises manifest and artifact diagnostics.
-- `component-abi:consumer:check` runs the [stock tarball consumer](../../tests/fixtures/abi-package/run-stock-consumer.ts) in Chromium. `component-abi:stock-consumer:check` covers Chromium, Firefox and WebKit.
-- `component-abi:matrix:check` installs [matching and mismatched package/runtime pairs](../../tests/fixtures/abi-matrix/run-matrix.ts).
+The compiler and Element test suites exercise manifest and artifact diagnostics
+through [component package tests](../../packages/compiler/__tests__/semantic-ir/component-package.test.ts),
+[frozen ABI tests](../../packages/compiler/__tests__/semantic-ir/generated-element.component-abi-freeze.test.ts)
+and the Router package-component suites; packed consumers cover the installed
+tarball checks on the current release gate.

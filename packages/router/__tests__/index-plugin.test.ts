@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
-import { openPipeline, openElement } from '../src/vite/index.ts';
+import { openElement } from '../src/vite/index.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
-async function project(plugins: ReturnType<typeof openPipeline>) {
-  const root = mkdtempSync(join(tmpdir(), 'open-pipeline-'));
+async function project(plugins: ReturnType<typeof openElement>) {
+  const root = mkdtempSync(join(tmpdir(), 'open-element-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const core = plugins.find((plugin) => plugin.name === 'open:core')!;
   const entry = plugins.find((plugin) => plugin.name === 'open:virtual-entry')!;
@@ -26,8 +26,8 @@ async function project(plugins: ReturnType<typeof openPipeline>) {
   };
 }
 
-test('openPipeline includes the dev server and generates an SSR entry before and after an empty scan', async () => {
-  const plugins = openPipeline();
+test('openElement includes the dev server and generates an SSR entry before and after an empty scan', async () => {
+  const plugins = openElement();
   expect(plugins.map((plugin) => plugin.name)).toContain('open:dev-server');
   const { scan, load } = await project(plugins);
   const placeholder = load();
@@ -38,20 +38,27 @@ test('openPipeline includes the dev server and generates an SSR entry before and
   expect(load()).toContain('createGeneratedApp');
 });
 
-test('openPipeline forwards custom route and island directories to the SSR entry', async () => {
+test('openElement forwards custom route and island directories to the SSR entry', async () => {
   const { root, scan, load } = await project(
-    openPipeline({
-      routes: { dir: 'pages' },
-      island: { dir: 'widgets', upgradeStrategy: 'load' },
+    openElement({
+      routesDir: 'pages',
+      islandsDir: 'widgets',
+      island: { upgradeStrategy: 'load' },
     }),
   );
   mkdirSync(join(root, 'pages'));
   mkdirSync(join(root, 'widgets'));
-  writeFileSync(join(root, 'pages/index.ts'), 'export default () => "<h1>Hello</h1>"');
-  writeFileSync(join(root, 'widgets/open-counter.ts'), 'export const tagName = "open-counter"');
+  writeFileSync(
+    join(root, 'pages/index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
+  writeFileSync(
+    join(root, 'widgets/open-counter.ts'),
+    'export const openElement = {};\nexport const tagName = "open-counter";',
+  );
   await scan();
   const code = load();
-  expect(code).toContain('/pages/index.ts');
+  expect(code).toContain('/pages/index.tsx');
   expect(code).toContain('/widgets/open-counter.ts');
 });
 
@@ -65,7 +72,10 @@ test('the SSR entry escapes stylesheet and script URLs from structured injection
     }),
   );
   mkdirSync(join(root, 'app/routes'), { recursive: true });
-  writeFileSync(join(root, 'app/routes/index.ts'), 'export default () => "<h1>Hello</h1>"');
+  writeFileSync(
+    join(root, 'app/routes/index.tsx'),
+    'export default function Page() { return <h1>Hello</h1>; }',
+  );
   await scan();
   const code = load();
   expect(code).toContain('/app.css?v=1&amp;x&lt;&quot;test&quot;&gt;');

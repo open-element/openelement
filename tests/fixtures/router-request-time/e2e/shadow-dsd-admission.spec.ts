@@ -1,8 +1,8 @@
 /**
  * S-C1.4 / #1609 control experiment — one Shadow/DSD island, two render modes.
  *
- * `probe-panel` (`root: 'shadow-open'`, `defineIslandConfig({ hydrate: 'load',
- * ssr: true, dsd: true })`, one authored declaration, one marker) is rendered by
+ * `probe-panel` (`root: 'shadow-open'`, `openElement = { hydrate: 'load',
+ * ssr: true, dsd: true }`, one authored declaration, one marker) is rendered by
  * the IDENTICAL markup from two hosts:
  *
  *   - `/panel-static`  — a prerendered static route (dist/panel-static/index.html)

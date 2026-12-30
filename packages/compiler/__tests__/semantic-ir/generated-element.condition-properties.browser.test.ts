@@ -14,13 +14,13 @@ import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const MOUNT_TAG = 'oe-condition-props-mount';
 const CLAIM_TAG = 'oe-condition-props-claim';
-const MOUNT_FILE = 'app/islands/condition-props-mount.tsx';
-const CLAIM_FILE = 'app/islands/condition-props-claim.tsx';
+const MOUNT_FILE = 'app/components/condition-props-mount.tsx';
+const CLAIM_FILE = 'app/components/condition-props-claim.tsx';
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  hydrate: 'idle',\n" +
     "  root: 'shadow',\n" +
     `  properties: { ${properties} },\n` +
@@ -56,7 +56,7 @@ const MOUNT_SOURCE =
 
 const CLAIM_SOURCE =
   sidecar("open: { default: false }, title: { default: 'A' }") +
-  "import { onConnect } from '@openelement/element/lifecycle';\n" +
+  "import { onConnect } from '@openelement/element';\n" +
   'function ConditionPropsClaim(props: { open: boolean; title: string }) {\n' +
   '  onConnect(() => { globalThis.__oeConditionHooks?.push(props.open); });\n' +
   '  return (\n' +

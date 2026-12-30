@@ -20,13 +20,20 @@ export async function buildGeneratedChunk(dir: string, entry: string, name?: str
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-          REPO_ROOT,
-          'packages/element/src/internal/compiled/generated-element/shell.ts',
-        ),
-      },
+      alias: [
+        { find: GENERATED_LEAF_RUNTIME_SPECIFIER, replacement: LEAF_RUNTIME_ENTRY },
+        {
+          find: GENERATED_ELEMENT_SHELL_SPECIFIER,
+          replacement: join(
+            REPO_ROOT,
+            'packages/element/src/internal/compiled/generated-element/shell.ts',
+          ),
+        },
+        {
+          find: /^@openelement\/element$/,
+          replacement: join(REPO_ROOT, 'packages/element/src/index.ts'),
+        },
+      ],
     },
     build: {
       write: false,

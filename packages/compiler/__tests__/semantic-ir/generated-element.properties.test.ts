@@ -38,8 +38,8 @@ function parse(source: string): ts.SourceFile {
 /** One island module: sidecar entries plus the component body, verbatim. */
 function island(entries: string, component: string, extra = ''): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries === '' ? '' : `${entries}, `}hydrate: 'idle' });\n` +
+    '\n' +
+    `export const openElement = ({ ${entries === '' ? '' : `${entries}, `}hydrate: 'idle' });\n` +
     extra +
     component
   );
@@ -145,9 +145,24 @@ test('the explicit attribute spelling is lowercased and validated', () => {
   expect(unsafe.diagnostics[0]!.message).toContain('not a safe HTML attribute name');
 });
 
-test('no declaration keeps the M09-1a props gate and the empty descriptor bytes', () => {
-  // A props parameter WITHOUT a declaration is still the M09-1a refusal.
-  const refused = laneError(island('', counter()));
+test('typed primitive props infer rows without a declaration, while untyped props keep the M09-1a gate', () => {
+  // A typed primitive props parameter auto-infers its declared rows.
+  const inferred = compileGeneratedElementIfAdmitted(island('', counter()), FILE, {
+    site: SITE,
+  });
+  expect(inferred).not.toBeNull();
+  expect(inferred!.code).toContain(
+    '{ name: "count", attribute: "count", type: "number", reflect: false, default: 0 },',
+  );
+  expect(inferred!.code).toContain(
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: "" },',
+  );
+  expect(inferred!.code).toContain(
+    '{ name: "padding", attribute: "padding", type: "number", reflect: false, default: 0 },',
+  );
+
+  // An UNTYPED props parameter WITHOUT a declaration keeps the M09-1a refusal.
+  const refused = laneError(island('', counter('props')));
   expect(codes(refused)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS]);
 
   // A component with no props parameter and no declaration emits `properties: []`.
@@ -169,10 +184,22 @@ test('an empty declaration with an empty props type admits and emits []', () => 
 });
 
 test('the table and the typed members must match in both directions', () => {
-  const missingEntry = laneError(island('properties: { count: {} }', counter()));
-  expect(codes(missingEntry)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.PROPERTY_MISMATCH]);
-  expect(missingEntry.diagnostics[0]!.message).toContain('without a sidecar entry');
-  expect(missingEntry.diagnostics[0]!.message).toContain('"label"');
+  // Missing PRIMITIVE typed members are inferred from the props type.
+  const merged = compileGeneratedElementIfAdmitted(
+    island('properties: { count: {} }', counter()),
+    FILE,
+    { site: SITE },
+  );
+  expect(merged).not.toBeNull();
+  expect(merged!.code).toContain(
+    '{ name: "count", attribute: "count", type: "number", reflect: false, default: 0 },',
+  );
+  expect(merged!.code).toContain(
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: "" },',
+  );
+  expect(merged!.code).toContain(
+    '{ name: "padding", attribute: "padding", type: "number", reflect: false, default: 0 },',
+  );
 
   const extraEntry = laneError(
     island('properties: { count: {}, ghost: {} }', counter('props: { count: number }')),
@@ -189,6 +216,94 @@ test('the table and the typed members must match in both directions', () => {
   );
   expect(codes(noParameter)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.PROPERTY_MISMATCH]);
   expect(noParameter.diagnostics[0]!.message).toContain('no props parameter');
+});
+
+test('optional and union-with-undefined typed primitives infer safe defaults and kebab attributes', () => {
+  const compiled = compileGeneratedElementIfAdmitted(
+    island(
+      '',
+      'function SeatPicker(props: { price?: number; label?: string; active?: boolean; ariaLabel: string | undefined }) {\n' +
+        '  return <p>{props.label}</p>;\n' +
+        '}\n' +
+        'export default SeatPicker;\n',
+    ),
+    FILE,
+    { site: SITE },
+  );
+  expect(compiled).not.toBeNull();
+  expect(compiled!.code).toContain(
+    '{ name: "price", attribute: "price", type: "number", reflect: false, default: 0 },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: () => undefined },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "active", attribute: "active", type: "boolean", reflect: false, default: false },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "ariaLabel", attribute: "aria-label", type: "string", reflect: false, default: "" },',
+  );
+});
+
+test('an inferred optional string prop preserves absence instead of defaulting to an empty string', () => {
+  const compiled = compileGeneratedElementIfAdmitted(
+    island(
+      '',
+      'function Tag(props: { label?: string }) {\n  return <p>{props.label ?? "fallback"}</p>;\n}\nexport default Tag;\n',
+    ),
+    FILE,
+    { site: SITE },
+  );
+  expect(compiled).not.toBeNull();
+  expect(compiled!.code).toContain(
+    '{ name: "label", attribute: "label", type: "string", reflect: false, default: () => undefined },',
+  );
+});
+
+test('explicit sidecar entries win and merge with inferred primitive rows', () => {
+  const compiled = compileGeneratedElementIfAdmitted(
+    island(
+      "properties: { price: { default: 5, reflect: true }, label: { attribute: 'data-label' }, hidden: { attribute: false } }",
+      'function SeatPicker(props: { price: number; label: string; active?: boolean; hidden: boolean }) {\n' +
+        '  return <p>{props.label}</p>;\n' +
+        '}\n' +
+        'export default SeatPicker;\n',
+    ),
+    FILE,
+    { site: SITE },
+  );
+  expect(compiled).not.toBeNull();
+  expect(compiled!.code).toContain(
+    '{ name: "price", attribute: "price", type: "number", reflect: true, default: 5 },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "label", attribute: "data-label", type: "string", reflect: false, default: "" },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "hidden", attribute: null, type: "boolean", reflect: false, default: false },',
+  );
+  expect(compiled!.code).toContain(
+    '{ name: "active", attribute: "active", type: "boolean", reflect: false, default: false },',
+  );
+});
+
+test('an omitted non-primitive typed member still requires an explicit sidecar row', () => {
+  const undeclared = laneError(
+    island(
+      '',
+      'function Rows(props: { rows: string[] }) {\n  return <p>{props.rows.length}</p>;\n}\nexport default Rows;\n',
+    ),
+  );
+  expect(codes(undeclared)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS]);
+
+  const partial = laneError(
+    island(
+      'properties: { count: {} }',
+      'function Rows(props: { count: number; rows: string[] }) {\n  return <p>{props.rows.length}</p>;\n}\nexport default Rows;\n',
+    ),
+  );
+  expect(codes(partial)).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.PROPERTY_MISMATCH]);
+  expect(partial.diagnostics[0]!.message).toContain('"rows"');
 });
 
 test('the typed props extraction refuses shapes it cannot prove', () => {

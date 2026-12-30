@@ -2,8 +2,8 @@ import { render, html as serverHtml } from '@lit-labs/ssr';
 import { collectResult } from '@lit-labs/ssr/lib/render-result.js';
 import { html } from 'lit';
 import { Hono } from 'hono';
-import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toFetchHandler, toHonoHandler } from '@openelement/router/hono';
 import printUrl from './print.js?url';
 import editorUrl from './client.js?url';
@@ -12,7 +12,7 @@ import { defineQuote } from './define-quote.js';
 
 defineQuote('quote-editor', QuoteEditor);
 const price = 25;
-const page = definePage(
+const page = attachPageDescriptor(
   ({ quantity, submitted, reference }) => html`
     <a href="/">All prices</a>
     <h1>Notebook quote</h1>
@@ -63,7 +63,7 @@ async function documentHtml(view, head) {
 }
 
 const list = createPageHandler(
-  definePage(
+  attachPageDescriptor(
     ({ quantities }) => html`
       <h1>Notebook prices</h1>
       <ul>
@@ -100,7 +100,7 @@ function referenceFrom(fields) {
 }
 
 const printable = createPageHandler(
-  definePage(
+  attachPageDescriptor(
     ({ quantity, reference }) => html`
       <h1>Printable quote</h1>
       <p>${reference}</p>

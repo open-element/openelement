@@ -45,22 +45,21 @@ const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const CHILD_IDENTITY = 'app/components/child.tsx#Child';
 
 const PAGE = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });
+export const openElement = ({ tag: 'proof-page', root: 'shadow' });
 
 export default function ProofPage() {
   return <div class="page"><proof-card></proof-card></div>;
 }
 `;
 
-const ROUTE = `import { definePage } from '@openelement/router';
-import ProofPage from '../components/proof-page.tsx';
+const ROUTE = `import '../components/proof-page.tsx';
 
-export default definePage(ProofPage, {
-  renderIntent: { mode: 'dynamic' },
-  props() { return {}; },
-});
+export const render = 'dynamic';
+
+export default function ProofRoute() {
+  return <proof-page></proof-page>;
+}
 `;
 
 const CHILD = `/** @jsxImportSource @openelement/element */
@@ -85,10 +84,10 @@ function islandSource(mode: 'compose' | 'value' | 'cycle'): string {
         ? '<article class="proof-card">{childName}</article>'
         : '<article class="proof-card"><CyclA /></article>';
   return `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
+
 ${importLine}
 
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 
 export default function ProofCard() {
   return ${body};
@@ -135,7 +134,7 @@ async function createFixture(): Promise<string> {
   );
   await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
   await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
-  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
+  await write(join(appDir, 'app', 'components', 'proof-card.tsx'), islandSource('compose'));
   await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
   // pnpm-style symlinks to the workspace packages (the layout a consumer has).
   await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
@@ -178,7 +177,7 @@ let appDir: string;
 
 beforeAll(async () => {
   appDir = await createFixture();
-  const islandsDir = join(appDir, 'app', 'islands');
+  const islandsDir = join(appDir, 'app', 'components');
   await write(join(islandsDir, 'proof-card.css'), '.proof-card { color: #0b1621; }');
   await write(
     join(islandsDir, 'proof-card.tsx'),
@@ -187,8 +186,7 @@ beforeAll(async () => {
   await write(join(islandsDir, 'plain-card.css'), '.plain-card { color: #304050; }');
   await write(
     join(islandsDir, 'plain-card.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+    `export const openElement = ({
   tag: 'plain-card', hydrate: 'load', ssr: true, root: 'light', styles: ['./plain-card.css'],
 });
 export default function PlainCard() {
@@ -198,11 +196,10 @@ export default function PlainCard() {
   );
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
-    `import { definePage } from '@openelement/router';
-export function ProofPage() {
+    `export const render = 'dynamic';
+export default function ProofPage() {
   return <main><proof-card></proof-card><plain-card></plain-card></main>;
 }
-export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
 `,
   );
   await write(join(appDir, 'app/components/value-child.tsx'), CHILD);
@@ -214,9 +211,8 @@ export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
   );
   await write(
     join(appDir, 'app/routes/value.tsx'),
-    `import { definePage } from '@openelement/router';
-export function ValuePage() { return <main><value-card></value-card></main>; }
-export default definePage(ValuePage, { renderIntent: { mode: 'dynamic' } });`,
+    `export const render = 'dynamic';
+export default function ValuePage() { return <main><value-card></value-card></main>; }`,
   );
   await writeCrossLaneRecipeRoutes(appDir);
   await buildBindingMatrix(appDir);
@@ -309,7 +305,7 @@ test('cycle: refused with the coded diagnostic at the authored import', async ()
     "export { CyclA as ThroughBarrel } from './cycl-a.tsx';",
   );
 
-  await write(join(cycleApp, 'app', 'islands', 'proof-card.tsx'), islandSource('cycle'));
+  await write(join(cycleApp, 'app', 'components', 'proof-card.tsx'), islandSource('cycle'));
   const build = await runBuild(cycleApp);
   expect(build.code).not.toBe(0);
   expect(build.output).toContain('OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE');
@@ -466,7 +462,7 @@ async function writeBinding(
   const downstream = join(componentDir, 'downstream.tsx');
   const sideEffects = join(componentDir, 'order.ts');
   const tag = fixture.rawValueUse ? 'proof-card' : `proof-${fixture.slug}`;
-  const island = join(project, 'app/islands', `${tag}.tsx`);
+  const island = join(project, 'app/components', `${tag}.tsx`);
   await write(
     component,
     anonymous
@@ -597,10 +593,10 @@ ${fixture.rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
   await write(
     island,
     `/** @jsxImportSource @openelement/element */
-  import { defineIslandConfig } from '@openelement/router';
-${importLine.replace('../components/', componentImport)}
+
+  ${importLine.replace('../components/', componentImport)}
 import { readOrder } from '${componentImport}after.ts';
-  export const openElement = defineIslandConfig({
+  export const openElement = ({
     tag: '${tag}', hydrate: 'load', ssr: true, root: 'light', properties: { suffix: { default: '' } },
   });
   export default function ProofCard(props: { suffix: string }) {
@@ -617,7 +613,9 @@ import { readOrder } from '${componentImport}after.ts';
     );
     await write(
       join(project, 'app/routes', `${fixture.slug}.tsx`),
-      ROUTE.replace('../components/', `../components/${fixture.slug}/`),
+      ROUTE.replace('../components/proof-page.tsx', `../components/${fixture.slug}/proof-page.tsx`)
+        .replaceAll('<proof-page>', `<${pageTag}>`)
+        .replaceAll('</proof-page>', `</${pageTag}>`),
     );
   }
   return {
@@ -708,7 +706,7 @@ test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse))(
   120_000,
 );
 
-const PROBE_ISLAND = 'app/islands/proof-card.tsx';
+const PROBE_ISLAND = 'app/components/proof-card.tsx';
 
 /** Real resolver and graph admission for source-located failures. A representative
  * of each refusal also runs through the stock CLI to check build publication. */
@@ -792,7 +790,7 @@ export * from './${filename}';`,
     );
     await write(join(project, PROBE_ISLAND), island);
     const diagnostic =
-      /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/;
+      /app\/components\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/;
     await expectUnresolvedComponent(project, island, diagnostic, alias);
     if (alias) {
       const config = join(project, 'vite.config.ts');
@@ -862,8 +860,8 @@ test.each([
       project,
       island,
       otherConsumer
-        ? /app\/islands\/proof-card\.tsx:9:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/
-        : /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+        ? /app\/components\/proof-card\.tsx:9:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/
+        : /app\/components\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
       alias,
     );
   },

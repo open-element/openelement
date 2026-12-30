@@ -31,7 +31,7 @@ import type { CompatibilityClassification } from '@openelement/protocol/framewor
 // ─── Discovery (pure, source-level) ─────────────────────────────
 
 const ISLAND_SOURCE = `
-import { defineElement, defineIslandConfig } from '@openelement/router';
+import { defineElement } from '@openelement/router';
 
 defineElement('local-child', {
   render() { return <span>local child</span>; },
@@ -49,22 +49,19 @@ export default class MyIsland {
   }
 }
 
-export const openElement = defineIslandConfig({ ssr: true, dsd: true });
+export const openElement = ({ ssr: true, dsd: true });
 `;
 
 const PAGE_SOURCE = `
-import { definePage } from '@openelement/router';
 
-export default definePage({
-  render() {
-    return (
-      <main>
-        <my-island></my-island>
-        <demo-native-badge>Badge</demo-native-badge>
-      </main>
-    );
-  },
-});
+export default function Page() {
+  return (
+    <main>
+      <my-island></my-island>
+      <demo-native-badge>Badge</demo-native-badge>
+    </main>
+  );
+}
 `;
 
 test('foreign-tag scan: collects JSX custom-element usage, not plain tags', () => {
@@ -141,13 +138,13 @@ test('foreign-tag scan: scanForeignTags reads route + island files from disk', a
   const root = await mkdtemp(join(tmpdir(), 'foreign-tag-scan-'));
   try {
     await mkdir(`${root}/app/routes`, { recursive: true });
-    await mkdir(`${root}/app/islands`, { recursive: true });
+    await mkdir(`${root}/app/components`, { recursive: true });
     await writeFile(`${root}/app/routes/index.tsx`, PAGE_SOURCE);
-    await writeFile(`${root}/app/islands/my-island.tsx`, ISLAND_SOURCE);
+    await writeFile(`${root}/app/components/my-island.tsx`, ISLAND_SOURCE);
 
     const result = await scanForeignTags({
       routesDir: `${root}/app/routes`,
-      islandsDir: `${root}/app/islands`,
+      islandsDir: `${root}/app/components`,
       routeFiles: ['index.tsx'],
       islandFiles: ['my-island.tsx'],
       knownTags: new Set(['my-island', 'index-page']),
@@ -163,15 +160,15 @@ test('foreign-tag scan: an unreadable module lands in unreadable with its path, 
   const root = await mkdtemp(join(tmpdir(), 'foreign-tag-scan-'));
   try {
     await mkdir(`${root}/app/routes`, { recursive: true });
-    await mkdir(`${root}/app/islands`, { recursive: true });
+    await mkdir(`${root}/app/components`, { recursive: true });
     await writeFile(`${root}/app/routes/index.tsx`, PAGE_SOURCE);
-    await writeFile(`${root}/app/islands/my-island.tsx`, ISLAND_SOURCE);
+    await writeFile(`${root}/app/components/my-island.tsx`, ISLAND_SOURCE);
     // The vanished module: the file list still names it, the disk does not
     // (the race the file helpers tolerate). Its skip must be reported with
     // its path — never a silent debug drop.
     const result = await scanForeignTags({
       routesDir: `${root}/app/routes`,
-      islandsDir: `${root}/app/islands`,
+      islandsDir: `${root}/app/components`,
       routeFiles: ['index.tsx', 'vanished.tsx'],
       islandFiles: ['my-island.tsx', 'ghost-island.tsx'],
       knownTags: new Set(['my-island', 'index-page']),
@@ -183,7 +180,7 @@ test('foreign-tag scan: an unreadable module lands in unreadable with its path, 
         reason: 'the module does not exist (vanished after the file listing)',
       },
       {
-        path: `${root}/app/islands/ghost-island.tsx`,
+        path: `${root}/app/components/ghost-island.tsx`,
         reason: 'the module does not exist (vanished after the file listing)',
       },
     ]);
@@ -202,7 +199,7 @@ test('foreign-tag scan: a read failure (not a disappearance) is carried per item
     await mkdir(`${root}/app/routes/broken.tsx`, { recursive: true });
     const result = await scanForeignTags({
       routesDir: `${root}/app/routes`,
-      islandsDir: `${root}/app/islands`,
+      islandsDir: `${root}/app/components`,
       routeFiles: ['broken.tsx'],
       islandFiles: [],
       knownTags: new Set(),
@@ -220,7 +217,7 @@ test('foreign-tag scan: a read failure (not a disappearance) is carried per item
 
 const localIsland: IslandDecl = {
   tagName: 'my-island',
-  modulePath: '/app/islands/my-island.ts',
+  modulePath: '/app/components/my-island.ts',
   source: 'local',
   ssr: true,
   dsd: true,

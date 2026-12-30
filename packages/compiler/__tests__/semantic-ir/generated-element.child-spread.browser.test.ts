@@ -18,8 +18,8 @@ const AUTHORED = `
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { note, collect } from './record.ts';
 
-function defineIslandConfig<T>(config: T): T { return config; }
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: 'oe-child-spread', hydrate: 'load', root: 'shadow',
   properties: { mode: { default: 'A' } },
 });
@@ -79,9 +79,7 @@ const JSX_ROOT = `
 import { Child } from './child.jsx';
 import { note, collect } from './record.ts';
 
-/** @template T @param {T} config */
-function defineIslandConfig(config) { return config; }
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'oe-child-spread', hydrate: 'load', root: 'shadow',
   properties: { mode: { default: 'A' } },
 });
@@ -398,8 +396,8 @@ for (const [name, imported, relay] of scenarios) {
 
 const BATCH_SPREAD = `
 import { onError, signal } from '@openelement/element';
-function defineIslandConfig<T>(config: T): T { return config; }
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: 'oe-child-spread', hydrate: 'only', root: 'shadow',
   properties: { mode: { default: 'A' }, active: { default: false } },
 });

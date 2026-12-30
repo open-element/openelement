@@ -34,7 +34,8 @@ import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
-import { __setRequestTimeStyleSheetUrls, renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
+import { __setRequestTimeStyleSheetUrls } from '@openelement/element/internal/server';
 import {
   SSR_REGISTRY_GENERATED_HOSTS,
   SSR_REGISTRY_STUB_MARKER,
@@ -45,7 +46,7 @@ import { installSsrRegistryGuard } from '../src/vite/internal/server-runtime/sec
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ISLAND_FILE =
-  'tests/fixtures/web-component-interop/app/islands/interop-generated-ssr-card.tsx';
+  'tests/fixtures/web-component-interop/app/components/interop-generated-ssr-card.tsx';
 const PAGE_FILE = 'tests/fixtures/web-component-interop/app/components/page-interop-home.tsx';
 const PAGE_TAG = 'index-page';
 const HOST_TAG = 'interop-generated-ssr-card';
@@ -284,8 +285,7 @@ test('a supplied undefined primitive uses the island declared default in SSR con
   // string "undefined" and never an empty content.
   const ISLAND_TAG = 'oe-default-seed-card';
   const ISLAND_SOURCE = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   root: 'shadow',
@@ -297,7 +297,7 @@ export default function DefaultSeedCard(props: { title: string }) {
 `;
   const { producer } = await loadGeneratedHost({
     source: ISLAND_SOURCE,
-    moduleId: 'app/islands/default-seed-card.tsx',
+    moduleId: 'app/components/default-seed-card.tsx',
     tag: ISLAND_TAG,
   });
   const html = producer({ title: undefined }, undefined, undefined);
@@ -372,8 +372,7 @@ test('injected SSR registries isolate same-tag generated hosts, styles and dev r
     loadGeneratedHost({
       moduleId: ISLAND_FILE,
       tag: HOST_TAG,
-      source: `import {defineIslandConfig} from '@openelement/router';
-      export const openElement = defineIslandConfig({root:'shadow', ssr:true});
+      source: `export const openElement = ({root:'shadow', ssr:true});
       export default function Card(){return <p>${label}</p>}`,
     });
   const [first, second, updated] = await Promise.all(['First', 'Second', 'Updated'].map(card));

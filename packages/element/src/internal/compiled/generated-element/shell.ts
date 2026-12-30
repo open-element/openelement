@@ -27,17 +27,32 @@ import { GeneratedElementForm } from './form.ts';
 import { createGeneratedElementContext } from './context.ts';
 import { generatedElementLedger } from './shell-state.ts';
 import { generatedElementProperties } from './shell-properties.ts';
+import { generatedElementScalarProperties } from './shell-scalar-properties.ts';
+import { generatedElementStyles } from './shell-styles.ts';
+import { generatedElementInternals } from './shell-internals.ts';
+import { generatedElementClaimRecovery } from './claim-recovery.ts';
+import { generatedElementClientClaimRecovery } from './client-recovery.ts';
 import { createGeneratedElementClassWithFeatures } from './shell-class.ts';
 import type { GeneratedElementConstructor } from './shell-state.ts';
 import type { GeneratedElementDescriptor } from './descriptor.ts';
 
-export { createGeneratedElementContext, GeneratedElementForm };
 export {
-  createDirectLightElementClass,
+  createGeneratedElementContext,
+  GeneratedElementForm,
+  generatedElementInternals,
+  generatedElementClaimRecovery,
+  generatedElementClientClaimRecovery,
+  generatedElementScalarProperties,
+  generatedElementStyles,
+};
+export { createDirectLightElementClass, createDirectShadowClient } from './direct-styles.ts';
+export {
   createDirectShadowElementClass,
-  createDirectShadowClient,
   createDirectShadowElementClassWithProjection,
-} from './direct-shadow.ts';
+} from './direct-sync.ts';
+export { createDirectShadowClientLean } from './direct-shadow.ts';
+export { createDirectScalarLightElementClass } from './direct-scalar-light.ts';
+export { createDirectScalarShadowClient } from './direct-scalar-shadow.ts';
 export { generatedElementLedger };
 
 export { resolveGeneratedElementProps } from './descriptor.ts';
@@ -79,6 +94,9 @@ export function createGeneratedElementClass<P extends object = Record<string, un
     context: createGeneratedElementContext,
     ledger: generatedElementLedger,
     properties: generatedElementProperties,
+    styles: generatedElementStyles,
+    internals: generatedElementInternals,
+    recovery: generatedElementClaimRecovery,
   });
 }
 

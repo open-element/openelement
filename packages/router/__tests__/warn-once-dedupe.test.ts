@@ -123,15 +123,12 @@ test('the orphaned-tagName info note has its own explicit reset boundary (DES-02
     await mkdir(routesDir, { recursive: true });
     await writeFile(
       join(routesDir, 'orphan.tsx'),
-      `import { definePage } from '@openelement/router';
-
+      `
 export const tagName = 'orphan-page';
 
-export default definePage({
-  render() {
-    return <main>orphan</main>;
-  },
-});
+export default function OrphanPage() {
+  return <main>orphan</main>;
+}
 `,
     );
 

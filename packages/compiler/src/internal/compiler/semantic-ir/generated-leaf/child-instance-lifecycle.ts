@@ -128,7 +128,7 @@ export function emitChildInstance(
   } else {
     push(
       state,
-      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${retainedField}${namespace}${registry} };`,
+      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${retainedField}${namespace}${registry} };`,
       span,
     );
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);

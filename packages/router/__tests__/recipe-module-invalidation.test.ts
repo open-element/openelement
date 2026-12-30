@@ -52,16 +52,12 @@ function fixtureResolver(root: string): ModuleWalkResolver {
   };
 }
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export default function Page() { return <main></main>; }
 `;
 
 const ISLAND = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { Card } from '../components/card.tsx';
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export const openElement = ({ hydrate: 'load', ssr: true, root: 'light' });
 export default function Root() {
   return <div class="probe"><Card label="x" /></div>;
 }
@@ -155,13 +151,16 @@ beforeAll(async () => {
   previousCwd = process.cwd();
   fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'oe-recipe-invalidation-')));
   await write(fixtureRoot, 'package.json', JSON.stringify({ name: 'x', private: true }));
-  islandFile = await write(fixtureRoot, 'app/islands/root.tsx', ISLAND);
+  islandFile = await write(fixtureRoot, 'app/components/root.tsx', ISLAND);
   childFile = await write(fixtureRoot, 'app/components/card.tsx', CHILD);
   await write(fixtureRoot, 'app/routes/index.tsx', INDEX_ROUTE);
   process.chdir(fixtureRoot);
-  const ctx = new OpenElementBuildContext({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const ctx = new OpenElementBuildContext({
+    routesDir: 'app/routes',
+    islandsDir: 'app/components',
+  });
   plugins = createOpenPlugin(
-    { routesDir: 'app/routes', islandsDir: 'app/islands' },
+    { routesDir: 'app/routes', islandsDir: 'app/components' },
     ctx,
   ) as unknown as Hooked[];
   const core = plugins.find((plugin) => (plugin as { name?: string }).name === 'open:core')!;

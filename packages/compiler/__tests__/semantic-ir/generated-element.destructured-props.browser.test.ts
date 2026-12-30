@@ -16,8 +16,8 @@ const CLAIM_TAG = 'oe-destructured-claim';
 
 function sidecar(tag: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +
@@ -89,12 +89,12 @@ async function openPage(bundle: string): Promise<Page> {
 beforeAll(async () => {
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
-    '/proj/app/islands/destructured-mount.tsx',
+    '/proj/app/components/destructured-mount.tsx',
     { site: { tag: MOUNT_TAG, root: 'shadow' } },
   );
   const claim = compileGeneratedElementIfAdmitted(
     CLAIM_SOURCE,
-    '/proj/app/islands/destructured-claim.tsx',
+    '/proj/app/components/destructured-claim.tsx',
     { site: { tag: CLAIM_TAG, root: 'shadow' } },
   );
   expect(mount).not.toBeNull();
@@ -203,7 +203,7 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
       const text = name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
       return <p id="probe">{text}</p>;
     }`;
-  const compiled = compileGeneratedElementIfAdmitted(source, '/proj/app/islands/rest.tsx', {
+  const compiled = compileGeneratedElementIfAdmitted(source, '/proj/app/components/rest.tsx', {
     site: { tag, root: 'shadow' },
   });
   expect(compiled).not.toBeNull();

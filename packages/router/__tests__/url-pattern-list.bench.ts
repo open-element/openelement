@@ -16,6 +16,7 @@ import { ScriptTarget, transpileModule } from 'typescript';
 
 const execFile = promisify(execFileCallback);
 import { URLPatternRouter } from '../src/internal/router/url-pattern-router.ts';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 import { URLPatternList } from '@openelement/url-pattern-list';
 
 if (typeof globalThis.URLPattern !== 'function') {
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   const stdout = baselineSource;
   const baselineCode = stdout
     .replace(
-      '@openelement/element/build-utils',
+      '@openelement/element/internal/build-utils',
       new URL('../src/internal/router/route-pattern.ts', import.meta.url).href,
     )
     // The baseline's retired 'urlpattern-polyfill' fallback import: the
@@ -161,4 +162,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

@@ -1,5 +1,5 @@
 /**
- * @openelement/router/server-runtime — the generated-app factory.
+ * @openelement/router/internal/server-runtime — the generated-app factory.
  *
  * `createGeneratedApp` is the assembly half of the generated server entry
  * (#1470 block e): the entry's final form is imports + a
@@ -19,16 +19,15 @@
  * consumers read (`default` app, `openElementHandler`,
  * `openElementRuntimeAdapter`, `__setRequestTimeClientScript`).
  *
- * Imports stay on the kernel-free leaves: element/logger,
- * element/build-utils, element/authoring and the zero-dependency
- * protocol/stream-frame-policy contracts — the same leaves the generated
- * entries already carried — so the LIT entry's module graph never reaches the
- * Native runtime kernel (#1339). Hono is a regular dependency and the
- * generated runtime's composition engine (wintercg.ts).
+ * Imports stay on the kernel-free leaves: element/build-utils and the
+ * zero-dependency protocol contracts (stream-frame-policy, policy) so the LIT
+ * entry's module graph never reaches the Native runtime kernel (#1339). Hono
+ * is a regular dependency and the generated runtime's composition engine
+ * (wintercg.ts).
  */
 
-import { MAX_ACTION_BODY_BYTES } from '@openelement/element/authoring';
-import { createRuntimeAdapter } from '@openelement/element/build-utils';
+import { MAX_ACTION_BODY_BYTES } from '@openelement/protocol/policy';
+import { createRuntimeAdapter } from '@openelement/element/internal/build-utils';
 import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import type { LayoutPlan } from '@openelement/protocol/ssg';
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
@@ -70,6 +69,13 @@ export interface GeneratedPageRuntime {
 
 /** The route-descriptor data the generated entry hands the factory. */
 export interface GeneratedAppConfig {
+  /**
+   * Deployment base prefix (Vite `base` / `import.meta.env.BASE_URL`, e.g.
+   * `/sub/`). The route table and middleware patterns stay route-relative;
+   * requests carrying the base are matched with it stripped while middleware
+   * and loaders keep the public URL. Absent or root keeps root-base behavior.
+   */
+  base?: string;
   /** Build-time island map: tag -> client module path (#951 upgrade URLs). */
   islands: Record<string, string>;
   /** Dev delivery tags with a client upgrade strategy. */
@@ -149,7 +155,6 @@ export interface GeneratedApp {
   /** Page-render bindings — present only when the config carried `pageRuntime`. */
   ssr?: PageSsrRenderer;
   pageProps?: PagePropsRuntime['pageProps'];
-  pageErrorProps?: PagePropsRuntime['pageErrorProps'];
   statusHtml?: StatusHtmlRenderer;
   resolveLayout?: LayoutRuntime['resolveLayout'];
   renderLayout?: LayoutRuntime['renderLayout'];
@@ -314,7 +319,7 @@ function isIslandTagList(value: unknown): value is readonly string[] {
  * call site in the entry binds a property of the returned record.
  */
 export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
-  const app = createWinterCgApp();
+  const app = createWinterCgApp(config.base);
   const fetchMiddleware = config.fetchMiddleware ?? [];
   // middleware.use modules are WinterCG middleware registered outermost on
   // the Hono app, before the entry's built-in middleware and routes.
@@ -424,7 +429,6 @@ export function createGeneratedApp(config: GeneratedAppConfig): GeneratedApp {
     generated.resolveLayout = layout.resolveLayout;
     generated.renderLayout = layout.renderLayout;
     generated.pageProps = props.pageProps;
-    generated.pageErrorProps = props.pageErrorProps;
   }
 
   return generated;

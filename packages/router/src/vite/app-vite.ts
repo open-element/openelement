@@ -6,31 +6,26 @@
  */
 
 import type { Plugin } from 'vite';
+import { orderAdapters } from './adapter.ts';
 import type { FrameworkOptions } from './framework.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
-import type { OpenElementHeadConfig } from '../config.ts';
 import { OpenElementBuildContext } from './build-context.ts';
+import { type AppConfigOptions, assertNoRenamedInlineKeys } from './app-config.ts';
 import { createOpenPlugin } from './plugin.ts';
-import { assertNoRenamedInlineKeys } from './app-config.ts';
-import { hasInlineFrameworkOptions } from '../config.ts';
+import { assertValidOpenElementOptions } from '../internal/config-validation.ts';
+import { resolveDirs } from '../config.ts';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 
 /**
- * Options for the openElement() unified Vite entry.
+ * Options for the `openElement()` unified Vite entry.
  *
- * The framework-options face here is deliberately narrower than the internal
- * {@linkcode FrameworkOptions} transfer type:
- *
- *  - the document-head channel is spelled `head` (never `html`), the same
- *    spelling `openelement.config.ts` uses — passing `html` fails closed and
- *    names the replacement;
- *  - the source roots keep their explicit spellings (`routesDir`,
- *    `islandsDir`), while a config file's `dirs` block is the
- *    spelling that also moves the file conventions.
+ * This is the ONE home for framework configuration: every option that shapes
+ * routes, islands, head, styling, middleware and build output is passed here
+ * in `vite.config.ts`. File conventions (`app/styles/tokens.css`,
+ * `app/layout.tsx`, `app/head.tsx`, and the package.json `name` title) fill in
+ * defaults where an option is omitted.
  */
-export interface OpenElementOptions extends Omit<FrameworkOptions, 'html'> {
-  /** Document head channel: document title/lang plus structured head entries. */
-  head?: OpenElementHeadConfig;
+export interface OpenElementOptions extends Omit<AppConfigOptions, 'html'> {
   /** SSG build behavior switches (failure policies). */
   ssg?: SsgBehaviorOptions;
 }
@@ -41,19 +36,24 @@ export function openElement(options: OpenElementOptions = {}): Plugin[] {
   // inline spelling is not carried by this face, so it would otherwise be
   // silently ignored and the app would ship a default document head.
   assertNoRenamedInlineKeys(options as Record<string, unknown>);
+  // Validate eagerly so an invalid option fails at the `openElement()` call,
+  // naming the accepted surface instead of surfacing later in a build phase.
+  assertValidOpenElementOptions(options);
+  const dirs = resolveDirs(options.dirs, {
+    routesDir: options.routesDir,
+    islandsDir: options.islandsDir,
+    componentsDir: options.componentsDir,
+  });
   const ctx = new OpenElementBuildContext({
-    ...options,
-    routesDir: options.routesDir || DEFAULT_ROUTES_DIR,
-    islandsDir: options.islandsDir || DEFAULT_ISLANDS_DIR,
+    ...(options as unknown as FrameworkOptions),
+    routesDir: options.routesDir || dirs.routes || DEFAULT_ROUTES_DIR,
+    islandsDir: options.islandsDir || dirs.islands || DEFAULT_ISLANDS_DIR,
   });
 
-  // #1411: options passed here are user input and must be stated as such, so
-  // the plugin can fail closed when `openelement.config.ts` also carries
-  // options. `options` is forwarded verbatim, so its own values answer it.
+  const adapters = orderAdapters(options.adapters);
   return [
-    ...createOpenPlugin(options, ctx, {
-      inlineOptionsPresent: hasInlineFrameworkOptions(options as Record<string, unknown>),
-    }),
+    ...adapters.flatMap((adapter) => adapter.vitePlugins?.() ?? []),
+    ...createOpenPlugin(options as AppConfigOptions, ctx),
   ];
 }
 

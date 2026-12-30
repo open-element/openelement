@@ -7,7 +7,7 @@
   FR-01 P1 release blocker, independently reproduced by the alpha15 verification
   on the real `oe start` entry)
 - Preserves: ADR-0169 (the request-time rendering surface and the generated
-  `dist/server/index.js` module contract are unchanged), ADR-0120 (the
+  `dist/server/index.js` module contract are unchanged), the request-time foundation
   request-time foundation), ADR-0163 (P8 — the decision lives in the one module
   that already owns static dispatch: no new writer, the build-output →
   static-dispatch crossing is registered in

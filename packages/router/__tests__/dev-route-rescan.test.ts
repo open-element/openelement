@@ -37,26 +37,17 @@ test('a broken page reports its syntax location without searching for imported p
   }
 });
 
-const INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-index-page';
-export default definePage({
-  render() { return null; },
-});
+const INDEX_ROUTE = `export const tagName = 'test-index-page';
+export default function Page() { return <main></main>; }
 `;
 
-const ABOUT_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-about-page';
-export default definePage({
-  render() { return null; },
-});
+const ABOUT_ROUTE = `export const tagName = 'test-about-page';
+export default function Page() { return <main></main>; }
 `;
 
-const ENHANCED_INDEX_ROUTE = `import { definePage } from '@openelement/router';
-export const tagName = 'test-index-page';
-export default definePage({
-  renderIntent: { mode: 'dynamic' },
-  render() { return <form method='post' data-open-enhance><button>save</button></form>; },
-});
+const ENHANCED_INDEX_ROUTE = `export const tagName = 'test-index-page';
+export const render = 'dynamic';
+export default function Page() { return <form method='post' data-open-enhance><button>save</button></form>; }
 `;
 
 type Hooked = {
@@ -81,7 +72,7 @@ test('route and island additions and removals update both dev environments', asy
     await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
     await writeFile(
       join(islandsDir, 'first-island.ts'),
-      'export default class FirstIsland extends HTMLElement {}',
+      'export const openElement = { hydrate: "idle" };\nexport default class FirstIsland extends HTMLElement {}',
     );
 
     const options = { routesDir: 'routes', islandsDir: 'islands' };
@@ -122,7 +113,10 @@ test('route and island additions and removals update both dev environments', asy
     invalidated.length = 0;
     ssrInvalidated.length = 0;
 
-    await writeFile(counterIsland, 'export default class MyCounter extends HTMLElement {}');
+    await writeFile(
+      counterIsland,
+      'export const openElement = { hydrate: "idle" };\nexport default class MyCounter extends HTMLElement {}',
+    );
     watcher.emit('add', counterIsland);
     await waitFor(() => sent.length === 3, 'full-reload after island addition');
     expect(sent[2]).toEqual({ type: 'full-reload' });
@@ -208,9 +202,7 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
     }
 
     // Disabling the overlay keeps text patches but delegates syntax errors to a reload.
-    const page = `import { definePage } from '@openelement/router';
-export const Page = () => <h1>First</h1>;
-export default definePage(Page);`;
+    const page = `export default function Page() { return <h1>First</h1>; }`;
     const save = async (source: string, watched = routeFile) => {
       sent.length = 0;
       await writeFile(routeFile, source);

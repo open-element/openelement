@@ -25,16 +25,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { ClientAssetErrorCode } from '../src/internal/error-codes.ts';
 import { scanIslandMeta } from '../src/vite/internal/ssg/island-scanner.ts';
 
 /** The canonical sidecar form the static scanner reads. */
 function islandSource(options: string): string {
-  return (
-    `import { defineIslandConfig } from '@openelement/router';\n` +
-    `export const openElement = defineIslandConfig({ ${options} });\n`
-  );
+  return `` + `export const openElement = ({ ${options} });\n`;
 }
 
 /**
@@ -181,7 +178,6 @@ test('scanIslandMeta: the collision message names paths and the tag, never the m
       expect(message).not.toContain(sentinelA);
       expect(message).not.toContain(sentinelB);
       // No sidecar syntax either — the message carries paths and the tag only.
-      expect(message).not.toContain('defineIslandConfig');
       expect(message).not.toContain('export const');
       // Both paths are islandsDir-relative, so no absolute temp path leaks in.
       expect(message).not.toContain(islandsDir);

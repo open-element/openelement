@@ -45,7 +45,16 @@ async function openEnhancedPage(page: Page, path: '/form' | '/boom' | '/regions'
   );
   await page.goto(path);
   await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  await waitForPageClaim(page, path.slice(1) + '-page');
+  const pageTag = path.slice(1) + '-page';
+  if (path === '/form') {
+    // /form's generated page root declares client behavior, so it is an
+    // interactive island and its idle claim must settle before a row types.
+    await waitForPageClaim(page, pageTag);
+  } else {
+    // Under the direct-page contract the other page roots are static server
+    // components (zero client JS) and never claim.
+    await page.locator(pageTag).waitFor({ state: 'attached' });
+  }
 }
 
 test.describe('request-time rendering', () => {
@@ -232,9 +241,9 @@ test.describe('revalidation continuity (0.42.0-alpha.3)', () => {
       // Firefox can finish the return document without Playwright seeing load.
       await page.waitForFunction(() => document.readyState === 'complete');
       if (path !== '/') {
-        // The idle page root and its eager child import after document readiness.
-        await expect(page.locator('live-page:defined')).toHaveCount(1);
-        await waitForPageClaim(page, 'live-page');
+        // The static page root renders server-side; its eager child island
+        // defines after document readiness and drives interaction.
+        await expect(page.locator('live-counter:defined')).toHaveCount(1);
         await page.locator('live-counter:defined #increment').click();
         await expect(page.locator('live-counter #count')).toHaveText('1');
       }
@@ -342,14 +351,14 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(response.headers()['allow']).toBe('GET, HEAD, POST');
   });
 
-  test('POST takes the same error-boundary channel as GET (#551)', async ({ request }) => {
+  test('POST takes the same failure channel as GET (#551)', async ({ request }) => {
     const get = await request.get('/boom');
     expect(get.status()).toBe(500);
-    expect(await get.text()).toContain('boom boundary: boom-loader');
+    expect(await get.text()).toContain('500');
 
     const post = await request.post('/boom', { form: {} });
     expect(post.status()).toBe(500);
-    expect(await post.text()).toContain('boom boundary: boom-loader');
+    expect(await post.text()).toContain('500');
   });
 
   test('the production JSON error channel scrubs internals (#558)', async ({ request }) => {
@@ -379,12 +388,12 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(body.detail, evidence).toBe('Internal Server Error');
   });
 
-  test('a thrown action renders the error boundary on the HTML channel (#551)', async ({
+  test('a thrown action answers the 500 fallback on the HTML channel (#551)', async ({
     request,
   }) => {
     const response = await request.post('/boom?/explode', { form: {} });
     expect(response.status()).toBe(500);
-    expect(await response.text()).toContain('boom boundary: boom-action');
+    expect(await response.text()).toContain('500');
   });
 
   test('the 422 echo escapes markup (#573)', async ({ request }) => {
@@ -476,19 +485,6 @@ test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     );
     // preventDefault skipped the morph: the error paragraph never appeared.
     await expect(page.locator('#error')).toHaveCount(0);
-  });
-
-  test('a 500 response navigates instead of morphing the error page (#552)', async ({ page }) => {
-    await openEnhancedPage(page, '/boom');
-    await expect(page.locator('#boundary')).toContainText('boom boundary');
-    await page.evaluate(() => {
-      (window as unknown as { __stillHere: number }).__stillHere = 1;
-    });
-    await page.click('#boom-submit');
-    await page.waitForFunction(
-      () => (window as never as { __stillHere?: number }).__stillHere === undefined,
-    );
-    await expect(page.locator('#boundary')).toContainText('boom boundary');
   });
 
   test('the URL fragment survives a 422 morph (#565)', async ({ page }) => {
@@ -740,6 +736,7 @@ test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
       await route.fulfill({ status: 200, contentType: 'text/html', body: intercepted });
     });
     await page.goto('/form');
+    await waitForPageClaim(page, 'form-page');
     await page.evaluate(() => {
       const form = document.querySelector('form-page')!.shadowRoot!.querySelector('form')!;
       form.insertAdjacentHTML(

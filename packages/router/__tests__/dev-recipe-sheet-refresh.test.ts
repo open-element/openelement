@@ -74,7 +74,6 @@ const COMPONENT_MANIFEST = {
 
 /** The route page: only its JSX reference to the light island creates the link. */
 const INDEX_ROUTE = `/** @jsxImportSource @openelement/element */
-import { definePage } from '@openelement/router';
 
 export function IndexPage() {
   return (
@@ -84,15 +83,14 @@ export function IndexPage() {
   );
 }
 
-export default definePage(IndexPage);
+export default IndexPage;
 `;
 
 /** The composing LIGHT island: its only sheet comes from the recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { Fields } from '../components/fields.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-card',
   root: 'light',
   hydrate: 'load',
@@ -138,7 +136,7 @@ function createFixture(): Fixture {
     JSON.stringify({ name: 'dev-recipe-sheet-refresh-fixture', private: true, type: 'module' }),
   );
   writeFile(join(root, 'app/routes/index.tsx'), INDEX_ROUTE);
-  writeFile(join(root, 'app/islands/probe-card.tsx'), ISLAND_TSX);
+  writeFile(join(root, 'app/components/probe-card.tsx'), ISLAND_TSX);
   const fieldsPath = join(root, 'app/components/fields.tsx');
   writeFile(fieldsPath, FIELDS_WITH_PACKAGE);
 
@@ -214,9 +212,12 @@ interface Harness {
 }
 
 async function bootHarness(dir: string): Promise<Harness> {
-  const ctx = new OpenElementBuildContext({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  const ctx = new OpenElementBuildContext({
+    routesDir: 'app/routes',
+    islandsDir: 'app/components',
+  });
   const plugins = createOpenPlugin(
-    { routesDir: 'app/routes', islandsDir: 'app/islands' },
+    { routesDir: 'app/routes', islandsDir: 'app/components' },
     ctx,
   ) as unknown as ReadonlyArray<Hooked & { name?: string }>;
   const byName = (name: string): Hooked => plugins.find((plugin) => plugin.name === name) as Hooked;

@@ -25,12 +25,12 @@ async function fixtureRepo(
 test('stableModuleId: anchors on the workspace root, not path substrings', async () => {
   await fixtureRepo(
     {
-      'www/app/islands/open-layout.tsx': '// island\n',
+      'www/app/components/open-layout.tsx': '// island\n',
       'packages/element/src/x.ts': '// module\n',
     },
     (root) => {
-      expect(stableModuleId(`${root}/www/app/islands/open-layout.tsx`, undefined, root)).toEqual(
-        'www/app/islands/open-layout.tsx',
+      expect(stableModuleId(`${root}/www/app/components/open-layout.tsx`, undefined, root)).toEqual(
+        'www/app/components/open-layout.tsx',
       );
       expect(stableModuleId(`${root}/packages/element/src/x.ts`, undefined, root)).toEqual(
         'packages/element/src/x.ts',
@@ -57,16 +57,16 @@ test('stableModuleId: an unrelated path segment never becomes the anchor', async
 test('stableModuleId: the explicit root wins; linked files fall back to the workspace', async () => {
   await fixtureRepo(
     {
-      'www/app/islands/open-layout.tsx': '// island\n',
-      'packages/ui/src/open-button.tsx': '// linked package\n',
+      'www/app/components/open-layout.tsx': '// island\n',
+      'packages/example/src/open-button.tsx': '// linked package\n',
     },
     (root) => {
       const wwwRoot = `${root}/www`;
-      expect(stableModuleId(`${root}/www/app/islands/open-layout.tsx`, wwwRoot, root)).toEqual(
-        'app/islands/open-layout.tsx',
+      expect(stableModuleId(`${root}/www/app/components/open-layout.tsx`, wwwRoot, root)).toEqual(
+        'app/components/open-layout.tsx',
       );
-      expect(stableModuleId(`${root}/packages/ui/src/open-button.tsx`, wwwRoot, root)).toEqual(
-        'packages/ui/src/open-button.tsx',
+      expect(stableModuleId(`${root}/packages/example/src/open-button.tsx`, wwwRoot, root)).toEqual(
+        'packages/example/src/open-button.tsx',
       );
     },
   );
@@ -77,8 +77,8 @@ test('stableModuleId: paths outside any known root pass through unchanged', () =
   // anchor; returning the id verbatim is the documented contract.
   const orphan = '/tmp/no-workspace-here-' + crypto.randomUUID() + '/src/x.ts';
   expect(stableModuleId(orphan, undefined)).toEqual(orphan);
-  expect(stableModuleId('/project/app/islands/counter.tsx', undefined)).toEqual(
-    '/project/app/islands/counter.tsx',
+  expect(stableModuleId('/project/app/components/counter.tsx', undefined)).toEqual(
+    '/project/app/components/counter.tsx',
   );
 });
 

@@ -86,7 +86,7 @@ function honoLoadError(cause: unknown): OpenElementError {
  * ```ts
  * import { Hono } from 'hono';
  * import { toHonoHandler } from '@openelement/router/hono';
- * import { createPageHandler } from '@openelement/router/document';
+ * import { createPageHandler } from '@openelement/router/internal/document';
  *
  * const app = new Hono();
  * app.get('/', toHonoHandler(createPageHandler(page, options)));

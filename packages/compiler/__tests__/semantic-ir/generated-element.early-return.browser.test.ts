@@ -16,10 +16,10 @@ const MOUNT_TAG = 'oe-early-return-mount';
 const CLAIM_TAG = 'oe-early-return-claim';
 const CHAIN_MOUNT_TAG = 'oe-guard-chain-mount';
 const CHAIN_CLAIM_TAG = 'oe-guard-chain-claim';
-const MOUNT_FILE = 'app/islands/early-return-mount.tsx';
-const CLAIM_FILE = 'app/islands/early-return-claim.tsx';
-const CHAIN_MOUNT_FILE = 'app/islands/guard-chain-mount.tsx';
-const CHAIN_CLAIM_FILE = 'app/islands/guard-chain-claim.tsx';
+const MOUNT_FILE = 'app/components/early-return-mount.tsx';
+const CLAIM_FILE = 'app/components/early-return-claim.tsx';
+const CHAIN_MOUNT_FILE = 'app/components/guard-chain-mount.tsx';
+const CHAIN_CLAIM_FILE = 'app/components/guard-chain-claim.tsx';
 
 const GUARD_PROPERTIES = [
   'denied: { default: false }',
@@ -30,9 +30,9 @@ const GUARD_PROPERTIES = [
 
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
+    '\n' +
     "import { signal } from '@openelement/element';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

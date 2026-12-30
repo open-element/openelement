@@ -11,20 +11,22 @@ document. Reloading reads the quantity from the URL.
 ## Run the local candidate
 
 Start at the repository root with the project dependencies installed.
-Use the four archives from one pack run. Keep the author and the app
-in sibling directories, so only the author can import the compiler.
+Use the three candidate packages from one pack run. Keep the author and the app
+in sibling directories; the author imports the public
+`@openelement/element/vite` bridge, so it only needs the `@openelement/element`
+archive.
 
 ```sh
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-version=$(node -p "require('./docs/release/release-state.json').sourceVersion")
+version=$(node --input-type=module -e "import state from './docs/release/release-state.json' with { type: 'json' }; console.log(state.sourceVersion)")
 root="$PWD"
 demo="$(mktemp -d)"
 cp -R examples/mixed-quote "$demo/quote"
 cd "$demo/quote/author"
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/compiler/openelement-compiler-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz"
 node build.js
 cd ../app
-npm install --ignore-scripts "$root/packages/protocol/openelement-protocol-$version.tgz" "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
+npm install --ignore-scripts "$root/packages/element/openelement-element-$version.tgz" "$root/packages/router/openelement-router-$version.tgz"
 npm run dev
 ```
 
@@ -62,7 +64,7 @@ Each visit reads its starting quantity from the address. Changes made with
 the difference.
 
 [The comparison module](./app/compare.js) uses `createRouter` from
-`@openelement/router/router/client`. It loads on the mixed page with
+`@openelement/router/client`. It loads on the mixed page with
 `?live` when the browser supports the Navigation API and URLPattern.
 Only the two comparison URLs match the client route. Moving between them
 updates the existing components through properties. No server loader,
@@ -76,9 +78,9 @@ links also request documents. All URLs work on direct visits and reloads.
 
 ## Where each renderer writes
 
-1. [The author build](./author/build.js) compiles two TSX files and aliases
-   the compiler's `ssrHostExport` as `renderHost`. Run it again after editing
-   the components.
+1. [The author build](./author/build.js) compiles two TSX files through
+   `@openelement/element/vite` and aliases the generated `ssrHostExport` as
+   `renderHost`. Run it again after editing the components.
 2. [The server](./app/quotes.js) passes Lit's rendered HTML into the Native
    [editor](./author/editor.tsx) as trusted slot content. Keep user data
    inside escaped template expressions. The editor owns its shadow heading

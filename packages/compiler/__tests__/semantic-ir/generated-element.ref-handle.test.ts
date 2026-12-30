@@ -200,10 +200,10 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
 
   // ── admission: positives ────────────────────────────────────────────────
 
-  test('R8 the aliased import and the lifecycle subpath are both admitted', () => {
+  test('R8 direct and aliased root imports are both admitted', () => {
     for (const [name, importLine] of [
       ['ref-alias', "import { ref as makeRef } from '@openelement/element';\n"],
-      ['ref-subpath', "import { ref } from '@openelement/element/lifecycle';\n"],
+      ['ref-direct', "import { ref } from '@openelement/element';\n"],
     ] as const) {
       const local = name === 'ref-alias' ? 'makeRef' : 'ref';
       const source =

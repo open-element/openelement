@@ -2,16 +2,17 @@
 
 **Zero-JS-first static documentation site generator and offline/Agent npm package manual builder.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+[![npm](https://img.shields.io/npm/v/%40openelement%2Foros)](https://www.npmjs.com/package/@openelement/oros) ![Node.js 22.18+](https://img.shields.io/badge/node-%3E%3D22.18-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/guide/getting-started/) · [Changelog](./CHANGELOG.md)
+[Documentation](https://oros.openelement.org/) · [Changelog](./CHANGELOG.md)
 
 One Markdown / Markdoc / MDX source produces two outputs:
 - **Static documentation site (`oros build`)**: zero-JS-first HTML chapters with Pagefind search, bilingual routing, and optional Navigation API chapter transitions.
 - **Offline & AI Agent package manual (`oros manual`)**: ships `agent-docs.json` and offline docs directly inside your npm package so humans and coding agents read exact version-matched guidance without network access.
 
-For Markdown and native Web Components MDX (default), you can skip the optional
-React packages with `npm install -D --omit=optional @openelement/oros`. Pass
+For Markdown and native Web Components MDX (enabled explicitly with
+`mdx: true`), you can skip the optional React packages with
+`npm install -D --omit=optional @openelement/oros`. Pass
 `mdx: { renderer: 'react' }` only if you need legacy React MDX components.
 
 ## Heterogeneous Web Components & DSD SSR
@@ -55,11 +56,11 @@ cd my-docs
 npm run dev
 ```
 
-Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
+The starter uses Oros's built-in Basecoat documentation theme, so the generated site is styled out of the box without a theme file. Add `theme: './theme.css'` and import `@openelement/oros/theme.css` when you want to override colors or typography. Save a change to `docs/index.md` to see it reload. Run `npm run build` and `npm run preview` to check the static site.
 
 ## For an existing package
 
-Use Node.js 24.2 or later. In a package with Markdown under `docs/`,
+Use Node.js 22.18 or later. In a package with Markdown under `docs/`,
 start with an empty `dist` directory. You can build the site and manual
 independently. Before generating a manual, [prepare the package manifest](#offline-task--generate-a-package-manual-without-a-site).
 
@@ -70,8 +71,9 @@ npx oros manual
 ```
 
 In a package without docs, `npx oros init` writes bilingual Markdown, an API
-example and one `oros.config.mjs`. It refuses to overwrite an existing
-docs directory or config. Add the following scripts to your project.
+example and one `oros.config.mjs`. The generated site uses Oros's built-in
+default theme. It refuses to overwrite an existing docs directory or config.
+Add the following scripts to your project.
 
 ```json
 {
@@ -122,10 +124,15 @@ carry the marker. Run `oros content --check` to detect drift without writing.
 
 The production build invokes Router and verifies its static output.
 Use `application.fonts` with `sources` (Vite manifest source suffixes)
-and `matches(html)` to preload fonts on selected pages. A `sitemap()`
-function can return `{ xml, robots }`, and `headers(files)` can return
-the host's cache rules. Set `pages: true` under `application` to place
-the verified static snapshot in `dist` for Cloudflare Pages.
+and `matches(html)` to preload fonts on selected pages. Set
+`application.sitemap` to an `ApplicationSitemap` options object (`origin`,
+`locales`, `defaultLocale`, `routes()`, `href(path, locale)`, and optional
+`lastmod`, `priority`, `changefreq`) to emit `sitemap.xml` and `robots.txt`.
+Set `application.headers` to a `Record<string, string>` map of path patterns
+to `Cache-Control` values for the generated `_headers` file, alongside
+optional `application.securityHeaders` (`Record<string, string>`). Set
+`pages: true` under `application` to place the verified static snapshot in
+`dist` for Cloudflare Pages.
 
 ## Give the site a home page or blog
 
@@ -144,29 +151,56 @@ Language links preserve the current section when the heading IDs match.
 Set `alignedSections: true` only if translators keep sections in the same
 order. For outlines of equal length, unmatched IDs then map by position.
 
-## Mobile navigation
+## Responsive shell
 
-The default theme collapses chapter navigation on small screens and keeps
-search and translation controls reachable when the site title is long.
-With multiple translations, open the current language to choose another.
-Chapter and language links work without JavaScript. A custom header owns
-the sizing of its own content.
+The HTML shell uses native `<details>` for chapter and outline navigation
+and keeps search and translation controls in the header. With multiple
+translations, open the current language to choose another. Chapter and
+language links work without JavaScript. A custom header owns the sizing of
+its own content.
 
-## Customize the default theme
+With the default theme, builds also emit a tiny same-origin `oros-early.js`
+classic head script. It adds `oros-js` to `<html>` before first paint so the
+mobile chapter list stays collapsed while `oros.js` loads (CLS stays 0 even
+when the module is delayed), and removes the class after 4 seconds if the
+client never marks `.oros-pages` enhanced. Scripts that are blocked or fail
+therefore leave the native `<details>` navigation visible. No inline script
+is emitted, so a `script-src 'self'` CSP keeps working; `theme: false` skips
+the helper along with the default theme and its stylesheet.
 
-Oros includes Vite and Tailwind CSS. Set `theme: './theme.css'` in
-`oros.config.mjs` and create that file next to the config. Vite compiles
-it after the default styles into `oros.css`. Reference the built-in tokens
-to use Tailwind utilities without installing a plugin or adding a Vite config.
+## Use the default theme or bring your own
+
+Oros ships a built-in documentation theme on Tailwind CSS v4 and Basecoat
+Nova: semantic tokens, the three-column shell, Markdown prose, code samples
+and Pagefind variables. Every site build (`oros build` / `buildSite`) compiles
+it with Vite and Tailwind CSS into `oros-theme.css`, links it on every page and
+sets `<meta name="color-scheme" content="light dark">`. The starter needs no
+theme file.
+
+To customize it, create `theme.css` next to `oros.config.mjs`, set
+`theme: './theme.css'` and import the default theme before overriding it:
 
 ```css
-@reference "oros-theme";
+@import "@openelement/oros/theme.css";
 
-:root { --accent: light-dark(#3444cc, #a8b2ff) }
-article h2 { @apply text-accent tracking-tight }
+:root { --radius: 0.5rem; --primary: #404fe2; }
 ```
 
-Use `stylesheet` for an existing CSS URL that needs no processing.
+A theme entry is ordinary CSS: import `@openelement/oros/theme.css` to extend
+the built-in shell and prose, or import Tailwind, Basecoat and your own
+tokens to replace them. The default theme already includes
+`@openelement/oros/highlight.css`; a standalone custom theme that does not
+import the default needs to include it for Shiki token colors. Install any
+other imported package in your project. Use `stylesheet` for an existing CSS
+URL that needs no processing. Set `theme: false` to skip the built-in theme
+(with or without `stylesheet`), emitting semantic HTML with no `oros-theme.css`
+link and no default `color-scheme` meta.
+
+The Oros site itself imports `@openelement/oros/theme.css` in
+`oros-site/theme.css` and keeps only brand and page-specific overrides in
+`oros-site/site.css`; generated markup is decorated with Basecoat/Tailwind
+classes where plain Markdown cannot carry them (see `decorateHtml` below).
+
 Dev watches the theme entry. Restart after editing imported CSS files.
 
 ## Use Doc Kit
@@ -194,10 +228,19 @@ For a search index set `search: true`. When Router owns the final output, run
 `await indexSite('dist')` from the same generator subpath
 once after rendering all routes. The static site can load pagefind.js
 on demand. Generated index files live under the reserved pagefind directory.
+Set `search: 'lazy'` to keep the Pagefind component UI off the initial page:
+Oros still writes the index and the `<pagefind-modal-trigger>` /
+`<pagefind-modal>` markup, but does not inject
+`pagefind/pagefind-component-ui.css` or `.js`. The site loads that stylesheet
+and `import`s `pagefind/pagefind-component-ui.js` on reader intent (click,
+focus or the search shortcut) and then opens the modal; Pagefind's own
+keyboard, focus-trap and Escape handling are unchanged.
 
 For a custom shell use `buildArticles(['docs/**/*.md'], options)` once
 per build process. Reserve layout IDs before allocating heading IDs.
-The optional highlight callback is trusted build code and must escape
+`normalizeHref(href, { path, lang })` can resolve relative links for locale or
+information-architecture mapping; it sees Markdown links only, never code
+samples. The optional highlight callback is trusted build code and must escape
 source text. Its third argument is an already escaped fallback block.
 Never accept callbacks from Markdown or dependency documentation.
 
@@ -221,7 +264,38 @@ uses the front matter `lede`, then the first paragraph or the title.
 
 Use `assets` for a static asset directory,
 `stylesheet` for your theme URL and `header` for trusted header markup.
-The default theme includes syntax highlighting and copy buttons.
+`scripts` lists classic same-origin scripts from `assets` that run at the end
+of the body before `DOMContentLoaded`. Entries are either URL strings such as
+`'/theme.js'` or objects like `{ src: '/site-ui.js', defer: true }` that emit
+`<script defer src="...">`. `headScripts` uses the same
+root-relative `.js` URL and asset validation but emits external
+`<script src>` tags synchronously in `<head>` after the stylesheets, for
+first-paint bootstrapping such as restoring a stored color preference before
+the body paints. With the default theme (or a custom theme entry, unless
+`theme: false`), the generated `oros-early.js` helper is emitted before those
+site `headScripts`. No inline script is emitted, so a `script-src 'self'` CSP
+keeps working. `fontPreloads` lists root-relative `.woff2` URLs from `assets`
+and emits `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous">`
+so webfonts are ready before the first layout; the files must exist in the
+output. `colorScheme` (`'light'`, `'dark'` or `'light dark'`) emits
+`<meta name="color-scheme">`; it defaults to `'light dark'` while a theme is
+active, and can be set explicitly for a single-scheme theme or alongside
+`theme: false`. `image` supplies the default social preview image
+(site-absolute path or `https://` URL) for pages without front-matter `image`;
+it is resolved against `origin` for `og:image`/`twitter:image`. `twitter:title`
+and `twitter:description` are always emitted; setting an image switches
+`twitter:card` to `summary_large_image` and adds `og:image` + `twitter:image`
+(otherwise `twitter:card` is `summary`).
+`decorateHtml(html, page)` is trusted build code that receives each finished
+document and returns the document to write. Use it to add component-library
+classes to Markdown-generated markup the author cannot annotate (buttons,
+cards, tables); escape or validate anything you interpolate and never accept
+the callback from page content.
+Oros emits highlighted code blocks by default and enhances them with copy
+controls at runtime. The built-in default theme imports
+`@openelement/oros/highlight.css` for Shiki token colors; a custom theme that
+does not import `@openelement/oros/theme.css` should include it and style the
+`oros-*` classes in your theme.
 For a custom shell, use `createCodeHighlighter(languages)` from
 `@openelement/oros/highlight`. Await the result, call `render(code, language)`
 for loaded languages and call `dispose()` after the build.

@@ -31,18 +31,23 @@
 
 import { join, relative } from 'pathe';
 import { writeBuildOutputFile } from '../build-output-path.ts';
-import { buildError, SsgDynamicErrorCode } from '../../../internal/error-codes.ts';
+import {
+  buildError,
+  RouteAuthoringErrorCode,
+  SsgDynamicErrorCode,
+} from '../../../internal/error-codes.ts';
 import type {
   RouteInfoEntry,
   SsgPageOutput,
   SsgRenderEvidence,
   SsgRenderOptions,
 } from '@openelement/protocol/ssg';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { formatError } from '@openelement/protocol/errors';
 import { resolveDynamicRoutePath } from './ssg-helpers.ts';
 import { classifyPageArtifact, dispatchPageRender } from './page-artifact.ts';
 import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
+import { buildRequestPath } from '../../../internal/deployment-base.ts';
 
 const log = createLogger('ssg-dynamic');
 
@@ -63,6 +68,12 @@ function failurePolicy(options: SsgRenderOptions): 'fail' | 'warn' {
  * 'fail' aborts the build; 'warn' logs and skips the page.
  */
 function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: unknown): void {
+  // Authoring contract violations (OE-ROUTE-*) keep their exact code and are
+  // never downgraded to a warning by dynamicRouteFailure: 'warn'.
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && code.startsWith('OE-ROUTE-')) {
+    throw error;
+  }
   if (policy === 'fail') {
     throw buildError(
       SsgDynamicErrorCode.RENDER_FAILED,
@@ -70,6 +81,28 @@ function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: un
     );
   }
   log.warn(`${context} - skipped: ${formatError(error)}`);
+}
+
+/** OE-ROUTE-008: staticPaths() must not return duplicate parameter sets. */
+function assertUniqueStaticPathParams(
+  route: RouteInfoItem,
+  paramsList: Array<Record<string, string>>,
+): void {
+  if (!Array.isArray(paramsList)) return;
+  const seen = new Set<string>();
+  for (const params of paramsList) {
+    const entries = Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const key = JSON.stringify(entries);
+    if (seen.has(key)) {
+      throw buildError(
+        RouteAuthoringErrorCode.STATIC_PATHS_DUPLICATE,
+        `[${RouteAuthoringErrorCode.STATIC_PATHS_DUPLICATE}] Duplicate staticPaths params on dynamic route "${route.path}": ${JSON.stringify(
+          params,
+        )}. Each staticPaths() entry must produce distinct route params (or set render = 'dynamic').`,
+      );
+    }
+    seen.add(key);
+  }
 }
 
 async function writeRenderedPage(
@@ -83,6 +116,11 @@ async function writeRenderedPage(
   locale?: string,
   written?: string[],
 ): Promise<'written' | 'skipped'> {
+  // Build-time loaders/head resolvers receive the concrete public URL the
+  // page is written for — including the locale prefix and the deployment
+  // `base` — not the route pattern. `request`/`url`/`searchParams` on the
+  // loader context all derive from this one Request, keeping SSG and
+  // request-time loader contexts on the same value.
   const renderOpts: Record<string, unknown> = {
     params,
     // #968: do NOT pass the global html.title here — the generated
@@ -91,6 +129,7 @@ async function writeRenderedPage(
     // head.title on prerendered dynamic routes. Omitting it restores the
     // request-time precedence (route head wins, then the global).
     headExtras: options.headExtras,
+    request: new Request(`http://localhost${buildRequestPath(options.base, targetPath)}`),
   };
   if (locale) {
     renderOpts.locale = locale;
@@ -192,6 +231,7 @@ export async function expandDynamicRoutes(
       let paramsList: Array<Record<string, string>>;
       try {
         paramsList = await getStaticPaths(route.path);
+        assertUniqueStaticPathParams(route, paramsList);
       } catch (e) {
         handleRenderFailure(policy, `getStaticPaths for ${route.path} failed`, e);
         continue;
@@ -226,7 +266,7 @@ export async function expandDynamicRoutes(
           );
           continue;
         }
-        if (!ownsPageUrl(matchRouteId, route, resolvedPath)) continue;
+        if (!ownsPageUrl(matchRouteId, route, resolvedPath, { base: options.base })) continue;
 
         let outcome: 'written' | 'skipped';
         try {
@@ -312,6 +352,7 @@ export async function expandI18nLocales(
       } else if (getStaticPaths) {
         try {
           paramsList = await getStaticPaths(route.path);
+          assertUniqueStaticPathParams(route, paramsList);
         } catch (e) {
           // #672: getStaticPaths failures follow the same dynamicRouteFailure
           // policy as render failures (see expandDynamicRoutes).
@@ -340,7 +381,10 @@ export async function expandI18nLocales(
         }
 
         const targetPath = localePagePath(resolvedPath, locale, locales);
-        if (targetPath === undefined || !ownsPageUrl(matchRouteId, route, targetPath, locale)) {
+        if (
+          targetPath === undefined ||
+          !ownsPageUrl(matchRouteId, route, targetPath, { base: options.base, locale })
+        ) {
           continue;
         }
 

@@ -10,8 +10,22 @@
  *     node tools/release/qualification-evidence.ts
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+
+// This script runs before pnpm install with Node built-ins only, so the
+// main-module guard is inlined instead of imported from tools/lib.
+// import.meta.main is undefined on the Node 22.12 floor.
+function isMainModule(meta: ImportMeta): boolean {
+  if (typeof meta.main === 'boolean') return meta.main;
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url));
+  } catch {
+    return false;
+  }
+}
 
 export const EVIDENCE_WORKFLOW = 'autoflow-ci.yml';
 export const REQUIRED_QUALIFICATION_JOBS = [
@@ -215,7 +229,7 @@ export function readQualificationConfig(env: Record<string, string | undefined> 
   return { repository, candidateSha, token, githubOutput: env.GITHUB_OUTPUT?.trim() || undefined };
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   try {
     const config = readQualificationConfig();
     const evidence = await findQualificationEvidence({

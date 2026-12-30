@@ -9,7 +9,7 @@
  *     mount: Child__mount,
  *     claim: __oe_recipeClaim_Child,   // explicit cursor contract
  *     ssr: Child__ssr,
- *     source: "app/islands/child.tsx#Child",
+ *     source: "app/components/child.tsx#Child",
  *   });
  *
  * There is no shell import, no descriptor, no default export and no
@@ -513,6 +513,7 @@ export function compileGeneratedRecipeModuleInProject(
     projectionOwnState: options.ownState === true,
     deferArtifactParseCheck: true,
     ...(options.clientBundle === true ? { omitSsr: true } : {}),
+    ...(options.clientBundle === true ? { omitClaimOrigins: true } : {}),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });

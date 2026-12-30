@@ -20,15 +20,15 @@ Oros turns Doc Kit Core sections into static HTML and offline package records. A
 
 ## Operating Context
 
-The build runs in Node from a library root. The website is static and targets https://oros.openelement.org. Examples name the package version a reader should install. Test candidate archives in isolation and verify registry availability separately.
+The build runs in Node.js 22.18 or later from a library root. The website is static and targets https://oros.openelement.org. Examples name the package version a reader should install. Test candidate archives in isolation and verify registry availability separately.
 
 ## Brand Commitments
 
-Use “Oros by openElement” and the mark in www/BRAND.md. Keep openElement fonts and theme preferences with a Starlight-inspired documentation layout. Keep the site independent of the main website runtime.
+Use “Oros by openElement” and the mark in www/BRAND.md. Keep openElement fonts and theme preferences with the restored Starlight-inspired documentation layout: cool-grey masthead, white reading page, indigo brand and links, rounded 8–12px surfaces, three-column docs and an indigo selected chapter. Ship it on the Oros 0.2.2 Tailwind v4 theme pipeline: `theme.css` imports the built-in Basecoat (Nova) Oros default theme and layers only site-brand overrides from `site.css`, compiled to `oros-theme.css`, with no retired theme runtime, a real 404 page, security/cache headers and social preview metadata. Keep the site independent of the main website runtime, bootstrap theme preference before first paint, preload the webfonts and load search on reader intent.
 
 ## Evidence on Hand
 
-The package README, generator and reference declarations, manual target and generated HTML are the authorities for the examples. No customer or benchmark claims.
+The package README, generator and reference declarations, manual target and the 16-page generated site are the authorities for the examples. The pre-0.2.2 build and screenshots are the authority for the restored visual and information architecture. No customer or benchmark claims.
 
 ## Product Principles
 

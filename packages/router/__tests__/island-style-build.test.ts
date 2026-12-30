@@ -33,9 +33,8 @@ function generatedIslandSource(
     .join('');
   return [
     '/** @jsxImportSource @openelement/element */',
-    "import { defineIslandConfig } from '@openelement/router';",
     '',
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  hydrate: 'load',",
     `  ssr: ${options.ssr === true ? 'true' : 'false'},`,
     `  root: '${options.root ?? 'light'}',`,
@@ -74,12 +73,15 @@ async function createFixture(): Promise<string> {
       '',
     ].join('\n'),
   );
-  await write(join(appDir, 'app', 'islands', 'gen-style-card.css'), SHEET);
+  await write(join(appDir, 'app', 'components', 'gen-style-card.css'), SHEET);
   await write(
-    join(appDir, 'app', 'islands', `${STYLED_TAG}.tsx`),
+    join(appDir, 'app', 'components', `${STYLED_TAG}.tsx`),
     generatedIslandSource(STYLED_TAG, { styles: true }),
   );
-  await write(join(appDir, 'app', 'islands', `${PLAIN_TAG}.tsx`), generatedIslandSource(PLAIN_TAG));
+  await write(
+    join(appDir, 'app', 'components', `${PLAIN_TAG}.tsx`),
+    generatedIslandSource(PLAIN_TAG),
+  );
   // The page is a generated SHADOW page root: classification requires the
   // compiler-emitted DSD host producer, which a light root does not have. Its
   // tag is declared because `app/components/` is outside the islands directory,
@@ -87,9 +89,8 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'gen-style-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'gen-style-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',
@@ -105,9 +106,8 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-live-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'gen-style-live-page',",
       "  root: 'shadow',",
       '});',
@@ -125,25 +125,24 @@ async function createFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      'export default function ProofRoute() {',
+      '  return <gen-style-page></gen-style-page>;',
+      '}',
       '',
     ].join('\n'),
   );
   await write(
     join(appDir, 'app', 'routes', 'live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofLivePage from '../components/proof-live-page.tsx';",
+      "import '../components/proof-live-page.tsx';",
       '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
+      "export const render = 'dynamic';",
+      '',
+      'export default function ProofLiveRoute() {',
+      '  return <gen-style-live-page></gen-style-live-page>;',
+      '}',
       '',
     ].join('\n'),
   );
@@ -236,7 +235,7 @@ beforeAll(async () => {
   // unstyled sibling's module is byte-identical source and must stay
   // byte-identical output.
   await write(
-    join(appDir, 'app', 'islands', `${STYLED_TAG}.tsx`),
+    join(appDir, 'app', 'components', `${STYLED_TAG}.tsx`),
     generatedIslandSource(STYLED_TAG),
   );
   plainBuild = await runBuild(appDir);

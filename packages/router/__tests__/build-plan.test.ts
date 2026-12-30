@@ -21,7 +21,7 @@ test('production BuildPlan reuses Phase 1 discoveries and collects emitted artif
     const ctx = new OpenElementBuildContext({});
     ctx.phase3.root = root;
     ctx.phase3.outDir = 'dist';
-    ctx.phase3.islandsDir = 'app/islands';
+    ctx.phase3.islandsDir = 'app/components';
     ctx.phase1.cachedRoutes = [
       {
         path: '/',

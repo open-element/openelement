@@ -6,7 +6,8 @@
  * (#1414): usage output, the guides and the homepage all render that one
  * string, so the documented command cannot drift from the shipped flags.
  *
- * The default showcase and the Oros documentation site both run without prompts.
+ * The default showcase, the explicit HTTP starter and the Oros documentation
+ * site all run without prompts.
  *
  * Post-scaffold lifecycle: git init (default, skipped when the target already
  * lives inside a repository), dependency install with the INVOKING package
@@ -47,7 +48,7 @@ import {
   type TemplateName,
 } from './template-builder.ts';
 import { createInstallCommand } from './install-command.ts';
-import { nodeFloorProblem } from './node-version.ts';
+import { nodeFloorProblem, templateNodeFloorProblem } from './node-version.ts';
 import {
   devCommand,
   installDependenciesCommand,
@@ -251,6 +252,7 @@ function printUsage(): void {
   console.log('  --start                 start the dev server after a successful install');
   console.log('  --git / --no-git        initialize a git repository (default: git init)');
   console.log('  -h, --help              show this help');
+  console.log('  -v, --version           print the CLI version and exit');
 }
 
 function resolveTemplate(flag: string = DEFAULT_TEMPLATE): TemplateName {
@@ -476,6 +478,12 @@ async function main(): Promise<void> {
   }
 
   const selection = resolveSelection(flags);
+  // Create itself supports Node 22.12 for the framework templates, but the
+  // Oros template installs @openelement/oros (>=22.18). Refuse before any
+  // filesystem write so an unsupported host cannot leave a half-scaffolded
+  // Oros project that its own dependency floor would reject.
+  const templateProblem = templateNodeFloorProblem(selection.template, process.versions.node);
+  if (templateProblem) throw new Error(templateProblem);
   const name = flags.name ?? (selection.template === 'oros' ? 'my-docs' : undefined);
   if (!name) {
     console.error('error: a project name is required.');

@@ -4,7 +4,7 @@
  * build-time declaration carrier writes they own.
  */
 import { resolveModulePath } from 'exsolve';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '@openelement/compiler';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
 import { registerIslandStyleDeclaration } from '../island-style-declarations.ts';

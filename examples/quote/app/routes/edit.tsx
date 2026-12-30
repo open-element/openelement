@@ -1,10 +1,17 @@
-import { definePage, redirect, type PagePropsContext } from '@openelement/router';
+import { redirect, type PageProps } from '@openelement/router';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
-import '../islands/quote-editor.tsx';
+import '../components/quote-editor.tsx';
+export const render = 'dynamic';
 export function loader(ctx: { request: Request }) {
-  const quantity = new URL(ctx.request.url).searchParams.get('quantity') === '0' ? 0 : 1;
-  return { product: 'Notebook', price: unitPrice, quantity };
+  const url = new URL(ctx.request.url);
+  const quantity = url.searchParams.get('quantity') === '0' ? 0 : 1;
+  return {
+    product: 'Notebook',
+    price: unitPrice,
+    quantity,
+    result: url.searchParams.get('total') ?? '',
+  };
 }
 export function action(ctx: { formData: FormData }): never {
   const quantity = Number(ctx.formData.get('quantity'));
@@ -12,7 +19,8 @@ export function action(ctx: { formData: FormData }): never {
     throw redirect('/edit?error=invalid');
   throw redirect(`/edit?total=${calculate(unitPrice, quantity)}`);
 }
-export function Page(props: { product: string; price: number; quantity: number; result: string }) {
+export default function Page({ data }: PageProps<typeof loader>) {
+  const props = data!;
   if (props.quantity < 1)
     return (
       <main>
@@ -32,12 +40,3 @@ export function Page(props: { product: string; price: number; quantity: number; 
     </main>
   );
 }
-export default definePage(Page, {
-  renderIntent: { mode: 'dynamic' },
-  props({ data, request }: PagePropsContext<{ product: string; price: number; quantity: number }>) {
-    return {
-      ...data!,
-      result: request ? (new URL(request.url).searchParams.get('total') ?? '') : '',
-    };
-  },
-});

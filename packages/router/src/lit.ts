@@ -99,7 +99,7 @@ export interface LitSsrAdapter {
     innerHtml?: string,
     options?: LitSsrOptions,
   ): Promise<LitSsrResult>;
-  /** Synchronous variant for sync `definePage({ props() })` after `await preload(...)`. */
+  /** Synchronous variant for sync page/props functions after `await preload(...)`. */
   renderElementSync(
     tag: string,
     attrs?: LitElementAttributes,

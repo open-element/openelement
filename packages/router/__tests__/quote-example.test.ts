@@ -11,16 +11,14 @@
  * claim checks against packed candidate tarballs remain a manual walkthrough.
  */
 import { readFile, mkdir, mkdtemp, cp, realpath, rm, symlink } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import { buildApp } from '../src/vite/index.ts';
 
 const REPO_ROOT = join(import.meta.dirname, '../../..');
 const EXAMPLE = join(REPO_ROOT, 'examples/quote');
-const require = createRequire(import.meta.url);
 
 async function prepareQuoteExample(): Promise<{ root: string; cleanup: () => Promise<void> }> {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'oe-quote-example-'));
@@ -36,7 +34,7 @@ async function prepareQuoteExample(): Promise<{ root: string; cleanup: () => Pro
       );
     }
     await symlink(
-      await realpath(dirname(require.resolve('vite/package.json'))),
+      await realpath(dirname(fileURLToPath(import.meta.resolve('vite/package.json')))),
       join(root, 'node_modules/vite'),
       'dir',
     );
@@ -80,7 +78,11 @@ test('the quote example builds a script-free static index and a working request-
     const validForm = new FormData();
     validForm.set('quantity', '3');
     const validPost = await mod.default(
-      new Request('http://quote.test/edit', { method: 'POST', body: validForm }),
+      new Request('http://quote.test/edit', {
+        method: 'POST',
+        headers: { origin: 'http://quote.test' },
+        body: validForm,
+      }),
     );
     expect(validPost.status).toBe(303);
     expect(validPost.headers.get('location')).toBe('/edit?total=75');
@@ -89,7 +91,11 @@ test('the quote example builds a script-free static index and a working request-
     const invalidForm = new FormData();
     invalidForm.set('quantity', '9');
     const invalidPost = await mod.default(
-      new Request('http://quote.test/edit', { method: 'POST', body: invalidForm }),
+      new Request('http://quote.test/edit', {
+        method: 'POST',
+        headers: { origin: 'http://quote.test' },
+        body: invalidForm,
+      }),
     );
     expect(invalidPost.status).toBe(303);
     expect(invalidPost.headers.get('location')).toBe('/edit?error=invalid');

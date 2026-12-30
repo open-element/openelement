@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { normalizeInternalDep, type PackageInfo } from '../lib/package-graph.ts';
 import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
 import { BUGS, REPOSITORY, packedMetadata } from './npm-manifest.ts';
+import { isPrivateInlinePackage } from '../lib/packed-private-inline.ts';
 
 export interface DeriveDepsIo {
   readPkgJson: (dir: string) => { imports?: Record<string, string> };
@@ -230,13 +231,25 @@ export function deriveDependencies(
   // 1.0.0-alpha.7 manifests). Workspace members are resolved internally; the
   // maintained url-pattern-list fork shares the @openelement scope but is
   // published outside the workspace, so the external resolution set owns its minimum.
-  for (const text of io.readSrcFiles(pkg.dir)) {
-    for (const { value } of extractStaticModuleSpecifiers(text)) {
-      sourceSpecifiers.add(value);
-      const base = normalizeInternalDep(value, pkg.name);
-      if (base === null) continue;
-      const depPkg = byName.get(base);
-      if (depPkg) deps[base] = `>=${depPkg.version}`;
+  // Beta 3 closure (ADR-0205): compiler/protocol inline into Element, so
+  // they never become packed dependencies. Element additionally scans the
+  // private sources: their external imports (postcss, typescript, …) ship
+  // inside Element's tarball and must materialize as Element dependencies.
+  const scanDirs = [pkg.dir];
+  if (pkg.name === '@openelement/element') {
+    for (const dep of allPackages) {
+      if (isPrivateInlinePackage(dep.name)) scanDirs.push(dep.dir);
+    }
+  }
+  for (const dir of scanDirs) {
+    for (const text of io.readSrcFiles(dir)) {
+      for (const { value } of extractStaticModuleSpecifiers(text)) {
+        sourceSpecifiers.add(value);
+        const base = normalizeInternalDep(value, pkg.name);
+        if (base === null || isPrivateInlinePackage(base)) continue;
+        const depPkg = byName.get(base);
+        if (depPkg) deps[base] = `>=${depPkg.version}`;
+      }
     }
   }
 
@@ -248,6 +261,15 @@ export function deriveDependencies(
   // stays in `dependencies` (replaceable in the future — product source never
   // imports it directly).
   for (const specifier of sourceSpecifiers) {
+    // Vite is an optional peer for both Element's build-time compiler/plugin
+    // surface and Router's ./vite tooling; the consuming project supplies its
+    // own Vite, so it must not become a hard runtime dependency.
+    if (
+      (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') &&
+      specifier === 'vite'
+    ) {
+      continue;
+    }
     let lookupKey = specifier;
     let value = rootImports[lookupKey];
     if (typeof value !== 'string') {
@@ -317,7 +339,10 @@ export function applyPackageJsonOverrides(
 ): void {
   const metadata = packedMetadata(pkg.name);
   pkgJson.type = 'module';
-  pkgJson.repository = REPOSITORY;
+  pkgJson.repository = {
+    ...REPOSITORY,
+    directory: `packages/${pkg.name.replace(/^@openelement\//, '')}`,
+  };
   pkgJson.homepage = metadata.homepage;
   pkgJson.bugs = BUGS;
   pkgJson.license = 'MIT';

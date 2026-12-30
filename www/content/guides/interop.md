@@ -1,0 +1,296 @@
+---
+title: 'Lit and standalone interop'
+lede: 'Server-render Lit components to Declarative Shadow DOM, hydrate them lazily, and run Element Custom Elements alongside any framework without a bridge runtime.'
+---
+
+## Sharing the platform contract
+
+Element components and Lit components are both standard Custom Elements, so interoperating does not need a framework bridge or glue runtime. Share browser contracts instead:
+
+- **Styling:** CSS custom properties on `:root` inherit across both shadow trees; `light-dark()` and `color-scheme` work in both.
+- **State and messages:** native DOM events with `bubbles: true, composed: true` cross open and closed shadow boundaries; the `detail` payload is plain data.
+- **Composition:** native `<slot>` projection and attributes/properties follow platform rules.
+- **Context:** Element's `createContext` / `provideContext` / `useContext` transport uses the Community Context Protocol (`context-request`, bubbling and composed) keyed by a `Symbol`, so components implementing that protocol can share a token without importing each other.
+
+`@openelement/router/lit` adds optional Lit SSG/SSR on top of that contract, and `@openelement/router/lit/hydrate` adds deferred client hydration. Neither is imported by pages that do not use Lit, so Lit's runtime stays out of non-Lit routes and first paint.
+
+## Server-rendering Lit to DSD
+
+Install the optional peers only in an app that uses the Lit adapter: `lit`, `@lit-labs/ssr` and `@lit-labs/ssr-client` (the router lists them as optional peer dependencies). `@openelement/router/lit` loads `@lit-labs/ssr` lazily; if it is missing or SSR throws, the call fails explicitly unless you pass an explicit `fallback` string, which produces a `T0` result with a `fallbackReason` instead of silently degrading.
+
+The subpath exports:
+
+- `renderLitSsr(template, options?)`: async; renders a Lit `html` template to a `LitSsrResult` (`{ html, tier: 'T2' | 'T0', fallbackReason? }`).
+- `renderLitSsrSync(template, options?)`: synchronous variant; requires the runtime to be preloaded (or a custom `runtime` with `collectResultSync`) and otherwise fails closed unless a `fallback` is provided.
+- `renderLitTrustedHtml(template, options?)`: async; returns a `TrustedHtml` value ready for a JSX `innerHTML` sink with the `trustedHtml` marker.
+- `createLitSsrAdapter(defaults?)`: creates a reusable adapter that caches preloaded element modules. It exposes `preload(loaders)`, async and sync `render`/`renderSync`, `renderTrustedHtml`/`renderTrustedHtmlSync`, and `renderElement`/`renderElementSync`/`renderElementTrustedHtml`/`renderElementTrustedHtmlSync(tag, attrs?, innerHtml?, options?)`.
+
+`LitSsrOptions` controls rendering:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `deferHydration` | `true` | Emits `defer-hydration` on SSR custom-element hosts so browser hydration waits for your release call. |
+| `trimOuterMarkers` | `true` | Strips the outer `<!--lit-part ...-->` comment wrappers. |
+| `minifyStyles` | `true` | Compacts comments and redundant whitespace inside DSD `<style>` blocks. |
+| `externalStyleHref` | unset | Callback receiving CSS text and returning a stylesheet URL; replaces inline `<style>` blocks inside DSD with `<link rel="stylesheet" href="...">` for strict-CSP delivery. Unsafe URLs are rejected. |
+| `requireDsd` | `false` | Requires at least one `<template shadowrootmode=...>` in the output; otherwise fails (or returns the fallback). |
+| `fallback` | unset | Explicit light-DOM fallback HTML for the `T0` tier when Lit SSR is unavailable or throws. |
+| `renderInfo` | unset | Extra render info forwarded to Lit's server renderer. |
+| `runtime` | default SSR runtime | Injectable runtime override, mainly for tests or custom loaders. |
+
+A server-side module preloads the component definitions once and renders a custom element by tag:
+
+```ts
+// app/lit/lit-quote-ssr.ts
+import { trustedHtml, type TrustedHtml } from '@openelement/element';
+import { createLitSsrAdapter } from '@openelement/router/lit';
+
+const litSsr = createLitSsrAdapter({
+  deferHydration: true,
+  trimOuterMarkers: true,
+  minifyStyles: true,
+  requireDsd: true,
+});
+
+await litSsr.preload([() => import('./lit-quote-widget.ts')]);
+
+export interface LitQuoteOptions {
+  quantity?: number;
+  price?: number;
+}
+
+export function renderLitQuote(options: LitQuoteOptions = {}): TrustedHtml {
+  const result = litSsr.renderElementSync('lit-quote', {
+    quantity: options.quantity ?? 3,
+    price: options.price ?? 24,
+  });
+  if (result.tier !== 'T2') {
+    throw new Error(`Lit SSR did not reach DSD T2: ${result.fallbackReason ?? 'unknown reason'}`);
+  }
+  return trustedHtml(result.html);
+}
+```
+
+The Lit component itself is an ordinary `LitElement`; register it when its module evaluates:
+
+```ts
+// app/lit/lit-quote-widget.ts
+import { LitElement, css, html } from 'lit';
+
+export class LitQuoteWidget extends LitElement {
+  static properties = {
+    quantity: { type: Number },
+    price: { type: Number },
+  };
+
+  static styles = css`
+    :host {
+      display: block;
+      color: var(--quote-foreground, #151515);
+      background: var(--quote-card, #fff);
+    }
+  `;
+
+  quantity = 3;
+  price = 24;
+
+  override render() {
+    return html`
+      <section part="card">
+        <output aria-live="polite">${this.quantity} × ${this.price} = ${this.quantity * this.price}</output>
+        <button type="button" @click=${() => (this.quantity = this.quantity + 1)}>+</button>
+      </section>
+    `;
+  }
+}
+
+if (!customElements.get('lit-quote')) {
+  customElements.define('lit-quote', LitQuoteWidget);
+}
+```
+
+Then inject the trusted markup from a route or server component. The router page renderer emits Lit's SSR host and its DSD template untouched:
+
+```tsx
+// app/routes/index.tsx (excerpt)
+import { renderLitQuote } from '../lit/lit-quote-ssr.ts';
+
+export default function QuotePage() {
+  const litHtml = renderLitQuote({ quantity: 3, price: 24 });
+  return (
+    <main>
+      <h1>Quote</h1>
+      <div innerHTML={litHtml} trustedHtml></div>
+    </main>
+  );
+}
+```
+
+`renderElement` accepts attributes as `string | number | boolean | null | undefined`, escapes values and rejects invalid/unsafe attribute names and unsafe URL schemes; `true` emits a boolean attribute and `null`/`undefined`/`false` omit it. The tag must be a valid lowercase custom-element name containing a hyphen. For strict CSP, pass `externalStyleHref` so Lit's inline shadow styles become external stylesheet links; remember to emit those assets at build time and keep them cached.
+
+## Lazy hydration in the browser
+
+`@openelement/router/lit/hydrate` imports `@lit-labs/ssr-client/lit-element-hydrate-support.js` for its side effect and exports:
+
+- `hydrateLitElements(tagName, root?)`: removes `defer-hydration` from matching instances inside `root` (default `document`), recursively descending through open shadow roots; returns the number of released elements.
+- `hydrateLitTags(tagNames, root?)`: the same operation for several tag names in one DOM/shadow-root pass.
+- `whenLitDefined(tagName, root?)`: waits for `customElements.whenDefined(tagName)` and then releases all deferred instances; resolves to the released count.
+
+Import the hydrate module **before** any `LitElement` or Lit-based component library module so the hydrate patch is installed before the component class registers. Pair Lit SSR with Router's selective island delivery: keep the Lit chunk off first paint and release `defer-hydration` only when the island activates.
+
+```ts
+// app/components/lit-quote.ts
+import '@openelement/router/lit/hydrate';
+import { hydrateLitElements } from '@openelement/router/lit/hydrate';
+import { LitQuoteWidget } from '../lit/lit-quote-widget.ts';
+
+export const openElement = {
+  tag: 'lit-quote',
+  root: 'shadow',
+  hydrate: 'visible',
+  ssr: false,
+};
+
+hydrateLitElements('lit-quote');
+
+export default LitQuoteWidget;
+```
+
+Why `ssr: false` on this island module? The host markup comes from Lit's server render (`renderLitQuote`), not from Router's page renderer. The island module's job is to ship the Lit client chunk at the chosen `hydrate` trigger (`visible`, `idle`, `load`, `media` or `only`) and release hydration in place; setting `ssr: false` prevents Router from emitting a second host for the same tag. Keep `root: 'shadow'` because Lit SSR defaults to an open shadow root, and `hydrateLitElements` only traverses open shadow roots (`element.shadowRoot`). For a lazily registered tag, call `await whenLitDefined('lit-quote')` instead of the immediate `hydrateLitElements` call.
+
+While an SSR Lit host carries `defer-hydration`, style its controls with `:host(:not(:defined))` and `:host([defer-hydration])` so the server-painted content stays readable and non-interactive controls stay hidden until hydration. Do not hide the server-rendered output itself; it should paint before any Lit JavaScript arrives.
+
+## Sharing tokens and events with Element
+
+CSS custom properties and a single native `CustomEvent` are enough for an Element component and a Lit component to share state without either importing the other. Define the tokens once on `:root` so both shadow trees inherit them:
+
+```css
+/* app/styles/theme.css */
+:root {
+  --quote-card: light-dark(#ffffff, #191919);
+  --quote-foreground: light-dark(#151515, #f2f2f2);
+  color-scheme: light dark;
+}
+```
+
+Both the Element component's shadow CSS and Lit's `static styles` read `var(--quote-card)` and `var(--quote-foreground)`. Flipping `data-theme` or the OS color scheme updates both components together, because custom properties inherit across shadow boundaries and `light-dark()` follows the computed `color-scheme`.
+
+For interaction, dispatch a bubbling, composed event from each component and listen at `document`. In a compiled Element component, `emit` is the one-line native dispatch intrinsic:
+
+```ts
+// Element component (inside an event handler or a top-level effect)
+import { emit } from '@openelement/element';
+
+emit('quote-change', {
+  quantity: quantity.value,
+  total: quantity.value * price,
+  source: 'element',
+});
+
+// Both components listen for the other side and ignore their own echo:
+document.addEventListener('quote-change', (event) => {
+  const detail = (event as CustomEvent<{ quantity: number; total: number; source: string }>).detail;
+  if (!detail || detail.source === 'element') return;
+  quantity.value = detail.quantity;
+});
+```
+
+`emit(name, detail?, options?)` is a compiler-erased intrinsic: it lowers to `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`, returns the `dispatchEvent` boolean, and adds no shared runtime helper. Pass `EmitOptions` (`bubbles`, `composed`, `cancelable`) only when you need to override the `bubbles: true` and `composed: true` defaults.
+
+In Lit, attach the same document listener in `connectedCallback`, remove it in `disconnectedCallback`, and dispatch with `this.dispatchEvent(new CustomEvent('quote-change', { detail: { ..., source: 'lit' }, bubbles: true, composed: true }))`. On the Element side, return a cleanup from `onConnect` that calls `document.removeEventListener('quote-change', onQuoteChange)` (or attach the listener only while connected). `bubbles: true` lets the event reach `document`; `composed: true` lets it leave the shadow root on the way out. The `source` field prevents an echo loop: each side ignores events it originated. Prefer plain serializable `detail` data and do not pass functions or framework-specific objects across the boundary.
+
+## Standalone Element in Vite, React, Vue and static HTML
+
+`@openelement/element` works without Router. Install `@openelement/element` and Vite, and mount the standalone Vite plugin:
+
+```ts
+// vite.config.ts
+import { element } from '@openelement/element/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [element()],
+});
+```
+
+Configure TypeScript for the JSX runtime in the consuming project:
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@openelement/element"
+  },
+  "include": ["src"]
+}
+```
+
+When TypeScript should type imported `.css` sheets as `StyleSheetLike`, add `@openelement/element/css-modules` to `compilerOptions.types`; it is a types-only ambient declaration and resolves no runtime module. In `defineElement(Component, options)`, the options argument is always required — pass `{}` when you have no options:
+
+```tsx
+// src/counter.tsx
+import { defineElement, signal } from '@openelement/element';
+import './counter.css';
+
+function Counter(props: { label: string }) {
+  const count = signal(0);
+  return (
+    <button type="button" onClick={() => count.value++}>
+      {props.label}: {count.value}
+    </button>
+  );
+}
+
+export const CounterElement = defineElement(Counter, {
+  tag: 'proof-counter',
+  root: 'shadow',
+  props: { label: { reflect: true } },
+});
+```
+
+The compiler registers `proof-counter` when the module is evaluated. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes; standalone `props` only overrides a property with `reflect: true`, `attribute: false`, or a custom `attribute` name. Router components use the same inference and need `openElement.properties` only for those overrides, plus explicit entries for non-primitive props. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `root` (`'light' | 'shadow' | 'closed'`, default `'light'`), `formAssociated`, `island` and optional `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
+
+In plain static HTML, import the module from a browser entry script once and then use the tag:
+
+```html
+<proof-counter label="Count"></proof-counter>
+<script type="module" src="/src/main.ts"></script>
+```
+
+```ts
+// src/main.ts
+import './counter.tsx';
+```
+
+In a React app, import the module from the application entry or component file so it registers, then render the custom-element tag (use `createElement` or declare the tag for TypeScript when JSX does not know intrinsic custom elements):
+
+```tsx
+import { createElement } from 'react';
+import './counter.tsx';
+
+export function App() {
+  return createElement('proof-counter', { label: 'Count' });
+}
+```
+
+In a Vue app, import the same module once in the app entry and use the tag in the template; tell Vue's compiler that `proof-counter` is a custom element if it warns:
+
+```ts
+// src/main.ts
+import { createApp } from 'vue';
+import App from './App.vue';
+import './counter.tsx';
+
+createApp(App).mount('#app');
+```
+
+```html
+<!-- src/App.vue template -->
+<proof-counter label="Count"></proof-counter>
+```
+
+Primitive props are inferred automatically as reactive kebab-case attributes (`openElement.properties` in Router components, `props` in standalone `defineElement`, needed only for overrides or non-primitive values); for arrays, objects or functions set DOM properties on the element reference after it connects, and listen for `CustomEvent`s with `addEventListener`. Non-primitive values stay out of attributes.
+
+## Deployment note
+
+Keep `lit`, `@lit-labs/ssr` and Lit component bundles in the server graph and load the client hydrate chunk only through the island policy (for example `hydrate: 'visible'`). Pages without Lit islands then ship no Lit bytes. See [Deployment and runtimes](/guides/deployment/) for the server/client split and caching checklist, and [Styling and DSD](/guides/styling/) for shared tokens and dark mode.

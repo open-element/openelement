@@ -12,8 +12,8 @@ import {
 const ISLAND_ID = `${ISLANDS_DIR}/profile-focus.tsx`;
 
 const ISLAND_SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow', " +
+  '\n' +
+  "export const openElement = ({ hydrate: 'idle', root: 'shadow', " +
   'delegatesFocus: true });\n' +
   'function ProfileFocus() {\n' +
   '  return <section><input id="field" placeholder="type" /><p id="panel">hello</p></section>;\n' +

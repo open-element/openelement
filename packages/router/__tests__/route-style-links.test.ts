@@ -498,9 +498,9 @@ describe('dev route style fact lifecycle (RK-05)', () => {
     registerIslandStyleDeclaration(context, {
       tagName: 'gen-card-a',
       root: 'light',
-      moduleId: join(root, 'app/islands/gen-card-a.tsx'),
+      moduleId: join(root, 'app/components/gen-card-a.tsx'),
       filePath: 'gen-card-a.tsx',
-      islandsDir: join(root, 'app/islands'),
+      islandsDir: join(root, 'app/components'),
       specifiers: ['./gen-card-a.css'],
     });
   }
@@ -538,9 +538,9 @@ describe('dev route style fact lifecycle (RK-05)', () => {
     registerIslandStyleDeclaration(state.ctx, {
       tagName: 'gen-card-a',
       root: 'shadow',
-      moduleId: join(root, 'app/islands/gen-card-a.tsx'),
+      moduleId: join(root, 'app/components/gen-card-a.tsx'),
       filePath: 'gen-card-a.tsx',
-      islandsDir: join(root, 'app/islands'),
+      islandsDir: join(root, 'app/components'),
       specifiers: ['./gen-card-a.css'],
     });
     await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());

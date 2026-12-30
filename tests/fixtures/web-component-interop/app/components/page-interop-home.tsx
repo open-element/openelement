@@ -1,13 +1,12 @@
 /** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 // The fixture islands host the interop probe components; importing them here
 // keeps them reachable from the generated client delivery graph.
-import '../islands/interop-fixture.tsx';
-import '../islands/interop-generated-host.tsx';
+import '../components/interop-fixture.tsx';
+import '../components/interop-generated-host.tsx';
 // M11 complete vertical: the real ssr:true generated shadow host island. Its
 // DSD is produced by the canonical generated host producer through the
 // generated entry's static host import + single-owner registration pairing.
-import '../islands/interop-generated-ssr-card.tsx';
+import '../components/interop-generated-ssr-card.tsx';
 
 /**
  * / page element (compiled) — static page hosting the interop fixture islands.
@@ -19,7 +18,7 @@ import '../islands/interop-generated-ssr-card.tsx';
  * tree they are read from. The page declares no property rows because the class
  * had none; the `render()` body is unchanged markup.
  */
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'index-page',
   root: 'shadow',
 });

@@ -59,39 +59,93 @@ afterAll(async () => {
 type InstallLayout = 'symlink' | 'copy' | 'pnpm' | 'tarball';
 
 /**
- * Install `@openelement/ui` into `appDir` in one real layout. All four land the
+ * Write the fixture component package (`@acme/ui`) once: a published-shape
+ * manifest, one generated element module, its stylesheet and the Tailwind theme
+ * source the manifest requires.
+ */
+async function writeUiPackageSource(source: string): Promise<void> {
+  const manifest = {
+    schemaVersion: '1.0.0',
+    packageName: '@acme/ui',
+    version: '1.0.0',
+    declarations: [
+      {
+        tagName: 'open-button',
+        className: 'OpenButtonElement',
+        openElement: {
+          ssr: true,
+          dsd: true,
+          layer: 'dsd-interactive',
+          hydrate: 'load',
+          status: 'stable',
+          module: '@acme/ui/open-button',
+          export: 'OpenButtonElement',
+          tailwind: { required: true, sources: ['./src/theme.css'] },
+          root: 'shadow',
+          styles: ['./open-button.css'],
+          ssrHostExport: 'OpenButton__ssrHost',
+        },
+      },
+    ],
+  };
+  await write(
+    join(source, 'package.json'),
+    `${JSON.stringify(
+      {
+        name: '@acme/ui',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          './open-button': './src/open-button.tsx',
+          './manifest': './manifest.js',
+          './theme.css': './src/theme.css',
+        },
+        files: ['src', 'manifest.js', 'package.json'],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  await write(
+    join(source, 'manifest.js'),
+    `export const manifest = ${JSON.stringify(manifest, null, 2)};\n`,
+  );
+  await write(
+    join(source, 'src', 'open-button.tsx'),
+    `import type { JSX } from '@openelement/element/jsx-runtime';
+
+export const openElement: { root: 'shadow'; styles: string[] } = {
+  root: 'shadow',
+  styles: ['./open-button.css'],
+};
+
+function OpenButton(): JSX.Element {
+  return <button class="control">probe</button>;
+}
+
+export default OpenButton;
+`,
+  );
+  await write(join(source, 'src', 'open-button.css'), '.control { color: rgb(9, 9, 9); }\n');
+  await write(join(source, 'src', 'theme.css'), '.probe-theme { color: rgb(3, 4, 5); }\n');
+}
+
+/**
+ * Install `@acme/ui` into `appDir` in one real layout. All four land the
  * package's own `package.json` (its real identity) in the graph; they differ
  * only in the path the resolver reports, which is exactly the axis the
  * derivation must not care about.
- *
- * The non-workspace layouts mirror the RELEASE staging contract: a published
- * artifact stages a compiled manifest (node cannot load TypeScript from under
- * node_modules), so the installed package carries `manifest.js` beside the
- * TypeScript source — exactly what the release pipeline's compiled-pack
- * staging produces.
  */
-async function installUi(appDir: string, layout: InstallLayout): Promise<void> {
-  const source = join(REPO_ROOT, 'packages', 'ui');
-  const scoped = join(appDir, 'node_modules', '@openelement');
+async function installUi(appDir: string, source: string, layout: InstallLayout): Promise<void> {
+  const scoped = join(appDir, 'node_modules', '@acme');
   mkdirSync(scoped, { recursive: true });
   const dest = join(scoped, 'ui');
   if (layout === 'symlink') {
     await symlink(source, dest);
     return;
   }
-  const stageCompiledManifest = async (into: string): Promise<void> => {
-    await write(
-      join(into, 'manifest.js'),
-      [
-        "import manifestData from './src/generated-manifest.json' with { type: 'json' };",
-        'export const manifest = manifestData;',
-        '',
-      ].join('\n'),
-    );
-  };
   if (layout === 'copy') {
     cpSync(source, dest, { recursive: true });
-    await stageCompiledManifest(dest);
     return;
   }
   if (layout === 'pnpm') {
@@ -102,14 +156,13 @@ async function installUi(appDir: string, layout: InstallLayout): Promise<void> {
       appDir,
       'node_modules',
       '.pnpm',
-      '@openelement+ui@1.0.0-alpha.14',
+      '@acme+ui@1.0.0',
       'node_modules',
-      '@openelement',
+      '@acme',
       'ui',
     );
     mkdirSync(store, { recursive: true });
     cpSync(source, store, { recursive: true });
-    await stageCompiledManifest(store);
     await symlink(store, dest);
     return;
   }
@@ -125,7 +178,6 @@ async function installUi(appDir: string, layout: InstallLayout): Promise<void> {
     if (tarball === undefined) throw new Error('npm pack produced no tarball');
     await extractTarGz(await readFile(join(staging, tarball)), staging);
     cpSync(join(staging, 'package'), dest, { recursive: true });
-    await stageCompiledManifest(dest);
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
@@ -134,16 +186,16 @@ async function installUi(appDir: string, layout: InstallLayout): Promise<void> {
 /** The `packageIslands` spellings the probe builds. */
 type ConfigSpelling = 'none' | 'manual' | 'explicit-ui' | 'explicit-probe-a';
 
-function configLine(spelling: ConfigSpelling): string {
+function openElementCall(spelling: ConfigSpelling): string {
   switch (spelling) {
     case 'none':
-      return '// Auto admission: the package is reached by an ordinary import only.\nexport default defineConfig({});';
+      return 'openElement()';
     case 'manual':
-      return "export default defineConfig({ packageIslands: 'manual' });";
+      return "openElement({ packageIslands: 'manual' })";
     case 'explicit-ui':
-      return "export default defineConfig({ packageIslands: ['@openelement/ui'] });";
+      return "openElement({ packageIslands: ['@acme/ui'] })";
     case 'explicit-probe-a':
-      return "export default defineConfig({ packageIslands: ['@probe/a'] });";
+      return "openElement({ packageIslands: ['@probe/a'] })";
   }
 }
 
@@ -174,9 +226,8 @@ async function writeComponentPackage(
   await write(
     join(packageDir, 'src', 'widget.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      `export const openElement = defineIslandConfig({ root: 'shadow' });`,
+      `export const openElement = ({ root: 'shadow' });`,
       '',
       `export default function ProbeWidget() {`,
       `  return <span>probe</span>;`,
@@ -222,7 +273,7 @@ async function writeProbeApp(
   spelling: ConfigSpelling,
   layout: InstallLayout = 'symlink',
   page: { imports: string[]; body: string } = {
-    imports: ["import '@openelement/ui/open-button';"],
+    imports: ["import '@acme/ui/open-button';"],
     body: "    return <main><open-button variant='primary'>probe</open-button></main>;",
   },
 ): Promise<string> {
@@ -230,6 +281,13 @@ async function writeProbeApp(
   const root = await realpath(created);
   fixtureRoots.push(created);
   const appDir = join(root, 'app');
+  // The linked fixture source resolves its runtime dependency like a pnpm
+  // workspace package does through its own ancestor node_modules.
+  await mkdir(join(root, 'node_modules', '@openelement'), { recursive: true });
+  await symlink(
+    join(REPO_ROOT, 'packages', 'element'),
+    join(root, 'node_modules', '@openelement', 'element'),
+  );
 
   await write(
     join(appDir, 'package.json'),
@@ -237,7 +295,7 @@ async function writeProbeApp(
       name: 'oe-package-import-probe',
       private: true,
       type: 'module',
-      dependencies: { '@openelement/ui': 'workspace:*' },
+      dependencies: { '@acme/ui': 'workspace:*' },
     }),
   );
   await write(
@@ -246,21 +304,16 @@ async function writeProbeApp(
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
+      `export default defineConfig({ base: '/', plugins: [${openElementCall(spelling)}] });`,
       '',
     ].join('\n'),
   );
   await write(
-    join(appDir, 'openelement.config.ts'),
-    ["import { defineConfig } from '@openelement/router';", configLine(spelling), ''].join('\n'),
-  );
-  await write(
     join(appDir, 'app', 'components', 'import-probe-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       ...page.imports,
       '',
-      "export const openElement = defineIslandConfig({ tag: 'import-probe-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'import-probe-page', root: 'shadow' });",
       '',
       'export default function ImportProbePage() {',
       page.body,
@@ -271,10 +324,13 @@ async function writeProbeApp(
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ImportProbePage from '../components/import-probe-page.tsx';",
+      "import '../components/import-probe-page.tsx';",
       '',
-      "export default definePage(ImportProbePage, { head: { title: 'package import probe' } });",
+      "export const head = { title: 'package import probe' };",
+      '',
+      'export default function ImportProbeRoute() {',
+      '  return <import-probe-page></import-probe-page>;',
+      '}',
       '',
     ].join('\n'),
   );
@@ -286,14 +342,16 @@ async function writeProbeApp(
       join(appDir, 'node_modules', '@openelement', name),
     );
   }
-  await installUi(appDir, layout);
+  const uiSource = join(root, 'ui-package');
+  await writeUiPackageSource(uiSource);
+  await installUi(appDir, uiSource, layout);
   await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
   await symlink(
     join(REPO_ROOT, 'packages', 'router', 'node_modules', 'hono'),
     join(appDir, 'node_modules', 'hono'),
   );
   await symlink(
-    join(REPO_ROOT, 'packages', 'ui', 'node_modules', 'tailwindcss'),
+    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
     join(appDir, 'node_modules', 'tailwindcss'),
   );
   return appDir;
@@ -392,7 +450,7 @@ test("'manual' is the escape hatch: the old behavior, reported with the explicit
   expect(logs, 'the manual mode must report the gap').toContain(
     'is imported by this app but not admitted',
   );
-  expect(logs, 'the diagnostic names the package').toContain('@openelement/ui');
+  expect(logs, 'the diagnostic names the package').toContain('@acme/ui');
   expect(logs, 'the diagnostic names the fix').toContain('packageIslands');
 }, 240_000);
 
@@ -402,7 +460,7 @@ test('a pure utility import derives nothing', async () => {
   // because nothing component-shaped was imported — there is also nothing to
   // report. The declared Tailwind requirement must NOT flow from a utility.
   const { appDir, logs, code } = await buildProbeApp('none', 'symlink', {
-    imports: ["import { manifest } from '@openelement/ui/manifest';"],
+    imports: ["import { manifest } from '@acme/ui/manifest';"],
     body: '    return <main>{manifest.packageName}</main>;',
   });
   expect(code, `the utility probe build failed:\n${logs}`).toEqual(0);

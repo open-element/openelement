@@ -96,9 +96,8 @@ const LIGHT_CARD_CSS = `:host {
 `;
 
 // The generated island owns a shadow sheet and consumes the label attribute.
-const CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const CARD_TSX = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,
@@ -120,9 +119,8 @@ export default function DevCssCard(props: { label: string }) {
 }
 `;
 
-const LIGHT_CARD_TSX = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LIGHT_CARD_TSX = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   tag: 'dev-css-light-card',
@@ -140,11 +138,10 @@ export default function DevCssLightCard(props: { label: string }) {
 
 // Only the two islands own sheets.
 const INDEX_ROUTE = `import '../server.ts';
-import { definePage } from '@openelement/router';
-import '../islands/dev-css-card.tsx';
-import '../islands/dev-css-light-card.tsx';
+import '../components/dev-css-card.tsx';
+import '../components/dev-css-light-card.tsx';
 
-export const DevCssPage = () => {
+export default function DevCssPage() {
   const padding = 'p-6';
   return (
     <main id='dev-css-page' class={padding}>
@@ -156,7 +153,7 @@ export const DevCssPage = () => {
   );
 }
 
-export default definePage(DevCssPage, { head: { title: 'dev authored css fixture' } });
+export const head = { title: 'dev authored css fixture' };
 `;
 
 function writeFixture(): void {
@@ -164,29 +161,28 @@ function writeFixture(): void {
   for (const dir of [
     'app/routes',
     'app/components',
-    'app/islands',
+    'app/components',
     'public',
     'node_modules/@openelement',
   ]) {
     mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
   }
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/card-extra.css'), CARD_EXTRA_CSS, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/card.css'), CARD_CSS, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/light-card.css'), LIGHT_CARD_CSS, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/card-extra.css'), CARD_EXTRA_CSS, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/card.css'), CARD_CSS, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/light-card.css'), LIGHT_CARD_CSS, 'utf8');
   // The stylesheet exercises both a public URL and a source-relative asset.
   const png = Buffer.from(CARD_PNG_BASE64, 'base64');
   writeFileSync(join(FIXTURE_DIR, 'public/card.png'), png);
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/card-sibling.png'), png);
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-card.tsx'), CARD_TSX, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/islands/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/card-sibling.png'), png);
+  writeFileSync(join(FIXTURE_DIR, 'app/components/dev-css-card.tsx'), CARD_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/dev-css-light-card.tsx'), LIGHT_CARD_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/server.ts'), 'export {};');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), INDEX_ROUTE);
   writeFileSync(ABOUT_ROUTE, INDEX_ROUTE);
   writeFileSync(
     join(FIXTURE_DIR, 'app/layout.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({tag:'fixture-layout'});
+    `export const openElement = ({tag:'fixture-layout'});
 export default function Layout(){ return <div><slot></slot></div>; }
 `,
   );
@@ -198,8 +194,8 @@ export default function Layout(){ return <div><slot></slot></div>; }
   symlinkSync('../../../..', join(FIXTURE_DIR, 'node_modules/@openelement/router'), 'dir');
 }
 
-const CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/card.css');
-const LIGHT_CARD_CSS_PATH = join(FIXTURE_DIR, 'app/islands/light-card.css');
+const CARD_CSS_PATH = join(FIXTURE_DIR, 'app/components/card.css');
+const LIGHT_CARD_CSS_PATH = join(FIXTURE_DIR, 'app/components/light-card.css');
 
 interface DevHandle {
   /** Origin + the configured base (`/sub` under a non-root base). */
@@ -229,7 +225,7 @@ async function bootDev(base: '/' | typeof SUBPATH): Promise<DevHandle> {
     server: { host: '127.0.0.1', port: 0 },
     plugins: openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       layout: base === SUBPATH ? { tagName: 'fixture-layout', import: './app/layout.tsx' } : false,
       ...(base === SUBPATH ? { tailwind: {} } : {}),
     }),
@@ -291,7 +287,7 @@ function declaredStyleLinks(doc: string): string[] {
 
 /** The edge's registry key, as the compiled transform registered it. */
 function cardEdgeKey(importer: string, specifier: string): string {
-  return styleRequestModuleId(join(FIXTURE_DIR, 'app/islands', importer), specifier);
+  return styleRequestModuleId(join(FIXTURE_DIR, 'app/components', importer), specifier);
 }
 
 /** The authored resource URL whose bytes are the CARD (shadow) sheet. */
@@ -355,7 +351,7 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   // …kept the base-absolute public asset URL (one form that works in dev and
   // Preserve public URLs and rebase relative assets.
   expect(resource.body, 'the relative url() is rewritten to a dev URL').toMatch(
-    /url\((['"]?)\/app\/islands\/card-sibling\.png\1\)/,
+    /url\((['"]?)\/app\/components\/card-sibling\.png\1\)/,
   );
   expect(resource.body, 'the media query survives').toContain('@media');
   expect(resource.body, 'nested CSS survives').toContain('& > .card-inner');
@@ -408,7 +404,7 @@ test('dev SSR and the adapter share external authored CSS resources', async () =
   expect(code, 'no authored selector text in the adapter').not.toContain('.card-extra');
   expect(code, 'no replaceSync of embedded CSS').not.toContain('replaceSync');
   expect(code, 'no import of the stylesheet constructor for text filling').not.toContain(
-    "import { StyleSheet } from '@openelement/element'",
+    "import { StyleSheet } from '@openelement/element/internal/style-sheet'",
   );
 });
 
@@ -547,7 +543,7 @@ for (const [name, engine] of ENGINE_FACTORIES) {
       // Public and relative assets resolve identically across both deliveries.
       expect(state.background, 'the url() asset resolved').toContain('/card.png');
       expect(state.relativeBackground, 'the rewritten relative url() reached the sheet').toContain(
-        '/app/islands/card-sibling.png',
+        '/app/components/card-sibling.png',
       );
       expect(served, 'the browser fetched the referenced asset').toContain(
         `${handle.origin}/card.png`,
@@ -750,7 +746,7 @@ test.each(ENGINE_FACTORIES)(
       expect(styles.shadowPadding, `${name}: Tailwind in shadow DOM`).toBe('16px');
       expect(styles.lightMargin, `${name}: Tailwind in light DOM`).toBe('8px');
       expect(styles.pagePadding, `${name}: Tailwind on the document`).toBe('24px');
-      const asset = `${handle.base}/app/islands/card-sibling.png`;
+      const asset = `${handle.base}/app/components/card-sibling.png`;
       expect(before.relativeBackground, `${name}: the sheet resolves the base asset`).toContain(
         asset,
       );
@@ -969,7 +965,7 @@ test('a non-root Vite base serves the app, Vite modules and linked styles', asyn
   expect(resource.status, 'the resource answers at its base-prefixed URL').toEqual(200);
   expect(resource.contentType).toContain('text/css');
   expect(resource.body, 'asset references carry the base too').toMatch(
-    /url\((['"]?)\/sub\/app\/islands\/card-sibling\.png\1\)/,
+    /url\((['"]?)\/sub\/app\/components\/card-sibling\.png\1\)/,
   );
   const tailwind = [...html.matchAll(/<link rel="stylesheet" href="([^"]*tailwind[^"]*)"/g)];
   expect(tailwind.length).toBeGreaterThan(0);
@@ -980,7 +976,7 @@ test('a non-root Vite base serves the app, Vite modules and linked styles', asyn
   }
 });
 
-test.each(['server.ts', 'islands/dev-css-card.tsx'])(
+test.each(['server.ts', 'components/dev-css-card.tsx'])(
   'a new error page under the public base recovers after repairing %s',
   async (file) => {
     const handle = await subpathDev();

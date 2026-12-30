@@ -1,6 +1,7 @@
 /** Bundler-neutral module semantics consumed by compiler and Vite graph adapters. */
 
 import ts from 'typescript';
+import { isValidTagName } from '@openelement/protocol/island';
 import { hasIslandPolicyStatement, islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
 import {
@@ -38,8 +39,8 @@ export interface ModuleSemanticFacts {
   unsupportedElementDecorator?: string;
   exportedTagName?: string;
   /** True when default-exporting an injected page-definition factory call. */
-  definePage: boolean;
-  /** First identifier argument of a default-exported `definePage(…)` naming a local server component. */
+  pageDefinition: boolean;
+  /** First identifier argument of a default-exported page-definition call naming a local server component. */
   pageComponentName?: string;
   /** Exported JSX-returning function names (sorted). */
   serverFunctionComponents: string[];
@@ -88,13 +89,14 @@ const CORE_VOCABULARY: readonly ModuleVocabularyDescriptor[] = [];
 
 /**
  * The compiler's custom-element tag predicate. Exported for the generated-element
- * lane's sidecar `tag` read (`semantic-ir/generated-element/site.ts`): the lane
- * must not carry a second hyphenated-name regex, so the one this module already
- * applies to JSX references is the one the sidecar fact is screened by. The
- * server lowering consumes this same predicate for its host admission.
+ * lane's sidecar `tag` read (`semantic-ir/generated-element/site.ts`) and reused
+ * by the server lowering for host admission. It delegates to the protocol's
+ * canonical `isValidTagName` (the same predicate the Router sidecar reader and
+ * the runtime authoring face use), so reserved names, `xml*` prefixes and the
+ * platform's `.`/`_` allowance can never drift between compiler and runtime.
  */
 export function isCustomElementTag(value: string): boolean {
-  return /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(value);
+  return isValidTagName(value);
 }
 
 /**
@@ -209,7 +211,7 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
     if (
       statement.name === undefined ||
       (isDefaultServerFunction(statement) &&
-        islandPolicyObjectLiteral(statement.getSourceFile(), true) !== null) ||
+        islandPolicyObjectLiteral(statement.getSourceFile()) !== null) ||
       statement.body === undefined ||
       !ts.isBlock(statement.body)
     ) {
@@ -366,7 +368,7 @@ function analyzeSourceModule(
   let exportedTagName: string | undefined;
   let compiledElementDecorator = false;
   let unsupportedElementDecorator: string | undefined;
-  let definePage = false;
+  let pageDefinition = false;
   let pageComponentName: string | undefined;
   let usesExportedTagName = false;
   let enhancedForm = false;
@@ -421,18 +423,14 @@ function analyzeSourceModule(
         ),
       );
       if (matchedPageBinding) {
-        definePage = true;
-        // The server function page (alpha15): only the `definePage`
-        // page-definition binding admits a component function — the first
-        // argument's meaning is binding-specific, and only definePage's is a
-        // component reference. The first argument must be a plain identifier
-        // that resolves to a server function component THIS module declares —
-        // an inline arrow or an unexported local would ship runtime JSX, and
-        // the server lane has no interpreter (the R1 admission rule mirrored).
-        if (
-          matchedPageBinding.kind === 'page-definition' &&
-          matchedPageBinding.exportName === 'definePage'
-        ) {
+        pageDefinition = true;
+        // The server function page (alpha15): the page-definition binding
+        // admits a component function — its first argument is a component
+        // reference. The first argument must be a plain identifier that
+        // resolves to a server function component THIS module declares — an
+        // inline arrow or an unexported local would ship runtime JSX, and the
+        // server lane has no interpreter (the R1 admission rule mirrored).
+        if (matchedPageBinding.kind === 'page-definition') {
           const firstArgument = statement.expression.arguments[0];
           if (
             firstArgument !== undefined &&
@@ -585,7 +583,7 @@ function analyzeSourceModule(
     compiledElementDecorator,
     ...(unsupportedElementDecorator === undefined ? {} : { unsupportedElementDecorator }),
     ...(exportedTagName === undefined ? {} : { exportedTagName }),
-    definePage,
+    pageDefinition,
     ...(pageComponentName === undefined ? {} : { pageComponentName }),
     serverFunctionComponents: [...serverComponents].sort(),
     usesExportedTagName,

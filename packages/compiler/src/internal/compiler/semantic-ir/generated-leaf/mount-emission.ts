@@ -150,7 +150,6 @@ export function emitNode(
         : current === 'inherited' || current === 'recipe'
           ? `${namespaceCode(current, state.hostVar)} === 1 ? ${createSvg} : ${createHtml}`
           : createHtml;
-    push(state, `const ${varName} = ${create};`, node.span);
     const valueAttr = formValue(node);
     const emitChildren = () => {
       const ranges =
@@ -173,6 +172,46 @@ export function emitNode(
         }
       }
     };
+    if (
+      state.emission.compactDom === true &&
+      current === 'html' &&
+      !node.tag.includes('-') &&
+      valueAttr === undefined &&
+      !(
+        controlledSelect &&
+        node.tag === 'option' &&
+        node.attributes.some((attribute) => attribute.name.toLowerCase() === 'selected')
+      ) &&
+      node.attributes.every((attribute) => attribute.kind === 'static')
+    ) {
+      const entries: string[] = [];
+      for (const attribute of node.attributes) {
+        if (!attributeAdmitted(state, attribute, span)) continue;
+        if (unsafeStreamFrameAttribute(attribute.name, attribute.value)) {
+          diag(
+            state,
+            'OEIR_LEAF_UNSAFE_ATTRIBUTE',
+            `static URL attribute '${attribute.name}' carries a script-bearing scheme`,
+            span,
+          );
+          continue;
+        }
+        const staticValue = BOOLEAN_ATTRIBUTES.has(attribute.name.toLowerCase())
+          ? ''
+          : attribute.value;
+        entries.push(`${JSON.stringify(attribute.name)}: ${JSON.stringify(staticValue)}`);
+      }
+      const createStatic = state.helpers.use('createStaticElement');
+      push(
+        state,
+        `const ${varName} = ${createStatic}(${JSON.stringify(node.tag)}, { ${entries.join(', ')} });`,
+        node.span,
+      );
+      emitChildren();
+      sink.push({ kind: 'node', name: varName });
+      return;
+    }
+    push(state, `const ${varName} = ${create};`, node.span);
     // Selection depends on the mounted options and the final multiple flag.
     const ordered = valueAttr
       ? [...node.attributes.filter((a) => a !== valueAttr), valueAttr]
@@ -311,44 +350,69 @@ export function emitNode(
     if (dependencies === null) return;
     const ordinal = state.emitTextBoundaries ? textOrdinal(state, node) : undefined;
     if (ordinal === null) return;
-    if (ordinal !== undefined) {
-      const boundaryStart = nextName(state, 'textStart');
-      push(
-        state,
-        `const ${boundaryStart} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}));`,
-        node.span,
-      );
-      sink.push({ kind: 'node', name: boundaryStart });
-    }
     const tracking = runtimeSignalTracking(state, record, records, dependencies);
     const local = tracking === null && dependencies.length === 0 && readsEntryLocal(state, record);
+    const direct = local && simpleEntryRead(record);
+    const boundaryStart = ordinal === undefined ? undefined : nextName(state, 'textStart');
     const boundaryEnd = ordinal === undefined ? undefined : nextName(state, 'textEnd');
     const textVar = nextName(state, 'text');
-    const create = `const ${textVar} = ${state.helpers.global('document')}.createTextNode(`;
-    const direct = local && simpleEntryRead(record);
-    if (direct) {
-      // A fresh Text has no live value to reconcile. Only updates need a comparison.
-      const display = `${state.helpers.use('displayValue')}((`;
-      pushParts(state, [create + display, { record }, ')));'], node.span);
-      const value = `${textVar}Value`;
-      state.refreshStack
-        .at(-1)
-        ?.push(
-          ` const ${value} = ${display}`,
-          { record },
-          `)); if (${textVar}.nodeValue !== ${value}) ${textVar}.nodeValue = ${value};`,
-        );
-    } else {
-      push(state, `${create}"");`, node.span);
-    }
-    sink.push({ kind: 'node', name: textVar });
-    if (boundaryEnd !== undefined) {
+    if (state.emission.compactDom === true && ordinal !== undefined) {
+      const slotStart = boundaryStart!;
+      const slotEnd = boundaryEnd!;
       push(
         state,
-        `const ${boundaryEnd} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}, true));`,
+        `const [${slotStart}, ${textVar}, ${slotEnd}] = ${state.helpers.use('createTextSlot')}(${ordinal});`,
         node.span,
       );
-      sink.push({ kind: 'node', name: boundaryEnd });
+      sink.push({ kind: 'node', name: slotStart });
+      sink.push({ kind: 'node', name: textVar });
+      sink.push({ kind: 'node', name: slotEnd });
+      if (direct) {
+        const display = `${state.helpers.use('displayValue')}((`;
+        pushParts(state, [`${textVar}.nodeValue = ${display}`, { record }, '));'], node.span);
+        const value = `${textVar}Value`;
+        state.refreshStack
+          .at(-1)
+          ?.push(
+            ` const ${value} = ${display}`,
+            { record },
+            `)); if (${textVar}.nodeValue !== ${value}) ${textVar}.nodeValue = ${value};`,
+          );
+      }
+    } else {
+      if (boundaryStart !== undefined) {
+        push(
+          state,
+          `const ${boundaryStart} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}));`,
+          node.span,
+        );
+        sink.push({ kind: 'node', name: boundaryStart });
+      }
+      const create = `const ${textVar} = ${state.helpers.global('document')}.createTextNode(`;
+      if (direct) {
+        // A fresh Text has no live value to reconcile. Only updates need a comparison.
+        const display = `${state.helpers.use('displayValue')}((`;
+        pushParts(state, [create + display, { record }, ')));'], node.span);
+        const value = `${textVar}Value`;
+        state.refreshStack
+          .at(-1)
+          ?.push(
+            ` const ${value} = ${display}`,
+            { record },
+            `)); if (${textVar}.nodeValue !== ${value}) ${textVar}.nodeValue = ${value};`,
+          );
+      } else {
+        push(state, `${create}"");`, node.span);
+      }
+      sink.push({ kind: 'node', name: textVar });
+      if (boundaryEnd !== undefined) {
+        push(
+          state,
+          `const ${boundaryEnd} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}, true));`,
+          node.span,
+        );
+        sink.push({ kind: 'node', name: boundaryEnd });
+      }
     }
     if (direct) return;
     if (tracking !== null) {

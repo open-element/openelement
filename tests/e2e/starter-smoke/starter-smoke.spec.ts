@@ -94,7 +94,7 @@ test.describe('mobile without JavaScript', () => {
     expect(await notice.innerText()).toBe('Enable JavaScript to start the timer.');
     await expect(page.getByRole('link', { name: /Build your first route/ })).toHaveAttribute(
       'href',
-      'https://openelement.org/guide/getting-started/',
+      'https://openelement.org/start/getting-started/',
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   });

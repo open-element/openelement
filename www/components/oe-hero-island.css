@@ -1,0 +1,148 @@
+:host {
+  display: block;
+  color: var(--foreground);
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+.island {
+  color: var(--card-foreground);
+}
+.eyebrow {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+h2 {
+  margin: 0.35rem 0 0.2rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.label {
+  margin: 0.7rem 0 0.3rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--muted);
+}
+.seg button {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--muted-foreground);
+  padding: 0 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.seg button:hover {
+  color: var(--foreground);
+}
+.seg button[aria-pressed='true'] {
+  background: var(--foreground);
+  color: var(--background);
+}
+label {
+  display: block;
+  margin: 0.75rem 0 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+input {
+  width: 100%;
+  height: 2.75rem;
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.88rem;
+}
+input[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.error {
+  margin: 0.4rem 0 0;
+  color: var(--destructive);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--background);
+}
+.bar::before {
+  content: '$';
+  color: var(--muted-foreground);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+}
+output {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+}
+.bar button {
+  flex: none;
+  min-height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--muted);
+  color: var(--foreground);
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bar button:hover {
+  background: var(--accent);
+}
+
+/* The DSD island is readable before upgrade or without JavaScript; hide
+ * controls only the defined element can operate so no dead inputs are exposed. */
+:host(:not(:defined)) .seg,
+:host(:not(:defined)) label,
+:host(:not(:defined)) input,
+:host(:not(:defined)) .error,
+:host(:not(:defined)) .bar button {
+  display: none;
+}

@@ -1,7 +1,8 @@
-/** Static home page (default renderIntent mode 'static') — prerendered at build time. */
-import { definePage } from '@openelement/router';
-import HomePage from '../components/page-home.tsx';
+/** Static home page (default render mode 'static') — prerendered at build time. */
+import '../components/page-home.tsx';
 
-export default definePage(HomePage, {
-  head: { title: 'request-time fixture — home' },
-});
+export const head = { title: 'request-time fixture — home' };
+
+export default function HomeRoute() {
+  return <index-page></index-page>;
+}

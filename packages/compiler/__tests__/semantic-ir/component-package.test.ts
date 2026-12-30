@@ -1,6 +1,7 @@
 /**
- * ADR-0186 (PR3 C2) — the component-package validator: exact schema/ABI/runtime
- * matching, phase-set freeze and the artifact witness.
+ * ADR-0186 (PR3 C2) / spec 05 — the component-package validator: exact schema/ABI
+ * matching, runtime compatibility range matching, phase-set freeze and the
+ * artifact witness.
  *
  * Each rejection row mutates exactly one fact of an otherwise-green document and
  * asserts the SPECIFIC code token (ADR-0186 §3.5), so a row cannot pass because
@@ -141,11 +142,23 @@ describe('component-package validator: green control', () => {
   });
 });
 
-describe('component-package validator: version policy is exact', () => {
+describe('component-package validator: exact schema/ABI and runtime range policy', () => {
   test('schemaVersion 2 is SCHEMA_UNSUPPORTED', () => {
     expect(rejection(leafManifest({ schemaVersion: 2 }))).toBe(
       COMPONENT_ABI_DIAGNOSTIC.SCHEMA_UNSUPPORTED,
     );
+  });
+
+  test('schemaVersion diagnostics name the public element package, never the private compiler', () => {
+    let thrown: unknown;
+    try {
+      validate(leafManifest({ schemaVersion: 2 }));
+    } catch (error) {
+      thrown = error;
+    }
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    expect(message).toContain('@openelement/element');
+    expect(message).not.toContain('@openelement/compiler');
   });
 
   test('a non-integer schemaVersion is MANIFEST_INVALID (unreadable, not unsupported)', () => {
@@ -160,11 +173,79 @@ describe('component-package validator: version policy is exact', () => {
     );
   });
 
-  test('runtime.version from another element line is RUNTIME_MISMATCH', () => {
-    const manifest = leafManifest({
-      runtime: { package: '@openelement/element', version: '1.0.0-alpha.15' },
+  test('a consumer prerelease older than the compiled version is RUNTIME_MISMATCH', () => {
+    // Compiled against alpha.16 → range >=1.0.0-alpha.16 <1.0.0; consumer alpha.15 < alpha.16.
+    expect(rejection(leafManifest(), { runtimeVersion: '1.0.0-alpha.15' })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
+    );
+  });
+
+  test('a consumer prerelease later on the same line (alpha.17) is accepted (spec 05 range)', () => {
+    expect(() => validate(leafManifest(), { runtimeVersion: '1.0.0-alpha.17' })).not.toThrow();
+  });
+
+  test('beta.3-compiled manifest accepts beta.3, beta.4 and beta.10 consumers and rejects out-of-range ones', () => {
+    const betaManifest = leafManifest({
+      runtime: { package: '@openelement/element', version: '1.0.0-beta.3' },
     });
-    expect(rejection(manifest)).toBe(COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH);
+    for (const accepted of ['1.0.0-beta.3', '1.0.0-beta.4', '1.0.0-beta.10']) {
+      expect(() => validate(betaManifest, { runtimeVersion: accepted }), accepted).not.toThrow();
+    }
+    for (const refused of ['1.0.0-beta.2', '1.0.0-alpha.20', '1.0.0', '1.0.1-beta.1', '0.9.0']) {
+      expect(rejection(betaManifest, { runtimeVersion: refused }), refused).toBe(
+        COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
+      );
+    }
+  });
+
+  test('a RUNTIME_MISMATCH message states the expected range, consumer version and remedy', () => {
+    const betaManifest = leafManifest({
+      runtime: { package: '@openelement/element', version: '1.0.0-beta.3' },
+    });
+    try {
+      validate(betaManifest, { runtimeVersion: '1.0.0' });
+      throw new Error('expected RUNTIME_MISMATCH, but validation succeeded');
+    } catch (error) {
+      const diagnostics = (
+        error as { diagnostics?: ReadonlyArray<{ code: string; message: string }> }
+      ).diagnostics;
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics![0]!.code).toBe(COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH);
+      const message = diagnostics![0]!.message;
+      expect(message).toContain('>=1.0.0-beta.3 <1.0.0');
+      expect(message).toContain('1.0.0-beta.3');
+      expect(message).toContain('@openelement/element@1.0.0');
+      expect(message).toContain('Install an @openelement/element version within range');
+      expect(message).toContain('rebuild the package against');
+    }
+  });
+
+  test('an invalid (non-semver) manifest runtime.version fails closed with RUNTIME_MISMATCH', () => {
+    for (const invalidVersion of ['not-a-version', 'workspace:*', '1.0', '1.0.0-beta.01']) {
+      const manifest = leafManifest({
+        runtime: { package: '@openelement/element', version: invalidVersion },
+      });
+      expect(rejection(manifest), invalidVersion).toBe(COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH);
+    }
+  });
+
+  test('stable runtime ranges accept same-major (or 0.x minor) versions and refuse breaking lines', () => {
+    const stable = (version: string): Record<string, unknown> =>
+      leafManifest({ runtime: { package: '@openelement/element', version } });
+    for (const accepted of ['1.2.3', '1.2.4', '1.9.0']) {
+      expect(() => validate(stable('1.2.3'), { runtimeVersion: accepted })).not.toThrow();
+    }
+    for (const refused of ['1.2.2', '2.0.0']) {
+      expect(rejection(stable('1.2.3'), { runtimeVersion: refused })).toBe(
+        COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
+      );
+    }
+    expect(() => validate(stable('0.2.1'), { runtimeVersion: '0.2.9' })).not.toThrow();
+    for (const refused of ['0.2.0', '0.3.0']) {
+      expect(rejection(stable('0.2.1'), { runtimeVersion: refused })).toBe(
+        COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
+      );
+    }
   });
 
   test('a forked runtime package name is RUNTIME_MISMATCH', () => {
@@ -172,12 +253,6 @@ describe('component-package validator: version policy is exact', () => {
       runtime: { package: '@acme/element', version: RUNTIME_VERSION },
     });
     expect(rejection(manifest)).toBe(COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH);
-  });
-
-  test('the consumer resolving a different element version is RUNTIME_MISMATCH', () => {
-    expect(rejection(leafManifest(), { runtimeVersion: '1.0.0-alpha.17' })).toBe(
-      COMPONENT_ABI_DIAGNOSTIC.RUNTIME_MISMATCH,
-    );
   });
 
   test('a manifest generated for another package identity is MANIFEST_INVALID', () => {

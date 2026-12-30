@@ -131,8 +131,8 @@ const SCENARIOS: readonly Scenario[] = [
 function sidecar(tag: string): string {
   return (
     "import { signal } from '@openelement/element';\n" +
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

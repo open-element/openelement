@@ -3,9 +3,10 @@
  *
  * A server function page is the compile-architected page form: a route module
  * exports its TSX component function and the compiler lowers it into a
- * generative HTML constructor (`__h`/`__t`/`__ssr`). `definePage(component)`
- * admits that compiled function as an ES-function value (the class branch is
- * ES class syntax only — no compiled-artifact property is read; M11-1); the
+ * generative HTML constructor (`__h`/`__t`/`__ssr`). The direct-page
+ * transform attaches the internal page descriptor to that compiled function
+ * (the class branch is ES class syntax only — no compiled-artifact property
+ * is read; M11-1); the
  * route scanner records the `functionPage` fact, and both render channels —
  * the request-time GET handler and the SSG renderRoute — render through the SAME
  * descriptor render, through the same renderer wraps, layout wrap and document
@@ -25,6 +26,7 @@ import { pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import ts from 'typescript';
 import { compileServerComponentModule } from '@openelement/compiler';
+import { normalizePageSource } from '../src/vite/internal/page-source.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 import {
   FUNCTION_ROUTE_SOURCE,
@@ -47,7 +49,8 @@ const {
 } = useFunctionPageHarness(ROUTE_FILE);
 
 function writeCompiledRoute(source: string): Promise<string> {
-  const compiled = compileServerComponentModule(source, ROUTE_FILE);
+  const normalized = normalizePageSource(source, ROUTE_FILE) ?? source;
+  const compiled = compileServerComponentModule(normalized, ROUTE_FILE);
   if (compiled === null) throw new Error('the fixture route compiled to nothing');
   return writeRoute(compiled.code, ROUTE_FILE);
 }
@@ -73,44 +76,6 @@ test('request time: the function page renders through the descriptor render seam
   expect(html).toContain('<h1>About</h1>');
 });
 
-test('request time: a loader-injected children key is refused with OE_PAGE_FUNCTION_PROPS', async () => {
-  // The loader data reaches the props record (children is not a dangerous
-  // key), and the render seam refuses BEFORE the render function runs: the
-  // compiler-owned composition channel is not a loader channel.
-  const routeModule = await writeCompiledRoute(
-    [
-      "import { definePage } from '@openelement/router';",
-      "export const loader = async () => ({ children: '<script>alert(1)</script>' });",
-      'export function AboutPage(props: { title: string }) {',
-      '  return <main><h1>{props.title}</h1></main>;',
-      '}',
-      'export default definePage(AboutPage);',
-    ].join('\n'),
-  );
-  const run = await loadRequestTimeHandler(functionRoute, routeModule);
-  const response = await run('/about');
-  // The render seam fails closed: the hostile markup never reaches the wire.
-  expect(response.html).not.toContain('<script');
-  expect(response.html).toContain('500');
-});
-
-test('request time: the error-boundary channel re-renders through the same function page', async () => {
-  const routeModule = await writeCompiledRoute(
-    [
-      "import { definePage } from '@openelement/router';",
-      "export const loader = async () => { throw new Error('loader exploded'); };",
-      'export function AboutPage(props: { title: string }) {',
-      '  return <main><h1>{props.title}</h1></main>;',
-      '}',
-      'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
-    ].join('\n'),
-  );
-  const run = await loadRequestTimeHandler(functionRoute, routeModule);
-  const { status, html } = await run('/about');
-  expect(status).toEqual(500);
-  expect(html).toContain('<h1>recovered</h1>');
-});
-
 test('request time: redirect out of the function-page loader short-circuits with the authored status', async () => {
   // Parity with the template-page redirect row: the redirect channel is the
   // same catch block. A function page's body is a single JSX return (it
@@ -118,17 +83,103 @@ test('request time: redirect out of the function-page loader short-circuits with
   // realistic spelling — and answers the authored 3xx untouched.
   const routeModule = await writeCompiledRoute(
     [
-      "import { definePage } from '@openelement/router';",
       "export const loader = async () => { throw Object.assign(new Error('redirect'), { name: 'OpenElementRedirect', __openRedirect: true, location: '/login', status: 302 }); };",
-      'export function AboutPage(props: { title: string }) {',
-      '  return <main><h1>{props.title}</h1></main>;',
+      'export default function AboutPage() {',
+      '  return <main><h1>About</h1></main>;',
       '}',
-      'export default definePage(AboutPage);',
     ].join('\n'),
   );
   const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const response = await run('/about');
   expect(response.status).toEqual(302);
+});
+
+const GETTER_REDIRECT_LOADER = [
+  'export const loader = async () => {',
+  '  let reads = 0;',
+  '  const error = {',
+  "    name: 'OpenElementRedirect',",
+  '    status: 302,',
+  '    get location() {',
+  '      reads += 1;',
+  '      (globalThis as any).__oeRedirectReads = reads;',
+  "      return reads === 1 ? '/login' : '//evil.example/steal';",
+  '    },',
+  '  };',
+  '  throw error;',
+  '};',
+  'export default function AboutPage() { return <main>getter redirect</main>; }',
+].join('\n');
+
+const PROXY_REDIRECT_LOADER = [
+  'export const loader = async () => {',
+  "  const target = { name: 'OpenElementRedirect', location: '/login', status: 302 };",
+  '  let reads = 0;',
+  '  throw new Proxy(target, {',
+  '    get(object, property, receiver) {',
+  "      if (property === 'location') {",
+  '        reads += 1;',
+  '        (globalThis as any).__oeRedirectReads = reads;',
+  "        return reads === 1 ? '/login' : '//evil.example/steal';",
+  '      }',
+  '      return Reflect.get(object, property, receiver);',
+  '    },',
+  '  });',
+  '};',
+  'export default function AboutPage() { return <main>proxy redirect</main>; }',
+].join('\n');
+
+test('request time: a getter-shaped thrown redirect is consumed from the validated snapshot once', async () => {
+  const { file } = await writeTransformedRoute(GETTER_REDIRECT_LOADER);
+  const run = await loadRequestTimeHandler(functionRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const response = await run('/about');
+    expect(response.status).toEqual(302);
+    expect(response.location).toEqual('/login');
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
+});
+
+test('SSG renderRoute: a Proxy-shaped thrown redirect uses the snapshot without a second location read', async () => {
+  const { file } = await writeTransformedRoute(PROXY_REDIRECT_LOADER);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const result = await renderRoute('/about');
+    expect(result.status).toEqual(302);
+    expect(result.redirect).toEqual({ location: '/login', status: 302 });
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
+});
+
+test('styled 404: a getter-shaped thrown redirect consumes the snapshot once', async () => {
+  const { file } = await writeTransformedRoute(
+    GETTER_REDIRECT_LOADER,
+    '/proj/app/routes/missing.tsx',
+  );
+  const notFoundRoute: RouteEntry = {
+    path: '/404',
+    filePath: 'missing.tsx',
+    type: 'page',
+    varName: 'pageMissing',
+    pageDefinition: true,
+    functionPage: 'AboutPage',
+  };
+  const run = await loadNotFoundHandler(notFoundRoute, file);
+  (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads = 0;
+  try {
+    const response = await run();
+    expect(response.status).toEqual(302);
+    expect(response.location).toEqual('/login');
+    expect((globalThis as { __oeRedirectReads?: number }).__oeRedirectReads).toEqual(1);
+  } finally {
+    delete (globalThis as { __oeRedirectReads?: number }).__oeRedirectReads;
+  }
 });
 
 test('SSG renderRoute: the function-page branch renders through the same wraps', async () => {
@@ -151,30 +202,11 @@ test('SSG renderRoute: the hostile payload is escaped on the SSG channel too', a
   expect(result.html).not.toContain('<script');
 });
 
-test('SSG renderRoute: the function-page error projector re-renders with status 500', async () => {
-  const routeModule = await writeCompiledRoute(
-    [
-      "import { definePage } from '@openelement/router';",
-      "export const loader = async () => { throw new Error('loader exploded'); };",
-      'export function AboutPage(props: { title: string }) {',
-      '  return <main><h1>{props.title}</h1></main>;',
-      '}',
-      'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
-    ].join('\n'),
-  );
-  const renderRoute = await loadSsgRenderRoute(functionRoute, routeModule);
-  const result = await renderRoute('/about');
-  expect(result.status).toEqual(500);
-  expect(result.html).toContain('<h1>recovered</h1>');
-  expect(result.errors).toHaveLength(1);
-  expect(result.errors[0].message).toEqual('loader exploded');
-});
-
 test('production transform → request handler: no HTML until the awaited value settles', async () => {
   const { file, code } = await writeTransformedRoute(PENDING_PAGE);
   expect(code).toContain('export async function AboutPage');
   expect(code).toContain('__t(await pending())');
-  expect(code).toContain("from '@openelement/element/server'");
+  expect(code).toContain("from '@openelement/element/internal/server'");
   expect(code).not.toContain("from '@openelement/element'");
   const run = await loadRequestTimeHandler(functionRoute, file);
   const { tracked } = await blockUntilSuspended(run('/about'));
@@ -204,38 +236,8 @@ test('production transform → SSG renderRoute waits for the same awaited seam',
   expect(result.html).not.toContain('[object Promise]');
 });
 
-test('production transform → error re-render waits, then keeps the original failure channel', async () => {
-  const source = [
-    "import { definePage } from '@openelement/router';",
-    'export const gate: { resolve?: (value: string) => void } = {};',
-    'export function pending() {',
-    '  return new Promise<string>((resolve) => { gate.resolve = resolve; });',
-    '}',
-    "export const loader = async () => { throw new Error('loader exploded'); };",
-    'export async function AboutPage() {',
-    '  return <h1>{await pending()}</h1>;',
-    '}',
-    'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
-  ].join('\n');
-  const { file } = await writeTransformedRoute(source);
-  const run = await loadRequestTimeHandler(functionRoute, file);
-  const { tracked } = await blockUntilSuspended(run('/about'));
-  const mod = (await import(pathToFileURL(modulePath(file)).href)) as {
-    gate: { resolve?: (value: string) => void };
-  };
-  expect(typeof mod.gate.resolve).toEqual('function');
-  mod.gate.resolve?.('recovered');
-  const { status, html } = await tracked;
-  expect(status).toEqual(500);
-  expect(html).toContain('<h1>recovered</h1>');
-  expect(html).not.toContain('[object Promise]');
-});
-
 test('production transform → 404 handler waits on the awaited seam', async () => {
-  const source = PENDING_PAGE.replace(
-    'export async function AboutPage()',
-    'export async function MissingPage()',
-  ).replace('definePage(AboutPage,', 'definePage(MissingPage,');
+  const source = PENDING_PAGE.replace('AboutPage', 'MissingPage');
   const { file, code } = await writeTransformedRoute(source, '/proj/app/routes/missing.tsx');
   expect(code).toContain('__t(await pending())');
   const notFoundRoute: RouteEntry = {
@@ -243,7 +245,7 @@ test('production transform → 404 handler waits on the awaited seam', async () 
     filePath: 'missing.tsx',
     type: 'page',
     varName: 'pageMissing',
-    definePage: true,
+    pageDefinition: true,
     functionPage: 'MissingPage',
   };
   const run = await loadNotFoundHandler(notFoundRoute, file);
@@ -261,12 +263,10 @@ test('production transform → 404 handler waits on the awaited seam', async () 
 
 test('a rejected async render reaches the handler with the original message', async () => {
   const source = [
-    "import { definePage } from '@openelement/router';",
     "export function fail() { return Promise.reject(new Error('boom-origin')); }",
-    'export async function AboutPage() {',
+    'export default async function AboutPage() {',
     '  return <p>{await fail()}</p>;',
     '}',
-    'export default definePage(AboutPage);',
   ].join('\n');
   const { file } = await writeTransformedRoute(source);
   const run = await loadRequestTimeHandler(functionRoute, file);
@@ -303,13 +303,12 @@ test('nested async components settle left to right before the parent HTML exists
   }).outputText;
   await writeFile(modulePath('child.mjs'), childJs);
   const parentSource = [
-    "import { definePage } from '@openelement/router';",
     "import { mark } from './probe.mjs';",
     "import { Child } from './child.tsx';",
-    'export async function AboutPage() {',
+    'export const head = { title: "About" };',
+    'export default async function AboutPage() {',
     '  return <article>{await mark("a")}<Child n="b" /></article>;',
     '}',
-    'export default definePage(AboutPage, { head: { title: "About" } });',
   ].join('\n');
   const parent = await productionTransform(parentSource, ROUTE_FILE, (specifier) =>
     specifier === './child.tsx' ? childSource : null,
@@ -337,7 +336,7 @@ test('nested async components settle left to right before the parent HTML exists
 
 test('the sync production transform still emits the original HTML through the awaited seam', async () => {
   const { file, code } = await writeTransformedRoute(FUNCTION_ROUTE_SOURCE);
-  expect(code).toContain('export function AboutPage(props: { title: string })');
+  expect(code).toContain('export function AboutPage(');
   expect(code).not.toContain('async function AboutPage');
   const run = await loadRequestTimeHandler(functionRoute, file);
   const { status, html } = await run('/about');

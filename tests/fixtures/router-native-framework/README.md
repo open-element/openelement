@@ -2,8 +2,8 @@
 
 Minimal openElement app proving the complete **Native Framework Mode**
 application flow: a notes app with a static home page
-(build-time data), request-time list/detail/create/edit pages, the ADR-0120
-action protocol with native validation, the ADR-0129 response-header channel,
+(build-time data), request-time list/detail/create/edit pages, the action
+protocol with native validation, the response-header channel,
 `loader notFound()`, and a styled 404. The counter island hydrates on dynamic
 pages exactly like on prerendered pages — the generated request-time server
 entry injects the island client entry itself.

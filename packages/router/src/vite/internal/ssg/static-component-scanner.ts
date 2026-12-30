@@ -4,12 +4,16 @@ import { createScanPass, readScannedSource } from '../scan-pass.ts';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
+import { stableModuleId } from '@openelement/compiler';
+import type { CompilerProject } from '../compiler-project.ts';
 import {
+  isPathOwnedIslandConfig,
   readComponentDeclaration,
   sidecarSourceFile,
   type ComponentDeclaration,
 } from '../component-declaration.ts';
+import { readIslandConfig } from './island-sidecar-config.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { readPageModuleFacts } from './page-classification.ts';
 import { readPageArgument } from './page-module-source.ts';
@@ -37,6 +41,33 @@ function inside(root: string, candidate: string): boolean {
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
 }
 
+/**
+ * Whether a reachable module is a path-addressed island under the unified
+ * `app/components/` directory. An island's sidecar omits `tag` (the file path
+ * owns the tag) or repeats the derived tag; a sidecar pinning a different tag
+ * is an authored component identity and belongs to the static-component lane.
+ */
+function isPathOwnedIsland(
+  source: string,
+  file: string,
+  islandRoot: string,
+  sources: ModuleScanSources | undefined,
+): boolean {
+  if (!inside(islandRoot, file)) return false;
+  let config;
+  try {
+    config = readIslandConfig(source, sidecarSourceFile(source, file, sources));
+  } catch {
+    // A malformed sidecar is the transform's authored diagnostic; the island
+    // scan reports it at scan time. This classification only avoids claiming
+    // the module as a static component by mistake.
+    return false;
+  }
+  if (config === null) return false;
+  const derived = pathToTagName(normalizeSeparators(relative(islandRoot, file)));
+  return isPathOwnedIslandConfig(config, derived);
+}
+
 export interface ScanStaticComponentsOptions {
   root: string;
   routesDir: string;
@@ -58,6 +89,10 @@ export interface ScanStaticComponentsOptions {
    */
   maxModules?: number;
   sources?: ModuleScanSources;
+  /** Compiler project for imported-props-type resolution (the generated-element lane's TS host). */
+  projectCompiler?: CompilerProject['compileGeneratedElement'];
+  /** Workspace anchor for the stable module id the declared-tag scan keys by. */
+  workspaceRoot?: string;
 }
 
 /** What one static-component scan produced, including what it could not. */
@@ -99,10 +134,23 @@ export interface StaticComponentScanResult {
  * discovery for the whole app, and the transform remains the authoritative
  * reporter of the authored diagnostic.
  */
-function generatedHostExportFor(source: string, file: string, tagName: string): string | undefined {
+function generatedHostExportFor(
+  source: string,
+  file: string,
+  tagName: string,
+  options: {
+    readonly root: string;
+    readonly workspaceRoot?: string;
+    readonly projectCompiler?: CompilerProject['compileGeneratedElement'];
+  },
+): string | undefined {
   const identity = resolveGeneratedElementHost({
     source,
-    moduleId: file,
+    project:
+      options.projectCompiler === undefined
+        ? undefined
+        : { file, compile: options.projectCompiler },
+    moduleId: stableModuleId(file, options.root, options.workspaceRoot),
     filePath: file,
     root: undefined,
     site: { tag: tagName },
@@ -202,8 +250,9 @@ function pageModuleStyleDeclaration(
 }
 
 /**
- * The component specifier one page route names in its `definePage(...)` call, or
- * undefined when the route's page definition does not name a local module.
+ * The component specifier one page route names in its internal page-definition
+ * call, or undefined when the route's page definition does not name a local
+ * module (direct pages always name the local function they declare).
  *
  * Deliberately minimal: this asks for the FIRST argument's import specifier and
  * nothing else. Whether the module is a generated component is decided later by
@@ -215,7 +264,7 @@ async function readPageComponentSpecifier(
   routeFile: string,
   sources: ModuleScanSources,
 ): Promise<{ readonly specifier: string } | undefined> {
-  // The route scan already parsed the exact `definePage<Data>(Page)` argument
+  // The route scan already parsed the exact page-definition first argument
   // and carries its import binding here. Reuse that fact so this reachability
   // walk cannot disagree with the page classifier about generic calls or the
   // imported module path.
@@ -226,7 +275,7 @@ async function readPageComponentSpecifier(
     // RouteEntry. Keep that input working through the same TypeScript parser
     // that owns the route-scan fact; do not maintain a second call-shape regex.
     const source = await readScannedSource(sources, routeFile).catch(() => undefined);
-    if (source === undefined || !sources.analyzeRouterModule(source, routeFile).definePage)
+    if (source === undefined || !sources.analyzeRouterModule(source, routeFile).pageDefinition)
       return undefined;
     argument = readPageArgument(
       source,
@@ -247,7 +296,7 @@ export async function scanStaticComponents(
   const routeRoot = resolve(root, options.routesDir);
   const islandRoot = resolve(root, options.islandsDir);
   const seeds = options.routes
-    .filter((route) => route.type === 'page' && !route.special)
+    .filter((route) => (route.type === 'page' && !route.special) || route.special === 'error')
     .map((route) => resolve(routeRoot, route.filePath));
   const walk = await walkModuleGraph(options.resolve, seeds, {
     maxModules: options.maxModules,
@@ -270,9 +319,10 @@ export async function scanStaticComponents(
   const byTag = new Map<string, StaticComponentDecl>();
   const styleDeclarations: IslandStyleDeclaration[] = [];
 
-  // The PAGE COMPONENTS themselves are components too (P-4): a route that imports
-  // its page component passes it to `definePage`, so the module is neither a JSX
-  // reference nor an island. Keep the explicit root identity for that case; all
+  // The PAGE COMPONENTS themselves are components too (P-4): a route that
+  // imports its page component passes it to the internal page definition, so
+  // the module is neither a JSX reference nor an island. Keep the explicit
+  // root identity for that case; all
   // of its reachable children, including children of a route-local function page,
   // come from the resolver walk below.
   const pageComponentFiles = new Set<string>();
@@ -292,7 +342,7 @@ export async function scanStaticComponents(
   const reachableFiles = [...new Set([...walk.files, ...pageComponentFiles])];
   const routeFiles = new Set(
     options.routes
-      .filter((route) => route.type === 'page' && !route.special)
+      .filter((route) => (route.type === 'page' && !route.special) || route.special === 'error')
       .map((route) => resolve(routeRoot, route.filePath)),
   );
   const pageComponentDependencies = new Set(
@@ -318,13 +368,14 @@ export async function scanStaticComponents(
     // declaration and the sheet reached no document. The declaration rides the
     // same carrier keyed by the PAGE's own tag; the route link fact resolves it
     // (see `deriveRouteDocumentStyleLinks`).
-    if (inside(routeRoot, file) && !inside(islandRoot, file)) {
+    const pathOwnedIsland = isPathOwnedIsland(source, file, islandRoot, sources);
+    if (inside(routeRoot, file) && !pathOwnedIsland) {
       const pageDeclaration = pageModuleStyleDeclaration(source, file, root, sources);
       if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
       continue;
     }
     const semantics = sources.analyzeRouterModule(source, file);
-    const collect = !inside(routeRoot, file) && !inside(islandRoot, file);
+    const collect = !inside(routeRoot, file) && !pathOwnedIsland;
     // A CLASS static component carries its tag in the `@element` decorator
     // (`defaultCompiledTag`); a GENERATED-lane page-local component carries it in
     // its sidecar. ONE reader answers both the tag and the rest of the
@@ -357,7 +408,11 @@ export async function scanStaticComponents(
       // a migrated nested component rendered as an EMPTY host.
       const generatedHostExport =
         semantics.defaultCompiledTag === undefined
-          ? generatedHostExportFor(source, file, tagName)
+          ? generatedHostExportFor(source, file, tagName, {
+              root,
+              workspaceRoot: options.workspaceRoot,
+              projectCompiler: options.projectCompiler,
+            })
           : undefined;
       byTag.set(tagName, {
         tagName,

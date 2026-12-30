@@ -1,6 +1,10 @@
-/** Read `export const openElement = defineIslandConfig({ ... })` without executing the island module. */
+/**
+ * Read `export const openElement = { ... }` without executing the island
+ * module. The pure object is the only accepted sidecar spelling; the removed
+ * legacy call is refused with migration guidance.
+ */
 import ts from '@openelement/compiler/internal/typescript';
-import { isValidTagName } from '@openelement/element';
+import { isValidTagName } from '@openelement/protocol/island';
 import { isIslandConfigField, checkIslandExports } from '../../../internal/island-config.ts';
 import { islandMediaMismatch } from '../../../internal/island-media.ts';
 import type { IslandConfig } from '../../../authoring-island.ts';
@@ -17,11 +21,10 @@ import {
   parseStaticStyleList,
   parseStaticStringRecord,
   parseStaticPropertyTable,
-  locateDefineIslandConfigCall,
-  unwrapStaticExpression,
+  locateOpenElementConfigObject,
 } from './island-sidecar-literal.ts';
 
-/** Static island metadata literal read from defineIslandConfig(). */
+/** Static island metadata literal read from the openElement sidecar. */
 export type StaticIslandConfig = Pick<LocalIslandMeta, keyof IslandConfig>;
 
 // Keep the imported binding identity, without executing DOM-only modules on the server.
@@ -190,7 +193,7 @@ function parseStaticIslandConfig(
   if (mismatch === 'missing') {
     throw staticOpenElementError('openElement.media is required when hydrate is "media"');
   }
-  if (meta.delegatesFocus === true && meta.root !== 'shadow') {
+  if (meta.delegatesFocus === true && meta.root !== 'shadow' && meta.root !== 'closed') {
     throw staticOpenElementError(
       'openElement.delegatesFocus requires root: "shadow" — a light root has no shadow boundary',
     );
@@ -199,13 +202,14 @@ function parseStaticIslandConfig(
 }
 
 /**
- * Statically extract `export const openElement = defineIslandConfig({ ... })`.
+ * Statically extract `export const openElement = { ... }`.
  *
  * The scanner intentionally does not execute island modules. It locates the
- * defineIslandConfig() call through the TypeScript compiler front-end — the
- * same parser the compiler and sibling scanners use — and accepts only a call
- * with literal metadata. Dynamic metadata is rejected instead of guessed so
- * the server admission plan and client manifest cannot disagree.
+ * sidecar initializer through the TypeScript compiler front-end — the same
+ * parser the compiler and sibling scanners use — and accepts a static object
+ * literal (runtime-identity TypeScript wrappers included). Dynamic metadata
+ * and the removed legacy call are rejected instead of guessed so the server
+ * admission plan and client manifest cannot disagree.
  */
 export function readIslandConfig(
   source: string,
@@ -249,14 +253,5 @@ export function readIslandConfig(
   }
   if (initializer === undefined) return null;
 
-  const call = locateDefineIslandConfigCall(initializer);
-  const argument =
-    call.arguments.length > 0 ? unwrapStaticExpression(call.arguments[0]!) : undefined;
-  if (argument === undefined || !ts.isObjectLiteralExpression(argument)) {
-    throw staticOpenElementError('defineIslandConfig() argument must be a static object literal');
-  }
-  if (call.arguments.length > 1) {
-    throw staticOpenElementError('defineIslandConfig() argument must be one static object literal');
-  }
-  return parseStaticIslandConfig(argument, parsed);
+  return parseStaticIslandConfig(locateOpenElementConfigObject(initializer), parsed);
 }

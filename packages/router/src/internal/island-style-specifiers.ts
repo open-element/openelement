@@ -21,9 +21,8 @@
  *   into the root it creates (2026-11-20).
  *
  * Two real ingestion paths validate the same value and stay separate by design
- * (the authoring-time `defineIslandConfig()` with `IslandErrorCode` in
- * `authoring.ts`, and the build-time static island scan with its coded metadata
- * refusal in `vite/internal/ssg/island-scanner.ts`). This module is the single
+ * (the build-time static island scan with its coded metadata refusal in
+ * `vite/internal/ssg/island-scanner.ts`). This module is the single
  * source for the accepted SHAPE both readers agree on, so the runtime descriptor
  * and the static sidecar can never admit different specifiers (P8).
  *

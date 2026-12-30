@@ -17,7 +17,6 @@ import {
   lightIslandStyle,
   hrefSignature,
   defineEveryIsland,
-  waitForPageClaim,
 } from './kr2-testlib.ts';
 
 /**
@@ -207,9 +206,9 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
     undefined,
     { timeout: GATE_TIMEOUT_MS },
   );
-  // The row mutates the page's claimed shadow tree below: wait for the page
-  // root's own claim so the mutation cannot race it.
-  await waitForPageClaim(page, 'decoupled-page');
+  // Under the direct-page contract `decoupled-page` is a static server
+  // component with no client claim; the nested `decoupled-view` island above
+  // is the activated host this row drives.
 
   // Driven BEFORE the transition: a live attribute write must reach the DOM
   // (this also proves the island activated before the move). The attribute is
@@ -296,9 +295,11 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
  * Finding B1 (generated lane): an activated instance whose program-owned root
  * content was removed externally must not silently restart as a first CSR
  * activation. The reconnect resumes against the program's own DOM and fails
- * closed with the generated identity
- * `OEIR_LEAF_CLAIM_MISMATCH: missing node at /0`; the root must not be rebuilt
- * behind the caller's back, and the failed connect must not leave a
+ * closed with the generated identity `OEIR_LEAF_CLAIM_MISMATCH: missing node`
+ * (production client bundles strip the DOM path through the #1546
+ * `OE_RUNTIME_MESSAGES=false` seam, so dev keeps `missing node at /0` while the
+ * built fixture keeps the code and the non-recovery detail); the root must not
+ * be rebuilt behind the caller's back, and the failed connect must not leave a
  * half-activated kernel or a style node.
  *
  * A CLEAN fail-closed surface is this row's subject: the whole page error
@@ -311,6 +312,7 @@ test('Q1-D: a resumed island reconciles a value written while disconnected', asy
 test('Q1-B/B1: an externally cleared activated root fails closed instead of restarting fresh', async ({
   page,
 }) => {
+  const failClosedIdentity = 'OEIR_LEAF_CLAIM_MISMATCH: missing node';
   // The fail-closed diagnostic reaches the page as a page error or as the
   // framework's console channel depending on the engine; either proves it was
   // raised, and the assertions below keep checking it is that diagnostic.
@@ -322,7 +324,9 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
 
   await page.goto('/combobox', { waitUntil: 'load' });
   await defineEveryIsland(page);
-  await waitForPageClaim(page, 'combobox-page');
+  // Under the direct-page contract `combobox-page` is a static server
+  // component with no client claim; `defineEveryIsland` already waited for
+  // the nested combobox islands that this row mutates.
 
   const cleared = await page.evaluate(() => {
     const frame = document.querySelector('combobox-page')?.shadowRoot;
@@ -339,10 +343,7 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
   // Bounded observation for the generated fail-closed identity: the connect
   // reaction runs at the end of the task the reconnect happened in.
   const deadline = Date.now() + 3_000;
-  while (
-    Date.now() < deadline &&
-    !errors.some((line) => line.includes('OEIR_LEAF_CLAIM_MISMATCH: missing node at /0'))
-  ) {
+  while (Date.now() < deadline && !errors.some((line) => line.includes(failClosedIdentity))) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
@@ -358,9 +359,7 @@ test('Q1-B/B1: an externally cleared activated root fails closed instead of rest
     };
   });
 
-  const failClosed = errors.filter((line) =>
-    line.includes('OEIR_LEAF_CLAIM_MISMATCH: missing node at /0'),
-  );
+  const failClosed = errors.filter((line) => line.includes(failClosedIdentity));
   expect(
     failClosed.length,
     `a cleared activated root must fail closed with the generated identity ` +

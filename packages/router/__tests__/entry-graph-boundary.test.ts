@@ -2,10 +2,9 @@
  * Entry module-graph boundary: prove with a REAL static import-graph walk —
  * not bundle string greps — that
  *
- *   1. the @openelement/element/html and /authoring leaves stay free of the
- *      compiled runtime kernel (the package root barrel, the compiled-runtime
- *      facade, the compiled serializer or the signal engine); these are the
- *      leaves third-party Web Component hosts consume;
+ *   1. the @openelement/element/html leaf exports the real renderer and the
+ *      generated router entries stay free of the Native Element/Compiler
+ *      packages; these are the leaves third-party Web Component hosts consume;
  *   2. (negative control) the generated native server entry's graph DOES reach
  *      the kernel — the walk can find it when it is actually present.
  *
@@ -92,31 +91,14 @@ const KERNEL = [
   /packages\/element\/src\/internal\/signal\//, // the signal engine
 ];
 
-function assertKernelFree(
-  graph: { seen: Set<string>; parents: Map<string, string> },
-  label: string,
-): void {
-  for (const file of graph.seen) {
-    for (const pattern of KERNEL) {
-      if (pattern.test(file)) {
-        // Report the full import path that pulled the kernel in.
-        const chain: string[] = [file];
-        let cur = file;
-        while (graph.parents.has(cur)) {
-          cur = graph.parents.get(cur)!;
-          chain.unshift(cur);
-        }
-        expect(
-          false,
-          `${label} reached the compiled runtime kernel: ${file}\nvia:\n  ${chain.join('\n  ')}`,
-        ).toBeTruthy();
-      }
-    }
-  }
-}
-
 const pageRoutes: RouteEntry[] = [
-  { path: '/notes', filePath: 'notes.ts', type: 'page', varName: 'pageNotes', definePage: true },
+  {
+    path: '/notes',
+    filePath: 'notes.ts',
+    type: 'page',
+    varName: 'pageNotes',
+    pageDefinition: true,
+  },
 ];
 
 /** Files a module specifiers' map directly to repo files (generated entries import bare specifiers). */
@@ -132,32 +114,36 @@ function graphRootsFromGenerated(source: string): string[] {
 test.each([
   '.',
   'http',
-  'router',
+  'client',
+  'middleware',
+  'lit',
+  'lit/hydrate',
   'hono',
   'cli/start',
   'cli/dev',
   'cli/build',
-  'document',
+  'internal/document',
+  'internal/nitro-mount',
   'vite/http',
 ])('router %s loads without Native packages', (key) => {
-  // Dev is a bin command only.
-  const file = key === 'cli/dev' ? 'src/cli/dev.ts' : OPENELEMENT_EXPORT_FILES.router![key]!;
+  // The lifecycle CLI modules are bin-only (not package exports); their
+  // sources still belong to the kernel-free graph.
+  const file = key.startsWith('cli/') ? `src/${key}.ts` : OPENELEMENT_EXPORT_FILES.router![key]!;
   const { seen } = walkModuleGraph([resolve(REPO_ROOT, 'packages/router', file)]);
   expect([...seen].filter((path) => /packages\/(element|compiler)\//.test(path))).toEqual([]);
 });
 
-test('element/html and element/authoring leaves are kernel-free', () => {
-  for (const leaf of ['html.ts', 'authoring.ts']) {
-    const graph = walkModuleGraph([resolve(REPO_ROOT, 'packages/element/src', leaf)]);
-    assertKernelFree(graph, `@openelement/element/${leaf.replace('.ts', '')}`);
-    // The leaves must be useful: the html graph carries the real serializer.
-    if (leaf === 'html.ts') {
-      expect(
-        graph.seen.has(resolve(REPO_ROOT, 'packages/element/src/internal/core/html-escape.ts')),
-        'html leaf must reach the single wrapInDocument implementation',
-      ).toBeTruthy();
-    }
-  }
+test('element/html exports the renderer', () => {
+  const html = walkModuleGraph([resolve(REPO_ROOT, 'packages/element/src/html.ts')]);
+  expect(
+    html.seen.has(
+      resolve(REPO_ROOT, 'packages/element/src/internal/compiled/server/render-pipeline.ts'),
+    ),
+  ).toBeTruthy();
+  expect(
+    html.seen.has(resolve(REPO_ROOT, 'packages/element/src/internal/core/html-escape.ts')),
+    'html leaf must reach the single wrapInDocument implementation',
+  ).toBeTruthy();
 });
 
 test('negative control: the native server entry graph DOES reach the kernel', () => {

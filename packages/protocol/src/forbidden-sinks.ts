@@ -38,29 +38,36 @@ export const RAW_TEXT_TAGS: ReadonlySet<string> = new Set(['script', 'style']);
 /** Sink categories the canonical deny list classifies. */
 export type ForbiddenSinkKind = 'attr' | 'bool' | 'prop' | 'tag';
 
+/** Boolean sink admission for runtime paths that never print the reason. */
+export function isForbiddenSink(kind: ForbiddenSinkKind, name: string): boolean {
+  switch (kind) {
+    case 'attr':
+    case 'bool':
+      return FORBIDDEN_ATTRIBUTE_NAMES.has(name.toLowerCase());
+    case 'prop':
+      return FORBIDDEN_PROPERTY_NAMES.has(name.toLowerCase());
+    case 'tag':
+      return RAW_TEXT_TAGS.has(name.toLowerCase());
+    default:
+      return true;
+  }
+}
+
 /**
  * Return a human-readable reason when `name` is a forbidden sink of `kind`,
  * or null when the name is admissible. Unknown kinds fail closed with a
  * reason instead of being waved through.
  */
 export function forbiddenSinkReason(kind: ForbiddenSinkKind, name: string): string | null {
+  if (!isForbiddenSink(kind, name)) return null;
   switch (kind) {
     case 'attr':
     case 'bool':
-      if (FORBIDDEN_ATTRIBUTE_NAMES.has(name.toLowerCase())) {
-        return `attribute name ${JSON.stringify(name)} is a forbidden sink`;
-      }
-      return null;
+      return `attribute name ${JSON.stringify(name)} is a forbidden sink`;
     case 'prop':
-      if (FORBIDDEN_PROPERTY_NAMES.has(name.toLowerCase())) {
-        return `unsafe property sink name ${JSON.stringify(name)}`;
-      }
-      return null;
+      return `unsafe property sink name ${JSON.stringify(name)}`;
     case 'tag':
-      if (RAW_TEXT_TAGS.has(name.toLowerCase())) {
-        return `raw-text element <${name}> is outside the compiled Part Program grammar`;
-      }
-      return null;
+      return `raw-text element <${name}> is outside the compiled Part Program grammar`;
     default:
       return `unknown sink kind ${JSON.stringify(String(kind))}`;
   }
@@ -80,7 +87,7 @@ export function isSafeAttributeName(name: string): boolean {
   return (
     /^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(name) &&
     !/^on/i.test(name) &&
-    forbiddenSinkReason('attr', name) === null
+    !isForbiddenSink('attr', name)
   );
 }
 

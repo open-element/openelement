@@ -22,9 +22,12 @@ export function openListInput(
   // no project anchor, so emit its basename with the authored line and column.
   const path = toPosixModulePath(file);
   const source = isAbsoluteModulePath(path) ? path.slice(path.lastIndexOf('/') + 1) : path;
+  const detail = state.emission.omitClaimOrigins
+    ? 'JSX lists require the native Array.map method'
+    : `${source}:${line}:${column}: JSX lists require the native Array.map method`;
   push(
     state,
-    `if (${method} !== [].map) throw new ${state.helpers.global('TypeError')}(${JSON.stringify(`${source}:${line}:${column}: JSX lists require the native Array.map method`)});`,
+    `if (${method} !== [].map) throw new ${state.helpers.global('TypeError')}(${JSON.stringify(detail)});`,
     node.span,
   );
   push(state, `${method}.call(${items}, (${item}, ${index}) => {`, node.span);

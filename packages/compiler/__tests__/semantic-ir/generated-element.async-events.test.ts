@@ -2,17 +2,20 @@ import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 
 const SITE = { tag: 'async-event-proof' };
-const FILE = 'app/islands/async-event-proof.tsx';
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
-import { onError } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow' });`;
+const FILE = 'app/components/async-event-proof.tsx';
+const SIDECAR = `import { onError } from '@openelement/element';
+export const openElement = { root: 'shadow' };`;
 
-function compile(body: string) {
+function compileWith(sidecar: string, body: string) {
   return compileGeneratedElementIfAdmitted(
-    `${SIDECAR}\nexport default function Listener() {\n${body}\n}\n`,
+    `${sidecar}\nexport default function Listener() {\n${body}\n}\n`,
     FILE,
     { site: SITE },
   );
+}
+
+function compile(body: string) {
+  return compileWith(SIDECAR, body);
 }
 
 test.each([
@@ -55,6 +58,21 @@ test('an async function declaration can be hoisted into a listener, including af
 return <button onClick={named}>hold</button>;
 async function named() { await Promise.resolve(); }
 `)?.ssrHostExport,
+  ).toBe('Listener__ssrHost');
+});
+
+test('a parenthesized openElement sidecar keeps async listener hoisting', () => {
+  const parenthesizedSidecar = `
+import { onError } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });`;
+  expect(
+    compileWith(
+      parenthesizedSidecar,
+      `
+return <button onClick={named}>hold</button>;
+async function named() { await Promise.resolve(); }
+`,
+    )?.ssrHostExport,
   ).toBe('Listener__ssrHost');
 });
 

@@ -11,7 +11,7 @@
  *
  * This row boots a real dev server over one generated island whose declared
  * sheet (`styles: ['./shared.css']`, a style edge) and one plain consumer
- * module (`import '../islands/shared.css'`) name the SAME file, primes both
+ * module (`import '../components/shared.css'`) name the SAME file, primes both
  * channels, edits the sheet, and asserts BOTH updates are pushed:
  *
  * - a custom event for the authored-sheet adapter (the style-edge channel);
@@ -34,9 +34,8 @@ const FIXTURES = join(ROUTER_ROOT, '__test_fixtures__');
 const ISLAND_FILE_NAME = 'hmr-dual-card.tsx';
 const ISLAND_TAG = 'hmr-dual-card';
 
-const ISLAND_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const ISLAND_SOURCE = `
+export const openElement = ({
   hydrate: 'load',
   ssr: true,
   dsd: true,
@@ -54,19 +53,18 @@ export default function HmrDualCard(props: { label: string }) {
 `;
 
 /** The ORDINARY consumer: a plain module importing the same sheet Vite-style. */
-const PLAIN_CONSUMER_SOURCE = `import '../islands/shared.css';
+const PLAIN_CONSUMER_SOURCE = `import '../components/shared.css';
 
 export const plainConsumer = 'plain';
 `;
 
-const ROUTE_SOURCE = `import { definePage } from '@openelement/router';
-import '../islands/${ISLAND_FILE_NAME}';
+const ROUTE_SOURCE = `import '../components/${ISLAND_FILE_NAME}';
 
 export function HmrDualPage() {
   return <main id="hmr-dual-page"><${ISLAND_TAG} label="one"></${ISLAND_TAG}></main>;
 }
 
-export default definePage(HmrDualPage);
+export default HmrDualPage;
 `;
 
 const SHEET_SOURCE = `.card {
@@ -85,7 +83,7 @@ interface Fixture {
 async function createFixture(): Promise<Fixture> {
   await mkdir(FIXTURES, { recursive: true });
   const root = await realpath(await mkdtemp(join(FIXTURES, 'dev-css-dual-consumer-')));
-  for (const dir of ['app/routes', 'app/islands', 'app/styles', 'node_modules/@openelement']) {
+  for (const dir of ['app/routes', 'app/components', 'app/styles', 'node_modules/@openelement']) {
     await mkdir(join(root, dir), { recursive: true });
   }
   await symlink(ROUTER_ROOT, join(root, 'node_modules/@openelement/router'), 'dir');
@@ -94,9 +92,9 @@ async function createFixture(): Promise<Fixture> {
     JSON.stringify({ name: 'dev-css-dual-consumer-app', private: true, type: 'module' }),
   );
   await writeFile(join(root, 'index.html'), '<html><body></body></html>');
-  const islandFile = join(root, 'app/islands', ISLAND_FILE_NAME);
+  const islandFile = join(root, 'app/components', ISLAND_FILE_NAME);
   const plainFile = join(root, 'app/styles/plain-consumer.ts');
-  const sheetFile = join(root, 'app/islands/shared.css');
+  const sheetFile = join(root, 'app/components/shared.css');
   await writeFile(islandFile, ISLAND_SOURCE);
   await writeFile(plainFile, PLAIN_CONSUMER_SOURCE);
   await writeFile(join(root, 'app/routes/index.tsx'), ROUTE_SOURCE);
@@ -124,7 +122,11 @@ test('a sheet with a style edge AND a plain import updates both consumers', asyn
       logLevel: 'silent',
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0, ws: false },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: openElement({
+        routesDir: 'app/routes',
+        islandsDir: 'app/components',
+        layout: false,
+      }),
     });
     await server.listen();
     const running = server;
@@ -161,14 +163,14 @@ test('a sheet with a style edge AND a plain import updates both consumers', asyn
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       const updates = payloads.flatMap((payload) => payload.updates ?? []);
-      if (updates.some((update) => update.path?.endsWith('/app/islands/shared.css'))) break;
+      if (updates.some((update) => update.path?.endsWith('/app/components/shared.css'))) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const updates = payloads.flatMap((payload) => payload.updates ?? []);
     expect(payloads).toContainEqual({ type: 'custom', event: `oe:sheet:${devStyleDigest(key)}` });
     // The ordinary import still receives Vite's CSS update.
     expect(
-      updates.some((update) => update.path?.endsWith('/app/islands/shared.css')),
+      updates.some((update) => update.path?.endsWith('/app/components/shared.css')),
       `the plain CSS import keeps its module update (${updates
         .map((update) => update.path)
         .join(', ')})`,
@@ -203,7 +205,11 @@ test('live dev servers keep their authored sheets across another server’s star
       logLevel: 'silent',
       oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
       server: { host: '127.0.0.1', port: 0, ws: false },
-      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+      plugins: openElement({
+        routesDir: 'app/routes',
+        islandsDir: 'app/components',
+        layout: false,
+      }),
     });
     servers.push(server);
     await server.listen();

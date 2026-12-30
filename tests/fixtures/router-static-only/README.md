@@ -10,7 +10,7 @@ at a path prefix.
 - **`/sub/` build** — `app/base-path/` holds the non-root-base delivery app
   (S-C2/S-12). The home and sibling routes exercise base-prefixed assets,
   island catalogues, event replay and trusted-markup navigation. The
-  `/sub/light-probe` route exercises compiled light roots (#1148 / ADR-0142),
+  `/sub/light-probe` route exercises compiled light roots (#1148),
   CSS assets and semantics, stylesheet lifetime, and delayed activation.
   One HTTP service and Playwright matrix exercise both sets of routes.
 

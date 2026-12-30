@@ -6,7 +6,7 @@
  * ONE public surface for the rest of the build (the same names, signatures and
  * re-exports the pipeline imported before the split):
  *
- * - `island-sidecar-config.ts` — the `defineIslandConfig` literal reader
+ * - `island-sidecar-config.ts` — the `openElement` sidecar literal reader
  *   (with the literal grammar in `island-sidecar-literal.ts`);
  * - `island-style-admission.ts` — Tailwind/package/local style declaration
  *   admission and the build-time declaration carrier;
@@ -16,12 +16,12 @@
  * - `delivery.ts` — the delivery strategy resolvers and delivery-tag expansion.
  */
 import type { CompileGeneratedInProject } from '../compiler-project.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
+import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import { isSourceModulePath } from '../source-extensions.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { readScannedSource } from '../scan-pass.ts';
@@ -39,7 +39,7 @@ import {
 import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { resolveIslandSsrDsd, type IslandDeliveryStrategy } from './delivery.ts';
 import { readIslandConfig } from './island-sidecar-config.ts';
-import { sidecarSourceFile } from '../component-declaration.ts';
+import { isPathOwnedIslandConfig, sidecarSourceFile } from '../component-declaration.ts';
 import { admitIslandStyles, isCrossModuleCompositionRefusal } from './island-style-admission.ts';
 
 const log = createLogger('island-scan');
@@ -225,11 +225,11 @@ export async function scanIslands(islandsDir: string, relativeDir: string = ''):
 
 /**
  * v0.41.0-alpha.1: AST-based — reads island metadata by statically scanning the
- * module source for `export const openElement = defineIslandConfig({ ... })`
+ * module source for `export const openElement = { ... }`
  * (see readIslandConfig). Island modules are never executed.
  *
  * Supported form:
- *   export const openElement = defineIslandConfig({ ssr: false, dsd: false, hydrate: 'only' })
+ *   export const openElement = { ssr: false, dsd: false, hydrate: 'only' }
  *
  * hydrate:'only' coerces ssr/dsd to false via resolveIslandSsrDsd(). The
  * hydrate fallback chain is NOT applied here — scanIslandMeta records raw
@@ -317,26 +317,23 @@ export async function scanIslandMeta(
       continue;
     }
 
+    // The unified `app/components/` directory also holds plain components; a
+    // module without the `openElement` token cannot carry island metadata, so
+    // skip the parse entirely.
+    if (!source.includes('openElement')) continue;
     // DUP-06: the scan pass's ONE parse of this module backs the sidecar read;
     // the declared-tag scan and the walks that parse the same module later in
     // this pass hit the same AST memo.
     const islandConfig = readIslandConfig(source, sidecarSourceFile(source, fullPath, sources));
     if (!islandConfig) continue;
 
-    // A declared tag must agree with the tag the path derives. The resolver
-    // ranks a declared tag above the path convention, so a disagreement would
-    // ship an element whose descriptor names the authored tag while the island
-    // entry registers (and the client entry splits) the path-derived one — two
-    // identities for one module, i.e. an unregistered element. Fail closed with
-    // the existing producer code instead of picking a winner.
-    if (islandConfig.tag !== undefined && islandConfig.tag !== tagName) {
-      throw buildError(
-        IslandErrorCode.TAGS,
-        `Island "${filePath}" declares openElement.tag "${islandConfig.tag}" but its path ` +
-          `derives "${tagName}". The declared tag outranks the path convention, so the two ` +
-          'identities would disagree: keep the declaration equal to the derived tag, or move ' +
-          'the module out of the islands directory and declare its tag where no path owns it.',
-      );
+    // Beta 3 unifies components and islands in `app/components/`. A sidecar
+    // with an authored (non-path) tag, or one that pins the derived tag without
+    // any delivery keys, identifies a component, not a path-addressed island:
+    // static-component discovery and the generated-element site resolver own
+    // it. Path-owned island sidecars enter island delivery.
+    if (!isPathOwnedIslandConfig(islandConfig, tagName)) {
+      continue;
     }
 
     // readIslandConfig() already rejects unsupported hydrate values.

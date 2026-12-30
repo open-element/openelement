@@ -158,58 +158,11 @@ function attachRoot(
   }
 }
 
-/**
- * Read the closed root from an internals instance. A platform without the
- * `shadowRoot` accessor has no discovery channel; this failure is cached by the
- * caller's discovery record and re-reported unchanged on retry.
- */
-function closedRootFrom(internals: ElementInternals): ShadowRoot | null {
-  if (!('shadowRoot' in internals)) {
-    return fail(
-      SHELL_CLOSED_ROOT_UNREACHABLE,
-      explain &&
-        'ElementInternals.shadowRoot is unavailable, so an existing closed root cannot be distinguished from none',
-    );
-  }
-  return internals.shadowRoot;
-}
-
-/**
- * Discover the element's closed root through its own internals. The caller has
- * already ruled out an open root. A channel this shell attached earlier is
- * reused from `discovery`; an unavailable channel, or one attached outside
- * this shell before discovery, is unreachable because there is no second
- * `attachInternals()` and no safe `attachShadow()` fallback.
- */
-function discoverClosedRoot(
+/** Closed-root discovery is injected only for classes that need internals. */
+export type ClosedRootDiscovery = (
   host: HTMLElement,
   discovery: ElementInternalsRecord,
-): ShadowRoot | null {
-  if (discovery.internals !== null) return closedRootFrom(discovery.internals);
-  const attachInternals = (host as { attachInternals?: () => ElementInternals }).attachInternals;
-  if (typeof attachInternals !== 'function') {
-    return fail(
-      SHELL_CLOSED_ROOT_UNREACHABLE,
-      explain &&
-        'closed root discovery needs ElementInternals.attachInternals(), which this platform does not provide',
-    );
-  }
-  let internals: ElementInternals;
-  try {
-    internals = attachInternals.call(host);
-  } catch (error) {
-    return fail(
-      SHELL_CLOSED_ROOT_UNREACHABLE,
-      explain &&
-        'ElementInternals were already attached outside this shell, so a closed root cannot be discovered',
-      error instanceof Error ? error : new Error(String(error)),
-    );
-  }
-  // Store the instance before reading it: the shell now owns this one-shot
-  // channel, and every retry must see the same internals and the same root.
-  discovery.internals = internals;
-  return closedRootFrom(internals);
-}
+) => ShadowRoot | null;
 
 export function assertGeneratedLightRoot(host: HTMLElement): void {
   // A light descriptor never probes a closed root (that would consume the
@@ -242,6 +195,7 @@ export function resolveGeneratedElementRoot(
   mode: RootMode | undefined,
   delegatesFocus = false,
   discovery: ElementInternalsRecord = { internals: null },
+  discoverClosedRoot?: ClosedRootDiscovery,
 ): ResolvedGeneratedRoot {
   const kind = generatedRootKind(mode);
   if (kind === 'light') {
@@ -257,6 +211,12 @@ export function resolveGeneratedElementRoot(
     fail(
       SHELL_ROOT_MODE_MISMATCH,
       explain && 'closed root descriptor found an existing open root on the host',
+    );
+  }
+  if (discoverClosedRoot === undefined) {
+    fail(
+      SHELL_CLOSED_ROOT_UNREACHABLE,
+      explain && 'closed root discovery requires the internals feature',
     );
   }
   const existing = discoverClosedRoot(host, discovery);

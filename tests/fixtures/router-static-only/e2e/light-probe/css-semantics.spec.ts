@@ -44,7 +44,7 @@ function semanticsAsset(): string {
 }
 
 const SOURCE_SHEET = readFileSync(
-  new URL('../../app/base-path/islands/semantics-probe.css', import.meta.url),
+  new URL('../../app/base-path/components/semantics-probe.css', import.meta.url),
   'utf8',
 );
 

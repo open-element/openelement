@@ -5,13 +5,13 @@
   `packages/router/src/document.ts`)
 - Decided: 2026-10-19 (alpha15 cleanup batch; PR #1611 review FRM-01 — the
   "head.lang has no effect" dogfood finding)
-- Preserves: ADR-0153 (the resolved Document seam, #1326) — this record fixes
+- Preserves: the resolved Document seam (#1326) — this record fixes
   the value the seam receives from generated entries; it adds no field, no
   second resolution path and no serializer change. ADR-0169 (request-time
   rendering surface) is unchanged: request-time pages keep the same context
   shape, they only stop inventing a locale.
 - Related: `packages/router/src/config.ts` (`head.lang`: "`<html lang>`;
-  defaults to `en`"), ADR-0170 (the independent bounded late-host probe).
+  defaults to `en`"), and the independent bounded late-host probe.
 
 ## Context
 
@@ -24,7 +24,7 @@ precedence as:
 lang: lang || __doc.lang || "<configured document.lang>"
 ```
 
-where `__doc` is the resolved Document (ADR-0153) and `__doc.lang` is derived
+where `__doc` is the resolved Document and `__doc.lang` is derived
 from `context.locale` inside `resolvePageDocument`. The request-time page
 context, however, derived that locale unconditionally:
 

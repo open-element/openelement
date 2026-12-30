@@ -67,8 +67,7 @@ export async function linkRouterPackages(root: string): Promise<void> {
   }
 }
 
-export const PAGE_SOURCE = `import { definePage } from '@openelement/router';
-
+export const PAGE_SOURCE = `
 export function ProbeHome() {
   return (
     <main>
@@ -78,10 +77,11 @@ export function ProbeHome() {
   );
 }
 
-export default definePage(ProbeHome, { head: { title: 'module graph probe' } });
+export const head = { title: 'module graph probe' };
+export default ProbeHome;
 `;
 
-export const ISLAND_HELPER = `import { renderToString } from '@openelement/element';
+export const ISLAND_HELPER = `import { renderToString } from '@openelement/element/html';
 
 export const helperReachesTheRootBarrel = typeof renderToString;
 `;
@@ -93,10 +93,9 @@ export function islandSource(hydrate: string, ssr: boolean, dsd: boolean): strin
     void import('../utils/probe-lazy.ts').then((mod) => mod.run());
   }}`
       : '';
-  return `import { defineIslandConfig } from '@openelement/router';
-import { helperReachesTheRootBarrel } from './probe-helper.ts';
+  return `import { helperReachesTheRootBarrel } from './probe-helper.ts';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'probe-counter',
   root: 'shadow',
   hydrate: '${hydrate}',
@@ -130,14 +129,14 @@ export async function makeRouterFixture(): Promise<string> {
       '',
     ].join('\n'),
   );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-helper.ts'), ISLAND_HELPER);
+  await writeFixtureFile(join(root, 'app', 'components', 'probe-helper.ts'), ISLAND_HELPER);
   await writeFixtureFile(
     join(root, 'app', 'utils', 'probe-lazy.ts'),
     'export function run() { console.info("probe"); }',
   );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-counter.tsx'), ISLAND_CLASS);
+  await writeFixtureFile(join(root, 'app', 'components', 'probe-counter.tsx'), ISLAND_CLASS);
   await writeFixtureFile(
-    join(root, 'app', 'islands', 'probe-counter.css'),
+    join(root, 'app', 'components', 'probe-counter.css'),
     ':host { display: inline-block; }\n',
   );
   await writeFixtureFile(join(root, 'app', 'routes', 'index.tsx'), PAGE_SOURCE);

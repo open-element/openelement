@@ -27,3 +27,5 @@ export { isSignalLike, unwrapSignalLike } from './types.ts';
 
 // ─── Framework layer ────────────────────────────────────────────
 export { computed, effect, signal } from './preact-engine.ts';
+
+export { runBatched as batch, runUntracked as untrack } from './preact-engine.ts';

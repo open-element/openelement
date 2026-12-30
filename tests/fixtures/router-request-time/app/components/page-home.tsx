@@ -7,9 +7,8 @@
  * shadow-open, so a light root here would move the marker out of the tree the
  * existing helper walks.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });
+export const openElement = ({ tag: 'index-page', root: 'shadow' });
 
 export default function HomePage() {
   return (

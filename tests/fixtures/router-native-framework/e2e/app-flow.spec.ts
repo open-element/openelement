@@ -187,9 +187,16 @@ for (const status of [422, 303] as const) {
 }
 
 test.describe('create flow (JS on)', () => {
-  test('title typed into the server shadow form survives page-root activation', async ({
+  test('title typed into the static server shadow form survives enhancement without component activation', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      document.addEventListener(
+        'open:enhance-ready',
+        () => document.documentElement.setAttribute('data-dx-enhance-ready', ''),
+        { once: true },
+      );
+    });
     let releaseClient!: () => void;
     const clientHeld = new Promise<void>((resolve) => (releaseClient = resolve));
     const entry = '**/client/islands/client-*.js';
@@ -214,8 +221,13 @@ test.describe('create flow (JS on)', () => {
       releaseClient();
     }
 
-    await page.evaluate(() => customElements.whenDefined('notes-new').then(() => undefined));
-    await expect(host).not.toHaveAttribute('data-oe-prop-seed');
+    // Direct server-function pages compose generated components as static
+    // server components unless they declare client behavior. Enhancement must
+    // reach the form inside the DSD shadow root without defining `notes-new`,
+    // and typed input must survive that upgrade without a claim pass.
+    await page.locator('html[data-dx-enhance-ready]').waitFor({ state: 'attached' });
+    expect(await page.evaluate(() => customElements.get('notes-new') === undefined)).toBe(true);
+    await expect(host).toHaveAttribute('data-oe-prop-seed');
     expect(await title.evaluate((field, beforeClaim) => field === beforeClaim, ssrTitle)).toBe(
       true,
     );

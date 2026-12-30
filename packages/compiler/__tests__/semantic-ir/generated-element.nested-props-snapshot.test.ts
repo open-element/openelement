@@ -129,8 +129,8 @@ test('RED-3.1 a snapshot parameter binds every pattern leaf, in written order, w
 /** The island sidecar the generated-element lane needs. */
 function sidecar(tag: string, properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${tag}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +
@@ -144,7 +144,7 @@ const LEAF_SOURCE =
   'function C({ a: { b }, c = 1 }: T) { return <p>{b}:{c}</p>; }\n';
 
 const EMISSION_TAG = 'oe-nested-leaf-emission';
-const EMISSION_FILE = '/proj/app/islands/oe-nested-leaf-emission.tsx';
+const EMISSION_FILE = '/proj/app/components/oe-nested-leaf-emission.tsx';
 const EMISSION_SOURCE =
   sidecar(EMISSION_TAG, "a: { attribute: false, default: { b: '' } }, c: { default: 0 }") +
   'function NestedLeaf({ a: { b }, c = 1 }: { a: { b: string }; c?: number }) {\n' +
@@ -200,11 +200,11 @@ test('RED-3.2 a component reading a nested leaf emits with zero diagnostics and 
 // ─── RED-3.3: the real engine (LOCAL Chromium) ──────────────────────────────
 
 const BROWSER_TAG = 'oe-nested-props-snapshot';
-const BROWSER_FILE = '/proj/app/islands/oe-nested-props-snapshot.tsx';
+const BROWSER_FILE = '/proj/app/components/oe-nested-props-snapshot.tsx';
 const BROWSER_SOURCE =
   "import { format } from './label.js';\n" +
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   `  tag: '${BROWSER_TAG}',\n` +
   "  hydrate: 'load',\n" +
   "  root: 'shadow',\n" +
@@ -397,7 +397,7 @@ test('RED-3.3 the real engine keeps b a snapshot, defaults c only when undefined
 // ─── RED-3.4 / RED-3.5: the two remaining consumption paths ─────────────────
 
 const RETENTION_TAG = 'oe-nested-leaf-retention';
-const RETENTION_FILE = '/proj/app/islands/oe-nested-leaf-retention.tsx';
+const RETENTION_FILE = '/proj/app/components/oe-nested-leaf-retention.tsx';
 const RETENTION_SOURCE =
   "import { onConnect } from '@openelement/element';\n" +
   sidecar(RETENTION_TAG, "a: { attribute: false, default: { b: '' } }, c: { default: 0 }") +

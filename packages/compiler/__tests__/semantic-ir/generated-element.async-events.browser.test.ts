@@ -8,10 +8,10 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const TAG = 'async-event-card';
-const FILE = 'app/islands/async-event-card.tsx';
-const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
+const FILE = 'app/components/async-event-card.tsx';
+const SIDECAR = `
 import { onError, signal } from '@openelement/element';
-export const openElement = defineIslandConfig({ root: 'shadow' });`;
+export const openElement = ({ root: 'shadow' });`;
 const HANDLER = `async (event: MouseEvent) => {
   const id = event.detail;
   globalThis.__asyncEvents.push(['start', id, event.currentTarget?.id]);

@@ -8,10 +8,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@openelement/element": "1.0.0-alpha.20"
+    "@openelement/element": "1.0.0-beta.3"
   },
   "devDependencies": {
-    "@openelement/compiler": "1.0.0-alpha.20",
     "vite": "8.1.7"
   }
 }

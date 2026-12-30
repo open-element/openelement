@@ -27,7 +27,7 @@ import {
 import type { PropertyValueType } from '@openelement/protocol/part-program';
 
 /** The helper module the generated constructor module imports from. */
-export const SERVER_HELPER_SPECIFIER = '@openelement/element/server';
+export const SERVER_HELPER_SPECIFIER = '@openelement/element/internal/server';
 
 /**
  * The helper names the generated module binds from

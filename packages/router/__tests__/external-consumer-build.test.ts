@@ -17,10 +17,9 @@
  *     chunk the alias was imported from (the alias table travels from the
  *     outer resolved Vite config into the client build);
  *   - island chunks and the client asset manifest: the local island and the
- *     package island (@openelement/ui's open-button, via its package
- *     manifest — the same pattern the reference site uses) each attribute to
- *     exactly one emitted chunk, and the per-page island manifests carry the
- *     joined chunk URLs.
+ *     package island (@acme/ui's open-button, via its package manifest) each
+ *     attribute to exactly one emitted chunk, and the per-page island
+ *     manifests carry the joined chunk URLs.
  */
 
 import { islandChunks } from './browser-entry-graph-testlib.ts';
@@ -105,23 +104,81 @@ async function buildFixture(): Promise<Fixture> {
     "export const flavor = 'flavor-import-target';\n",
   );
 
+  // The linked package island: a generated component package with a published
+  // manifest, a declared stylesheet and a TSX module resolved through exports.
+  // The store package resolves its runtime dependency from the root
+  // node_modules ancestor, mirroring a pnpm workspace layout.
+  await mkdir(join(root, 'node_modules', '@openelement'), { recursive: true });
+  await symlink(
+    join(REPO_ROOT, 'packages', 'element'),
+    join(root, 'node_modules', '@openelement', 'element'),
+  );
+  const uiPkg = join(root, 'store', '@acme', 'ui');
+  await write(
+    join(uiPkg, 'package.json'),
+    JSON.stringify(
+      {
+        name: '@acme/ui',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          './open-button': './src/open-button.tsx',
+          './manifest': './manifest.js',
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  const uiManifest = {
+    schemaVersion: '1.0.0',
+    packageName: '@acme/ui',
+    version: '1.0.0',
+    declarations: [
+      {
+        tagName: 'open-button',
+        className: 'OpenButtonElement',
+        openElement: {
+          ssr: true,
+          dsd: true,
+          layer: 'dsd-interactive',
+          hydrate: 'load',
+          status: 'stable',
+          module: '@acme/ui/open-button',
+          export: 'OpenButtonElement',
+          root: 'shadow',
+          styles: ['./open-button.css'],
+          ssrHostExport: 'OpenButton__ssrHost',
+        },
+      },
+    ],
+  };
+  await write(
+    join(uiPkg, 'manifest.js'),
+    `export const manifest = ${JSON.stringify(uiManifest, null, 2)};\n`,
+  );
+  await write(
+    join(uiPkg, 'src', 'open-button.tsx'),
+    `import type { JSX } from '@openelement/element/jsx-runtime';
+
+export const openElement: { root: 'shadow'; styles: string[] } = {
+  root: 'shadow',
+  styles: ['./open-button.css'],
+};
+
+function OpenButton(): JSX.Element {
+  return <button>External consumer proof.</button>;
+}
+
+export default OpenButton;
+`,
+  );
+  await write(join(uiPkg, 'src', 'open-button.css'), '.control { color: rgb(1, 2, 3); }\n');
+
   // The consumer app.
   await write(
     join(appDir, 'package.json'),
     JSON.stringify({ name: 'oe-proof-app', private: true, type: 'module' }),
-  );
-  await write(
-    join(appDir, 'openelement.config.ts'),
-    [
-      "import { defineConfig } from '@openelement/router';",
-      '',
-      '// Package islands come from the real workspace UI package — its manifest',
-      '// declares open-button exactly as the reference site consumes it.',
-      'export default defineConfig({ packageIslands: [',
-      "  '@openelement/ui',",
-      '] });',
-      '',
-    ].join('\n'),
   );
   // The user alias is the consumer's own vite config decision — the client
   // build must honor it through the resolved-config capture.
@@ -146,7 +203,8 @@ async function buildFixture(): Promise<Fixture> {
       "    client: { resolve: { extensions: ['.ts', '.js', '.jsx', '.tsx', '.mjs', '.mts', '.json'] } },",
       "    ssr: { resolve: { extensions: ['.jsx', '.js', '.ts', '.tsx', '.mjs', '.mts', '.json'] } },",
       '  },',
-      '  plugins: [openElement()],',
+      '  // Package islands come from the linked fixture package — its manifest declares open-button.',
+      "  plugins: [openElement({ packageIslands: ['@acme/ui'] })],",
       '});',
       '',
     ].join('\n'),
@@ -194,7 +252,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   // — it is what makes the bundler inject the preload helper into the ISLAND
   // chunk rather than leaving it to the entry, and therefore what makes the
   // entry acquire a static island edge (and the runtime with it) unless the
-  // helper is given its own eager chunk. Deliberately NOT under `app/islands/`
+  // helper is given its own eager chunk. Deliberately NOT under `app/components/`
   // so the island-directory grouping rule does not claim it: the point is a
   // nested dynamic edge, not a new island.
   await write(
@@ -202,10 +260,9 @@ export { readProofLabel as proofText } from './proof-copy.ts';
     "export const lazyGadgetMarker = 'proof-lazy-gadget-target';\n",
   );
   await write(
-    join(appDir, 'app', 'islands', 'oe-proof-counter.tsx'),
+    join(appDir, 'app', 'components', 'oe-proof-counter.tsx'),
     [
       '/** Local island of the external-consumer proof fixture. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       "import { onConnect, signal } from '@openelement/element';",
       "import { conditionTarget } from '@acme/conditions';",
       "import { flavor } from '@acme/conditions/flavor';",
@@ -214,7 +271,7 @@ export { readProofLabel as proofText } from './proof-copy.ts';
       "import { proofText } from '../shared/proof-copy-barrel.ts';",
       "import type { ProofLabel } from '../shared/proof-copy-barrel.ts';",
       '',
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'oe-proof-counter',",
       "  root: 'shadow',",
       "  hydrate: 'idle',",
@@ -250,42 +307,30 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      '',
-      'export function ProofPage() {',
+      'export default function ProofPage() {',
       '  return (',
       "    <div class='proof'>",
       '      <oe-proof-counter></oe-proof-counter>',
-      "      <open-button variant='primary'>External consumer proof.</open-button>",
+      '      <open-button>External consumer proof.</open-button>',
       "      <a href='/proof-jsx/'>JSX proof page</a>",
       '    </div>',
       '  );',
       '}',
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
-      '',
     ].join('\n'),
   );
   // A dynamic route forces the request-time SSR bundle (dist/server) so the
   // import-condition target of the exports map is exercised for real.
-  // The dynamic route gets its OWN page class: definePage attaches the
-  // descriptor to the class itself, so a shared class would carry whichever
-  // descriptor evaluated last.
+  // The dynamic route keeps its own compiled page function on the
+  // request-time channel.
   await write(
     join(appDir, 'app', 'routes', 'proof-live.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
+      "export const render = 'dynamic';",
       '',
-      'export function ProofLivePage() {',
+      'export default function ProofLivePage() {',
       "  return <div class='proof-live'>request-time proof</div>;",
       '}',
-      '',
-      'export default definePage(ProofLivePage, {',
-      "  renderIntent: { mode: 'dynamic' },",
-      '  props() {',
-      '    return {};',
-      '  },',
-      '});',
       '',
     ].join('\n'),
   );
@@ -298,13 +343,9 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   await write(
     join(appDir, 'app', 'routes', 'proof-static.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      '',
-      'export function ProofStaticPage() {',
+      'export default function ProofStaticPage() {',
       "  return <div class='proof-static'>zero-island proof</div>;",
       '}',
-      '',
-      "export default definePage(ProofStaticPage, { renderIntent: { mode: 'static' } });",
       '',
     ].join('\n'),
   );
@@ -326,22 +367,20 @@ export { readProofLabel as proofText } from './proof-copy.ts';
   );
   await write(
     join(appDir, 'app/components/jsx-aside.jsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'oe-jsx-aside', root: 'shadow', ssr: true });
+    `
+export const openElement = ({ tag: 'oe-jsx-aside', root: 'shadow', ssr: true });
 export default function Aside() {
   return <aside>Discovered JSX component</aside>;
 }
 `,
   );
   await write(
-    join(appDir, 'app/islands/oe-jsx-list.jsx'),
+    join(appDir, 'app/components/oe-jsx-list.jsx'),
     `import { computed, onConnect, signal } from '@openelement/element';
-import { defineIslandConfig } from '@openelement/router';
 import { itemLabels, labelFor } from '../shared/proof-authoring-barrel.js';
 import { startProofWorker } from '../shared/proof-worker-client.js';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   root: 'shadow',
   hydrate: 'load',
   ssr: true,
@@ -396,16 +435,13 @@ try {
   );
   await write(
     join(appDir, 'app/routes/proof-jsx.jsx'),
-    `import { definePage } from '@openelement/router';
-import { JsxHeading as Heading } from '../components/jsx-heading';
+    `import { JsxHeading as Heading } from '../components/jsx-heading';
 import { ExactHeading } from '../components/jsx-heading.tsx';
 import '../components/jsx-aside.jsx';
 
-export function JsxPage() {
+export default function JsxPage() {
   return <main><Heading /><ExactHeading /><oe-jsx-list heading="JSX list"></oe-jsx-list><oe-jsx-aside></oe-jsx-aside><a href="/">Consumer proof home</a></main>;
 }
-
-export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
 `,
   );
 
@@ -425,10 +461,7 @@ export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
     join(REPO_ROOT, 'packages', 'element'),
     join(appDir, 'node_modules', '@openelement', 'element'),
   );
-  await symlink(
-    join(REPO_ROOT, 'packages', 'ui'),
-    join(appDir, 'node_modules', '@openelement', 'ui'),
-  );
+  await symlink(uiPkg, join(appDir, 'node_modules', '@acme', 'ui'));
   await symlink(
     '../../../store/@acme/conditions',
     join(appDir, 'node_modules', '@acme', 'conditions'),
@@ -552,7 +585,7 @@ test('external consumer in a path with spaces: dev serves both JSX SSR and the i
       });
       const code = await entry.text();
       expect(entry.status, code).toBe(200);
-      expect(code).toContain('/app/islands/oe-proof-counter.tsx');
+      expect(code).toContain('/app/components/oe-proof-counter.tsx');
     } finally {
       try {
         if (server.listening) {
@@ -770,11 +803,9 @@ export default { plugins: [openElement({ packageIslands: ['@acme/foreign'], layo
   await write(
     join(appDir, 'app/routes/index.tsx'),
     `
-import { definePage } from '@openelement/router';
-export function Page() {
+export default function Page() {
   return <main><foreign-button></foreign-button><foreign-badge></foreign-badge></main>;
 }
-export default definePage(Page);
 `,
   );
   await write(

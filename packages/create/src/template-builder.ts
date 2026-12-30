@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { CREATE_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
+import { CREATE_VERSION, OROS_STARTER_VERSION, TAILWIND_STARTER_PIN } from './version.ts';
 
 // npm package-name ceiling (validate-npm-package-name); a generated project
 // directory must stay a legal package name so `npm init`-style flows and
@@ -13,7 +13,8 @@ export type TemplateName = 'showcase' | 'oros' | 'http';
 
 /**
  * The explicit-HTTP starter's server entry variants. All three share one
- * template; only `server.ts` differs (see {@link HTTP_SERVER_FILES}).
+ * template; only `server.ts` and the manifest's dependency list differ (see
+ * {@link HTTP_SERVER_FILES} and {@link HTTP_PACKAGE_FILES}).
  */
 export type HttpMode = 'wintercg' | 'hono' | 'fetch';
 
@@ -75,7 +76,6 @@ export function inPlaceProjectName(directory: string): string {
 interface ProductVersions {
   router: string;
   element: string;
-  compiler: string;
 }
 
 /**
@@ -88,7 +88,6 @@ export function resolveVersions(): ProductVersions {
   return {
     router: CREATE_VERSION,
     element: CREATE_VERSION,
-    compiler: CREATE_VERSION,
   };
 }
 
@@ -108,7 +107,7 @@ export function assertUnifiedProductVersions(versions: ProductVersions): Product
 // Store manifests as .tmpl to avoid introducing nested package roots.
 const OROS_FILES = [
   ['gitignore.tmpl', '.gitignore'],
-  ['.node-version', '.node-version'],
+  ['oros/.node-version', '.node-version'],
   ['oros/package.json.tmpl', 'package.json'],
 ] as const;
 
@@ -121,10 +120,9 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['package.json.tmpl', 'package.json'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
-  // #1411: framework options live in openelement.config.ts; the starter ships
-  // it near-empty, so every option comes from a file convention until the user
-  // overrides one.
-  ['openelement.config.ts.tmpl', 'openelement.config.ts'],
+  // Framework options live inline in openElement() in vite.config.ts; the
+  // starter populates tailwind.theme and the default head (title, description,
+  // favicon), while omitted options still come from file conventions.
   // The @theme role sheet — the ONE styling source (dev serves it directly,
   // build compiles it through the router's Tailwind entry). Every
   // presentation value the scaffold renders is a Tailwind utility in markup;
@@ -140,10 +138,10 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['app/routes/404.tsx.tmpl', 'app/routes/404.tsx'],
   ['app/routes/api/ping.ts.tmpl', 'app/routes/api/ping.ts'],
   ['tests/ping.test.ts.tmpl', 'tests/ping.test.ts'],
-  ['app/islands/my-counter.tsx.tmpl', 'app/islands/my-counter.tsx'],
-  ['app/islands/my-counter.css', 'app/islands/my-counter.css'],
-  ['app/islands/live-timer.tsx.tmpl', 'app/islands/live-timer.tsx'],
-  ['app/islands/live-timer.css', 'app/islands/live-timer.css'],
+  ['app/components/my-counter.tsx.tmpl', 'app/components/my-counter.tsx'],
+  ['app/components/my-counter.css', 'app/components/my-counter.css'],
+  ['app/components/live-timer.tsx.tmpl', 'app/components/live-timer.tsx'],
+  ['app/components/live-timer.css', 'app/components/live-timer.css'],
   // The auto-registered layout (the app/layout.tsx
   // convention): owns the shared site chrome every page renders inside.
   ['app/layout.tsx.tmpl', 'app/layout.tsx'],
@@ -151,8 +149,9 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
 
 /**
  * The explicit-HTTP starter's shared files. Every HTTP mode gets exactly this
- * set plus the one `server.ts` entry selected from {@link HTTP_SERVER_FILES},
- * so the page, manifest, README and stylesheet cannot drift between variants.
+ * set plus the `server.ts` entry from {@link HTTP_SERVER_FILES} and the
+ * manifest from {@link HTTP_PACKAGE_FILES}, so the page, README, tsconfig and
+ * stylesheet cannot drift between variants.
  */
 export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['gitignore.tmpl', '.gitignore'],
@@ -160,7 +159,6 @@ export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['http/README.tmpl', 'README.md'],
   ['http/AGENTS.md.tmpl', 'AGENTS.md'],
   ['http/public/app.css', 'public/app.css'],
-  ['http/package.json.tmpl', 'package.json'],
   ['http/tsconfig.json.tmpl', 'tsconfig.json'],
   ['http/vite.config.ts.tmpl', 'vite.config.ts'],
   ['http/render.ts.tmpl', 'render.ts'],
@@ -168,11 +166,23 @@ export const HTTP_TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['http/tests/render.test.ts.tmpl', 'tests/render.test.ts'],
 ];
 
-/** The one template payload that changes between HTTP modes. */
+/** The server entry payload per HTTP mode. */
 export const HTTP_SERVER_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
   wintercg: ['http/server.wintercg.ts.tmpl', 'server.ts'],
   hono: ['http/server.hono.ts.tmpl', 'server.ts'],
   fetch: ['http/server.fetch.ts.tmpl', 'server.ts'],
+};
+
+/**
+ * The manifest payload per HTTP mode. `hono` is the explicit opt-in entry and
+ * the only mode whose `server.ts` imports Hono, so only its manifest declares
+ * the direct `hono` dependency; `wintercg` and `fetch` install
+ * `@openelement/router` alone.
+ */
+export const HTTP_PACKAGE_FILES: Readonly<Record<HttpMode, readonly [string, string]>> = {
+  wintercg: ['http/package.json.tmpl', 'package.json'],
+  hono: ['http/package.hono.json.tmpl', 'package.json'],
+  fetch: ['http/package.json.tmpl', 'package.json'],
 };
 
 /**
@@ -185,7 +195,7 @@ function versionTokens(v: ProductVersions): Record<string, string> {
   return {
     ['$' + '{v.router}']: v.router,
     ['$' + '{v.element}']: v.element,
-    ['$' + '{v.compiler}']: v.compiler,
+    ['$' + '{v.oros}']: OROS_STARTER_VERSION,
     ['$' + '{v.tailwind}']: TAILWIND_STARTER_PIN,
   };
 }
@@ -214,7 +224,7 @@ export async function buildTemplates(
     template === 'oros'
       ? OROS_FILES
       : template === 'http'
-        ? [...HTTP_TEMPLATE_FILES, HTTP_SERVER_FILES[http]]
+        ? [...HTTP_TEMPLATE_FILES, HTTP_PACKAGE_FILES[http], HTTP_SERVER_FILES[http]]
         : TEMPLATE_FILES;
   const entries = await Promise.all(
     files.map(async ([source, target]) => {

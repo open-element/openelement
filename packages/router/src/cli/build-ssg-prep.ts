@@ -8,7 +8,7 @@ import {
 import { generateSsrPolyfillBanner, renderEntry } from '../vite/internal/ssg/index.ts';
 import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
 import { serverComponentAdmissionTags } from '../vite/internal/server-component-host.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { buildSsgEntryDescriptor, deriveRouteDocumentStyleLinks } from './build-ssg-descriptor.ts';
 
@@ -68,7 +68,10 @@ export async function prepareSsgInputs(
     ...deliveredStyleTags.light,
     ...utilityRequiredTags,
     ...staticComponents
-      .filter((component) => component.root === 'shadow' || component.root === 'light')
+      .filter(
+        (component) =>
+          component.root === 'shadow' || component.root === 'closed' || component.root === 'light',
+      )
       .map((component) => component.tagName),
   ]);
   if (componentStyleSheetUrls.length > 0) {
@@ -110,6 +113,7 @@ export async function prepareSsgInputs(
       foreignTags,
       headExtras: ctx.phase3.headExtras,
       allowHeadExtrasScripts: ctx.phase3.allowHeadExtrasScripts,
+      headExtrasMayInjectIslands: ctx.phase3.headExtrasMayInjectIslands,
       html: ctx.phase3.html ?? undefined,
       upgradeStrategy: ctx.phase3.upgradeStrategy,
       layout: ctx.phase3.layout,
@@ -129,7 +133,7 @@ export async function prepareSsgInputs(
     ssgDescriptor.ssrAdmissionPlan.renderableTags,
   );
 
-  // The native banner imports StyleSheet from @openelement/element.
+  // The native banner imports StyleSheet from @openelement/element/internal/style-sheet.
   const ssgEntryCode = generateSsrPolyfillBanner() + '\n' + renderEntry(ssgDescriptor);
   return {
     componentStyleSheetUrls,

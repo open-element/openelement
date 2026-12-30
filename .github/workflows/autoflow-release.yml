@@ -36,7 +36,7 @@ on:
         default: ''
         type: string
       packages:
-        description: 'Subset, e.g. "router,ui" — publish: empty means all retained packages; repoint: required'
+        description: 'Subset, e.g. "element,router" — publish: empty means all retained packages; repoint: required'
         required: false
         default: ''
         type: string
@@ -143,7 +143,6 @@ jobs:
       - name: Run deterministic release gate phases
         run: |
           node tools/repo/gate.ts --descriptor release --phase release-line
-          node tools/repo/gate.ts --descriptor release --phase generated-surfaces
           node tools/repo/gate.ts --descriptor release --phase boundaries
 
   release:
@@ -183,7 +182,7 @@ jobs:
 
       # Dist-tag writes over trusted publishing need npm >= 12.2.0.
       - name: Install pinned npm (dist-tag OIDC floor)
-        run: npm install -g "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
+        run: npm install -g --ignore-scripts "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
 
       - name: Publish to npm (OIDC trusted publishing)
         id: npm-publish
@@ -191,6 +190,7 @@ jobs:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
           CANDIDATE_PACKAGES: ${{ inputs.packages }}
         run: |
+          test "$(npm --version)" = "$RELEASE_NPM"
           if [ -n "${CANDIDATE_PACKAGES}" ]; then
             vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --packages "${CANDIDATE_PACKAGES}" --receipt
           else
@@ -239,7 +239,7 @@ jobs:
           node-version-file: .node-version
           registry-url: 'https://registry.npmjs.org'
       - name: Install pinned npm (dist-tag OIDC floor)
-        run: npm install -g "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
+        run: npm install -g --ignore-scripts "npm@$RELEASE_NPM" # zizmor: ignore[adhoc-packages] — pinned in workflow env
       - name: Re-point the channel tag for the selected packages
         # Inputs travel through env, never interpolated into the script body
         # (zizmor template-injection): a dispatch input is arbitrary text.
@@ -253,6 +253,7 @@ jobs:
           # same trap the Release alias step hit; here a failure is counted and
           # summarized, and any failure fails the run.
           set -o pipefail
+          test "$(npm --version)" = "$RELEASE_NPM"
           if [ "${OPERATION}" != "repoint" ]; then
             echo "::error::operation '${OPERATION}' is not repoint; refusing"
             exit 1
@@ -273,7 +274,7 @@ jobs:
           fi
           SELECTED=$(echo "${INPUT_PACKAGES}" | tr ',' ' ' | xargs)
           for P in ${SELECTED}; do
-            case " protocol element compiler router create ui " in
+            case " protocol element compiler router create " in
               *" ${P} "*) ;;
               *) echo "::error::unknown package in packages input: ${P}"; exit 1;;
             esac

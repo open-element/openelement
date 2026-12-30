@@ -5,7 +5,7 @@
  * on /notes/new.
  *
  * GENERATED lane (F16: class → function). The class + decorators are gone; the
- * `defineIslandConfig` sidecar keeps the tag, `root: 'shadow'` (the class's
+ * `openElement` sidecar keeps the tag, `root: 'shadow'` (the class's
  * `shadow-open`) and the three property-only members (`attribute: false`).
  *
  * BREAKING (F16, recorded not softened): the class lane pre-filled the textarea
@@ -18,7 +18,7 @@
  *     ignores `value` on textarea and takes the initial value from child text —
  *     so `#body` renders EMPTY, while `#title` still pre-fills from its SSR
  *     `value` attribute. The no-JS textarea pre-fill is REMOVED.
- *   - JavaScript ON: the route is admitted (the bare `definePage(...)` call
+ *   - JavaScript ON: the route is admitted (the direct page definition
  *     matches the page-component scanner) and the page root is claimed. The
  *     property-only rows now cross SSR→claim on the JSON `data-oe-prop-seed`
  *     channel (ADR-0181 A5 amendment, 2026-11-23), so the claim rehydrates
@@ -30,9 +30,8 @@
  * `bodyText`); the class lane's `title` / `body` keys are silently ignored by the
  * projection and were renamed when the route was admitted.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'notes-id-edit',
   root: 'shadow',
   properties: {

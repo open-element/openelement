@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { createBuilder, type InlineConfig } from 'vite';
 import { resetBuildExitRecords } from './internal/build-records.ts';
+import { defaultViteConfigLoader } from '../internal/vite-config-loader.ts';
 
 /**
  * Build an OpenElement application through the supported Vite 8 builder boundary.
@@ -40,7 +41,7 @@ async function runBuild(config: InlineConfig): Promise<void> {
   try {
     const builder = await createBuilder(
       {
-        configLoader: 'native',
+        configLoader: defaultViteConfigLoader(),
         ...config,
         mode: config.mode ?? 'production',
       },

@@ -1,0 +1,319 @@
+/*
+ * Long-form documentation typography. The Oros generator emits sanitized
+ * article HTML; the reading shell itself (three columns, sidebar, rail,
+ * pager, breadcrumb) is Tailwind markup in `site-html.ts`, and Basecoat
+ * components carry the cards, buttons and inputs. Only the generated
+ * prose needs selectors, so this sheet stays small and sits in the components
+ * layer — markup utilities still win where a page overrides a rule.
+ */
+@layer components {
+  .docs-prose {
+    color: var(--site-ink);
+    font-size: 1rem;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+  }
+
+  .docs-prose > :first-child {
+    margin-top: 0;
+  }
+
+  .docs-prose :is(h2, h3, h4) {
+    color: var(--site-ink);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+    scroll-margin-top: calc(var(--oe-header-h) + 1.5rem);
+  }
+
+  .docs-prose h2 {
+    margin-top: 1.6em;
+    margin-bottom: 0.55em;
+    font-size: 1.875rem;
+  }
+
+  .docs-prose h3 {
+    margin-top: 1.5em;
+    margin-bottom: 0.45em;
+    font-size: 1.2rem;
+  }
+
+  .docs-prose h4 {
+    margin-top: 1.5em;
+    margin-bottom: 0.4em;
+    font-size: 1rem;
+  }
+
+  .docs-prose p {
+    margin-block: 0.9em;
+  }
+
+  .docs-prose :is(ul, ol) {
+    margin-block: 0.9em;
+    padding-inline-start: 1.45em;
+  }
+
+  .docs-prose ul {
+    list-style: disc;
+  }
+
+  .docs-prose ol {
+    list-style: decimal;
+  }
+
+  .docs-prose li {
+    margin-block: 0.35em;
+    padding-inline-start: 0.15em;
+  }
+
+  .docs-prose li::marker {
+    color: var(--site-muted);
+  }
+
+  .docs-prose a:not(.heading-anchor) {
+    color: var(--site-ink);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--site-ink) 45%, transparent);
+    text-underline-offset: 0.2em;
+  }
+
+  .docs-prose a:not(.heading-anchor):hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
+  }
+
+  /* Heading permalinks: Oros renders an empty anchor and puts the accessible
+   * name in aria-label. The visible "#" is decorative generated content; the
+   * empty alternate text keeps it out of the accessibility tree. */
+  .docs-prose .heading-anchor {
+    display: inline-grid;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    place-items: center;
+    margin-inline-start: 0.4rem;
+    color: var(--site-muted);
+    font-weight: 400;
+    text-decoration: none;
+    vertical-align: middle;
+  }
+
+  .docs-prose .heading-anchor::after {
+    content: "#";
+    content: "#" / "";
+    font-family: var(--font-mono);
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .docs-prose .heading-anchor:hover {
+    color: var(--site-ink);
+  }
+
+  @media (hover: hover) {
+    .docs-prose :is(h2, h3, h4):not(:hover, :focus-within) .heading-anchor {
+      opacity: 0;
+    }
+  }
+
+  .docs-prose strong {
+    color: var(--site-ink);
+    font-weight: 650;
+  }
+
+  .docs-prose blockquote {
+    margin-block: 1.2em;
+    padding: 0.15rem 0 0.15rem 1rem;
+    border-inline-start: 2px solid var(--site-ink);
+    color: var(--site-ink);
+  }
+
+  .docs-prose blockquote > :first-child {
+    margin-top: 0;
+  }
+
+  .docs-prose blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .docs-prose :not(pre) > code {
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.3rem;
+    background: var(--site-code);
+    padding: 0.1em 0.35em;
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--site-ink);
+    /* Long identifiers and inline examples must wrap at every viewport.
+     * `nowrap` below 48rem caused page-level horizontal overflow between
+     * 600px and 1280px on docs/error pages. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Code samples follow the Oros 0.2.2 manual: a captioned figure with the
+   * Shiki css-variables theme and a copy control in the caption bar. */
+  .docs-prose .sample {
+    margin-block: 1.4em;
+    overflow: hidden;
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.5rem;
+    background: var(--site-code);
+    color: var(--site-code-foreground);
+  }
+
+  .docs-prose .sample figcaption {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.35rem;
+    padding-inline: 1rem 0.35rem;
+    border-bottom: 1px solid var(--site-hairline);
+    background: var(--site-panel-raised);
+    color: var(--site-muted);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+  }
+
+  .docs-prose .sample figcaption::before {
+    content: "</>";
+    content: "</>" / "";
+    margin-inline-end: 0.45rem;
+    color: var(--site-ink);
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .docs-prose .sample.terminal figcaption::before {
+    content: "›_";
+    content: "›_" / "";
+  }
+
+  .docs-prose .sample pre {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 1rem 1.1rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 0.875rem;
+    line-height: 1.65;
+  }
+
+  .docs-prose .sample pre code {
+    color: inherit;
+  }
+
+  /* Plain fallback for fences without a supported Shiki language. */
+  .docs-prose > pre,
+  .docs-prose pre:not(.sample pre) {
+    position: relative;
+    margin-block: 1.15em;
+    overflow: auto;
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.5rem;
+    background: var(--site-code);
+    padding: 1rem 1.1rem;
+    font-size: 0.875rem;
+    line-height: 1.65;
+    tab-size: 2;
+  }
+
+  /* Reserve a strip for the JS-added copy button so it never covers the first
+   * line; without JavaScript the block keeps its compact padding. */
+  .docs-prose pre:not(.sample pre):has(> .oe-code-copy) {
+    padding-top: 2.6rem;
+  }
+
+  .docs-prose pre code {
+    font-family: var(--font-mono);
+    font-size: inherit;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--site-code-foreground);
+    white-space: pre;
+  }
+
+  .docs-prose .sample pre code {
+    color: inherit;
+  }
+
+  .docs-prose .shiki .line {
+    min-height: 1.65em;
+  }
+
+  .docs-prose :is(table) {
+    display: block;
+    width: 100%;
+    margin-block: 1.2em;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+
+  .docs-prose :is(th, td) {
+    border: 1px solid var(--site-hairline);
+    padding: 0.55rem 0.75rem;
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .docs-prose th {
+    background: var(--site-panel-raised);
+    color: var(--site-ink);
+    font-weight: 600;
+  }
+
+  .docs-prose tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--site-panel-raised) 45%, transparent);
+  }
+
+  .docs-prose hr {
+    margin-block: 2.4em;
+    border: 0;
+    border-top: 1px solid var(--site-hairline);
+  }
+
+  .docs-prose img,
+  .docs-prose svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .docs-prose details {
+    margin-block: 1em;
+    border: 1px solid var(--site-hairline);
+    border-radius: 0.5rem;
+    padding: 0.6rem 0.85rem;
+    background: var(--site-panel);
+  }
+
+  .docs-prose summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  /* Reference pages: generated symbol markup uses Tailwind utilities, so the
+   * prose rules only need a neutral reset rather than its own type system. */
+  .docs-prose .oe-reference :is(h2, h3, p, ul, ol, li, pre) {
+    margin-block: 0;
+    padding-inline-start: 0;
+  }
+
+  .docs-prose .oe-reference :is(ul, ol) {
+    list-style: none;
+  }
+
+  .docs-prose .oe-reference li {
+    padding-inline-start: 0;
+  }
+
+}

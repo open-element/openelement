@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { generatedElementProperties } from '../../packages/element/src/internal/compiled/generated-element/shell.ts';
+import * as generatedElementShell from '../../packages/element/src/internal/compiled/generated-element/shell.ts';
 import * as leafRuntime from '../../packages/element/src/internal/compiled/leaf-runtime.ts';
 import { parseTypeScript } from '../../tools/lib/typescript-ast.ts';
 
@@ -13,9 +13,9 @@ const runtimeModules = new Map<string, Readonly<Record<string, unknown>>>([
   [
     GENERATED_ELEMENT_SHELL_SPECIFIER,
     {
+      ...generatedElementShell,
       createGeneratedElementClass: keepDescriptor,
       createGeneratedElementClassWithFeatures: keepDescriptor,
-      generatedElementProperties,
     },
   ],
 ]);

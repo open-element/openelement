@@ -1,51 +1,172 @@
-import { watchContent } from '@openelement/oros/vite';
-import { openElement } from '@openelement/router/vite';
-import { defineConfig } from 'vite';
+import { randomBytes } from 'node:crypto';
+import { linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+import { openElement } from '@openelement/router/vite';
+import { siteDocs } from './site-docs.ts';
+import { siteReference } from './reference.ts';
+import { sitePages } from './site-pages.ts';
+import { measureSite, ledgerModuleSource } from './site-metrics.ts';
+import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
+import { publicPath, SITE_ORIGIN } from './head.ts';
+import { buildSiteScripts, type SiteScriptAsset } from './site-scripts.ts';
 
-// Vite configuration only. Every framework option — including the Tailwind
-// preset, whose `tailwind` key serves both the dev and the build channel —
-// lives in openelement.config.ts (which the plugin reads itself), and the
-// structural document-head content lives in app/head.tsx, so the plugin call
-// stays `openElement()` with no arguments: framework options have one home.
-//
-// www is an npm-first consumer; local workspace resolution during dev,
-// npm tarballs in production. The Site's own `#site-ui/*` subpath imports resolve through package.json
-// `imports`; these aliases keep the bundler on the same targets even where
-// imports-field resolution is not wired up.
+const root = fileURLToPath(new URL('./', import.meta.url));
+const siteScripts = buildSiteScripts();
+const scriptUrl = (name: SiteScriptAsset['name']): string =>
+  siteScripts.find((script) => script.name === name)!.url;
+
+/** Emit the hashed site scripts and serve them from memory in dev. */
+function siteScriptsPlugin(assets: readonly SiteScriptAsset[]): Plugin {
+  const byUrl = new Map(assets.map((asset) => [asset.url, asset]));
+  return {
+    name: 'site-scripts',
+    generateBundle(_options, bundle) {
+      // The document build is the one that owns site.css.
+      if (!Object.keys(bundle).some((key) => key.endsWith('site.css'))) return;
+      for (const asset of assets) {
+        if (bundle[asset.file]) continue;
+        this.emitFile({ type: 'asset', fileName: asset.file, source: asset.code });
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const pathname = request.url?.split('?')[0] ?? '';
+        const asset = byUrl.get(pathname);
+        if (!asset) return next();
+        response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        response.end(asset.code);
+      });
+    },
+  };
+}
+
+/** Serve the Tailwind document entry in dev at the same /site.css URL the build emits. */
+function siteCssDev(): Plugin {
+  return {
+    name: 'site-css-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.split('?')[0] === '/site.css') request.url = '/app/styles/site.css?direct';
+        next();
+      });
+    },
+  };
+}
+mkdirSync(join(root, '.openElement'), { recursive: true });
+const ledgerPath = join(root, '.openElement/site-ledger.ts');
+const ledgerTmp = `${ledgerPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+try {
+  writeFileSync(ledgerTmp, ledgerModuleSource(EMPTY_SITE_METRICS));
+  try {
+    linkSync(ledgerTmp, ledgerPath);
+  } catch (error) {
+    // Another process seeded it first; that ledger stays authoritative.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+} finally {
+  try {
+    unlinkSync(ledgerTmp);
+  } catch {
+    // The temporary file was never created or is already gone.
+  }
+}
 
 export default defineConfig({
+  root,
   build: {
-    // Keep font files external so unused unicode-range subsets (e.g. cyrillic-ext)
-    // are never base64-inlined into render-blocking CSS.
-    assetsInlineLimit: (filePath) =>
-      filePath.endsWith('.woff2') || filePath.endsWith('.woff') ? 0 : 4096,
     rollupOptions: {
-      // This document-only CSS must not enter the shared shadow Tailwind sheet.
-      // Vite compiles it alongside the framework's virtual build entry.
-      input: [fileURLToPath(new URL('./assets/site-chrome.css', import.meta.url))],
+      input: [join(root, 'app/styles/site.css')],
       output: {
         assetFileNames: (asset) =>
-          asset.names.includes('site-chrome.css')
-            ? 'assets/site-chrome.css'
+          asset.names.some((name) => name.endsWith('site.css'))
+            ? 'site.css'
             : 'assets/[name]-[hash][extname]',
       },
     },
   },
-  resolve: {
-    alias: {
-      // fileURLToPath, not URL.pathname: the pathname keeps the URL spelling
-      // (`/C:/…` on Windows), which Vite would alias as a non-filesystem path.
-      '#site-ui': fileURLToPath(new URL('./app/site-ui', import.meta.url)),
-    },
-  },
-  base: '/',
-  // Keep Vite's automatic JSX transform aligned with the workspace compiler.
-  oxc: {
-    jsx: {
-      runtime: 'automatic',
-      importSource: '@openelement/element',
-    },
-  },
-  plugins: [openElement(), watchContent(['content'])],
+  plugins: [
+    siteScriptsPlugin(siteScripts),
+    siteCssDev(),
+    tailwindcss(),
+    openElement({
+      routesDir: 'routes',
+      islandsDir: 'components',
+      layout: false,
+      tailwind: false,
+      // Font preloads live in app/head.tsx (the structured head convention)
+      // so they emit before the document stylesheet and head scripts.
+      head: {
+        title: 'OpenElement',
+        description:
+          'openElement — build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
+        ogImage: 'https://openelement.org/brand/og-default.png',
+        stylesheets: ['/site.css'],
+        scripts: [
+          // Static chrome: they never insert island hosts, so zero-island
+          // documents keep the zero-JS client contract.
+          { src: scriptUrl('preference'), injectsIslands: false },
+          { src: scriptUrl('search'), defer: true, injectsIslands: false },
+        ],
+        favicon: '/favicon.svg',
+      },
+      adapters: [
+        siteDocs(),
+        siteReference(),
+        sitePages(),
+        {
+          name: 'site-ledger',
+          async onBuildComplete(ledger, outDir) {
+            const home = ledger.pages.find((page) => page.path === '/');
+            if (
+              !home ||
+              home.unresolvedScripts.some((script) => !script.startsWith('/pagefind/'))
+            ) {
+              throw Error(
+                'Homepage scripts could not be measured: ' +
+                  JSON.stringify(home?.unresolvedScripts),
+              );
+            }
+            const metrics = {
+              pages: ledger.pages.length,
+              javascriptBytes: home.javascriptBytes,
+              gzipBytes: home.javascriptGzipBytes,
+            };
+            const siteMetrics = await measureSite(outDir, { ...ledger, homepage: metrics });
+            await writeFile(
+              join(outDir, 'oe-site-metrics.json'),
+              JSON.stringify(siteMetrics, null, 2) + '\n',
+            );
+            const escapeXml = (value: string) =>
+              value
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&apos;');
+            const urls = ledger.pages
+              .filter(({ path }) => path !== '/404')
+              .map(
+                ({ path }) =>
+                  '<url><loc>' + escapeXml(SITE_ORIGIN + publicPath(path)) + '</loc></url>',
+              );
+            await writeFile(
+              join(outDir, 'sitemap.xml'),
+              '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+                urls.join('') +
+                '</urlset>',
+            );
+            await writeFile(
+              join(outDir, 'oe-ledger.json'),
+              JSON.stringify({ ...ledger, homepage: metrics }, null, 2) + '\n',
+            );
+          },
+        },
+      ],
+    }),
+  ],
 });

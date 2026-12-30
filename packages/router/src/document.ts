@@ -1,5 +1,5 @@
 /**
- * @openelement/router/document - resolved Document seam (#1326).
+ * @openelement/router/internal/document - resolved Document seam (#1326).
  *
  * Page meaning is resolved exactly once per render, before the serializer
  * runs: the page descriptor's head — a static object or a resolver function —
@@ -21,19 +21,20 @@ import {
   routeMeta,
 } from './internal/page-render.ts';
 import type { HttpHandler, HttpRouteContext } from './http.ts';
-import type { FunctionPageComponent } from './authoring-page.ts';
 import type {
+  FunctionPageComponent,
   PageHead,
   PageHeadResolver,
   PagePropsContext,
   StructuredDataEntry,
-} from './authoring.ts';
+} from './internal/page.ts';
 import {
   type ClientScriptDescriptor,
   normalizeClientScriptDescriptors,
 } from './loading/module/nonce.ts';
 import { assertAllowlistedHeadFragment, assertNoScriptTags } from './internal/head-safety.ts';
 import { authoringError, DocumentErrorCode } from './internal/error-codes.ts';
+import { applyAdapterHeadTransforms, getAdapterHeadTransforms } from './internal/adapter-head.ts';
 
 export type { ClientScriptDescriptor };
 
@@ -198,7 +199,19 @@ export function resolvePageDocument(
   context: PagePropsContext,
   clientScripts?: readonly ClientScriptDescriptor[],
 ): ResolvedDocument {
-  const resolved = typeof head === 'function' ? head(context) : head;
+  const baseHead = typeof head === 'function' ? head(context) : head;
+  // Adapter `transformHead` hooks run once per render on the resolved PageHead,
+  // before validation/normalization, chained in orderAdapters order. Without
+  // registered hooks this is the identity and keeps pre-Beta-3 bytes exact.
+  const transforms = getAdapterHeadTransforms();
+  const resolved =
+    transforms.length === 0
+      ? baseHead
+      : applyAdapterHeadTransforms(baseHead ?? {}, {
+          path: context.route?.path ?? '',
+          params: context.params ?? {},
+          locale: context.locale ?? 'en',
+        });
   // Only a derived, non-empty i18n locale becomes the document language.
   // An empty string is not a locale, and the absence of one must stay
   // `undefined` rather than a silent 'en' so `head.lang` can win downstream
@@ -228,6 +241,12 @@ export function resolvePageDocument(
     canonical,
     alternates,
   } = resolved;
+  const pageLang = resolved.lang;
+  if (
+    pageLang !== undefined &&
+    (typeof pageLang !== 'string' || !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(pageLang))
+  )
+    fail('head.lang must be a BCP 47 language tag.');
   if (title !== undefined && typeof title !== 'string') fail('head.title must be a string.');
   if (description !== undefined && typeof description !== 'string') {
     fail('head.description must be a string.');
@@ -309,7 +328,7 @@ export function resolvePageDocument(
   return {
     ...(title !== undefined ? { title } : {}),
     ...(description !== undefined ? { description } : {}),
-    ...(meta !== undefined ? { meta } : {}),
+    ...(meta !== undefined ? { meta: [...meta] } : {}),
     ...(normalizedStructuredData !== undefined && normalizedStructuredData.length > 0
       ? { structuredData: normalizedStructuredData }
       : {}),
@@ -317,7 +336,7 @@ export function resolvePageDocument(
     ...(normalizedClientScripts !== undefined && normalizedClientScripts.length > 0
       ? { clientScripts: normalizedClientScripts }
       : {}),
-    ...(lang !== undefined ? { lang } : {}),
+    ...((lang ?? pageLang) !== undefined ? { lang: lang ?? pageLang } : {}),
     ...(canonical !== undefined ? { canonical } : {}),
     ...(normalizedAlternates !== undefined ? { alternates: normalizedAlternates } : {}),
     links,
@@ -352,8 +371,8 @@ export interface PageHandlerOptions<Data> {
 }
 
 /**
- * Bind a definePage function to a framework-neutral request handler without
- * stringifying its template. The returned value is an ordinary
+ * Bind a direct page function (with its internal page descriptor) to a
+ * framework-neutral request handler without stringifying its template. The returned value is an ordinary
  * `(request, route) => Response` function: register it on a plain WinterCG
  * route or middleware host, or adapt it with `toHonoHandler` when the host
  * is Hono. Routing, middleware, `notFound` and cache headers remain the
@@ -373,7 +392,7 @@ export function createPageHandler<Data = unknown>(
   const scripts = client === undefined ? undefined : [{ type: 'module', src: client }];
   const module = { default: page };
   const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
-  const layouts = descriptor.route?.layout === false ? [] : (options.layouts ?? []).toReversed();
+  const layouts = (options.layouts ?? []).toReversed();
   return async (request, route) => {
     const context: PagePropsContext<Data> & Record<string, unknown> = {
       request,
@@ -383,21 +402,13 @@ export function createPageHandler<Data = unknown>(
       route: { path: route.url.pathname },
       meta: routeMeta(module),
     };
-    let view: unknown;
-    let status = 200;
-    try {
-      const data = await options.load?.(request, route);
-      if (data instanceof Response) return data;
-      context.data = data;
-      view = await readFunctionPageRender(descriptor, projection.pageProps(module, context));
-    } catch (error) {
-      if (!descriptor.error || request.signal.aborted) throw error;
-      status = 500;
-      view = await readFunctionPageRender(
-        descriptor,
-        projection.pageErrorProps(module, error, context),
-      );
-    }
+    const data = await options.load?.(request, route);
+    if (data instanceof Response) return data;
+    context.data = data;
+    let view: unknown = await readFunctionPageRender(
+      descriptor,
+      projection.pageProps(module, context),
+    );
     if (view instanceof Response) return view;
     for (const layout of layouts) {
       view = await layout(view, context);
@@ -406,7 +417,7 @@ export function createPageHandler<Data = unknown>(
     const head = typeof descriptor.head === 'function' ? descriptor.head(context) : descriptor.head;
     const document = resolvePageDocument(head, context, scripts);
     return new Response(await options.render(view, document, context), {
-      status,
+      status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   };

@@ -3,6 +3,18 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 
+/** Simulate a browser's same-origin write for tests unrelated to CSRF. */
+export function sameOriginFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (init?.method && !['GET', 'HEAD', 'OPTIONS'].includes(init.method.toUpperCase())) {
+    const headers = new Headers(init.headers);
+    if (!headers.has('origin')) headers.set('origin', new URL(input).origin);
+    return globalThis.fetch(input, { ...init, headers });
+  }
+  return globalThis.fetch(input, init);
+}
+
+const fetch = sameOriginFetch;
+
 export function formBody(
   fields: Record<string, string>,
   headers?: Record<string, string>,
@@ -85,7 +97,7 @@ export function registerRequestTimeParityCases(
         'no-store',
       );
       const body = await response.text();
-      expect(body, `${name}: error boundary rendered`).toContain('boom boundary');
+      expect(body, `${name}: failure channel rendered`).toContain('500');
     }
   });
 
@@ -98,9 +110,7 @@ export function registerRequestTimeParityCases(
       );
       const body = await response.text();
       expect(body, `${name}: POST /form failure echo`).toContain('message is required');
-      expect(body, `${name}: generated form root marker`).toMatch(
-        /<form-page\b[^>]*\bdata-oe-page-root=""/,
-      );
+      expect(body, `${name}: form page host rendered`).toMatch(/<form-page\b/);
     }
   });
 
@@ -347,7 +357,7 @@ export function registerRequestTimeParityCases(
         // Native (no-JS) multipart form navigation.
         const multipart = new FormData();
         multipart.set('message', 'cross-site-probe');
-        const html = await fetch(`${base}/form`, {
+        const html = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: browserEvidence,
           body: multipart,
@@ -364,7 +374,7 @@ export function registerRequestTimeParityCases(
         // Same shape on the fetch channel speaks RFC 9457 problem+json.
         const form = new FormData();
         form.set('message', 'cross-site-probe');
-        const json = await fetch(`${base}/form`, {
+        const json = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: { ...browserEvidence, 'x-openelement-action': 'true' },
           body: form,
@@ -382,7 +392,7 @@ export function registerRequestTimeParityCases(
         );
 
         // The urlencoded shape is covered by the same rule.
-        const urlencoded = await fetch(`${base}/form`, {
+        const urlencoded = await globalThis.fetch(`${base}/form`, {
           method: 'POST',
           headers: {
             ...browserEvidence,
@@ -401,7 +411,7 @@ export function registerRequestTimeParityCases(
     for (const [name, base] of Object.entries(both)) {
       const multipart = new FormData();
       multipart.set('message', 'same-origin-upload');
-      const response = await fetch(`${base}/form`, {
+      const response = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
         headers: {
           origin: new URL(base).origin,
@@ -423,7 +433,7 @@ export function registerRequestTimeParityCases(
       // above deliberately only fires when the header is absent).
       const opaque = new FormData();
       opaque.set('message', 'no-referrer-upload');
-      const opaqueResponse = await fetch(`${base}/form`, {
+      const opaqueResponse = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
         headers: {
           origin: 'null',
@@ -434,31 +444,20 @@ export function registerRequestTimeParityCases(
         body: opaque,
         redirect: 'manual',
       });
-      expect(opaqueResponse.status, `${name}: #938 opaque-origin status`).toEqual(303);
+      expect(opaqueResponse.status, `${name}: opaque-origin status`).toEqual(403);
       await opaqueResponse.body?.cancel();
     }
   });
 
-  test('non-browser POST without Origin stays allowed (#1382 trade-off)', async () => {
-    // The allowance this rule deliberately preserves: a client that omits
-    // browser navigation evidence (curl, health probes, API tooling) is
-    // not a browser-shaped form post, so it is still let through even
-    // with a urlencoded body and no Origin. Pinned so the compatibility
-    // promise documented in docs/architecture keeps holding.
+  test('non-browser POST without Origin is rejected', async () => {
     for (const [name, base] of Object.entries(both)) {
-      const response = await fetch(`${base}/form`, {
+      const response = await globalThis.fetch(`${base}/form`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          accept: '*/*',
-        },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' },
         body: 'message=scripted-client',
         redirect: 'manual',
       });
-      expect(response.status, `${name}: tool-shaped POST status`).toEqual(303);
-      expect(response.headers.get('location'), `${name}: tool-shaped POST location`).toEqual(
-        '/form?echoed=scripted-client',
-      );
+      expect(response.status, `${name}: tool-shaped POST status`).toEqual(403);
       await response.body?.cancel();
     }
   });
@@ -471,23 +470,18 @@ export function registerRequestTimeParityCases(
     }
   });
 
-  // #960 regression: a route module exporting tagName + a same-tag
-  // self-registered content element + a definePage default export must
-  // run the definePage render (previously the content element won the
-  // registration and the page render — with its request context — was
-  // silently bypassed).
-  test('GET /decoupled → definePage render runs, wrapping the content element', async () => {
+  // #960 regression: the direct page renders its request-scoped marker into
+  // the nested content element host.
+  test('GET /decoupled → page render runs, carrying the request marker', async () => {
     for (const [name, base] of Object.entries(both)) {
       const response = await fetch(`${base}/decoupled?marker=from-request`);
       expect(response.status, `${name}: GET /decoupled status`).toEqual(200);
       const body = await response.text();
-      expect(body, `${name}: definePage render output present`).toContain('decoupled-page-render');
+      expect(body, `${name}: page render output present`).toContain('decoupled-page-render');
       expect(body, `${name}: request context reached the page render`).toContain(
         'content element: from-request',
       );
-      expect(body, `${name}: page registers under the path-derived fallback tag`).toContain(
-        '<decoupled-page',
-      );
+      expect(body, `${name}: page host present`).toContain('<decoupled-page');
     }
   });
 

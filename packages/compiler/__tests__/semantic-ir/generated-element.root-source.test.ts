@@ -27,8 +27,8 @@ function parse(source: string): ts.SourceFile {
 /** One island module with the given sidecar entry list, verbatim. */
 function island(entries: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries} });\n` +
+    "import type { IslandConfig } from '@openelement/router';\n" +
+    `export const openElement = { ${entries} };\n` +
     'function Profile() {\n' +
     '  return <p id="profile">hello</p>;\n' +
     '}\n' +

@@ -340,7 +340,11 @@ function compileGeneratedElement(
   const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
-    allowDirectDriver: admission.propsParameter === null,
+    // Production client bundles may route read-only scalar-property islands
+    // through the lightweight direct driver; non-production keeps the strict
+    // no-props-parameter direct policy.
+    allowDirectDriver:
+      admission.propsParameter === null || (clientBundle && admission.properties.length > 0),
     // Omit absent policy settings so the shell applies its defaults.
     ...(admission.root === undefined ? {} : { root: admission.root }),
     ...(admission.scoped ? { scoped: true } : {}),
@@ -348,7 +352,8 @@ function compileGeneratedElement(
     ...(admission.formAssociated ? { formAssociated: true } : {}),
     ...(admission.properties.length === 0 ? {} : { properties: admission.properties }),
     // Only a shadow root has a DSD template for stylesheet links.
-    ...(admission.declaresStyles && admission.root === 'shadow-open'
+    ...(admission.declaresStyles &&
+    (admission.root === 'shadow-open' || admission.root === 'shadow-closed')
       ? { styleLinkPrefix: true }
       : {}),
     // 2026-11-20 client style adoption: the SAME sidecar read supplies the
@@ -384,6 +389,17 @@ function compileGeneratedElement(
           ],
         }
       : {}),
+    // Standalone `defineElement` side-effect imports: CSS is inlined and
+    // adopted into the element root; non-CSS side effects are emitted verbatim
+    // in the generated leaf header. Both ride the site fact owned by
+    // `normalizeDefinedElement` so the build plugin and Router dev transform
+    // compile the same module shape.
+    ...(options.site.standaloneStyles === undefined || options.site.standaloneStyles.length === 0
+      ? {}
+      : { standaloneStyles: options.site.standaloneStyles }),
+    ...(options.site.standaloneScripts === undefined || options.site.standaloneScripts.length === 0
+      ? {}
+      : { standaloneScripts: options.site.standaloneScripts }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(clientBundle ? { clientBundle: true } : {}),

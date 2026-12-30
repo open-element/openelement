@@ -3,8 +3,8 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 
 const tag = 'oe-guard-assignment';
 const source = `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+
+export const openElement = ({
   tag: '${tag}', root: 'light',
   properties: { active: { default: false }, fallback: { default: 'waiting' } },
 });
@@ -21,7 +21,7 @@ export default Probe;
 `;
 
 function compile(authored = source) {
-  return compileGeneratedElementIfAdmitted(authored, 'app/islands/guard-assignment.tsx', {
+  return compileGeneratedElementIfAdmitted(authored, 'app/components/guard-assignment.tsx', {
     site: { tag },
   });
 }

@@ -17,14 +17,6 @@ node_modules/
 tests/fixtures/web-component-interop/compiler-output.cem.json
 tests/fixtures/web-component-interop/interop-evidence.json
 
-# Generated site content data (regenerate with `pnpm --filter @openelement/www
-# run generate:content`).
-# Inputs live in www/content/; the files are regenerated before test
-# and site:build.
-www/app/data/_generated-*.ts
-www/app/routes/architecture/*.tsx
-www/app/routes/guide/*.tsx
-
 # Build output
 dist/
 dist-public/

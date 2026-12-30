@@ -1,3 +1,8 @@
+import {
+  adapterPageMatcher,
+  directPagePlugin,
+  isDirectPageFile,
+} from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: Client Island Build — inline Vite configuration
  *
@@ -9,6 +14,7 @@ import { REGISTER_ISLAND_RUNTIME_SPECIFIER } from '../vite/internal/ssg/entry-cl
 import {
   elementRuntimeSingleCopyPlugin,
   isDocumentServiceModule,
+  isElementRuntimeModule,
 } from '../vite/internal/element-runtime-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
@@ -173,8 +179,25 @@ export function createClientBuildConfig(
           codeSplitting: {
             groups: [
               {
+                // Small helpers shared by the entry, lazy island chunks and the
+                // direct element runtime: capability registration, the capture
+                // replay hook and Vite's dynamic-import preload helper. Keeping
+                // them in one bootstrap chunk means lazy island closures never
+                // pull the scheduler or document services.
+                name(id) {
+                  if (
+                    id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER ||
+                    id.includes('vite/preload-helper') ||
+                    /\/internal\/compiled\/runtime\/pre-upgrade-replay-hook\./.test(id)
+                  ) {
+                    return 'element-bootstrap';
+                  }
+                  return null;
+                },
+                priority: 110,
+              },
+              {
                 name(id, graph) {
-                  if (id === '\0' + REGISTER_ISLAND_RUNTIME_SPECIFIER) return 'document-shared';
                   const importers = graph.getModuleInfo(id)?.importers;
                   if (
                     importers &&
@@ -188,6 +211,57 @@ export function createClientBuildConfig(
                   return null;
                 },
                 priority: 100,
+              },
+              {
+                name(id: string) {
+                  return id.includes('/runtime/claim-pass.') ? 'element-claim-pass' : null;
+                },
+                priority: 42,
+              },
+              {
+                // Keep every shared Element runtime module in ONE chunk while
+                // leaving optional per-feature Element modules outside it: the
+                // lazy claim-recovery entry stays its own dynamic chunk, and
+                // context/keyed-list support loads only for islands that use
+                // it, so unrelated islands never pay for those features. One
+                // stream shares compression context across the class/property
+                // runtime, claim helpers and delivery guards, and lazy island
+                // closures depend on one small runtime file.
+                name(id: string) {
+                  if (
+                    id.includes('/generated-element/claim-recovery.') ||
+                    id.includes('/generated-element/context.') ||
+                    id.includes('/generated-element/direct-shadow.') ||
+                    id.includes('/generated-element/direct-shadow-root.') ||
+                    id.includes('/generated-element/direct-driver.') ||
+                    id.includes('/generated-element/direct-common.') ||
+                    id.includes('/runtime/claim-pass.') ||
+                    id.includes('/generated-element/direct-light.') ||
+                    id.includes('/generated-element/direct-projection.') ||
+                    id.includes('/generated-element/driver-ownership.') ||
+                    id.includes('/generated-element/direct-shadow-recipe.') ||
+                    id.includes('/generated-element/direct-light-recipe.') ||
+                    id.includes('/generated-element/direct-recipe.') ||
+                    id.includes('/generated-element/direct-scalar-shadow-root.') ||
+                    id.includes('/generated-element/direct-scalar-light.') ||
+                    id.includes('/compiled/first-error.') ||
+                    id.includes('/generated-element/direct-scalar-shadow.') ||
+                    id.includes('/generated-element/direct-styles.') ||
+                    id.includes('/generated-element/direct-sync.') ||
+                    id.includes('/runtime/dom-write-optional.') ||
+                    id.includes('/runtime/dom-write-ns.') ||
+                    id.includes('/runtime/claim-when-markers.') ||
+                    id.includes('/runtime/context.') ||
+                    id.includes('/internal/core/signal-context.') ||
+                    id.includes('/runtime/each-reconcile.')
+                  ) {
+                    return null;
+                  }
+                  return isElementRuntimeModule(id, runtimeState.identity)
+                    ? 'element-runtime'
+                    : null;
+                },
+                priority: 41,
               },
               {
                 // Keep Lit T2 hydration support separate from the T0 `lit`
@@ -249,7 +323,7 @@ export function createClientBuildConfig(
                     return null;
                   }
                   if (
-                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island)\./.test(
+                    /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island|part-program)\./.test(
                       id,
                     ) ||
                     /\/(?:packages|@openelement)\/router\/src\/(?:index|authoring|config|internal\/(?:error-codes|island-|control-characters))/.test(
@@ -334,6 +408,15 @@ export function createClientBuildConfig(
       // browser. Registered first and `enforce: 'pre'` so it sees the raw
       // specifier before the core resolver rewrites it.
       browserEntryBoundaryPlugin(),
+      directPagePlugin(
+        () => root,
+        () => ctx.phase3.routesDir,
+        {
+          // Adapter virtual page modules live outside routesDir: lower them
+          // with the same direct-page transform the phase-1 scan applied.
+          isAdapterPage: adapterPageMatcher(ctx.phase1.adapterPageModuleIds),
+        },
+      ),
       // The engine's graph half (stage 2B): the document entry module and the
       // official peer that compiles it, both inert until the entry is reached.
       ...styleGraphPlugins,
@@ -394,6 +477,7 @@ export function createClientBuildConfig(
         mountedProject,
         scanSources,
         generatedElementSite,
+        (file) => isDirectPageFile(file, root, ctx.phase3.routesDir),
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

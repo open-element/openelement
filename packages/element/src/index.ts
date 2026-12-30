@@ -1,90 +1,41 @@
 /** Component authoring entry. Load the CSS module declarations through `@openelement/element/css-modules`. */
-export type { SsrAdmissionDecision } from '@openelement/protocol/render';
+export { batch, computed, effect, signal, untrack } from './internal/signal/index.ts';
+export type { ReadonlySignal, Signal, WritableSignal } from '@openelement/protocol/signal';
+
 export {
-  consumeContext,
-  createContext,
+  emit,
+  onConnect,
+  onDispose,
+  onError,
+  onPropertyChange,
   provideContext,
-  releaseConsumedContext,
-} from './internal/core/signal-context.ts';
+  ref,
+  useContext,
+  useHost,
+} from './internal/core/compile-lifecycle.ts';
+export type { EmitOptions, LifecycleEnv } from './internal/core/compile-lifecycle.ts';
+
+export { createContext } from './internal/core/signal-context.ts';
+export { provideContext as attachContextProvider } from './internal/core/signal-context.ts';
 export type { Context } from './internal/core/signal-context.ts';
-export type { RenderError } from './internal/core/errors.ts';
-export { assertValidTagName, isValidTagName } from './internal/core/tag-utils.ts';
-export { ERROR_PREFIX } from '@openelement/protocol/errors';
+
+export { defineElement } from './define-element.ts';
+export type {
+  DefinedElementComponent,
+  DefineElementOptions,
+  ElementPropertyOption,
+  RootMode,
+} from './define-element.ts';
+
+export { trustedHtml } from './internal/core/security.ts';
+export type { TrustedHtml } from './internal/core/security.ts';
+
 export {
   formatError,
   OpenElementError,
   reportError,
   setErrorTelemetryHook,
 } from './internal/core/errors.ts';
+export type { RenderError, RuntimeErrorEvent } from './internal/core/errors.ts';
 export type { ErrorTelemetryHook } from '@openelement/protocol/errors';
-export { computed, effect, signal } from './internal/signal/index.ts';
-export type { ReadonlySignal, Signal } from '@openelement/protocol/signal';
-/** @experimental Compiler intrinsics for component setup, lifecycle and context. */
-export {
-  onConnect,
-  onDispose,
-  onError,
-  onPropertyChange,
-  ref,
-  useContext,
-  useHost,
-} from './internal/core/compile-lifecycle.ts';
-export {
-  DANGEROUS_KEYS,
-  isDangerousKey,
-  isSafeAttributeName,
-  trustedHtml,
-} from './internal/core/security.ts';
-export type { TrustedHtml } from './internal/core/security.ts';
-export {
-  createDocumentStyleResources,
-  documentStreamParts,
-  escapeAttr,
-  escapeHtml,
-  wrapInDocument,
-} from './internal/core/html-escape.ts';
-export type { DocumentStyleResources } from './internal/core/html-escape.ts';
-export type { IslandOptions } from '@openelement/protocol/island';
-export { StyleSheet } from './internal/core/style-sheet.ts';
-export { createLogger } from './internal/core/logger.ts';
-export type { Logger } from './internal/core/logger.ts';
-export type { StyleSheetLike } from '@openelement/protocol/style-sheet';
-
-export { renderToString } from './internal/compiled/server/render-pipeline.ts';
-export type { RenderToStringOptions } from './internal/compiled/server/render-pipeline.ts';
-export { __setRequestTimeStyleSheetUrls } from './internal/compiled/server/style-links.ts';
-
-/** Explicit compatibility contracts retained on the frozen root surface. */
-export type {
-  Action,
-  ActionContext,
-  ActionResult,
-  Loader,
-  LoaderContext,
-  ProblemDetails,
-  ServerRouteContext,
-  ServerRouteMetadata,
-} from '@openelement/protocol/data';
-export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/protocol/data';
-export type {
-  LayoutConfig,
-  CompatibilityClassification,
-  CompatibilityTier,
-  ComponentLayer,
-  FrameworkOptions,
-  HydrationStrategy,
-  LocalePath,
-  Middleware,
-  RouteEntry,
-  SpecialFileType,
-} from '@openelement/protocol/framework';
-export { HYDRATION_STRATEGIES } from '@openelement/protocol/framework';
-export type { OpenElementRouteKind, OpenElementRouteNode } from '@openelement/protocol/app-model';
-export type {
-  OpenElementAttribute,
-  OpenElementCssPart,
-  OpenElementDeclaration,
-  OpenElementEvent,
-  OpenElementPackageManifest,
-  OpenElementSlot,
-} from '@openelement/protocol/manifest';
+export { errorCodes } from './error-catalog.ts';

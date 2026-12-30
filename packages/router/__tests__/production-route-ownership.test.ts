@@ -1,3 +1,4 @@
+import { sameOriginFetch } from './request-time-parity-cases.ts';
 import {
   copyFile,
   mkdir,
@@ -66,9 +67,7 @@ async function write(path: string, content: string) {
 }
 
 function page(name: string, content: string): string {
-  return `import { definePage } from '@openelement/router';
-export function ${name}() { return <main>${content}</main>; }
-export default definePage(${name});`;
+  return `export default function ${name}() { return <main>${content}</main>; }`;
 }
 
 beforeAll(async () => {
@@ -113,10 +112,8 @@ export default {
   );
   await write(
     'app/routes/news/[slug].tsx',
-    `import { definePage } from '@openelement/router';
-export const getStaticPaths = () => [{ slug: 'pinned' }, { slug: 'other' }];
-export function News() { return <main>Generated news</main>; }
-export default definePage(News);`,
+    `export const staticPaths = () => [{ slug: 'pinned' }, { slug: 'other' }];
+export default function News() { return <main>Generated news</main>; }`,
   );
   await write(
     'app/routes/api/context.ts',
@@ -138,10 +135,10 @@ export default definePage(News);`,
     ),
     'routes/index.tsx',
     'components/page-home.tsx',
-    'islands/decoupled-view.tsx',
-    'islands/live-counter.tsx',
-    'islands/probe-panel.css',
-    'islands/probe-panel.tsx',
+    'components/decoupled-view.tsx',
+    'components/live-counter.tsx',
+    'components/probe-panel.css',
+    'components/probe-panel.tsx',
     'lib/middleware-marker.ts',
     'middleware/inner.ts',
     'middleware/outer.ts',
@@ -235,7 +232,7 @@ test('oe build keeps file APIs private and dispatches them through the Nitro ent
   ]);
   await expect(stat(join(root, 'dist-public/server'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await publicHtml('api/items/one')).toContain('A static file on the API path');
-  const send: Send = (path, init) => fetch(`${origins.build}${path}`, init);
+  const send: Send = (path, init) => sameOriginFetch(`${origins.build}${path}`, init);
   await checkApi(send);
   await checkPageOwners(send);
 });
@@ -306,7 +303,7 @@ describe('oe start: sealed output and request-time HTTP', () => {
 
   test('oe start serves file APIs and the sealed page documents', async () => {
     try {
-      const send: Send = (path, init) => fetch(`${origin()}${path}`, init);
+      const send: Send = (path, init) => sameOriginFetch(`${origin()}${path}`, init);
       await checkApi(send);
       for (const [file] of pages) {
         for (const path of [`/${file}`, `/${file}/`]) {
@@ -343,7 +340,7 @@ async function checkPageOwners(send: Send) {
 }
 
 test('development serves the same page owners as Nitro and the sealed output', async () => {
-  const send: Send = (path, init) => fetch(`${origins.dev}${path}`, init);
+  const send: Send = (path, init) => sameOriginFetch(`${origins.dev}${path}`, init);
   await checkApi(send);
   await checkPageOwners(send);
 });

@@ -1,5 +1,5 @@
 /**
- * @openelement/router/document — resolved Document seam tests (Beta.2.2, #1326).
+ * @openelement/router/internal/document — resolved Document seam tests (Beta.2.2, #1326).
  *
  * The seam is the single place page meaning (title/description/meta/
  * canonical/alternates/locale) is resolved before the serializer runs.
@@ -11,9 +11,10 @@
 
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { OpenElementError, wrapInDocument } from '@openelement/element';
+import { OpenElementError } from '@openelement/element';
+import { wrapInDocument } from '@openelement/element/html';
 import { Hono } from 'hono';
-import { definePage } from '../src/authoring-page.ts';
+import { attachPageDescriptor } from '../src/internal/page.ts';
 import { createPageHandler, resolvePageDocument } from '../src/document.ts';
 import { toHonoHandler } from '../src/hono-adapter.ts';
 import { createRouteMiddleware } from '../src/http.ts';
@@ -495,19 +496,12 @@ test('the framework client script list fails resolution when a descriptor is mal
 
 test('explicit HTTP pages preserve template values, data and nested layouts per request', async () => {
   const steps: string[] = [];
-  const page = definePage<{ amount: number }>(
-    (props: { amount: number }) => ({ price: props.amount }),
-    {
-      head(ctx) {
-        steps.push('head');
-        return { title: 'Quote ' + ctx.params.id };
-      },
-      props(ctx) {
-        steps.push('props');
-        return { amount: ctx.data!.amount };
-      },
+  const page = attachPageDescriptor((props: { amount: number }) => ({ price: props.amount }), {
+    head(ctx) {
+      steps.push('head');
+      return { title: 'Quote ' + ctx.params.id };
     },
-  );
+  });
   const handler = createPageHandler(page, {
     client: '/client/assets/edit-12345678.js',
     load: (_, route) => Promise.resolve({ amount: Number(route.params.id) * 25 }),
@@ -524,11 +518,11 @@ test('explicit HTTP pages preserve template values, data and nested layouts per 
     route('/quote/3', { id: '3' }),
   );
   expect(await response.json()).toEqual([{ outer: { inner: { price: 75 } } }, 'Quote 3', 'GET']);
-  expect(steps).toEqual(['props', 'head']);
+  expect(steps).toEqual(['head']);
 });
 
 test('a page handler plugs directly into the optional thin WinterCG route middleware', async () => {
-  const page = definePage(() => '<h1>Thin</h1>', { head: { title: 'Thin' } });
+  const page = attachPageDescriptor(() => '<h1>Thin</h1>', { head: { title: 'Thin' } });
   const handler = createPageHandler(page, {
     render: (view) => '<!doctype html>' + String(view),
   });
@@ -544,8 +538,7 @@ test('toHonoHandler adapts a page handler to Hono and derives route context from
   let seen:
     | { method: string; params: Record<string, string>; query: string | null; url: string }
     | undefined;
-  const page = definePage((props: { id: string }) => props.id, {
-    props: ({ params }) => ({ id: params.id! }),
+  const page = attachPageDescriptor((props: { id: string }) => props.id, {
     head: ({ params }) => ({ title: 'Quote ' + params.id }),
   });
   const handler = createPageHandler(page, {
@@ -587,20 +580,19 @@ test('toHonoHandler adapts a page handler to Hono and derives route context from
   expect((await app.request('http://example.test/missing')).status).toBe(404);
 });
 
-test('explicit HTTP pages skip projection and head for a loader response and render an error once', async () => {
+test('explicit HTTP pages skip head for a loader response and resolve it once per render', async () => {
   let heads = 0;
-  const page = definePage((props: { message: string }) => props.message, {
+  const page = attachPageDescriptor((props: { message: string }) => props.message, {
     head: () => {
       heads++;
       return { title: 'Quote' };
     },
-    error: () => ({ message: 'retry' }),
   });
   const redirect = new Response('body', { status: 307, headers: { location: '/login' } });
   const handler = createPageHandler(page, {
     load(_, ctx) {
       if (ctx.params.id === 'private') return redirect;
-      throw Error('no quote');
+      return { message: 'ok' };
     },
     render(view) {
       return String(view);
@@ -611,14 +603,14 @@ test('explicit HTTP pages skip projection and head for a loader response and ren
   expect(await get('private')).toBe(redirect);
   expect(redirect.bodyUsed).toBe(false);
   expect(heads).toBe(0);
-  const failure = await get('failed');
-  expect(failure.status).toBe(500);
-  expect(await failure.text()).toBe('retry');
+  const ok = await get('quote');
+  expect(ok.status).toBe(200);
+  expect(await ok.text()).toBe('ok');
   expect(heads).toBe(1);
 });
 
 test('a client belongs to its handler and never changes a loader response', async () => {
-  const page = definePage(() => 'content');
+  const page = attachPageDescriptor(() => 'content');
   const raw = new Response('untouched', { headers: { 'x-custom': '1' } });
   const scripted = createPageHandler(page, {
     client: '/client/form.js',

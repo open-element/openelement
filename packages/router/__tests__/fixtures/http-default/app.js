@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
-import { definePage } from '@openelement/router';
-import { createPageHandler } from '@openelement/router/document';
+import { attachPageDescriptor } from '@openelement/router/internal/page';
+import { createPageHandler } from '@openelement/router/internal/document';
 import { toHonoHandler } from '@openelement/router/hono';
 
-const quotePage = definePage(
+const quotePage = attachPageDescriptor(
   ({ quantity }) => `<h1>Quote ${quantity}</h1><a href="/quote?quantity=3">Next quote</a>`,
   { head: { title: 'Notebook quote' } },
 );

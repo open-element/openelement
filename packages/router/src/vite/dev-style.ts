@@ -23,7 +23,7 @@
 import process from 'node:process';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import { invalidateEnvironmentModules } from './internal/module-graph-invalidation.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import {
   renderTailwindEntry,
   tailwindEntryModuleId,
@@ -96,7 +96,7 @@ async function callPeerHook(
 /**
  * The dev pipeline's half of the style entry. Always present in the plugin
  * list (the list is fixed at `openElement()` call time while the declaration
- * may live in `openelement.config.ts`, and a package requirement is only
+ * may live in the application's `openElement()` options, and a package requirement is only
  * visible after the manifest scan), and inert until the resolved PLAN exists —
  * so a style-less app pays one plan read and nothing else, and no engine's
  * package is ever loaded.

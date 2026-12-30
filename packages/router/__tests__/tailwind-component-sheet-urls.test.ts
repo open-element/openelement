@@ -279,16 +279,7 @@ async function buildFixture(): Promise<string> {
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/sub/', plugins: [openElement()] });",
-      '',
-    ].join('\n'),
-  );
-  await write(
-    join(appDir, 'openelement.config.ts'),
-    [
-      "import { defineConfig } from '@openelement/router';",
-      '',
-      "export default defineConfig({ tailwind: { theme: ['app/theme.css'] } });",
+      "export default defineConfig({ base: '/sub/', plugins: [openElement({ tailwind: { theme: ['app/theme.css'] } })] });",
       '',
     ].join('\n'),
   );
@@ -297,15 +288,14 @@ async function buildFixture(): Promise<string> {
   await write(join(appDir, 'app', 'media', 'proof-large.png'), LARGE_ASSET);
   await write(join(appDir, 'app', 'fonts', 'proof-ignored.woff2'), IGNORED_FONT);
   await write(
-    join(appDir, 'app', 'islands', 'proof-island.tsx'),
+    join(appDir, 'app', 'components', 'proof-island.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
       // The tag is declared EXPLICITLY: the style-edge discovery pass reads a
       // generated module's sidecar identity to know the module is a generated
       // shadow component, and only a declared tag (or a `styles` list) gives it
       // that fact. The spelling agrees with the islands-dir path convention.
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'proof-island',",
       "  hydrate: 'idle',",
       '  ssr: true,',
@@ -325,9 +315,8 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'components', 'proof-page.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'proof-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'proof-page', root: 'shadow' });",
       '',
       'export default function ProofPage() {',
       '  return (',
@@ -342,10 +331,13 @@ async function buildFixture(): Promise<string> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
-      "import ProofPage from '../components/proof-page.tsx';",
+      "import '../components/proof-page.tsx';",
       '',
-      "export default definePage(ProofPage, { renderIntent: { mode: 'static' } });",
+      "export const render = 'static';",
+      '',
+      'export default function ProofRoute() {',
+      '  return <proof-page></proof-page>;',
+      '}',
       '',
     ].join('\n'),
   );

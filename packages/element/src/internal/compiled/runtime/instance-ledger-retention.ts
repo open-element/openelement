@@ -4,7 +4,8 @@
  * explicitly, per structural region, or for a whole owner. Also owns the
  * entry eviction used by both retention and the pass bracket.
  */
-import type { LifetimeScope } from '../lifetime-scope.ts';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
+import { LifetimeScope } from '../lifetime-scope.ts';
 import {
   type CleanupFailure,
   type InstanceTransaction,
@@ -20,10 +21,23 @@ import {
   failRollingBack,
   firstFailure,
   indexEntry,
+  isClaimRehearsalOwner,
   ledgerFor,
   ledgers,
   structuralIndex,
 } from './instance-ledger-core.ts';
+
+/**
+ * A claim-rehearsal child setup scope. Its lifecycle callbacks are validation
+ * side effects, not live work: an `onDispose` callback registered while the
+ * rehearsal's temporary setup runs must never execute when the staging scope
+ * is torn down, so the scope accepts no cleanups at all.
+ */
+class RehearsalSetupScope extends LifetimeScope {
+  override add(cleanup: () => void): void {
+    void cleanup;
+  }
+}
 
 /**
  * Evict one entry's scope in plain mode. The bookkeeping must already be gone:
@@ -69,6 +83,50 @@ export function retainChildInstance<T>(
   structuralOwner: LifetimeScope | null,
   setup: (instanceScope: LifetimeScope) => T,
 ): RetainedChildInstance<T> {
+  if (isClaimRehearsalOwner(owner)) {
+    if (owner.disposed) {
+      failDisposed(
+        `cannot retain a child instance after its logical instance owner was disposed (${siteKey})`,
+      );
+    }
+    // Pure rehearsal: build the child's setup record on an isolated scope
+    // parented to the staging structural owner (disposed with the rehearsal)
+    // and never touch the live instance ledger.
+    const scope =
+      structuralOwner !== null
+        ? new RehearsalSetupScope(structuralOwner)
+        : new RehearsalSetupScope();
+    if ((scope as unknown as Record<string, unknown>)[CLAIM_REHEARSAL_PROPERTY] !== true) {
+      Object.defineProperty(scope, CLAIM_REHEARSAL_PROPERTY, {
+        configurable: true,
+        enumerable: false,
+        value: true,
+      });
+    }
+    let record: T;
+    try {
+      record = setup(scope);
+    } catch (error) {
+      try {
+        scope.dispose(false);
+      } catch {
+        // Keep the original setup error; every cleanup was still attempted.
+      }
+      throw error;
+    }
+    if (scope.disposed) {
+      try {
+        scope.dispose(false);
+      } catch {
+        // The disposal refusal is what surfaces.
+      }
+      failDisposed(
+        `the setup for the projection site ${siteKey} disposed its retained scope; ` +
+          'a disposed instance is never reused',
+      );
+    }
+    return { scope, record } as RetainedChildInstance<T>;
+  }
   if (owner.disposed) {
     failDisposed(
       `cannot retain a child instance after its logical instance owner was disposed (${siteKey})`,
@@ -162,6 +220,7 @@ export function retainChildInstance<T>(
  * stale bookkeeping instead of leaving a re-reusable entry behind.
  */
 export function releaseChildInstance(owner: LifetimeScope, siteKey: string): void {
+  if (isClaimRehearsalOwner(owner)) return;
   const ledger = ledgers.get(owner);
   if (ledger === undefined) return;
   const entry = ledger.entries.get(siteKey);
@@ -224,6 +283,7 @@ export function releaseUnderStructuralScope(structuralScope: LifetimeScope): voi
  * is the same plain path every other eviction uses).
  */
 export function releaseRetainedChildren(owner: LifetimeScope): void {
+  if (isClaimRehearsalOwner(owner)) return;
   const ledger = ledgers.get(owner);
   if (ledger === undefined) return;
   // A live transaction's joined passes belong to this owner's attempt. Close

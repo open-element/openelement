@@ -18,11 +18,9 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { type NestedHostExpander } from '../../../element/src/internal/compiled/runtime/nested-host.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-export const ISLANDS_DIR = 'app/islands';
+export const ISLANDS_DIR = 'app/components';
 
-export const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow' });\n";
+export const SIDECAR = '\n' + "export const openElement = ({ hydrate: 'idle', root: 'shadow' });\n";
 
 export const STATIC_ID = `${ISLANDS_DIR}/profile-card.tsx`;
 
@@ -36,8 +34,8 @@ export default ProfileCard;
 export const STYLED_ID = `${ISLANDS_DIR}/styled-card.tsx`;
 
 export const STYLED_SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ hydrate: 'idle', root: 'shadow', styles: ['./styled-card.css'] });\n";
+  '\n' +
+  "export const openElement = ({ hydrate: 'idle', root: 'shadow', styles: ['./styled-card.css'] });\n";
 
 export const STYLED_SOURCE = `${STYLED_SIDECAR}
 function StyledCard() {
@@ -62,8 +60,8 @@ export default DirectoryCard;
 
 export const STYLED_DIRECTORY_ID = `${ISLANDS_DIR}/styled-directory-card.tsx`;
 
-export const STYLED_DIRECTORY_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const STYLED_DIRECTORY_SOURCE = `
+export const openElement = ({
   hydrate: 'idle',
   root: 'shadow',
   styles: ['./styled-directory-card.css'],
@@ -81,8 +79,8 @@ export default StyledDirectoryCard;
 
 export const LIVE_ID = `${ISLANDS_DIR}/live-card.tsx`;
 
-export const LIVE_SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+export const LIVE_SOURCE = `
+export const openElement = ({
   hydrate: 'idle',
   root: 'shadow',
   properties: { label: { default: '' } },

@@ -7,9 +7,8 @@
  * class element. A LIGHT root owns no element sheet, so no `styles` declaration
  * exists here — the fixture renders plain markup.
  */
-import { definePage } from '@openelement/router';
 
-export function HomePage() {
+export default function HomePage() {
   return (
     <main>
       <h1 id='home-marker'>static-only fixture home</h1>
@@ -17,6 +16,4 @@ export function HomePage() {
   );
 }
 
-export default definePage(HomePage, {
-  head: { title: 'static-only fixture — home' },
-});
+export const head = { title: 'static-only fixture — home' };

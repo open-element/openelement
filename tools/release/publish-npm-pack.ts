@@ -7,7 +7,7 @@ import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
-import { formatJson } from '@openelement/element/build-utils';
+import { formatJson } from '@openelement/element/internal/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
 import {
@@ -29,6 +29,12 @@ import {
 } from './npm-manifest.ts';
 import { validRange } from 'semver';
 import { applyPackageJsonOverrides, assertNpmOnly } from './npm-manifest-dependencies.ts';
+import {
+  embedPrivatePackages,
+  isPrivateInlinePackage,
+  privateInlineExports,
+  rewritePrivateSpecifiers,
+} from '../lib/packed-private-inline.ts';
 /**
  * Fail-closed raw-TypeScript guard: npm consumers must receive emitted
  * JavaScript and declarations only. Every known unimported source (element
@@ -89,15 +95,19 @@ export function findAbsoluteFileUrlPayload(
 
 /**
  * The publish-relevant slice of a package's package.json: `peerDependencies`
- * (plain ranges, passed through verbatim) and the npm `files` allowlist
- * (with its `!` exclusions) as the publish include/exclude glob pair.
+ * (plain ranges, passed through verbatim), `dependencies` (explicit runtime
+ * dependencies, which take precedence over optional-peer metadata) and the
+ * npm `files` allowlist (with its `!` exclusions) as the publish
+ * include/exclude glob pair.
  */
 export function readPackageSourceManifest(dir: string): {
+  dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   publish: { include: string[]; exclude: string[] };
 } {
   const manifest = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) as {
+    dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
     peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     files?: string[];
@@ -109,6 +119,7 @@ export function readPackageSourceManifest(dir: string): {
     else include.push(entry);
   }
   return {
+    ...(manifest.dependencies ? { dependencies: manifest.dependencies } : {}),
     ...(manifest.peerDependencies ? { peerDependencies: manifest.peerDependencies } : {}),
     ...(manifest.peerDependenciesMeta
       ? { peerDependenciesMeta: manifest.peerDependenciesMeta }
@@ -117,9 +128,58 @@ export function readPackageSourceManifest(dir: string): {
   };
 }
 
+/**
+ * Materialize the packed `dependencies` from the source-derived map.
+ *
+ * Only peers the SOURCE manifest explicitly declares optional are pruned from
+ * dependencies, and only when the source manifest does not ALSO declare that
+ * package as an explicit runtime dependency. An explicit dependency is the
+ * stronger statement: it means the package is required at runtime, so
+ * optional-peer metadata must not silently remove it from the installed graph.
+ * A workspace runtime dependency is never downgraded to an optional peer here
+ * either: ADR-0205 keeps Router's runtime import of `@openelement/element` as
+ * a hard dependency, so a standalone `npm install @openelement/router`
+ * installs Element instead of failing on its first `@openelement/element`
+ * import. Router's build/dev-only `vite` import is declared as an optional
+ * peer and therefore stays out of `dependencies`.
+ */
+export function applyPackedDependencyPolicy(
+  pkgJson: Record<string, unknown>,
+  dependencies: Record<string, string>,
+  sourceManifest: {
+    dependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  },
+): void {
+  pkgJson.peerDependencies = {
+    ...((pkgJson.peerDependencies ?? {}) as Record<string, string>),
+    ...(sourceManifest.peerDependencies ?? {}),
+  };
+  pkgJson.peerDependenciesMeta = {
+    ...((pkgJson.peerDependenciesMeta ?? {}) as Record<string, { optional?: boolean }>),
+    ...(sourceManifest.peerDependenciesMeta ?? {}),
+  };
+  const packedDependencies: Record<string, string> = {
+    ...dependencies,
+    ...((pkgJson.dependencies ?? {}) as Record<string, string>),
+  };
+  const explicitRuntimeDependencies = new Set(Object.keys(sourceManifest.dependencies ?? {}));
+  for (const [name, metadata] of Object.entries(
+    pkgJson.peerDependenciesMeta as Record<string, { optional?: boolean }>,
+  )) {
+    if (metadata.optional && !explicitRuntimeDependencies.has(name)) {
+      delete packedDependencies[name];
+    }
+  }
+  pkgJson.dependencies = packedDependencies;
+}
+
 export async function packPackage(
   pkg: PackageInfo,
   dependencies: Record<string, string>,
+  allPackages: readonly PackageInfo[] = [],
+  dependencyMap: ReadonlyMap<string, Record<string, string>> = new Map(),
 ): Promise<string> {
   const out = tarballPath(pkg);
   const sourceManifest = readPackageSourceManifest(pkg.dir);
@@ -142,7 +202,13 @@ export async function packPackage(
     const pkgRoot = `${archiveRoot}/package`;
     mkdirSync(pkgRoot, { recursive: true });
     const manifest = synthesizedPackedManifest(pkg);
-    Object.assign(manifest.exports as object, { [PACKAGED_MANUAL_EXPORT]: PACKAGED_MANUAL_EXPORT });
+    // Bin-only packages carry no library exports; the installed manual still
+    // needs its own export entry, so create the map before injecting it.
+    const manifestExports = (manifest.exports ??= {}) as Record<string, unknown>;
+    manifestExports[PACKAGED_MANUAL_EXPORT] = PACKAGED_MANUAL_EXPORT;
+    if (pkg.name === '@openelement/element') {
+      Object.assign(manifestExports, privateInlineExports());
+    }
     assembleVpPackageTree({
       pkg,
       sourceDir: pkg.dir,
@@ -153,11 +219,32 @@ export async function packPackage(
       publishInclude: sourceManifest.publish.include,
       publishExclude: sourceManifest.publish.exclude,
     });
+    // Beta 3 closure: inline compiler/protocol into Element and rewrite
+    // private specifiers in Element/Router payloads (ADR-0205).
+    const privatePackages = allPackages.filter((candidate) =>
+      isPrivateInlinePackage(candidate.name),
+    );
+    if (pkg.name === '@openelement/element') {
+      await embedPrivatePackages(
+        pkgRoot,
+        workDir,
+        privatePackages,
+        (privatePkg) => dependencyMap.get(privatePkg.name) ?? {},
+      );
+    }
+    if (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') {
+      rewritePrivateSpecifiers(pkg.name, pkgRoot, privatePackages);
+    }
     await writePackedGeneratedElements(pkg, pkgRoot);
     if (pkg.name === '@openelement/create') {
       await cp(
         new URL('../../oros/src/starter.js', import.meta.url),
         join(pkgRoot, 'templates/oros/starter.js'),
+      );
+      await cp(
+        new URL('../../oros/src/starter-templates', import.meta.url),
+        join(pkgRoot, 'templates/oros/starter-templates'),
+        { recursive: true },
       );
     }
     const { stageManual } = await import(
@@ -204,36 +291,15 @@ export async function packPackage(
       ...pkgJson.peerDependenciesMeta,
       ...sourceManifest.peerDependenciesMeta,
     };
-    pkgJson.dependencies = {
-      ...dependencies,
-      ...(pkgJson.dependencies ?? {}),
-    };
-    // Only the Native adapter requires Element and the compiler. Workspace
-    // sources still need both to build that adapter and its declarations.
-    const optionalWorkspacePeers =
-      pkg.name === '@openelement/router' ? ['@openelement/element', '@openelement/compiler'] : [];
-    for (const name of optionalWorkspacePeers) {
-      const version = pkgJson.dependencies[name];
-      if (version) {
-        delete pkgJson.dependencies[name];
-        pkgJson.peerDependencies = {
-          ...pkgJson.peerDependencies,
-          [name]: version,
-        };
-        pkgJson.peerDependenciesMeta = {
-          ...pkgJson.peerDependenciesMeta,
-          [name]: { optional: true },
-        };
-      }
-    }
-    for (const [name, metadata] of Object.entries(pkgJson.peerDependenciesMeta ?? {})) {
-      if ((metadata as { optional?: boolean }).optional) {
-        delete pkgJson.dependencies[name];
-      }
-    }
+    // ADR-0205: Router imports @openelement/element at runtime, so packed
+    // Router keeps Element as a hard dependency. Router's build/dev-only
+    // `vite` is an optional peer, so the source-declared optional peers
+    // (vite, lit, @lit-labs/ssr, @tailwindcss/vite, ...) are pruned from
+    // dependencies.
+    applyPackedDependencyPolicy(pkgJson, dependencies, sourceManifest);
     // Declaration integrity proof: every public types target exists and the
     // relative declaration edges close inside the package root. Verbatim
-    // asset exports (e.g. @openelement/ui's ./theme.css — the C2 @theme
+    // asset exports (e.g. a package's ./theme.css — the C2 @theme
     // source) carry no types by nature; the proof checks the asset file
     // exists instead and keeps them out of the declaration graph.
     const packedExports = (pkgJson.exports ?? {}) as Record<string, unknown>;
@@ -244,6 +310,10 @@ export async function packPackage(
         await stat(join(pkgRoot, subpath));
         continue;
       }
+      // Inlined private trees ship behind export patterns; their
+      // declarations are verified through the relative edges of the
+      // public roots that reach them, not as pattern roots themselves.
+      if (subpath.includes('*')) continue;
       const types = (conditions as { types?: unknown } | null)?.types;
       if (typeof types !== 'string' || !types.startsWith('./')) {
         const defaultTarget = (conditions as { default?: unknown } | null)?.default;

@@ -21,7 +21,7 @@ export default {
 };
 ```
 
-Keep the path out of `origin`. Set `base` to `/` for a site at the root. If you added a stylesheet, use its public path, such as `/library/theme.css`.
+Keep the path out of `origin`. Set `base` to `/` for a site at the root. Oros compiles the active theme (the built-in default, or the `theme` entry you declared) as `oros-theme.css` under the output directory, so its public URL is `/library/oros-theme.css`; set `theme: false` to omit it. A `stylesheet` is loaded as written; give it its public path, such as `/library/site.css`.
 
 ## Build and upload
 
@@ -36,7 +36,7 @@ Open the preview at the configured path. Follow a link from the sidebar and refr
 | --- | --- |
 | Build command | `npm run build` |
 | Publish directory | `dist` |
-| Build runtime | Node.js 24.2 or later |
+| Build runtime | Node.js 22.18 or later |
 
 For an existing project use `npx oros build` and the directory named by `output`. Upload its contents to the public path. For example, `dist/index.html` should be served at `/library/index.html`.
 

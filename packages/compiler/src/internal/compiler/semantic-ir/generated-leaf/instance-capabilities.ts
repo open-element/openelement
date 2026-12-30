@@ -1,13 +1,10 @@
 /**
  * Which module-level features need a host channel forwarded: the context,
- * property-change, error-boundary, host-access and env-form lifecycle gates,
- * and the per-reference-site literal fields a retained child needs.
+ * states, property-change, error-boundary, host-access and env-form lifecycle
+ * gates, and the per-reference-site literal fields a retained child needs.
  */
 
-import type {
-  FunctionModelComponent,
-  FunctionModelComponentRef,
-} from '../../semantic-core/function-frontend.ts';
+import type { FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type EmitState } from './emission-state.ts';
 import { ERROR_REPORT_PROPERTY } from './emission-names.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
@@ -28,6 +25,18 @@ export function moduleUsesContext(state: Pick<EmitState, 'componentByName'>): bo
   for (const component of state.componentByName.values()) {
     if (component.contextProviders.length > 0) return true;
     if (component.resources.some((resource) => resource.kind === 'context')) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether any component in the module reads the lifecycle `states` channel.
+ * Such a module needs the ElementInternals capability injected; every other
+ * module keeps the production bundle free of the internals subsystem.
+ */
+export function moduleUsesStates(state: Pick<EmitState, 'componentByName'>): boolean {
+  for (const component of state.componentByName.values()) {
+    if (component.lifecycle.some((hook) => hook.usesStates)) return true;
   }
   return false;
 }
@@ -63,14 +72,14 @@ export function moduleUsesPropertyChange(state: EmitState): boolean {
  */
 export function moduleUsesHostAccess(state: EmitState): boolean {
   for (const component of state.componentByName.values()) {
-    if (component.resources.some((resource) => resource.kind === 'host')) return true;
+    if (
+      component.resources.some((resource) => resource.kind === 'host') ||
+      component.usesHostElement === true
+    ) {
+      return true;
+    }
   }
   return false;
-}
-
-/** True when `component` itself declares a `useHost()` accessor. */
-function componentUsesHostAccess(component: FunctionModelComponent): boolean {
-  return component.resources.some((resource) => resource.kind === 'host');
 }
 
 export function moduleUsesLifecycleEnv(state: EmitState): boolean {
@@ -94,12 +103,13 @@ export function moduleUsesLifecycleEnv(state: EmitState): boolean {
 export function childHostElementField(state: EmitState, node: FunctionModelComponentRef): string {
   const child = state.componentByName.get(node.name);
   if (child === undefined) return '';
-  // `16b-REF`: a child that reads `useHost()` needs the element field for the
-  // same reason an env-form lifecycle callback does — its retained setup reads
-  // the field off its own host literal.
+  // `16b-REF` / emit: a module that uses host access forwards the element
+  // channel to every local child host literal. A depth-2 tree's intermediate
+  // component does not itself read the channel, but its own child does, so the
+  // intermediate host literal must still carry it through.
   const needsElement =
     (moduleUsesLifecycleEnv(state) && child.lifecycle.some((hook) => hook.receivesEnv)) ||
-    componentUsesHostAccess(child);
+    moduleUsesHostAccess(state);
   if (!needsElement) return '';
   return `, ${HOST_ELEMENT_PROPERTY}: ${state.hostVar}.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${state.hostVar}.${STATES_PROPERTY}`;
 }

@@ -68,5 +68,5 @@
   <!-- Shared Platform Base -->
   <rect class="base" x="32" y="244" width="816" height="58" rx="10" />
   <text class="base-title" x="52" y="268">Shared Web Standards Foundation</text>
-  <text class="base-sub" x="52" y="288">WinterCG (request, env?, platform?) =&gt; Response  ·  Custom Elements &amp; DSD  ·  Vite 8 buildApp  ·  Node 24.2+</text>
+  <text class="base-sub" x="52" y="288">WinterCG (request, env?, platform?) =&gt; Response  ·  Custom Elements &amp; DSD  ·  Vite 8 buildApp  ·  Node 22.12+</text>
 </svg>

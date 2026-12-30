@@ -13,6 +13,7 @@ import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
 import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { normalizePageSource } from '../src/vite/internal/page-source.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 
 export function codeOf(fn: () => unknown): string {
@@ -41,15 +42,18 @@ export function makeCompiledPageClass(tag: string): CustomElementConstructor {
 export const FACTS_FILE = '/proj/app/routes/about.tsx';
 
 export const FUNCTION_ROUTE_SOURCE = [
-  "import { definePage } from '@openelement/router';",
-  '',
   'export const loader = async () => ({ title: "About" });',
+  'export const head = { title: "About" };',
   '',
-  'export function AboutPage(props: { title: string }) {',
-  '  return <main class="about-page"><h1>{props.title}</h1></main>;',
+  'export default function AboutPage(props: {',
+  '  data: { title: string };',
+  '  actionData: unknown;',
+  '  params: Record<string, string>;',
+  '  locale: string;',
+  '}) {',
+  '  const title = props.data.title;',
+  '  return <main class="about-page"><h1>{title}</h1></main>;',
   '}',
-  '',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
 
 export async function scanOneRoute(fileName: string, source: string) {
@@ -66,22 +70,25 @@ export const functionRoute: RouteEntry = {
   filePath: 'about.tsx',
   type: 'page',
   varName: 'pageAbout',
-  definePage: true,
+  pageDefinition: true,
   functionPage: 'AboutPage',
 };
 
 export const ROUTE_FILE = '/proj/app/routes/about.tsx';
 
 export const XSS_ROUTE = [
-  "import { definePage } from '@openelement/router';",
-  '',
   "export const loader = async () => ({ bio: '<script>alert(1)</script>' });",
+  'export const head = { title: "Bio" };',
   '',
-  'export function BioPage(props: { bio: string }) {',
-  '  return <article class="bio"><p>{props.bio}</p></article>;',
+  'export default function BioPage(props: {',
+  '  data: { bio: string };',
+  '  actionData: unknown;',
+  '  params: Record<string, string>;',
+  '  locale: string;',
+  '}) {',
+  '  const bio = props.data.bio;',
+  '  return <article class="bio"><p>{bio}</p></article>;',
   '}',
-  '',
-  'export default definePage(BioPage, { head: { title: "Bio" } });',
 ].join('\n');
 
 export function productionTransform(
@@ -96,6 +103,7 @@ export function productionTransform(
   if (typeof transform !== 'function') {
     throw new Error('compiledElementPlugin transform is not a function');
   }
+  const normalized = normalizePageSource(source, id) ?? source;
   return Promise.resolve(
     transform.call(
       {
@@ -103,7 +111,7 @@ export function productionTransform(
           throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
         },
       } as never,
-      source,
+      normalized,
       id,
     ),
   ).then((result) => {
@@ -137,7 +145,6 @@ export async function blockUntilSuspended<T>(work: Promise<T>): Promise<{ tracke
 }
 
 export const PENDING_PAGE = [
-  "import { definePage } from '@openelement/router';",
   'export const gate: { resolve?: (value: string) => void } = {};',
   'export function pending() {',
   '  return new Promise<string>((resolve) => {',
@@ -145,18 +152,17 @@ export const PENDING_PAGE = [
   '  });',
   '}',
   'export const loader = async () => ({});',
-  'export async function AboutPage() {',
+  'export const head = { title: "About" };',
+  'export default async function AboutPage() {',
   '  return <p>{await pending()}</p>;',
   '}',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
 
 // Use the shipped await and props runtime with minimal document wrappers.
 const HARNESS_RUNTIME = `
-import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/server-runtime';
+import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta, readOpenElementRedirect as __readOpenElementRedirect, readOpenElementRedirectResponse as __readOpenElementRedirectResponse } from '@openelement/router/internal/server-runtime';
 const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
 const __pageProps = __propsRuntime.pageProps;
-const __pageErrorProps = __propsRuntime.pageErrorProps;
 function wrapInDocument(content, opts) {
   return '<!DOCTYPE html><html lang="' + opts.lang + '"><head><title>' + opts.title + '</title></head><body>' + content + '</body></html>';
 }
@@ -165,7 +171,6 @@ function createDocumentStyleResources() {
   return { get links() { return links; }, add(urls) { for (const url of urls) if (!links.includes(url)) links.push(url); } };
 }
 function __resolvePageTag(routeModule, fallback) { return fallback; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
 function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
 function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
 function escapeHtml(text) { return String(text); }
@@ -182,8 +187,8 @@ function __resolvePageDocument(head, context) {
 `;
 
 const REQUEST_SCOPE = `
-import { createRequestScope as __requestScope } from '@openelement/router/server-runtime';
-import { documentStreamParts } from '@openelement/element';
+import { createRequestScope as __requestScope } from '@openelement/router/internal/server-runtime';
+import { documentStreamParts } from '@openelement/element/html';
 function __mergeChannelHeaders(promise) { return promise; }
 `;
 
@@ -245,9 +250,6 @@ export function useFunctionPageHarness(defaultFile: string) {
     );
     const emitted = lines.join('\n');
     expect(emitted).toContain('let __content = await __renderFunctionPageAwaited(__page,');
-    expect(emitted).toContain(
-      'let __errorHtml = await __renderFunctionPageAwaited(__page, __pageErrorProps(',
-    );
     const harness = `
 ${HARNESS_RUNTIME}
 import * as $${route.varName} from './${routeModuleFile}';
@@ -257,14 +259,19 @@ export async function run(__documentResponse, path) {
 ${emitted}
   const [handler] = __pageHandlers[path].GET;
   const response = await handler(new Request('http://localhost' + path), { params: {} });
-  return { status: response.status, html: await response.text() };
+  return { status: response.status, html: await response.text(), location: response.headers.get('location'), headers: response.headers };
 }
 `;
     const mod = (await loadEntry(harness)) as {
       run: (
         respond: typeof documentResponse,
         path: string,
-      ) => Promise<{ status: number; html: string }>;
+      ) => Promise<{
+        status: number;
+        html: string;
+        location: string | null;
+        headers: Headers;
+      }>;
     };
     return mod.run.bind(null, documentResponse);
   }
@@ -274,9 +281,6 @@ ${emitted}
     const desc = buildEntryDescriptor([route], { ssg: true, layout: false });
     const section = renderSsgSection(desc);
     expect(section).toContain('content = await __renderFunctionPageAwaited(page, props);');
-    expect(section).toContain(
-      '__errorPageHtml = await __renderFunctionPageAwaited(page, __pageErrorProps(',
-    );
     const harness = `
 const __headExtras = '';
 ${HARNESS_RUNTIME}
@@ -287,6 +291,7 @@ ${section}
       renderRoute: (path: string) => Promise<{
         html: string;
         status?: number;
+        redirect?: { location: string; status: number };
         errors: Array<{ code: string; phase: string; message: string; recoverable: boolean }>;
       }>;
     };
@@ -314,11 +319,16 @@ ${REQUEST_SCOPE}
 export async function run(__documentResponse) {
 ${lines.join('\n')}
   const response = await __notFound(new Request('http://localhost/missing'));
-  return { status: response.status, html: await response.text() };
+  return { status: response.status, html: await response.text(), location: response.headers.get('location'), headers: response.headers };
 }
 `;
     const mod = (await loadEntry(harness)) as {
-      run: (respond: typeof documentResponse) => Promise<{ status: number; html: string }>;
+      run: (respond: typeof documentResponse) => Promise<{
+        status: number;
+        html: string;
+        location: string | null;
+        headers: Headers;
+      }>;
     };
     return mod.run.bind(null, documentResponse);
   }

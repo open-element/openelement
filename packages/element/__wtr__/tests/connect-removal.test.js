@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ensurePreHydrationClickCapture } from '@openelement/element/document-services';
+import { ensurePreHydrationClickCapture } from '@openelement/element/internal/document-services';
 import { createRecipe } from '@openelement/element/internal/compiled/leaf-runtime';
 import {
   createDirectShadowElementClass,

@@ -38,7 +38,7 @@ async function consumer(outDir: string, entryName: string, secondary: string | u
     'src/user-entry.ts': "console.log('authored Vite entry');",
     'vite.config.ts': `
 import { resolve } from 'node:path';
-import { openElement, openPipeline } from '@openelement/router/vite';
+import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -63,7 +63,7 @@ export default defineConfig({
         .join(',')}],
     },
   },
-  plugins: [${outDir === 'dist' ? 'openElement()' : `openPipeline({ output: { outDir: ${JSON.stringify(outDir)} } })`}, {
+  plugins: [${outDir === 'dist' ? 'openElement()' : `openElement({ build: { outDir: ${JSON.stringify(outDir)} } })`}, {
     name: 'authored-output',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'assets/src-emitted.js', source: 'export const userAsset = 1;' });
@@ -72,13 +72,12 @@ export default defineConfig({
 });
 `,
     'app/routes/index.tsx': `
-import { definePage } from '@openelement/router';
-import Home from '../components/home.tsx';
-export default definePage(Home, { renderIntent: { mode: 'static' } });
+import '../components/home.tsx';
+export const render = 'static';
+export default function ProofRoute() { return <proof-home></proof-home>; }
 `,
     'app/components/home.tsx': `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'proof-home', root: 'shadow', hydrate: 'none' });
+export const openElement = ({ tag: 'proof-home', root: 'shadow', hydrate: 'none' });
 export default function Home() { return <main>preserve assets</main>; }
 `,
     [`${outDir}/assets/src-prior-build.js`]: 'export const previous = "preserve";',
@@ -277,13 +276,12 @@ export default defineConfig({
 });
 `,
     'app/routes/index.tsx': `
-import { definePage } from '@openelement/router';
-import Home from '../components/home.tsx';
-export default definePage(Home, { renderIntent: { mode: 'static' } });
+import '../components/home.tsx';
+export const render = 'static';
+export default function ProofRoute() { return <proof-home></proof-home>; }
 `,
     'app/components/home.tsx': `
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });
+export const openElement = ({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });
 export default function Home() { return <main>chrome css published</main>; }
 `,
   };

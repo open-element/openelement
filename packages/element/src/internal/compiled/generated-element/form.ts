@@ -4,7 +4,121 @@
  */
 import { ElementFormController } from '../../../open-element-form.ts';
 import { assertSafeUrlAttribute } from '../runtime/values.ts';
-import type { FormMapping, NormalizedProperty } from './descriptor.ts';
+import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
+import { descriptorError } from './descriptor-contract.ts';
+import type {
+  FormMapping,
+  GeneratedElementDescriptor,
+  NormalizedProperty,
+} from './descriptor-contract.ts';
+import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
+import { stateOf } from './shell-state.ts';
+
+const FORM_RESERVED_PROPERTY_NAMES: ReadonlySet<string> = new Set([
+  'formAssociatedCallback',
+  'formResetCallback',
+  'formStateRestoreCallback',
+  'formDisabledCallback',
+]);
+
+function normalizeGeneratedForm(
+  descriptor: GeneratedElementDescriptor,
+  properties: readonly NormalizedProperty[],
+): FormMapping | null {
+  const formAssociated = descriptor.formAssociated;
+  if (formAssociated !== undefined && typeof formAssociated !== 'boolean') {
+    descriptorError(verbose && 'formAssociated must be a boolean when present');
+  }
+  for (const property of properties) {
+    if (FORM_RESERVED_PROPERTY_NAMES.has(property.name)) {
+      descriptorError(
+        verbose && `property name "${property.name}" collides with the element lifecycle surface`,
+      );
+    }
+  }
+  if (formAssociated !== true) return null;
+  const byName = new Map(properties.map((property) => [property.name, property]));
+  const value = byName.get('value');
+  const required = byName.get('required');
+  const disabled = byName.get('disabled');
+  const type = byName.get('type');
+  if (required !== undefined && required.type !== 'boolean') {
+    descriptorError(
+      verbose && `the optional form property "required" must be boolean, got ${required.type}`,
+    );
+  }
+  if (disabled !== undefined && disabled.type !== 'boolean') {
+    descriptorError(
+      verbose && `the optional form property "disabled" must be boolean, got ${disabled.type}`,
+    );
+  }
+  if (value === undefined) {
+    if (required !== undefined) {
+      descriptorError(
+        verbose &&
+          'the optional form property "required" mirrors valueMissing on the declared form value; ' +
+            'a form-associated descriptor without a "value" property publishes no form value',
+      );
+    }
+  } else {
+    if (value.type !== 'string') {
+      descriptorError(
+        verbose && `the form value property "value" must be a string, got ${value.type}`,
+      );
+    }
+    if (disabled?.reflect && disabled.attribute !== 'disabled') {
+      descriptorError(
+        verbose && 'the form property "disabled" can only reflect to the native disabled attribute',
+      );
+    }
+  }
+  return {
+    value: value ?? null,
+    ...(required === undefined ? {} : { required }),
+    ...(disabled === undefined ? {} : { disabled }),
+    ...(type?.type === 'string' && value !== undefined ? { type } : {}),
+  };
+}
+
+function installGeneratedFormClass(
+  constructor: { prototype: HTMLElement },
+  mapping: FormMapping | null,
+): void {
+  if (mapping === null) return;
+  Object.defineProperty(constructor, 'formAssociated', { configurable: true, value: true });
+  Object.defineProperties(constructor.prototype, {
+    formAssociatedCallback: {
+      configurable: true,
+      writable: true,
+      value: function formAssociatedCallback(_form: HTMLFormElement | null): void {},
+    },
+    formResetCallback: {
+      configurable: true,
+      writable: true,
+      value: function formResetCallback(this: HTMLElement): void {
+        stateOf(this).form?.reset();
+      },
+    },
+    formStateRestoreCallback: {
+      configurable: true,
+      writable: true,
+      value: function formStateRestoreCallback(
+        this: HTMLElement,
+        restored: File | string | FormData | null,
+        _mode: string,
+      ): void {
+        stateOf(this).form?.restore(restored);
+      },
+    },
+    formDisabledCallback: {
+      configurable: true,
+      writable: true,
+      value: function formDisabledCallback(this: HTMLElement, disabled: boolean): void {
+        stateOf(this).form?.setDisabled(disabled);
+      },
+    },
+  });
+}
 
 interface FormHost {
   getInternals(): ElementInternals;
@@ -188,3 +302,7 @@ export class GeneratedElementForm {
     this.#syncStates();
   }
 }
+
+const formHooks = GeneratedElementForm as unknown as GeneratedElementFeatureHooks;
+formHooks.normalizeForm = normalizeGeneratedForm;
+formHooks.installClass = installGeneratedFormClass;

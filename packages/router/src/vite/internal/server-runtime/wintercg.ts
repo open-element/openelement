@@ -1,43 +1,33 @@
 /**
- * @openelement/router/server-runtime — the thin WinterCG facade over Hono.
+ * Internal WinterCG fetch composition for generated server entries.
  *
- * Hono is the generated server entry's HTTP framework: `createWinterCgApp()`
- * owns a real `Hono` app that composes middleware, routes fn-form API mounts,
- * answers unmatched requests through its notFound terminal and contains
- * handler failures through its error handler. This module keeps only the
- * WinterCG authoring contract on top of it:
- *
- * - `_middleware.ts`, `middleware.use` and the generated CSP middleware keep
- *   the dialect-free `(request, next) => Response` shape; `.use()` adapts a
- *   WinterCG middleware into a Hono middleware.
- * - Built-in HTTP middleware (cors, secure headers, request id, logger) are
- *   registered through `.useHono()` and implemented upstream by Hono.
- * - Page/API route records still dispatch through the URLPattern-based
- *   `createHttpRouteMiddleware` (405/Allow, first-match order, middleware
- *   scopes), mounted as one Hono catch-all handler.
- * - `HEAD` is dispatched to Hono as a `GET` clone and the produced answer is
- *   disposed at the boundary: Hono's own HEAD shortcut drops the body without
- *   cancelling it, and cannot rebuild an opaque `Response.error()` answer.
- * - The per-request {@linkcode OpenElementRequestScope} is the request
- *   mechanics the generated handlers bind (`c` in the emitted wiring): the
- *   request view (`req.raw/path/param/header`), the response-header channel
- *   every framework-set header flows through, the runtime env/platform
- *   binding, the typed variable bag (the CSP nonce), and the response
- *   constructors (`html/text/json/redirect/body`). It never reaches author
- *   contracts: `_middleware.ts` and `middleware.use` see plain
- *   `(request, next)`, API route functions see
- *   `{ request, params, env, platform }`, and renderers see the same narrow
- *   `{ req, get, set }` view the SSG render path always handed them.
+ * Hono is the default composition engine inside the WinterCG runtime: it is
+ * on by default and encapsulated behind this facade. Authors and generated
+ * wiring only see the WinterCG `Request` → `Response` contract; no Hono
+ * `Context`, middleware type, or app object crosses this boundary:
+ * - `middleware.use`, route `export const middleware`, `app/middleware.ts` and the
+ *   generated CSP middleware speak the `(request, next) => Promise<Response>` shape natively.
+ * - Layers (`.use`, `.all`, the `.route` layer) execute in registration order, and
+ *   built-in middleware (`cors`, `secureHeaders`, `requestId`, `logger`) are plain
+ *   WinterCG middleware mounted via `.use`.
+ * - Page/API route records dispatch through `createHttpRouteMiddleware`
+ *   (405/Allow, first-match order, middleware scopes).
+ * - `HEAD` flows through the chain as HEAD (author code sees the real method) and
+ *   the boundary disposes the body, preserving status, statusText and headers.
+ * - `OpenElementRequestScope` is the per-request view generated handlers bind
+ *   (`req.raw/path/param/header`), the response-header channel merged at the
+ *   boundary, the runtime env/platform binding, the typed variable bag (CSP
+ *   nonce), and the response constructors (`html/text/json/redirect/body`).
  */
 
 import { Hono } from 'hono';
-import type { Context, ExecutionContext, MiddlewareHandler } from 'hono';
 import {
   createHttpRouteMiddleware,
   disposeHeadResponse,
   type HttpRouteMiddlewareOptions,
   type ServerRouteRecord,
 } from '../../../internal/router/http-middleware.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../../../internal/deployment-base.ts';
 import { mergeChannelHeaders } from './response-channel.ts';
 
 /** The dialect-free fetch middleware the WinterCG author contract speaks. */
@@ -153,17 +143,22 @@ export function createRequestScope(
   request: Request,
   env: Record<string, unknown> = {},
   platform?: unknown,
+  base?: string,
 ): OpenElementRequestScope {
   const channel = new Headers();
   const variables = new Map<string, unknown>();
   const params: Record<string, string> = {};
+  const pathname = stripDeploymentBase(new URL(request.url).pathname, deploymentBasePath(base));
   const scope: OpenElementRequestScope = {
     req: {
       raw: request,
       url: request.url,
-      path: new URL(request.url).pathname,
+      // Route-relative path even when the public request URL carries the
+      // deployment base: locale derivation and route context stay base-free
+      // while the raw Request keeps the public URL for loaders/middleware.
+      path: pathname,
       param: () => scopeParams.get(scope) ?? params,
-      header: (name) => request.headers.get(name) ?? undefined,
+      header: (name) => scope.req.raw.headers.get(name) ?? undefined,
     },
     headers: channel,
     env,
@@ -225,7 +220,7 @@ function withChannelHeaders(
   return headers;
 }
 
-/** A fn-form API handler: the `(ctx) => Response` form an API route module default-exports. */
+/** A fn-form API handler: the `(request, scope) => Response` form mounted via `app.all`. */
 export type ApiRouteFunction = (
   request: Request,
   scope: OpenElementRequestScope,
@@ -235,12 +230,6 @@ export type ApiRouteFunction = (
 export interface WinterCgApp {
   /** Registers a WinterCG middleware, optionally path-scoped (`'*'`, `'/p/*'`, or a bare `'/p'`). */
   use(pattern: string, middleware: WinterCgFetchMiddleware): void;
-  /**
-   * Registers Hono middleware directly on the app (the built-in HTTP
-   * middleware: `cors`, `secureHeaders`, `requestId`, `logger`). Same path
-   * scope semantics as {@linkcode use}.
-   */
-  useHono(pattern: string, ...middleware: MiddlewareHandler[]): void;
   /** Registers the route layer after direct mounts and before the terminal. */
   route(middleware: WinterCgFetchMiddleware): void;
   /**
@@ -258,7 +247,7 @@ export interface WinterCgApp {
   notFound(
     handler: (request: Request, scope: OpenElementRequestScope) => Response | Promise<Response>,
   ): void;
-  /** The dispatch: the Hono-composed chain over one request. Never rejects. */
+  /** The dispatch: the composed WinterCG chain over one request. Never rejects. */
   fetch(request: Request, env?: Record<string, unknown>, platform?: unknown): Promise<Response>;
   /** `Request`-convenience dispatch (the SSG prerender and test harnesses). */
   request(
@@ -275,8 +264,7 @@ export interface WinterCgApp {
 /**
  * The per-request scope registry: one binding per dispatch, keyed by
  * request identity. The app's dispatch binds; the generated handlers and
- * the built-in middleware read. A Request body can be read once, so one
- * scope per request object is sound.
+ * the built-in middleware read.
  */
 const boundScopes = new WeakMap<Request, OpenElementRequestScope>();
 
@@ -285,122 +273,177 @@ export function boundRequestScope(request: Request): OpenElementRequestScope | u
   return boundScopes.get(request);
 }
 
-/**
- * Route-match path params, bound per scope: the fn-form mount layer sets
- * them from its Hono route match right before the handler runs; every other
- * request reads the empty record.
- */
+/** Route-match path params, bound per scope from the matching mount layer. */
 const scopeParams = new WeakMap<object, Record<string, string>>();
 
+/** `*` and `/*` match everything; `/p/*` matches `/p` and below; a bare path is exact. */
+function middlewarePatternMatches(pattern: string, pathname: string): boolean {
+  if (pattern === '*' || pattern === '/*') return true;
+  if (pattern.endsWith('/*')) {
+    const base = pattern.slice(0, -2);
+    return base === '' || pathname === base || pathname.startsWith(`${base}/`);
+  }
+  return pathname === pattern;
+}
+
+/** Match an `app.all` path pattern (`/api/hello`, `/api/:id`, `/api/:rest{.+}`, `*`) and extract params. */
+function matchMountPath(pattern: string, pathname: string): Record<string, string> | null {
+  if (pattern === '*' || pattern === '/*') return {};
+  // Empty segments are significant: `//a` is a different path from `/a`, and
+  // `/a//b` differs from `/a/b` (the URLPattern identity the other entries
+  // keep). Splitting without filtering keeps the leading empty segment of
+  // every absolute path on both sides, so literals compare segment-for-segment.
+  const patternParts = pattern.split('/');
+  const pathParts = pathname.split('/');
+  const params: Record<string, string> = {};
+  let index = 0;
+  for (const token of patternParts) {
+    if (token === '*' || token === '**') {
+      params['0'] = pathParts.slice(index).map(decodeSegment).join('/');
+      return params;
+    }
+    if (index >= pathParts.length) return null;
+    if (token.startsWith(':')) {
+      const brace = token.indexOf('{');
+      const name = token.slice(1, brace === -1 ? undefined : brace);
+      const restPattern = brace !== -1 ? token.slice(brace) : '';
+      if (restPattern.includes('.+') || restPattern.includes('.*')) {
+        const rest = pathParts.slice(index).map(decodeSegment).join('/');
+        if (restPattern.includes('.+') && rest === '') return null;
+        params[name] = rest;
+        return params;
+      }
+      // A named parameter never captures an empty segment (`/:id` does not
+      // match `//`), matching URLPattern.
+      if (pathParts[index] === '') return null;
+      params[name] = decodeSegment(pathParts[index]!);
+    } else if (token !== pathParts[index]) {
+      return null;
+    }
+    index++;
+  }
+  return index === pathParts.length ? params : null;
+}
+
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
- * Creates the WinterCG app facade one generated entry assembles. A real Hono
- * app owns composition: registrations land on Hono as they happen, in
- * registration order, and Hono's notFound/error handlers own the terminal
- * and the contained 500.
+ * Creates the WinterCG app facade one generated entry assembles. Hono owns
+ * composition inside the facade: `.use` and `.all` entries run in registration
+ * order, and `notFound` owns the 404 terminal.
  */
-export function createWinterCgApp(): WinterCgApp {
+export function createWinterCgApp(base?: string): WinterCgApp {
+  const deploymentBase = deploymentBasePath(base);
+  const routePathOf = (request: Request): string =>
+    stripDeploymentBase(new URL(request.url).pathname, deploymentBase);
+  // Hono composes the layers in registration order; each OE layer is adapted
+  // into one Hono middleware that either answers or calls the guarded next.
   const hono = new Hono();
   const mounts: Array<{ method: 'ALL'; path: string }> = [];
   let routeLayer: WinterCgFetchMiddleware | undefined;
+  let routeLayerRegistered = false;
   let routeMounts: ReadonlyArray<{ method: 'ALL'; path: string }> = [];
-  let routeRegistered = false;
+  let notFoundHandler:
+    | ((request: Request, scope: OpenElementRequestScope) => Response | Promise<Response>)
+    | undefined;
 
-  // Maps the request Hono dispatches to the caller's request: HEAD runs
-  // through Hono as a GET clone (so Hono neither drops the body uncancelled
-  // nor tries to rebuild an opaque answer) while author code still receives
-  // the original HEAD request.
-  const routedOriginals = new WeakMap<Request, Request>();
-  const originalRequest = (request: Request): Request => routedOriginals.get(request) ?? request;
   const scopeOf = (request: Request): OpenElementRequestScope | undefined =>
-    boundScopes.get(request) ?? boundScopes.get(originalRequest(request));
+    boundScopes.get(request);
 
-  // Hono's compose ignores a returned Response once the context is finalized
-  // (after next()); assigning c.res makes a replaced or short-circuited
-  // WinterCG answer win. An answer returned unchanged after next() keeps the
-  // response identity Hono already holds.
-  const finishAdapted = (context: Context, response: Response | undefined): void => {
-    if (response === undefined) return;
-    if (!context.finalized) {
-      context.res = response;
-      return;
-    }
-    if (response !== context.res) context.res = response;
-  };
-
-  /** Adapts one WinterCG `(request, next)` middleware into a Hono middleware. */
-  const adaptMiddleware = (middleware: WinterCgFetchMiddleware): MiddlewareHandler => {
-    return async (c, next) => {
-      const request = originalRequest(c.req.raw);
-      const response = await middleware(request, async () => {
+  function guardedNext(request: Request, next: () => Promise<void>): () => Promise<Response> {
+    let called = false;
+    let pending: Promise<Response> | undefined;
+    return () => {
+      if (called) return Promise.reject(new Error('next() called multiple times'));
+      called = true;
+      pending = (async () => {
         await next();
-        return c.res;
-      });
-      finishAdapted(c, response);
+        const response = downstreamResponse.get(request);
+        if (!response) throw new Error('next() produced no response');
+        return response;
+      })();
+      return pending;
     };
-  };
+  }
 
-  /** Adapts one fn-form API mount into a Hono every-method handler. */
-  const adaptMount = (handler: ApiRouteFunction): MiddlewareHandler => {
-    return async (c) => {
-      const request = originalRequest(c.req.raw);
-      const scope = scopeOf(request);
-      if (!scope) return internalError();
-      scopeParams.set(scope, c.req.param());
-      return await handler(request, scope);
+  // The response produced downstream of the current dispatch, handed back
+  // through guardedNext so WinterCG middleware sees a real Response.
+  const downstreamResponse = new WeakMap<Request, Response>();
+
+  const adapt =
+    (layer: (request: Request, next: () => Promise<Response>) => Response | Promise<Response>) =>
+    async (c: { req: { raw: Request } }, next: () => Promise<void>): Promise<Response> => {
+      const request = c.req.raw;
+      const response = await layer(request, guardedNext(request, next));
+      downstreamResponse.set(request, response);
+      return response;
     };
-  };
 
-  // The route layer is mounted once as a Hono catch-all; later route()
-  // calls replace the layer (the app owns exactly one strict route layer).
-  const routeCatchAll: MiddlewareHandler = async (c, next) => {
-    const layer = routeLayer;
-    if (!layer) {
-      await next();
-      return;
-    }
-    const request = originalRequest(c.req.raw);
-    const response = await layer(request, async () => {
-      await next();
-      return c.res;
-    });
-    finishAdapted(c, response);
-  };
-
-  // Hono's error handler owns the contained 500: the host never sees a
-  // rejected fetch, and the channel merge at the boundary still applies.
-  hono.onError((error, c) => {
-    const request = originalRequest(c.req.raw);
+  hono.onError((error) => {
+    throw error;
+  });
+  hono.notFound(async (c) => {
+    const request = c.req.raw;
     const scope = scopeOf(request);
-    const path = scope?.req.path ?? new URL(c.req.url).pathname;
-    console.error('[openElement] Unhandled request failure for ' + path + ':', error);
-    return new Response('Internal Server Error', {
-      status: 500,
+    if (notFoundHandler && scope) {
+      const response = await notFoundHandler(request, scope);
+      downstreamResponse.set(request, response);
+      return response;
+    }
+    const response = new Response('404 Not Found', {
+      status: 404,
       headers: { 'Content-Type': TEXT_PLAIN },
     });
+    // Record the terminal answer like every other layer: an upstream
+    // middleware awaiting next() must receive this 404 as its downstream
+    // response, not fail with 'next() produced no response' (a 500).
+    downstreamResponse.set(request, response);
+    return response;
   });
 
-  return {
+  const app: WinterCgApp = {
     use(pattern, middleware) {
-      hono.use(pattern, adaptMiddleware(middleware));
-    },
-    useHono(pattern, ...middleware) {
-      hono.use(pattern, ...middleware);
+      hono.use(
+        '*',
+        adapt((request, next) => {
+          if (!middlewarePatternMatches(pattern, routePathOf(request))) return next();
+          return middleware(request, next);
+        }),
+      );
     },
     route(
       layer: WinterCgFetchMiddleware | readonly ServerRouteRecord[],
       options?: HttpRouteMiddlewareOptions,
     ) {
-      if (!routeRegistered) {
-        routeRegistered = true;
-        hono.all('*', routeCatchAll);
+      if (!routeLayerRegistered) {
+        routeLayerRegistered = true;
+        hono.use(
+          '*',
+          adapt((request, next) => {
+            if (!routeLayer) return next();
+            return routeLayer(request, next);
+          }),
+        );
       }
       if (typeof layer === 'function') {
         routeMounts = [];
         routeLayer = layer;
         return;
       }
-      const dispatchRoutes = createHttpRouteMiddleware(layer, options);
-      routeLayer = dispatchRoutes;
+      // Route records and middleware patterns stay route-relative; the
+      // optional deployment base is stripped for matching only, so handlers
+      // and middleware keep the public Request URL.
+      const dispatchRoutes = createHttpRouteMiddleware(layer, {
+        ...(options ?? {}),
+        deploymentBase,
+      });
+      routeLayer = (request, next) => dispatchRoutes(request, next);
       routeMounts = layer
         .filter(({ handlers }) => typeof handlers === 'function')
         .map(({ path }) => ({ method: 'ALL' as const, path }));
@@ -408,55 +451,49 @@ export function createWinterCgApp(): WinterCgApp {
     },
     all(path, handler) {
       mounts.push({ method: 'ALL', path });
-      hono.all(path, adaptMount(handler));
+      hono.use(
+        '*',
+        adapt((request, next) => {
+          const params = matchMountPath(path, routePathOf(request));
+          if (params === null) return next();
+          const scope = scopeOf(request);
+          if (!scope) return internalError();
+          scopeParams.set(scope, params);
+          return handler(request, scope);
+        }),
+      );
     },
     notFound(handler) {
-      hono.notFound(async (c) => {
-        const request = originalRequest(c.req.raw);
-        const scope = scopeOf(request);
-        return scope ? await handler(request, scope) : internalError();
-      });
+      notFoundHandler = handler;
     },
     get routes() {
       return [...mounts, ...routeMounts];
     },
     requestScope: boundRequestScope,
     async fetch(request, env = {}, platform) {
-      const scope = createRequestScope(request, env, platform);
+      const scope = createRequestScope(request, env, platform, deploymentBase);
       boundScopes.set(request, scope);
-      let dispatchRequest = request;
-      if (request.method === 'HEAD') {
-        // Build a fresh Request instead of `new Request(request, ...)`: a host
-        // such as Nitro's Node adapter may hand us a request wrapper/proxy whose
-        // private Request brand makes the cloning constructor throw. A HEAD
-        // request has no body, so URL + headers carry all the dispatch needs.
-        let signal: AbortSignal | undefined;
-        try {
-          signal = request.signal;
-        } catch {
-          // A host wrapper may not expose a native signal; HEAD can proceed without it.
-        }
-        dispatchRequest = new Request(request.url, {
-          method: 'GET',
-          headers: request.headers,
-          signal,
-        });
-        boundScopes.set(dispatchRequest, scope);
-      }
-      routedOriginals.set(dispatchRequest, request);
-      // Hono owns the dispatch; the boundary merges the channel into the
-      // answer and disposes a HEAD answer (cancelling its body). An
-      // unexpected rejection outside Hono's own error handler is still
-      // contained as a plain-text 500 carrying the channel headers.
+      // A Request object may be dispatched twice; a previous dispatch's
+      // recorded answer must never stand in for this one.
+      downstreamResponse.delete(request);
       try {
-        const response = await hono.fetch(
-          dispatchRequest,
-          env,
-          platform as ExecutionContext | undefined,
-        );
+        const composed = await hono.fetch(request, env, platform as never);
+        // Prefer the exact Response object the outermost layer returned:
+        // Hono may rebuild it (e.g. opaque Response.error() answers must
+        // keep their identity through the boundary).
+        const response = downstreamResponse.get(request) ?? composed;
         const merged = applyChannelHeaders(response, scope.headers);
         return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
       } catch (error) {
+        // Hono's response setter rebuilds answers and can throw on opaque
+        // (status 0) responses; that exact object still stands. Any other
+        // error — including a second next() call after a downstream answer
+        // was produced — is a contained 500, never the downstream answer.
+        const recorded = downstreamResponse.get(request);
+        if (recorded && recorded.status === 0) {
+          const merged = applyChannelHeaders(recorded, scope.headers);
+          return request.method === 'HEAD' ? disposeHeadResponse(merged) : merged;
+        }
         console.error('[openElement] Unhandled request failure for ' + scope.req.path + ':', error);
         const fallback = new Response('Internal Server Error', {
           status: 500,
@@ -467,13 +504,12 @@ export function createWinterCgApp(): WinterCgApp {
       }
     },
     request(input, init, env = {}) {
-      // Relative paths resolve against http://localhost — the previous
-      // composition's convenience form.
       const source = typeof input === 'string' ? new URL(input, 'http://localhost').href : input;
       const request = new Request(source, init);
       return this.fetch(request, env);
     },
   };
+  return app;
 }
 
 /** The contained 500 a missing request scope would indicate (an integration bug). */

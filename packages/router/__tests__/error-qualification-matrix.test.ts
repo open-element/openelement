@@ -38,7 +38,7 @@ import { dirname, join } from 'node:path';
 import { statSync } from 'node:fs';
 import { afterAll, expect, test, vi, type MockInstance } from 'vitest';
 import type { RouteEntry } from '@openelement/protocol/framework';
-import { OpenElementError } from '@openelement/element/authoring';
+import { OpenElementError } from '@openelement/protocol/errors';
 import { createClassCandidateRegistry } from '@openelement/compiler';
 import { DIAGNOSTIC_REPORT_FORMAT, type DiagnosticReport } from '@openelement/protocol/diagnostics';
 import {
@@ -192,10 +192,9 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
     root,
     'app/routes/index.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import '@acme/transport/widget';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'index-page', root: 'shadow' });",
       '',
       'export default function IndexPage() {',
       '  return <main>matrix</main>;',
@@ -218,9 +217,8 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
     root,
     `${packageDir}/src/widget.tsx`,
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'transport-widget', root: 'shadow' });",
+      "export const openElement = ({ tag: 'transport-widget', root: 'shadow' });",
       '',
       'export function TransportWidget() {',
       '  return <span>t</span>;',
@@ -244,7 +242,7 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
       resolve: resolverFor(root),
       routes: ROUTES,
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islandFiles: [],
     });
   } catch (error) {
@@ -308,10 +306,9 @@ async function deriveInputRoot(manifest: object): Promise<string> {
     root,
     'app/routes/index.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import '@acme/ui/widget';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'index-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'index-page', root: 'shadow' });",
       '',
       'export default function IndexPage() {',
       '  return <main><acme-widget>x</acme-widget></main>;',
@@ -333,9 +330,8 @@ async function deriveInputRoot(manifest: object): Promise<string> {
     root,
     ['node_modules', '@acme', 'ui', 'src', 'widget.tsx'].join('/'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'acme-widget', root: 'shadow' });",
+      "export const openElement = ({ tag: 'acme-widget', root: 'shadow' });",
       '',
       'export function AcmeWidget() {',
       '  return <span>acme</span>;',
@@ -357,7 +353,7 @@ function deriveInput(root: string): Parameters<typeof deriveAdmittedPackages>[0]
     resolve: resolverFor(root),
     routes: ROUTES,
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandFiles: [],
   };
 }
@@ -393,10 +389,7 @@ test('matrix · scan: two derived owners claiming one tag report the conflict an
   });
 });
 
-const ROUTE_MODULE = `import { definePage } from '@openelement/router';
-export default definePage({
-  render() { return null; },
-});
+const ROUTE_MODULE = `export default function Page() { return <main></main>; }
 `;
 
 test('matrix · scan: a buildStart scan failure is reported through the wrapper, with its cause', async () => {
@@ -653,35 +646,38 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
     'package.json',
     JSON.stringify({ name: 'oe-matrix-e2e', private: true, type: 'module' }),
   );
-  await write(
-    appDir,
-    'vite.config.ts',
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      'const plugins = openElement();',
-      "const core = plugins.find((plugin) => plugin.name === 'open:core');",
-      'const scan = core.buildStart;',
-      'core.buildStart = async function () {',
-      '  try { await scan.call(this); } catch (error) {',
-      "    if (error.cause?.code === 'OE_ROUTE_SCAN_EQUIVALENT_FILES') {",
-      "      error.loc = { file: 'app/routes/about.tsx', line: 1, column: 0 };",
-      '    }',
-      '    throw error;',
-      '  }',
-      '};',
-      'export default defineConfig({ base: "/", plugins });',
-      '',
-    ].join('\n'),
-  );
+  const writeViteConfig = (packageIslands?: readonly string[]) =>
+    write(
+      appDir,
+      'vite.config.ts',
+      [
+        "import { openElement } from '@openelement/router/vite';",
+        "import { defineConfig } from 'vite';",
+        '',
+        packageIslands === undefined
+          ? 'const plugins = openElement();'
+          : `const plugins = openElement({ packageIslands: ${JSON.stringify(packageIslands)} });`,
+        "const core = plugins.find((plugin) => plugin.name === 'open:core');",
+        'const scan = core.buildStart;',
+        'core.buildStart = async function () {',
+        '  try { await scan.call(this); } catch (error) {',
+        "    if (error.cause?.code === 'OE_ROUTE_SCAN_EQUIVALENT_FILES') {",
+        "      error.loc = { file: 'app/routes/about.tsx', line: 1, column: 0 };",
+        '    }',
+        '    throw error;',
+        '  }',
+        '};',
+        'export default defineConfig({ base: "/", plugins });',
+        '',
+      ].join('\n'),
+    );
+  await writeViteConfig();
   await write(
     appDir,
     'app/components/matrix-page.tsx',
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'matrix-page', root: 'shadow' });",
+      "export const openElement = ({ tag: 'matrix-page', root: 'shadow' });",
       '',
       'export default function MatrixPage() {',
       '  return <main>matrix</main>;',
@@ -693,17 +689,28 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
     appDir,
     'app/routes/index.tsx',
     [
-      "import { definePage } from '@openelement/router';",
-      "import MatrixPage from '../components/matrix-page.tsx';",
+      "import '../components/matrix-page.tsx';",
       '',
-      'export default definePage(MatrixPage, { head: { title: "matrix" } });',
+      'export const head = { title: "matrix" };',
+      '',
+      'export default function MatrixRoute() {',
+      '  return <matrix-page></matrix-page>;',
+      '}',
       '',
     ].join('\n'),
   );
 
   // Two equivalent files both define /about.
-  await write(appDir, 'app/routes/about.tsx', "export { default } from './index.tsx';");
-  await write(appDir, 'app/routes/about/index.tsx', "export { default } from '../index.tsx';");
+  await write(
+    appDir,
+    'app/routes/about.tsx',
+    'export default function About() { return <main>about</main>; }',
+  );
+  await write(
+    appDir,
+    'app/routes/about/index.tsx',
+    'export default function AboutIndex() { return <main>about index</main>; }',
+  );
 
   const build = await fixtureNode(
     appDir,
@@ -752,11 +759,7 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
   await rm(join(appDir, 'app', 'routes', 'about'), { recursive: true });
   await rm(join(appDir, 'app', 'routes', 'about.tsx'));
   // Keep a real package-admission failure on the original CLI path too.
-  await write(
-    appDir,
-    'openelement.config.ts',
-    "export default { packageIslands: ['oe-matrix-e2e-missing-pkg'] };",
-  );
+  await writeViteConfig(['oe-matrix-e2e-missing-pkg']);
   const badPackage = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics=json');
   expect(badPackage.code, badPackage.stdout + badPackage.stderr).toBe(1);
   expect(badPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
@@ -766,7 +769,7 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
   const devPackage = await fixtureNode(appDir, ROUTER_CLI, 'dev');
   expect(devPackage.code, devPackage.stdout + devPackage.stderr).toBe(1);
   expect(devPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
-  await rm(join(appDir, 'openelement.config.ts'));
+  await writeViteConfig();
   const fixed = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics-file=fixed.json');
   expect(fixed.code, fixed.stdout + fixed.stderr).toEqual(0);
   expect(fixed.stdout).toContain('Phase 1 complete');

@@ -13,15 +13,14 @@
  * gate fails CI on a broken compiler or Element integration before any release.
  */
 import { readFile, readdir, mkdir, mkdtemp, cp, realpath, rm, symlink } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { build } from 'vite';
 
 const REPO_ROOT = join(import.meta.dirname, '../../..');
 const EXAMPLE = join(REPO_ROOT, 'examples/standalone-vite');
-const require = createRequire(import.meta.url);
 
 async function prepareExample(): Promise<{ root: string; cleanup: () => Promise<void> }> {
   // Resolve the temp root so Vite and the compiler see the same module ids on
@@ -44,7 +43,7 @@ async function prepareExample(): Promise<{ root: string; cleanup: () => Promise<
       'dir',
     );
     await symlink(
-      await realpath(dirname(require.resolve('vite/package.json'))),
+      await realpath(dirname(fileURLToPath(import.meta.resolve('vite/package.json')))),
       join(root, 'node_modules/vite'),
       'dir',
     );

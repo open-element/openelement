@@ -1,5 +1,10 @@
 # ADR-0163: Seam single ownership — constitution amendment P8 and the seams registry
 
+> **PARTIALLY SUPERSEDED（Beta 3 Checkpoint 0，2026-12-27）**：seams 登记表
+> 已停更冻结，唯一所有者现行登记见
+> [能力迁移与唯一所有者表](../architecture/beta3-capability-migration.md)；
+> 「单一所有者」原则本身保留。
+
 - Status: ACCEPTED (constitution amendment; P8 is normative in
   [design-principles.md](../architecture/design-principles.md))
 - Decided: 2026-10-05, after the alpha.9 post-release audit

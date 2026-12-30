@@ -17,10 +17,10 @@ import * as leafRuntime from '../../../element/src/internal/compiled/leaf-runtim
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { GeneratedElementSite } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const FILE = '/proj/app/islands/form-controls.tsx';
+const FILE = '/proj/app/components/form-controls.tsx';
 const SITE: GeneratedElementSite = { tag: 'oe-form-controls' };
-const SOURCE = `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({
+const SOURCE = `
+export const openElement = ({
   hydrate: 'idle',
   root: 'shadow',
   properties: {

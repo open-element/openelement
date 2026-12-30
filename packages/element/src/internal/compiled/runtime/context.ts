@@ -63,11 +63,15 @@ import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
 import { runAllKeepingFirstError } from '../first-error.ts';
 import type { Unsubscribe, WritableSignal } from '@openelement/protocol/signal';
 // Single error dialect (#1386 item 3): context lifecycle failures carry codes.
-import { ContextErrorCode, raiseFrameworkError } from '@openelement/protocol/errors';
+import {
+  ContextErrorCode,
+  raiseFrameworkError,
+  RUNTIME_MESSAGES_ENABLED as verbose,
+} from '@openelement/protocol/errors';
 
 /** Raise one context-service lifecycle failure with its catalogued code. */
-function fail(code: string, message: string): never {
-  raiseFrameworkError('csr', code, message);
+function fail(code: string, message: string | false): never {
+  raiseFrameworkError('csr', code, message === false ? code : message);
 }
 
 interface ContextConsumer {
@@ -230,7 +234,7 @@ export class CompiledContextService {
    */
   child(): CompiledContextService {
     if (this.#disposed) {
-      fail(ContextErrorCode.SERVICE_DISPOSED, '[compiled-context] service is disposed');
+      fail(ContextErrorCode.SERVICE_DISPOSED, verbose && '[compiled-context] service is disposed');
     }
     const child = new CompiledContextService(this.#element);
     if (this.#render) {
@@ -281,7 +285,7 @@ export class CompiledContextService {
       // a render scope has no element and the generated lane never calls it.
       fail(
         ContextErrorCode.SERVICE_DISPOSED,
-        '[compiled-context] a protocol provider needs an element to provide from',
+        verbose && '[compiled-context] a protocol provider needs an element to provide from',
       );
     }
     const cleanup = provideContext(element, context, value);
@@ -310,7 +314,7 @@ export class CompiledContextService {
    */
   provideOwned<T>(context: Context<T>, read: () => T): void {
     if (this.#disposed) {
-      fail(ContextErrorCode.SERVICE_DISPOSED, '[compiled-context] service is disposed');
+      fail(ContextErrorCode.SERVICE_DISPOSED, verbose && '[compiled-context] service is disposed');
     }
     const existing = this.#ownedProviders.get(context.key);
     const provider: OwnedProvider = {
@@ -354,7 +358,7 @@ export class CompiledContextService {
    */
   consume<T>(context: Context<T>, notify: (value: T) => void): void {
     if (this.#disposed) {
-      fail(ContextErrorCode.SERVICE_DISPOSED, '[compiled-context] service is disposed');
+      fail(ContextErrorCode.SERVICE_DISPOSED, verbose && '[compiled-context] service is disposed');
     }
     const consumer: ContextConsumer = {
       context: context as Context<unknown>,
@@ -386,7 +390,7 @@ export class CompiledContextService {
    */
   use<T>(context: Context<T>): WritableSignal<T> {
     if (this.#disposed) {
-      fail(ContextErrorCode.SERVICE_DISPOSED, '[compiled-context] service is disposed');
+      fail(ContextErrorCode.SERVICE_DISPOSED, verbose && '[compiled-context] service is disposed');
     }
     const local = signal<T>(context.defaultValue);
     const consumer: ContextConsumer = {
@@ -403,7 +407,7 @@ export class CompiledContextService {
   /** Subscribe every registered consumer; called when the element connects. */
   connect(): void {
     if (this.#disposed) {
-      fail(ContextErrorCode.SERVICE_DISPOSED, '[compiled-context] service is disposed');
+      fail(ContextErrorCode.SERVICE_DISPOSED, verbose && '[compiled-context] service is disposed');
     }
     if (this.#connected) return;
     this.#connected = true;
@@ -549,7 +553,7 @@ export class CompiledContextService {
     if (element === null) {
       fail(
         ContextErrorCode.SERVICE_DISPOSED,
-        '[compiled-context] a protocol consumer needs an element to dispatch from',
+        verbose && '[compiled-context] a protocol consumer needs an element to dispatch from',
       );
     }
     if (!this.#connected) return;

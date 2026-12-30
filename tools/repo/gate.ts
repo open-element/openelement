@@ -4,6 +4,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { spawnCommand } from '../lib/node-command.ts';
 import { vpExecutable, vpTaskArgv } from './vp-run-form.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
 interface GateStepResult {
   name: string;
@@ -24,9 +25,7 @@ const PKG_CHARS = /^[A-Za-z0-9@/._-]+$/;
 
 export function parseGateStep(step: string): GateStep {
   if (
-    /^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|surface-only|with-ui))?$/.test(
-      step,
-    )
+    /^tools\/(repo|release)\/[a-z0-9-]+\.ts(?: --(?:check|prepacked|surface-only))?$/.test(step)
   ) {
     return { pkg: null, task: step };
   }
@@ -103,18 +102,11 @@ async function defaultSpawn(step: string): Promise<number> {
 }
 
 type GateDescriptor = Readonly<Record<string, readonly string[]>>;
-// Compare the checked-in bytes before any site build can overwrite them.
-const TRACKED_CHECKS = [
-  '@openelement/ui#ui-manifest:check',
-  '@openelement/ui#ui-cem:check',
-  'tools/repo/generate-theme-init.ts --check',
-] as const;
 
 const routerFixtures = [
   '@openelement/fixture-router-static-only#gate',
   '@openelement/fixture-router-native-framework#gate',
   '@openelement/fixture-router-request-time#gate',
-  '@openelement/fixture-router-ui-dogfood#gate',
 ] as const;
 const nitroAndSite = [
   '@openelement/fixture-router-nitro#typecheck',
@@ -125,8 +117,7 @@ const nitroAndSite = [
 const elementBrowsers = '@openelement/element#browser:gate:full';
 
 const RELEASE = {
-  'release-line': [...TRACKED_CHECKS, 'tools/repo/check-release-consistency.ts', 'site:build'],
-  'generated-surfaces': ['@openelement/www#check:content-data'],
+  'release-line': ['tools/repo/check-release-consistency.ts', 'site:build'],
   boundaries: [
     '@openelement/tools-repo#typecheck',
     '@openelement/www#typecheck',
@@ -142,7 +133,6 @@ const RELEASE = {
 } as const satisfies GateDescriptor;
 
 const SOURCE = {
-  generated: [...TRACKED_CHECKS, '@openelement/www#generate:content'],
   'types-and-tests': [
     '@openelement/www#typecheck',
     '@openelement/tools-repo#typecheck',
@@ -158,15 +148,13 @@ const SOURCE = {
 } as const satisfies GateDescriptor;
 
 const COVERED_BEFORE_SOURCE = new Set<string>([
-  ...TRACKED_CHECKS,
   '@openelement/tools-repo#lint:markdown',
-  '@openelement/www#generate:content',
   '@openelement/element#test',
   '@openelement/router#test',
 ]);
 
 const VERIFY = {
-  workspace: ['check', ...TRACKED_CHECKS, 'test'],
+  workspace: ['check', 'test'],
   source: Object.values(SOURCE)
     .flat()
     .filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
@@ -211,7 +199,7 @@ export function resolveGateArgv(argv: readonly string[]): string[] | undefined {
   return [...gate[phase]!];
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const args = process.argv.slice(2);
   const steps = resolveGateArgv(args);
   if (!steps?.length) {

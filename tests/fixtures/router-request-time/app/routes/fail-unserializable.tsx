@@ -1,19 +1,9 @@
 /**
  * /fail-unserializable — the fetch action channel must answer the author
- * status even when fail() data cannot serialize (circular structure): the
- * native channel re-renders it fine, and a c.json throw would turn a
- * validation failure into a 500. The payload degrades to data:null.
- *
- * #1146 area 4 extra kinds:
- * - symbol-key: a symbol-KEYED (not symbol-valued) object — JSON.stringify
- *   drops the symbol key silently, the plain key must survive;
- * - big: a deeply nested but serializable payload (64 levels, 64 KiB leaf)
- *   proving neither channel truncates or 500s on large fail() data.
- *
- * v0.44: markup compiled in components/page-fail-unserializable.tsx.
+ * status even when fail() data cannot serialize.
  */
-import { definePage, fail, type OpenElementActionFailure } from '@openelement/router';
-import FailUnserializablePage from '../components/page-fail-unserializable.tsx';
+import { fail, type OpenElementActionFailure } from '@openelement/router';
+import '../components/page-fail-unserializable.tsx';
 
 /** 64-deep serializable payload with a 64 KiB leaf (#1146 area 4b threshold). */
 function bigPayload(): Record<string, unknown> {
@@ -21,6 +11,9 @@ function bigPayload(): Record<string, unknown> {
   for (let depth = 0; depth < 64; depth++) node = { depth, child: node };
   return node;
 }
+
+export const render = 'dynamic';
+export const head = { title: 'request-time fixture — fail-unserializable' };
 
 export function action(
   ctx: { formData: FormData },
@@ -37,6 +30,6 @@ export function action(
   return fail(422, circular);
 }
 
-export default definePage(FailUnserializablePage, {
-  renderIntent: { mode: 'dynamic' },
-});
+export default function FailUnserializableRoute() {
+  return <fail-unserializable></fail-unserializable>;
+}

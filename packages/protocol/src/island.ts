@@ -14,14 +14,14 @@ export interface IslandOptions {
    *   - 'only': render in the browser only
    *   - 'none': omit the client chunk
    *
-   * Named `hydrate` to match `defineIslandConfig()` in the Router package —
-   * one option name across both packages.
+   * Named `hydrate` to match `IslandConfig` in the Router package — one
+   * option name across both packages.
    */
   hydrate?: HydrationStrategy;
 
   /**
-   * Compatibility metadata read by the build-side island scan from
-   * `defineIslandConfig`. The component root determines whether server
+   * Compatibility metadata read by the build-side island scan from the
+   * `openElement` sidecar. The component root determines whether server
    * rendering emits Declarative Shadow DOM.
    */
   dsd?: boolean;
@@ -91,7 +91,7 @@ export function resolveIslandPropertyAttribute(
 
 /** Options for the build-time island source transform. */
 export interface IslandTransformOptions {
-  /** Directory containing island files (e.g. "app/islands") */
+  /** Directory containing island/component files (e.g. "app/components") */
   islandsDir: string;
   /** Absolute or relative file path of the source being processed */
   filePath: string;

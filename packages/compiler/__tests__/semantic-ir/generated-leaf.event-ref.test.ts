@@ -69,10 +69,7 @@ function claimSection(compilation: LeafCompilation): string {
 /** An island module: sidecar + the given component body. */
 function island(component: string, sidecar = "root: 'light'"): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${sidecar} });\n` +
-    component +
-    'export default C;\n'
+    '\n' + `export const openElement = ({ ${sidecar} });\n` + component + 'export default C;\n'
   );
 }
 

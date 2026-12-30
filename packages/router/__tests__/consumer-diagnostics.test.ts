@@ -102,9 +102,9 @@ async function buildFixture(): Promise<Fixture> {
     join(appDir, 'app', 'components', 'broken-page.tsx'),
     [
       '/** The consumer diagnostics fixture: fails the build on purpose. */',
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'oe-consumer-broken', root: 'shadow' });",
+      '',
+      "export const openElement = ({ tag: 'oe-consumer-broken', root: 'shadow' });",
       'function BrokenProbe() {',
       '  const rest = {};',
       '  return <div {...(rest)}>consumer diagnostics</div>;',
@@ -116,7 +116,6 @@ async function buildFixture(): Promise<Fixture> {
   await write(
     join(appDir, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
       "import '../components/broken-page.tsx';",
       '',
       'export function Home() {',
@@ -127,7 +126,8 @@ async function buildFixture(): Promise<Fixture> {
       '  );',
       '}',
       '',
-      "export default definePage(Home, { renderIntent: { mode: 'static' } });",
+      `export const render = 'static';
+export default Home;`,
       '',
     ].join('\n'),
   );

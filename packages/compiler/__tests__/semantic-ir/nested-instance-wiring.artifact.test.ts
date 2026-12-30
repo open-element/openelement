@@ -18,14 +18,14 @@ import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const ISLANDS_DIR = 'app/islands';
+const ISLANDS_DIR = 'app/components';
 const FILE = `${ISLANDS_DIR}/artifact.tsx`;
 const SITE = createGeneratedElementSiteResolver(ISLANDS_DIR)(FILE)!;
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'
@@ -278,7 +278,7 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
       expect(occurrences(body, 'retainChildInstance(')).toBe(1);
     }
     expect(module).toContain(
-      '__oe_createElementClass(__oeElementDescriptor, { ledger: __oe_ledgerFeature, properties: __oe_propertiesFeature });',
+      '__oe_createElementClass(__oeElementDescriptor, { ledger: __oe_ledgerFeature, properties: __oe_propertiesFeature, recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
     );
     expect(occurrences(module, 'beginInstancePass(')).toBe(2);
     expect(occurrences(module, 'endInstancePass(')).toBe(2);
@@ -424,8 +424,12 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     // Both pins retain the ADR-0183 host literals. Beta1 checks text-slot
     // boundaries before advancing the cursor and drops one temporary.
     expect(module).not.toContain('assertSafeUrlAttribute');
+    // PR #1948 cleanup O3: every single-root claim emits its root-region
+    // "extra node at /" completeness check before descending into children
+    // (root-leading same-tag extra nodes fail closed), and R8's claim
+    // rehearsal guard keeps phase-2 activation out of the pure staging pass.
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '1cd505e25a6514ee14a230a78526b38711df8872f9c72c07c75ee9e3468a07e4',
+      'a18e4577107220a79be5820a0a8b30013d90b88ac95b447b9d63d665a2b2e478',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is
@@ -449,8 +453,11 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(module).not.toContain('instance: __oe_host.instance');
     expect(module).not.toContain('generatedElementLedger');
     expect(module).not.toContain('assertSafeUrlAttribute');
+    // PR #1948 cleanup O3: root-region completeness check line added per
+    // single-root claim plus R8's rehearsal-guarded phase-2 activation; the
+    // surrounding legacy factory bytes are unchanged.
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '868d6f4118bb8c274b598c379628c249f120993f4df783a52e9044e653bc79d6',
+      '22b5b5e1e13ad2c401e5e16f7a0570e2f354c73522e9b9a21b998a893d220b39',
     );
     // Hostless leaf (direct leaf tests) stays byte-identical to the pre-change
     // hostless emission too: no marker, no factory, no alias.

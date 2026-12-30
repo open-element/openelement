@@ -61,7 +61,7 @@ const classified: CompatibilityClassification[] = [
 function descriptor(cemClassifications: CompatibilityClassification[]) {
   return buildEntryDescriptor(routes, {
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: [],
     islandFiles: [],
     islandMeta: {},

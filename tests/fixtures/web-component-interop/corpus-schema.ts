@@ -72,7 +72,7 @@ export interface InteropApplication {
  * caption is the named-slot projection.
  */
 export interface GeneratedHostConfig {
-  /** The generated island's derived tag (`app/islands/interop-generated-host.tsx`). */
+  /** The generated island's derived tag (`app/components/interop-generated-host.tsx`). */
   tag: string;
   /** The host element's page id. */
   id: string;
@@ -107,7 +107,7 @@ export interface CorpusConfig {
 
 /** The corpus facts of the real ssr:true generated shadow host block. */
 export interface GeneratedSsrHostConfig {
-  /** The generated island's derived tag (`app/islands/interop-generated-ssr-card.tsx`). */
+  /** The generated island's derived tag (`app/components/interop-generated-ssr-card.tsx`). */
   tag: string;
   /** The host element's page id. */
   id: string;

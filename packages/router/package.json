@@ -1,31 +1,46 @@
 {
   "name": "@openelement/router",
-  "version": "1.0.0-beta.2",
-  "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
+  "version": "1.0.0-beta.3",
+  "description": "HTML-first full-stack router for openElement: zero-JS static pages, island hydration, native forms with CSRF, WinterCG/Hono HTTP, and opt-in Lit DSD SSR.",
   "keywords": [
     "openelement",
     "web-components",
     "router",
     "ssg",
     "vite",
-    "nitro"
+    "wintercg",
+    "hono",
+    "islands",
+    "ssr"
   ],
+  "license": "MIT",
+  "homepage": "https://openelement.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-element/openelement.git",
+    "directory": "packages/router"
+  },
+  "bugs": {
+    "url": "https://github.com/open-element/openelement/issues"
+  },
   "type": "module",
+  "sideEffects": [
+    "**/internal/router/url-pattern-init.*"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./http": "./src/http.ts",
-    "./router": "./src/router.ts",
-    "./router/client": "./src/router-client.ts",
-    "./document": "./src/document.ts",
-    "./lit": "./src/lit.ts",
-    "./lit/hydrate": "./src/lit-hydrate.ts",
-    "./server-runtime": "./src/vite/internal/server-runtime/mod.ts",
-    "./hono": "./src/hono-adapter.ts",
     "./vite": "./src/vite/index.ts",
     "./vite/http": "./src/vite/http.ts",
-    "./nitro-mount": "./src/nitro-mount.ts",
-    "./cli/build": "./src/cli/build.ts",
-    "./cli/start": "./src/cli/start.ts"
+    "./http": "./src/http.ts",
+    "./client": "./src/router-client.ts",
+    "./middleware": "./src/middleware.ts",
+    "./lit": "./src/lit.ts",
+    "./lit/hydrate": "./src/lit-hydrate.ts",
+    "./hono": "./src/hono-adapter.ts",
+    "./internal/server-runtime": "./src/vite/internal/server-runtime/mod.ts",
+    "./internal/document": "./src/document.ts",
+    "./internal/nitro-mount": "./src/nitro-mount.ts",
+    "./internal/page": "./src/internal/page.ts"
   },
   "bin": {
     "openelement": "./src/cli/cli.ts",
@@ -45,12 +60,14 @@
     "@openelement/element": "workspace:*",
     "@openelement/protocol": "workspace:*",
     "@openelement/url-pattern-list": "0.6.7",
+    "es-module-lexer": "2.3.2",
     "exsolve": "1.1.3",
     "hono": "5.0.0",
     "mime": "^4.1.0",
+    "parse5": "8.1.1",
     "pathe": "^2.0.3",
     "srvx": "1.0.11",
-    "vite": "8.1.7"
+    "urlpattern-polyfill": "10.1.0"
   },
   "peerDependencies": {
     "@lit-labs/ssr": ">=3.3.0",
@@ -69,10 +86,10 @@
     "lit": {
       "optional": true
     },
-    "vite": {
+    "@tailwindcss/vite": {
       "optional": true
     },
-    "@tailwindcss/vite": {
+    "vite": {
       "optional": true
     }
   },
@@ -83,6 +100,10 @@
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",
     "lit": "3.3.3",
-    "tailwindcss": "4.3.3"
+    "tailwindcss": "4.3.3",
+    "vite": "8.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

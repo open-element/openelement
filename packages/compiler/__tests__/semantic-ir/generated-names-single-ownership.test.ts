@@ -38,8 +38,8 @@ function allCompilerSources(): Array<{ file: string; text: string }> {
 }
 
 const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   "  tag: 's4-02',\n" +
   "  hydrate: 'load',\n" +
   "  root: 'shadow',\n" +

@@ -15,9 +15,8 @@
  * `playground-page.shadowRoot.querySelector('#plain-form')`), so a light root
  * would move the probe forms out of the tree the specs query.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'playground-page', root: 'shadow' });
+export const openElement = ({ tag: 'playground-page', root: 'shadow' });
 
 export default function PlaygroundPage() {
   return (

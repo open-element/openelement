@@ -40,7 +40,9 @@ export function renderSsrRegistrations(
     lines.push('// Idempotent customElements.define for SSR (dev + SSG)');
     lines.push('// #952/#1339: the define wrapper, the registration-ownership map, and the');
     lines.push('// fail-closed conflict rule are the imported registry guard');
-    lines.push('// (@openelement/router/server-runtime — security.ts); the marker constants it');
+    lines.push(
+      '// (@openelement/router/internal/server-runtime — security.ts); the marker constants it',
+    );
     lines.push('// reads are protocol values pinned by registry-marker-drift.test.ts.');
     lines.push('');
     // The build supplies the tag literal. The registry guard owns conflicts on dev reload.

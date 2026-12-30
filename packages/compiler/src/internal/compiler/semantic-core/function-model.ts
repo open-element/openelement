@@ -278,6 +278,20 @@ export interface FunctionModelLifecycleHook {
   readonly callback: FunctionExpressionRef;
   /** `true` when the authored callback declares the one admitted env parameter. */
   readonly receivesEnv: boolean;
+  /**
+   * `true` when the callback reads the env/event `states` property (directly,
+   * via an element access, destructured, or by passing the env object along).
+   * The generated-element emitter forwards this fact so the shell injects the
+   * ElementInternals capability only for modules that actually read states.
+   */
+  readonly usesStates: boolean;
+  /**
+   * True for a top-level `effect(fn)` statement lowered to a connection-scoped
+   * registration: the emitted connect record wraps the lowered call in
+   * `() => (effect(fn))` so its returned unsubscribe becomes the connection
+   * cleanup (run at disconnect, restarted on reconnect, never during SSR).
+   */
+  readonly wrapsEffect?: true;
   readonly span: SourceSpan;
 }
 
@@ -327,6 +341,12 @@ export interface FunctionModelComponent {
    * component that provides nothing; the generator is the only consumer.
    */
   readonly contextProviders: readonly FunctionModelContextProvider[];
+  /**
+   * True when an expression in this component calls the compiler-lowered
+   * `emit(...)` intrinsic, so the component needs the host-element record
+   * channel in every phase that can evaluate that expression.
+   */
+  readonly usesHostElement?: true;
   readonly span: SourceSpan;
 }
 

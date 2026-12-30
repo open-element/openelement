@@ -3,7 +3,7 @@ import type { ApiRouteDecl, CorsOriginConfig, MiddlewareDecl } from '@openelemen
 // audit DES-02: the default-CORS advisory dedupes through the shared
 // process-wide warn-once helper (the same one the element runtime uses), so
 // tests have ONE reset boundary (`resetWarnOnceForTests`) for this family.
-import { createLogger, warnOnce } from '@openelement/element/logger';
+import { createLogger, warnOnce } from '@openelement/element/internal/logger';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 
 const log = createLogger('openElement');
@@ -22,6 +22,24 @@ const CORS_ALLOW =
 // with empty routes, then buildStart with real routes). Warn once (#925): the
 // shared warn-once helper's process-lifetime key set owns the dedupe.
 
+function withCspNoncePlaceholder(policy: string): string {
+  const token = "'nonce-NONCE_PLACEHOLDER'";
+  const parts = policy
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const index = parts.findIndex((part) => part.split(/\s+/)[0]?.toLowerCase() === 'script-src');
+  if (index === -1) {
+    parts.push(`script-src ${token}`);
+  } else {
+    const [name, ...sources] = parts[index]!.split(/\s+/);
+    if (!sources.includes(token)) {
+      parts[index] = [name, token, ...sources].join(' ');
+    }
+  }
+  return parts.join('; ');
+}
+
 export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
   if (mw.comment) {
     lines.push(`// ${mw.comment}`);
@@ -29,11 +47,11 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
 
   switch (mw.kind) {
     case 'requestId':
-      lines.push("app.useHono('*', __requestId())");
+      lines.push("app.use('*', __requestId())");
       break;
 
     case 'logger':
-      lines.push("app.useHono('*', __logger())");
+      lines.push("app.use('*', __logger())");
       break;
 
     case 'cors': {
@@ -53,12 +71,10 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             corsOriginModule,
           )};`,
         );
-        lines.push(
-          `app.useHono('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`,
-        );
+        lines.push(`app.use('*', __cors({ origin: __cors_origin_module.default, ${CORS_ALLOW} }))`);
       } else if (corsOrigin !== undefined) {
         const originStr = renderCorsOrigin(corsOrigin);
-        lines.push(`app.useHono('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
+        lines.push(`app.use('*', __cors({ origin: ${originStr}, ${CORS_ALLOW} }))`);
       } else {
         // #1411: the advisory is a production concern, so the dev server
         // (warnOnDefaultCors: false) generates the same handler silently.
@@ -68,11 +84,11 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
             log,
             'middleware.corsOrigin is not configured. The generated server only ' +
               'reflects localhost origins; configure middleware.corsOrigin in ' +
-              'openelement.config.ts before production deployment to avoid unintended ' +
+              'openElement() in vite.config.ts before production deployment to avoid unintended ' +
               'cross-origin access.',
           );
         }
-        lines.push("app.useHono('*', __cors({ origin: (origin) => {");
+        lines.push("app.use('*', __cors({ origin: (origin) => {");
         lines.push(
           '  if (origin && /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin)) return origin',
         );
@@ -84,7 +100,7 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
     }
 
     case 'securityHeaders':
-      lines.push("app.useHono('*', __secureHeaders())");
+      lines.push("app.use('*', __secureHeaders())");
       break;
 
     case 'csp': {
@@ -95,12 +111,9 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
           : 'Content-Security-Policy';
         if (cspConfig.nonce) {
           const basePolicy: string = cspConfig.policy || '';
-          const hasScriptSrc = /script-src/i.test(basePolicy);
-          const policyTemplate = hasScriptSrc
-            ? basePolicy.replace(/script-src\s+([^;]*)/i, "script-src 'nonce-NONCE_PLACEHOLDER' $1")
-            : basePolicy + "; script-src 'nonce-NONCE_PLACEHOLDER'";
+          const policyTemplate = withCspNoncePlaceholder(basePolicy);
           lines.push(`// CSP with auto-nonce: nonce creation and policy instantiation come from`);
-          lines.push(`// @openelement/router/server-runtime; the template below`);
+          lines.push(`// @openelement/router/internal/server-runtime; the template below`);
           lines.push(`// is generated data derived from middleware.csp.`);
           lines.push(`// The prerender passes bind no nonce: static bytes cannot be`);
           lines.push(`// per-request, so the prerendered output serializes nonce-free and`);
@@ -137,17 +150,20 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
   lines.push('');
 }
 
+const API_HTTP_METHOD_NAMES = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+
 /**
- * Render an API route. Two authoring forms (api.md):
- * - a function `(ctx) => Response` receiving `{ request, params, env, platform }`
- *   (every method reaches the function after the path wins), or
- * - method-keyed WinterCG handlers (`{ GET: (request, context) => Response, ... }`,
- *   the HttpRouteRecord shape from @openelement/router/http), joined into the
- *   shared route middleware with 405/Allow semantics.
+ * Render an API route. Supported authoring forms:
+ * - named uppercase HTTP method exports (`export function GET(...)`, Beta 3),
+ *   with or without `default`, joined with 405/Allow semantics;
+ * - a function `(ctx) => Response` default export receiving `{ request, params, env, platform }`
+ *   (every method reaches the function after the path wins);
+ * - method-keyed WinterCG handlers default export (`export default { GET, ... }`).
  */
 export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
   const pathLiteral = quoteGeneratedJavaScriptValue(route.path);
   const record = `id: ${quoteGeneratedJavaScriptValue(route.filePath)}, path: ${pathLiteral}`;
+  const methodsArray = JSON.stringify(API_HTTP_METHOD_NAMES);
   lines.push(`// API: ${route.path} (${route.filePath})`);
   lines.push(`if (typeof ${route.varName}.default === 'function') {`);
   lines.push(`  __apiRouteRecords.push({ ${record}, handlers: async (request, { params }) => {`);
@@ -165,15 +181,25 @@ export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
     `} else if (${route.varName}.default && typeof ${route.varName}.default.fetch === 'function') {`,
   );
   lines.push(
-    `  throw new Error('API route ' + ${pathLiteral} + ' must not default-export a framework app (dialect form removed); default-export method-keyed WinterCG handlers or a function (ctx) => Response')`,
+    `  throw new Error('API route ' + ${pathLiteral} + ' must not default-export a framework app (dialect form removed); export uppercase HTTP methods, method-keyed WinterCG handlers or a function (ctx) => Response')`,
   );
   lines.push(
     `} else if (${route.varName}.default && typeof ${route.varName}.default === 'object') {`,
   );
   lines.push(`  __apiRouteRecords.push({ ${record}, handlers: ${route.varName}.default })`);
+  lines.push(
+    `} else if (${methodsArray}.some((m) => typeof ${route.varName}[m] === 'function')) {`,
+  );
+  lines.push(`  const __namedHandlers = {};`);
+  lines.push(`  for (const __m of ${methodsArray}) {`);
+  lines.push(
+    `    if (typeof ${route.varName}[__m] === 'function') __namedHandlers[__m] = ${route.varName}[__m];`,
+  );
+  lines.push(`  }`);
+  lines.push(`  __apiRouteRecords.push({ ${record}, handlers: __namedHandlers });`);
   lines.push(`} else {`);
   lines.push(
-    `  throw new Error('API route ' + ${pathLiteral} + ' must default-export method-keyed WinterCG handlers or a function (ctx) => Response')`,
+    `  throw new Error('API route ' + ${pathLiteral} + ' must export at least one uppercase HTTP method (GET/POST/...), method-keyed WinterCG handlers or a function (ctx) => Response')`,
   );
   lines.push(`}`);
   lines.push('');

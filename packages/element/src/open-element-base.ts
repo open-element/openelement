@@ -1,4 +1,5 @@
-import { FacadeErrorCode, OpenElementError } from './internal/core/errors.ts';
+import { FACADE_SSR_DOM_ACCESS_UNSUPPORTED_CODE } from '@openelement/protocol/errors';
+import { OpenElementError } from './internal/core/errors.ts';
 
 // Router defines this only in its production document client build. Source
 // imports and other builds keep the platform check, including DOM-less SSR.
@@ -14,7 +15,7 @@ export const OpenElementBase: typeof HTMLElement =
           throw new OpenElementError(
             `[openElement] HTMLElement.${member} is unavailable during SSR. ` +
               'Move DOM access to a browser lifecycle hook or guard it with typeof document.',
-            { code: FacadeErrorCode.SSR_DOM_ACCESS_UNSUPPORTED, phase: 'ssr' },
+            { code: FACADE_SSR_DOM_ACCESS_UNSUPPORTED_CODE, phase: 'ssr' },
           );
         }
 

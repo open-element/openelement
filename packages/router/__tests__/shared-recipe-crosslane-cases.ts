@@ -5,10 +5,6 @@ import { dirname, join } from 'node:path';
 import type { Browser, BrowserType } from 'playwright';
 import { expect, test } from 'vitest';
 import type { createFetchHandler } from '../src/vite/internal/static-serve.ts';
-import {
-  registerGeneratedPageRootCases,
-  writeGeneratedPageRootRoutes,
-} from './generated-page-root-cases.ts';
 
 const ISLAND_TAG = 'probe-live';
 const CROSSLANE_PATH = '/crosslane';
@@ -49,11 +45,10 @@ export function ProbeShared({ label }: { label: string }) {
 `;
 
 const ISLAND = `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
 import { onDispose } from '@openelement/element';
 import { ProbeShared } from '../components/probe-shared.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: '${ISLAND_TAG}',
   root: 'light',
   hydrate: 'load',
@@ -74,24 +69,18 @@ export default function ProbeLive(props: { label: string }) {
 }
 `;
 
-/** A SERVER FUNCTION page hosting the island (its behaviour must not change). */
-const ROUTE = `import { definePage } from '@openelement/router';
+/** A direct page hosting the island (its behaviour must not change). */
+const ROUTE = `export const render = 'dynamic';
 
-export function LivePage(props: { greeting: string }) {
+export default function LivePage() {
+  const greeting = 'page-heading-text';
   return (
     <main class="page">
-      <h2 id="page-heading">{props.greeting}</h2>
+      <h2 id="page-heading">{greeting}</h2>
       <${ISLAND_TAG} label="from-page"></${ISLAND_TAG}>
     </main>
   );
 }
-
-export default definePage(LivePage, {
-  renderIntent: { mode: 'dynamic' },
-  props() {
-    return { greeting: 'page-heading-text' };
-  },
-});
 `;
 
 /** A shared recipe child with a shape the RECIPE lane refuses (a condition). */
@@ -122,10 +111,10 @@ export function TypedRecipeChild(props: ChildProps) { return <span {...props}>ch
     );
   }
   await write(
-    join(recipeApp, 'app/islands/probe-recipe.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
+    join(recipeApp, 'app/components/probe-recipe.tsx'),
+    `
 import { TypedRecipeChild } from '../components/crosslane-typed/child.tsx';
-export const openElement = defineIslandConfig({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
+export const openElement = ({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
 export default function Panel() {
   return <section><TypedRecipeChild title="recipe-title" /></section>;
 }
@@ -133,16 +122,16 @@ export default function Panel() {
   );
   await write(
     join(recipeApp, `app/routes${TYPED_RECIPE_PATH}.tsx`),
-    `import { definePage } from '@openelement/router';
-import Panel from '../islands/probe-recipe.tsx';
-export default definePage(Panel, { renderIntent: { mode: 'dynamic' }});
+    `import '../components/probe-recipe.tsx';
+export const render = 'dynamic';
+export default function ProbeRecipeRoute() { return <probe-recipe></probe-recipe>; }
 `,
   );
 }
 
 async function writeRecipeRoute(app: string, route: string, child: string): Promise<void> {
   await write(join(app, 'app/components/probe-shared.tsx'), child);
-  await write(join(app, 'app/islands/probe-live.tsx'), ISLAND);
+  await write(join(app, 'app/components/probe-live.tsx'), ISLAND);
   await write(join(app, `app/routes/${route}.tsx`), ROUTE);
 }
 
@@ -154,17 +143,14 @@ export async function writeCrossLaneRecipeRoutes(app: string): Promise<void> {
   await writeRecipeRoute(app, CROSSLANE_PATH.slice(1), SHARED_CHILD);
   await write(
     join(app, 'app/routes/generic.tsx'),
-    `import { definePage } from '@openelement/router';
-type User = { name: string };
+    `type User = { name: string };
 export function Table<T extends { name: string }>(props: { row: T }) {
   return <p>{props.row.name}</p>;
 }
-export function Page() { return <Table<User> row={{ name: 'Ada' }} />; }
-export default definePage(Page, { renderIntent: { mode: 'static' } });
+export default function Page() { return <Table<User> row={{ name: 'Ada' }} />; }
 `,
   );
   await writeTypedRecipeRoute(app, true);
-  await writeGeneratedPageRootRoutes(app);
 }
 
 export function registerCrossLaneRecipeCases(
@@ -324,6 +310,4 @@ export function registerCrossLaneRecipeCases(
       await context.close();
     }
   }, 60_000);
-
-  registerGeneratedPageRootCases(fixture, previewOrigin, browserFor);
 }

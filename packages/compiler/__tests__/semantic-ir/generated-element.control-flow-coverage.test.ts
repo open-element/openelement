@@ -24,7 +24,7 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-const FILE = '/proj/app/islands/control-flow-coverage.tsx';
+const FILE = '/proj/app/components/control-flow-coverage.tsx';
 const TAG = 'oe-cf-coverage';
 
 const LABEL_PROPS = '{ label: string }';
@@ -37,8 +37,8 @@ const SIGNAL_IMPORT = "import { signal } from '@openelement/element';\n";
 
 function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     `  tag: '${TAG}',\n` +
     "  hydrate: 'load',\n" +
     "  root: 'shadow',\n" +

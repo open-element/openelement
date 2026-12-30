@@ -16,8 +16,8 @@ test('a plain module import is classified as an ordinary value', () => {
   ).toEqual('plain');
 });
 
-test('the lane factory specifiers keep their factory classification', () => {
-  for (const specifier of ['@openelement/element', '@openelement/element/lifecycle']) {
+test('the root package specifier keeps its factory classification', () => {
+  for (const specifier of ['@openelement/element']) {
     expect(GENERATED_ELEMENT_IMPORT_CLASSIFIER.classifySymbol(specifier, 'signal')).toEqual(
       'factory',
     );

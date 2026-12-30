@@ -7,8 +7,7 @@
  *
  * Connection and ElementInternals attachment stay in shell-channels.ts.
  */
-import { CompiledStyleScope } from '../../../open-element-styles.ts';
-import { frameworkError } from '@openelement/protocol/errors';
+import { frameworkError, RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import { convertFromAttribute, convertToAttribute } from '../../core/property-conversion.ts';
 import { FirstErrorSink } from '../first-error.ts';
 import { createTrackedProps } from '../runtime/props.ts';
@@ -31,7 +30,8 @@ import type {
   GeneratedElementFeatures,
   GeneratedElementPropertyFeature,
 } from './shell-state.ts';
-import { ensureElementInternals, NO_LIVE_SCOPE_SIGNAL } from './shell-channels.ts';
+import { NO_LIVE_SCOPE_SIGNAL } from './shell-channels.ts';
+import { collectFeatureHooks, runFeatureHooks, statesForFeature } from './feature-hooks.ts';
 import { lightSsrProducer } from './shell-light-ssr.ts';
 
 // Router defines this only in its production document client build; SSR, tests,
@@ -70,8 +70,9 @@ export function createState(
   properties: PropertyRuntime | undefined,
 ): ElementState {
   const initial: Record<string, unknown> = Object.create(null);
-  const propSeedOverrides = properties?.initialize(descriptor, initial) ?? null;
+  const seedOverrides = properties?.initialize(descriptor, initial) ?? null;
   const tracked = createTrackedProps(initial, { independentFields: true });
+  const hooks = collectFeatureHooks(features);
   return {
     descriptor,
     tracked,
@@ -84,18 +85,18 @@ export function createState(
     root: null,
     rootKind: null,
     rootCreatedByShell: false,
-    styleScope: new CompiledStyleScope(),
+    styleScope: features.styles?.createScope() ?? null,
     internalsRecord: { internals: null },
     form: null,
     regionState: 'unobserved',
     connecting: false,
     reflecting: false,
     ownPropertiesReconciled: false,
-    propSeedOverrides,
+    seedOverrides,
     propertyChangeCallbacks: [],
     errorHandlers: [],
     errorReporter: null,
-    context: null,
+    hooks,
     features,
   };
 }
@@ -118,7 +119,7 @@ function reflectProperty(
 }
 
 function rememberPropSeedOverride(state: ElementState, property: NormalizedProperty): void {
-  if (isJsonPropertySeedRow(property)) state.propSeedOverrides?.add(property.name);
+  if (isJsonPropertySeedRow(property)) state.seedOverrides?.add(property.name);
 }
 
 function setProperty(
@@ -132,12 +133,7 @@ function setProperty(
   if (reflect && property.reflect) reflectProperty(element, state, property, next);
   state.form?.syncProperty(property);
   notifyPropertyChange(element, state, property.name);
-  // `16b-CTX`: a declared-row commit is this runtime's ONE provider-change
-  // event. The providers re-read their value thunks and republish only what
-  // actually changed, so a subscribed consumer observes the new value exactly
-  // once and an unchanged write notifies nobody. No author `computed` and no
-  // extra subscription channel is introduced.
-  state.context?.scope.refreshProviders();
+  runFeatureHooks(state, 'refreshState');
 }
 
 /**
@@ -160,7 +156,7 @@ function notifyPropertyChange(element: HTMLElement, state: ElementState, name: s
     name,
     value: state.tracked.read(name),
     get states(): CustomStateSet {
-      return ensureElementInternals(element, state).states;
+      return statesForFeature(state, element);
     },
   };
   const failures = new FirstErrorSink();
@@ -193,8 +189,10 @@ function reconcilePreUpgradeProperties(element: HTMLElement, state: ElementState
     if (descriptor.configurable === false) {
       throw frameworkError(
         PRE_UPGRADE_PROPERTY_LOCKED,
-        `[generated-element] pre-upgrade own property "${property.name}" is non-configurable; ` +
-          'the shell cannot reconcile it with the generated accessor.',
+        verbose
+          ? `[generated-element] pre-upgrade own property "${property.name}" is non-configurable; ` +
+              'the shell cannot reconcile it with the generated accessor.'
+          : PRE_UPGRADE_PROPERTY_LOCKED,
         { phase: 'csr' },
       );
     }
@@ -230,7 +228,7 @@ function reconcilePreUpgradeProperties(element: HTMLElement, state: ElementState
  * a JSON wire fail with the coded seed mismatch.
  */
 function applyGeneratedPropSeed(element: HTMLElement, state: ElementState): void {
-  const overrides = state.propSeedOverrides;
+  const overrides = state.seedOverrides;
   if (overrides === null) return;
   const raw = element.getAttribute(GENERATED_PROP_SEED);
   if (raw === null) return;
@@ -241,7 +239,7 @@ function applyGeneratedPropSeed(element: HTMLElement, state: ElementState): void
   } catch {
     throw frameworkError(
       PROP_SEED_MISMATCH,
-      `[generated-element] ${where} the prop seed is not valid JSON`,
+      verbose ? `[generated-element] ${where} the prop seed is not valid JSON` : PROP_SEED_MISMATCH,
       {
         phase: 'csr',
       },
@@ -250,7 +248,9 @@ function applyGeneratedPropSeed(element: HTMLElement, state: ElementState): void
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw frameworkError(
       PROP_SEED_MISMATCH,
-      `[generated-element] ${where} the prop seed must be a JSON object`,
+      verbose
+        ? `[generated-element] ${where} the prop seed must be a JSON object`
+        : PROP_SEED_MISMATCH,
       { phase: 'csr' },
     );
   }
@@ -261,8 +261,10 @@ function applyGeneratedPropSeed(element: HTMLElement, state: ElementState): void
     if (property === undefined || !isJsonPropertySeedRow(property)) {
       throw frameworkError(
         PROP_SEED_MISMATCH,
-        `[generated-element] ${where} the prop seed names "${name}", which is not a ` +
-          'JSON-seedable declared row',
+        verbose
+          ? `[generated-element] ${where} the prop seed names "${name}", which is not a ` +
+              'JSON-seedable declared row'
+          : PROP_SEED_MISMATCH,
         { phase: 'csr' },
       );
     }

@@ -1,5 +1,9 @@
-import { frameworkError, KernelErrorCode } from '@openelement/protocol/errors';
-import { FirstErrorSink } from './first-error.ts';
+import {
+  frameworkError,
+  KERNEL_DISPOSED_CODE,
+  RUNTIME_MESSAGES_ENABLED as verbose,
+} from '@openelement/protocol/errors';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 
 /** The lineage check reads the existing private parent link without adding a public method. */
 let readParentScope!: (scope: LifetimeScope) => LifetimeScope | undefined;
@@ -28,10 +32,21 @@ export class LifetimeScope {
     if (parent) {
       if (parent.#detachOwnedNodes !== undefined) {
         throw frameworkError(
-          KernelErrorCode.DISPOSED,
-          'cannot attach to a disposed LifetimeScope',
+          KERNEL_DISPOSED_CODE,
+          verbose ? 'cannot attach to a disposed LifetimeScope' : KERNEL_DISPOSED_CODE,
           { phase: 'csr' },
         );
+      }
+      // A claim-recovery rehearsal propagates its isolation mark down the
+      // rehearsal scope tree, so generated claim bodies can detect rehearsal
+      // from their own scope parameter even when their parent expression is
+      // absent.
+      if ((parent as unknown as Record<string, unknown>)[CLAIM_REHEARSAL_PROPERTY] === true) {
+        Object.defineProperty(this, CLAIM_REHEARSAL_PROPERTY, {
+          configurable: true,
+          enumerable: false,
+          value: true,
+        });
       }
       (parent.#children ??= new Set()).add(this);
     }
@@ -78,27 +93,34 @@ export class LifetimeScope {
   dispose(detachOwnedNodes = false): void {
     if (this.#detachOwnedNodes !== undefined) return;
     this.#detachOwnedNodes = detachOwnedNodes;
-    // Every phase runs before the first failure resurfaces (the shared rule in
-    // `first-error.ts`); the abort/children/cleanup phases all belong to ONE
-    // teardown, so they share one sink instead of four hand-rolled flags.
-    const failures = new FirstErrorSink();
-
-    if (this.#controller) {
-      failures.run(() => this.#controller!.abort());
-    }
+    // Every phase runs before the first failure resurfaces; the abort,
+    // children and cleanup phases all belong to ONE teardown.
+    let failed = false;
+    let firstFailure: unknown;
+    const run = (action: () => void): void => {
+      try {
+        action();
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstFailure = error;
+        }
+      }
+    };
+    if (this.#controller) run(() => this.#controller!.abort());
     const children = this.#children;
     this.#children = null;
     if (children !== null) {
-      for (const child of children) failures.run(() => child.dispose(detachOwnedNodes));
+      for (const child of children) run(() => child.dispose(detachOwnedNodes));
     }
     // Once disposed, add() runs immediately. Neither stack can grow while draining.
-    while (this.#cleanups?.length) failures.run(this.#cleanups.pop()!);
+    while (this.#cleanups?.length) run(this.#cleanups.pop()!);
     this.#cleanups = null;
     if (detachOwnedNodes) {
-      while (this.#rangeCleanups?.length) failures.run(this.#rangeCleanups.pop()!);
+      while (this.#rangeCleanups?.length) run(this.#rangeCleanups.pop()!);
     }
     this.#rangeCleanups = null;
     if (this.#parent) this.#parent.#children?.delete(this);
-    failures.throwIfFailed();
+    if (failed) throw firstFailure;
   }
 }

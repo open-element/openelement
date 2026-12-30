@@ -13,9 +13,8 @@
  * reproduces `shadow-open`: the spec reads the boundary text out of the
  * response body (a DSD template), and a light root would inline it instead.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'boom-page',
   root: 'shadow',
   properties: {

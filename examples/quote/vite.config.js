@@ -3,7 +3,7 @@ export default {
   plugins: [
     ...openElement({
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       layout: false,
       head: { title: 'Quote' },
     }),

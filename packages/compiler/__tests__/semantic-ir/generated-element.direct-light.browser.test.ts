@@ -25,13 +25,13 @@ function compile(
   tag = 'oe-direct-light',
 ) {
   const source = `
-    import { defineIslandConfig } from '@openelement/router';
+
     import { signal, onConnect, onError, useHost, provideContext } from '@openelement/element';
     import { connected } from './stats.ts';
-    export const openElement = defineIslandConfig({ ${config} });
+    export const openElement = ({ ${config} });
     export default function Light${body}
   `;
-  return compileGeneratedElementCrossModuleIfAdmitted(source, `app/islands/${tag}.tsx`, {
+  return compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
     site: { tag },
     componentModules: null,
     clientBundle,

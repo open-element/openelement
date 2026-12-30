@@ -10,8 +10,10 @@
  * LOCAL unit rows only: no build, no browser.
  */
 
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import type { OpenElementPackageManifest } from '../../protocol/src/manifest.ts';
 import {
   islandStyleDeclarations,
@@ -25,8 +27,29 @@ import {
 
 const styleContext = {};
 
-const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const APP_ROOT = join(REPO_ROOT, 'www');
+let fixtureRoot: string;
+const MODULE_ID_SUFFIX = '/node_modules/@probe/ui/src/open-theme-toggle.tsx';
+
+beforeAll(async () => {
+  const created = await mkdtemp(join(tmpdir(), 'oe-package-island-styles-'));
+  fixtureRoot = await realpath(created);
+  const packageRoot = join(fixtureRoot, 'node_modules', '@probe', 'ui');
+  await mkdir(join(packageRoot, 'src'), { recursive: true });
+  await writeFile(
+    join(packageRoot, 'package.json'),
+    JSON.stringify({
+      name: '@probe/ui',
+      version: '1.0.0',
+      type: 'module',
+      exports: { './open-theme-toggle': './src/open-theme-toggle.tsx' },
+    }),
+  );
+  await writeFile(join(packageRoot, 'src', 'open-theme-toggle.tsx'), 'export default 1;\n');
+});
+
+afterAll(async () => {
+  await rm(fixtureRoot, { recursive: true, force: true });
+});
 
 function manifest(declaration: {
   tagName: string;
@@ -36,8 +59,8 @@ function manifest(declaration: {
 }): OpenElementPackageManifest {
   return {
     schemaVersion: '1.0.0',
-    packageName: '@openelement/ui',
-    version: '1.0.0-alpha.15',
+    packageName: '@probe/ui',
+    version: '1.0.0',
     declarations: [
       {
         tagName: declaration.tagName,
@@ -61,14 +84,14 @@ describe('package island style declarations', () => {
   test('read the published root and specifiers, and default the root to light', () => {
     expect(
       packageIslandStyleDeclarations([
-        manifest({ tagName: 'open-a', module: '@openelement/ui/a', styles: ['./a.css'] }),
+        manifest({ tagName: 'open-a', module: '@probe/ui/a', styles: ['./a.css'] }),
         manifest({
           tagName: 'open-b',
-          module: '@openelement/ui/b',
+          module: '@probe/ui/b',
           root: 'shadow',
           styles: ['./b.css', './b-extra.css'],
         }),
-        manifest({ tagName: 'open-c', module: '@openelement/ui/c' }),
+        manifest({ tagName: 'open-c', module: '@probe/ui/c' }),
       ]),
     ).toEqual([
       { tagName: 'open-a', root: 'light', specifiers: ['./a.css'] },
@@ -82,7 +105,7 @@ describe('package island style declarations', () => {
       packageIslandStyleDeclarations([
         manifest({
           tagName: 'open-a',
-          module: '@openelement/ui/a',
+          module: '@probe/ui/a',
           root: 'shadow',
           styles: ['https://cdn.example/a.css'],
         }),
@@ -98,15 +121,15 @@ describe('package island style declarations', () => {
     const declarations = [
       manifest({
         tagName: 'open-theme-toggle',
-        module: '@openelement/ui/open-theme-toggle',
+        module: '@probe/ui/open-theme-toggle',
         root: 'shadow',
         styles: ['./open-theme-toggle.css'],
       }),
     ];
     const islandDecls = buildPackageIslandDecls(declarations);
     registerPackageIslandStyleDeclarations(styleContext, islandDecls, declarations, {
-      root: APP_ROOT,
-      workspaceRoot: REPO_ROOT,
+      root: fixtureRoot,
+      workspaceRoot: fixtureRoot,
     });
     const recorded = islandStyleDeclarations(styleContext);
     expect(recorded).toHaveLength(1);
@@ -117,14 +140,14 @@ describe('package island style declarations', () => {
     });
     // The registry resolves specifiers against the module's own directory, so
     // the recorded id must be the absolute file the host resolved.
-    expect(recorded[0]!.moduleId.endsWith('/packages/ui/src/open-theme-toggle.tsx')).toBe(true);
+    expect(recorded[0]!.moduleId.endsWith(MODULE_ID_SUFFIX)).toBe(true);
   });
 
   test('skips a package module the host cannot resolve instead of inventing an edge', () => {
     const declarations = [
       manifest({
         tagName: 'open-missing',
-        module: '@openelement/ui/does-not-exist',
+        module: '@probe/ui/does-not-exist',
         root: 'shadow',
         styles: ['./missing.css'],
       }),
@@ -134,8 +157,8 @@ describe('package island style declarations', () => {
       buildPackageIslandDecls(declarations),
       declarations,
       {
-        root: APP_ROOT,
-        workspaceRoot: REPO_ROOT,
+        root: fixtureRoot,
+        workspaceRoot: fixtureRoot,
       },
     );
     expect(islandStyleDeclarations(styleContext)).toEqual([]);

@@ -1,7 +1,5 @@
 export {
   classifyActionResult,
-  defineIslandConfig,
-  definePage,
   fail,
   isActionFailure,
   isOpenElementNotFound,
@@ -10,35 +8,24 @@ export {
   OpenElementActionFailure,
   OpenElementNotFound,
   OpenElementRedirect,
-  projectPageProps,
   redirect,
 } from './authoring.ts';
 export type {
+  ActionFailure,
   ActionOutcome,
-  FunctionPageComponent,
   IslandConfig,
   IslandDeliveryStrategy,
   IslandPropertyConfig,
   JsonValue,
-  OpenElementFunctionPageDescriptor,
-  OpenElementPageDescriptor,
-  PageComponentConstructor,
-  PageErrorProjector,
   PageHead,
-  PageHeadResolver,
-  PagePropsContext,
-  PagePropsProjector,
-  ServerPageComponent,
   StructuredDataEntry,
 } from './authoring.ts';
 
 // Re-export route data types from protocol for convenience
 export type {
   Action,
-  ActionContext,
   ActionResult,
   Loader,
-  LoaderContext,
   ProblemDetails,
   ServerRouteContext,
   ServerRouteMetadata,
@@ -57,16 +44,28 @@ export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/proto
 export { createRequestContext } from './model.ts';
 export type { CreateRequestContextOptions, OpenElementRequestContext } from './model.ts';
 
-// Framework configuration surface (#1411): `openelement.config.ts` imports
-// defineConfig from here. Host-neutral — this module reads no files and
-// imports no host APIs; loading lives in @openelement/router/vite and
-// @openelement/router/cli/*.
-export { defineConfig } from './config.ts';
+// Framework option shapes shared with the `openElement()` surface in
+// @openelement/router/vite. Host-neutral — this module reads no files and
+// imports no host APIs.
 export type {
   OpenElementBuildConfig,
   OpenElementDirsConfig,
   OpenElementHeadConfig,
   OpenElementHeadScript,
   OpenElementI18nConfig,
-  OpenElementUserConfig,
 } from './config.ts';
+
+export { json } from './page-api.ts';
+export type {
+  ActionContext,
+  ActionData,
+  ErrorBoundaryProps,
+  LoaderContext,
+  LoaderData,
+  PageProps,
+  RouteRequestContext,
+} from './page-api.ts';
+
+export { Form } from './form.ts';
+export type { FormProps } from './form.ts';
+export { errorCodes } from './error-catalog.ts';

@@ -6,7 +6,8 @@ import { projectRoot } from './internal/project-root.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
-import { createLogger, formatError, OpenElementError } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
+import { formatError, OpenElementError } from '@openelement/element';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
@@ -43,6 +44,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
       const sources = createScanPass(scanSourcesOf(state));
       try {
         const routes = await scanRoutesAndStaticComponents(state, sources);
+        for (const file of state.adapterWatchFiles) this.addWatchFile(file);
         // The island metadata read and the foreign-tag scan run in the SAME
         // pass: both read route/island modules the route scan and the walks
         // above already touched, so they are served from the pass's memo rather
@@ -152,6 +154,19 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
           `Routes: ${pageCount} page(s), ${apiCount} API route(s), ` + `${totalIslands} island(s)`,
         );
       } catch (err) {
+        // Spec 01 authoring errors carry their public `OE-ROUTE-*` / `OE-MIGRATE-*`
+        // codes directly on `.code` and their file path in `message`. Keep them
+        // intact for callers (Vite places them on `error.cause` when wrapping).
+        const code =
+          err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+            ? err.code
+            : undefined;
+        if (
+          code !== undefined &&
+          (code.startsWith('OE-ROUTE-') || code.startsWith('OE-MIGRATE-'))
+        ) {
+          throw err;
+        }
         // Preserve the producer error under the buildStart boundary for the CLI and dev host.
         throw new OpenElementError(`Route scan failed: ${formatError(err)}`, {
           code: 'ROUTE_SCAN_ERROR',

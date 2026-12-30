@@ -54,16 +54,7 @@ async function buildCssOnlyFixture(): Promise<string> {
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
-      '',
-    ].join('\n'),
-  );
-  await write(
-    join(appDirPath, 'openelement.config.ts'),
-    [
-      "import { defineConfig } from '@openelement/router';",
-      '',
-      "export default defineConfig({ tailwind: { theme: ['app/theme.css'] } });",
+      "export default defineConfig({ base: '/', plugins: [openElement({ tailwind: { theme: ['app/theme.css'] } })] });",
       '',
     ].join('\n'),
   );
@@ -76,9 +67,8 @@ async function buildCssOnlyFixture(): Promise<string> {
   await write(
     join(appDirPath, 'app', 'components', 'css-only-card.tsx'),
     [
-      "import { defineIslandConfig } from '@openelement/router';",
       '',
-      "export const openElement = defineIslandConfig({ tag: 'css-only-card', root: 'shadow' });",
+      "export const openElement = ({ tag: 'css-only-card', root: 'shadow' });",
       '',
       'export default function CssOnlyCard() {',
       "  return <div class='p-[17px]'>css only</div>;",
@@ -88,8 +78,7 @@ async function buildCssOnlyFixture(): Promise<string> {
   );
   await write(
     join(appDirPath, 'app', 'components', 'alias-card.tsx'),
-    `import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ tag: 'oe-alias-card', root: 'shadow' });
+    `export const openElement = ({ tag: 'oe-alias-card', root: 'shadow' });
 export default function AliasCard() {
   return <div class="p-[13px]">alias card</div>;
 }
@@ -102,7 +91,6 @@ export default function AliasCard() {
   await write(
     join(appDirPath, 'app', 'routes', 'index.tsx'),
     [
-      "import { definePage } from '@openelement/router';",
       "import '../components/css-only-card.tsx';",
       "import '#components/alias-card.tsx';",
       '',
@@ -115,7 +103,8 @@ export default function AliasCard() {
       '  );',
       '}',
       '',
-      "export default definePage(CssOnlyPage, { head: { title: 'CSS-only Tailwind proof' } });",
+      `export const head = { title: 'CSS-only Tailwind proof' };
+export default CssOnlyPage;`,
       '',
     ].join('\n'),
   );

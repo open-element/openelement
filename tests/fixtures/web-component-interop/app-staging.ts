@@ -35,14 +35,14 @@ async function patchApp(appDir: string): Promise<void> {
 const FIXTURE_SOURCE_FILES = [
   'app/routes/index.tsx',
   'app/components/page-interop-home.tsx',
-  'app/islands/interop-fixture.tsx',
-  'app/islands/interop-generated-host.tsx',
+  'app/components/interop-fixture.tsx',
+  'app/components/interop-generated-host.tsx',
   // M11 complete vertical: the real ssr:true generated shadow host island the
   // class page nests. The qualification build must carry the authored file so
   // the generated entry's static host import resolves in the REAL build.
-  'app/islands/interop-generated-ssr-card.tsx',
+  'app/components/interop-generated-ssr-card.tsx',
   // M09-2e / #1803: the declared sheet the shadow host's DSD template links.
-  'app/islands/interop-generated-ssr-card.css',
+  'app/components/interop-generated-ssr-card.css',
   'app/client/interop-client.ts',
 ] as const;
 

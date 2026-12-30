@@ -21,9 +21,9 @@ export const FILE = '/proj/src/islands/np-card.tsx';
 export const SITE: GeneratedElementSite = { tag: 'np-card' };
 
 export const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
+  '\n' +
   "import { trustedHtml, type TrustedHtml } from '@openelement/element';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  'export const openElement = ({\n' +
   "  hydrate: 'idle',\n" +
   "  root: 'shadow',\n" +
   '  properties: {\n' +

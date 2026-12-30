@@ -6,6 +6,7 @@ import { type PackedMetadata, packedMetadata } from './npm-manifest.ts';
 
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'document', 'customElements', 'self']);
 const SEAM_INSTALL_NAME = /^install[A-Z][A-Za-z0-9_$]*$/;
+const FORBIDDEN_PRIVATE_SPECIFIER = /^@openelement\/(?:compiler|protocol|ui)(?:\/|$)/;
 
 export interface PackSurfaceViolation {
   packageName: string;
@@ -221,6 +222,41 @@ export function findModuleScopeSeamInstalls(source: string | ts.SourceFile): str
   });
 }
 
+/** Private/internal package specifiers still imported or re-exported in one text. */
+export function findResidualPrivateSpecifiers(
+  source: string | ts.SourceFile,
+  path = 'source.ts',
+): Array<{ readonly specifier: string; readonly line: number }> {
+  const file = typeof source === 'string' ? parseTypeScript(source, path) : source;
+  const found: Array<{ readonly specifier: string; readonly line: number }> = [];
+  const add = (node: ts.Node | undefined): void => {
+    if (node === undefined) return;
+    const literal =
+      ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node : undefined;
+    if (literal === undefined || !FORBIDDEN_PRIVATE_SPECIFIER.test(literal.text)) return;
+    found.push({
+      specifier: literal.text,
+      line: file.getLineAndCharacterOfPosition(literal.getStart(file)).line + 1,
+    });
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      add(node.moduleSpecifier);
+    } else if (ts.isImportTypeNode(node)) {
+      if (ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+    } else if (ts.isExternalModuleReference(node)) {
+      add(node.expression);
+    } else if (ts.isCallExpression(node)) {
+      const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+      if (isDynamicImport || isRequire) add(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
 /** Scan one packed package: `files` maps `package/<path>` to shipped text. */
 export function scanPackedPackage(
   packageName: string,
@@ -251,6 +287,22 @@ export function scanPackedPackage(
   violations.push(...findUndeclaredSeamInstalls(packageName, packageJson.sideEffects, files));
   for (const [archivePath, text] of files) {
     const path = archivePath.replace(/^package\//, '');
+    if (
+      path.endsWith('.js') ||
+      path.endsWith('.mjs') ||
+      path.endsWith('.cjs') ||
+      path.endsWith('.d.ts')
+    ) {
+      for (const residual of findResidualPrivateSpecifiers(text, path)) {
+        violations.push({
+          packageName,
+          path,
+          message:
+            `packed module still imports or exports private package specifier ` +
+            `'${residual.specifier}' (line ${residual.line})`,
+        });
+      }
+    }
     if (metadata.sideEffects === false && path.endsWith('.js')) {
       for (const write of findModuleScopeGlobalWrites(text)) {
         violations.push({
@@ -330,7 +382,11 @@ export function verifyManual(read: (file: string) => string | undefined): void {
   if (index?.schema !== 1) throw new Error('Unsupported agent manual schema');
   if (index.name !== pkg.name || index.version !== pkg.version)
     throw new Error('Stale agent manual identity');
-  if (pkg.exports?.[key] !== key) throw new Error('Missing manual export');
+  // Bin-only packages may declare no library exports at all in their source
+  // manifest; the packer injects only the manual export. A missing or
+  // non-string export map is reported as a missing manual export instead of
+  // crashing on Object.entries(undefined).
+  if (!pkg.exports || pkg.exports[key] !== key) throw new Error('Missing manual export');
   for (const field of ['exports', 'main', 'types', 'engines', 'bin', 'customElements']) {
     if (JSON.stringify(index[field]) !== JSON.stringify(pkg[field]))
       throw new Error(`Stale agent manual ${field}`);

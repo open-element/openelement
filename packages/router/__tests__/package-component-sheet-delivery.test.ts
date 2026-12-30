@@ -45,10 +45,10 @@ const styleContext = {};
 const ROOT = mkdtempSync(join(tmpdir(), 'oe-package-component-styles-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
-const ISLANDS_DIR = join(ROOT, 'app/islands');
+const ISLANDS_DIR = join(ROOT, 'app/components');
 const ISLAND_FILE = join(ISLANDS_DIR, 'stock-card.tsx');
 const SHEET_FILE = join(ROOT, 'node_modules/@acme/leaf-kit/styles/leaf.css');
-const STABLE_ISLAND = 'app/islands/stock-card.tsx';
+const STABLE_ISLAND = 'app/components/stock-card.tsx';
 
 /** A scan answering one island's composed package sheet(s). */
 function scanWith(sheets: readonly { specifier: string; file: string }[]): RecipeModuleGraphScan {
@@ -305,7 +305,7 @@ describe('client-only shadow compiler hand-off', () => {
   test('the plan adds composed package sheets to a client-only shadow site fact only', () => {
     const plan = recipeIslandPlan(styleContext, {
       root: ROOT,
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
       islands: [
         { tagName: 'stock-card', filePath: 'stock-card.tsx' },
         // The same module, delivered client-only on a shadow root.
@@ -323,26 +323,26 @@ describe('client-only shadow compiler hand-off', () => {
     const sheet = { specifier: './styles/badge.css', file: SHEET_FILE };
     plan.join({
       packageSheetsByIsland: new Map([
-        ['app/islands/stock-card.tsx', [sheet]],
-        ['app/islands/stock-shadow.tsx', [sheet]],
+        ['app/components/stock-card.tsx', [sheet]],
+        ['app/components/stock-shadow.tsx', [sheet]],
       ]),
     } as unknown as RecipeModuleGraphScan);
     const site = plan.siteWithPackageStyles((moduleId) => ({ tag: moduleId, root: 'shadow' }));
     // The client-only SHADOW island is the one shape whose delivery is the
     // compiler-emitted module-graph import: its site fact carries the sheet.
-    expect(site('app/islands/stock-shadow.tsx')).toEqual({
-      tag: 'app/islands/stock-shadow.tsx',
+    expect(site('app/components/stock-shadow.tsx')).toEqual({
+      tag: 'app/components/stock-shadow.tsx',
       root: 'shadow',
       styles: ['../../node_modules/@acme/leaf-kit/styles/leaf.css'],
     });
     // A server-rendered shadow island (the existing DSD carrier) and a light
     // island (the document link) keep their site fact byte-identical.
-    expect(site('app/islands/stock-card.tsx')).toEqual({
-      tag: 'app/islands/stock-card.tsx',
+    expect(site('app/components/stock-card.tsx')).toEqual({
+      tag: 'app/components/stock-card.tsx',
       root: 'shadow',
     });
-    expect(plan.packageStyles('app/islands/stock-card.tsx')).toBeUndefined();
-    expect(plan.packageStyles('app/islands/stock-shadow.tsx')).toEqual([
+    expect(plan.packageStyles('app/components/stock-card.tsx')).toBeUndefined();
+    expect(plan.packageStyles('app/components/stock-shadow.tsx')).toEqual([
       '../../node_modules/@acme/leaf-kit/styles/leaf.css',
     ]);
   });

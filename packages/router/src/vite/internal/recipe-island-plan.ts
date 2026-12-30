@@ -17,7 +17,7 @@
  * scan and the delivery join disagree about which island owns which sheet.
  */
 
-import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { join } from 'pathe';
 import { stableModuleId, type GeneratedElementSite } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';

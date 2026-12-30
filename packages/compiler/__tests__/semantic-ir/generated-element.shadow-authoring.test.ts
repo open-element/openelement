@@ -18,12 +18,8 @@ import { generateElementModule } from '../../src/internal/compiler/semantic-ir/g
 const FILE = '/proj/src/islands/profile-card.tsx';
 const SITE: GeneratedElementSite = { tag: 'profile-card' };
 
-const SIDECAR_LIGHT =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light' });\n";
-const SIDECAR_SHADOW =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'shadow' });\n";
+const SIDECAR_LIGHT = '\n' + "export const openElement = ({ root: 'light' });\n";
+const SIDECAR_SHADOW = '\n' + "export const openElement = ({ root: 'shadow' });\n";
 const BODY = `
 function Profile() {
   return <p id="profile">hello</p>;
@@ -39,7 +35,7 @@ const SHADOW = `${SIDECAR_SHADOW}${BODY}`;
 const M09_1A_LIGHT_TAIL = [
   '',
   '// ---- generated native element (M09-1) ----',
-  `import { createGeneratedElementClassWithFeatures as __oe_createElementClass } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
+  `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, generatedElementClaimRecovery as __oe_recoveryFeature, generatedElementStyles as __oe_stylesFeature } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
   '',
   'const __oeElementDescriptor = {',
   '  tag: "profile-card",',
@@ -53,7 +49,7 @@ const M09_1A_LIGHT_TAIL = [
   '  ssrProducer: Profile__ssr,',
   '};',
   '',
-  'const __oeProfileElement = __oe_createElementClass(__oeElementDescriptor, {});',
+  'const __oeProfileElement = __oe_createElementClass(__oeElementDescriptor, { recovery: __oe_recoveryFeature, styles: __oe_stylesFeature });',
   '',
   'export default __oeProfileElement;',
   'export { __oeProfileElement as ProfileElement };',
@@ -106,7 +102,7 @@ describe('M09-2a generated shadow host producer', () => {
     expect(tail.match(/__ssrHost/g)?.length).toBe(1);
     expect(tail.match(/export function Profile__ssrHost\(/g)?.length).toBe(1);
     expect(tail).toContain(
-      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, serializeGeneratedElementHtml, seedGeneratedElementHostPropertiesWithoutRows as seedGeneratedElementHostProperties } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
+      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, generatedElementClaimRecovery as __oe_recoveryFeature, generatedElementStyles as __oe_stylesFeature, serializeGeneratedElementHtml, seedGeneratedElementHostPropertiesWithoutRows as seedGeneratedElementHostProperties } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
     );
     expect(tail).toContain('root: "shadow-open"');
     expect(tail).toContain(
@@ -162,8 +158,8 @@ describe('M09-2a generated shadow host producer', () => {
     // The fact is read from the SAME authored sidecar the lane already reads for
     // root/focus/props, so no host boolean and no scan-order dependence exists.
     const styledSource = SHADOW.replace(
-      "export const openElement = defineIslandConfig({ root: 'shadow' });",
-      "export const openElement = defineIslandConfig({ root: 'shadow', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'shadow' });",
+      "export const openElement = ({ root: 'shadow', styles: ['./profile-card.css'] });",
     );
     const styled = compileGeneratedElementIfAdmitted(styledSource, FILE, { site: SITE })!;
     expect(styled.code).toContain(
@@ -191,9 +187,9 @@ describe('M09-2a generated shadow host producer', () => {
     // The claim skips exactly the canonical marked link prefix, through the ONE
     // leaf-runtime predicate re-exported from the canonical marked-link owner
     // (S1-05): no inline `nodeName === "LINK"` + marker spelling in the bytes.
-    expect(styled.code).toContain('isMarkedStyleLinkNode(__oe_');
+    expect(styled.code).toContain('isMarkedStyleDeliveryNode(__oe_');
     expect(styled.code).toMatch(
-      /import \{[^}]*isMarkedStyleLinkNode[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime"/,
+      /import \{[^}]*isMarkedStyleDeliveryNode[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime"/,
     );
     expect(styled.code).not.toContain('data-oe-static-styles');
     expect(styled.code).not.toContain('nodeName === "LINK"');
@@ -207,7 +203,7 @@ describe('M09-2a generated shadow host producer', () => {
       'export function Profile__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
     );
     expect(unstyled.code).toContain('...(styleLinks === undefined ? {} : { styleLinks }),');
-    expect(unstyled.code).toContain('isMarkedStyleLinkNode(__oe_');
+    expect(unstyled.code).toContain('isMarkedStyleDeliveryNode(__oe_');
     expect(unstyled.code).not.toContain('data-oe-static-styles');
     expect(unstyled.code).not.toContain('nodeName === "LINK"');
     expect(unstyled.code).not.toContain('OEIR_LEAF_MISSING_VALUE: styleLinks');
@@ -218,25 +214,25 @@ describe('M09-2a generated shadow host producer', () => {
     // bytes even when the sidecar declares styles (the next row owns the
     // byte-identity half).
     const styledLight = LIGHT.replace(
-      "export const openElement = defineIslandConfig({ root: 'light' });",
-      "export const openElement = defineIslandConfig({ root: 'light', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'light' });",
+      "export const openElement = ({ root: 'light', styles: ['./profile-card.css'] });",
     );
     const light = compileGeneratedElementIfAdmitted(styledLight, FILE, { site: SITE })!;
     expect(light.code).not.toContain('data-oe-static-styles');
-    expect(light.code).not.toContain('isMarkedStyleLinkNode');
+    expect(light.code).not.toContain('isMarkedStyleDeliveryNode');
     expect(light.code).not.toContain('styleLinks');
     // ... while EVERY shadow root gets the walk, candidate-free included, and
     // the walk calls the ONE shared predicate for both cursor forms.
     const plainShadow = compileGeneratedElementIfAdmitted(SHADOW, FILE, { site: SITE })!;
     expect(plainShadow.code).toMatch(
-      /let (__oe_claimStart\d+) = __oe_parent\.firstChild;\n {2}while \(\1 !== null && isMarkedStyleLinkNode\(\1\)\) \1 = \1\.nextSibling;/,
+      /let (__oe_claimStart\d+) = __oe_parent\.firstChild;\n {2}while \(\1 !== null && isMarkedStyleDeliveryNode\(\1\)\) \1 = \1\.nextSibling;/,
     );
   });
 
   test('a light root keeps its bytes even when the sidecar declares styles', () => {
     const styledLight = LIGHT.replace(
-      "export const openElement = defineIslandConfig({ root: 'light' });",
-      "export const openElement = defineIslandConfig({ root: 'light', styles: ['./profile-card.css'] });",
+      "export const openElement = ({ root: 'light' });",
+      "export const openElement = ({ root: 'light', styles: ['./profile-card.css'] });",
     );
     const light = compileGeneratedElementIfAdmitted(styledLight, FILE, { site: SITE })!;
     // Light roots have no DSD template: the declared sheet keeps the document
@@ -248,8 +244,8 @@ describe('M09-2a generated shadow host producer', () => {
 
   test('attribute rows project canonical host attrs from the seeded record (M11-2)', () => {
     const propsSidecar =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ root: 'shadow', " +
+      '\n' +
+      "export const openElement = ({ root: 'shadow', " +
       "properties: { title: { attribute: 'data-title', default: '' }, count: { default: 0 } } });\n";
     const propsBody = `
 function Profile(props: { title: string; count: number }) {
@@ -276,8 +272,8 @@ export default Profile;
     // Without this gate the emitted wrapper called the seeder and IGNORED the
     // pair set, so the seed never reached the tag and the claim kept the default.
     const sidecar =
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-      "export const openElement = defineIslandConfig({ root: 'shadow', " +
+      '\n' +
+      "export const openElement = ({ root: 'shadow', " +
       "properties: { inner: { attribute: false, default: 'prop-only' } } });\n";
     const body = `
 function Profile(props: { inner: string }) {

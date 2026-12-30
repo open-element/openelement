@@ -3,7 +3,7 @@
  *
  * Two structured inputs feed one serialized head artifact:
  *
- *   1. `openelement.config.ts` `head.stylesheets` / `head.scripts` — links and
+ *   1. `openElement({ head })` `head.stylesheets` / `head.scripts` — links and
  *      external scripts, validated and
  *      serialized by head-injection.ts (the one script/link serializer);
  *   2. the `app/head.tsx` convention — structural head content that a URL list
@@ -218,8 +218,7 @@ export function resolveHeadConventionExport(value: unknown, context: string): He
 /**
  * Translate `head.scripts` into the framework's structured script channel.
  * The channel's serializer (head-injection.ts) is the ONE place a `<script>`
- * tag is built, so config-file and inline head scripts
- * produce the same bytes.
+ * tag is built, so every `head.scripts` entry produces the same bytes.
  */
 export function headScriptsToInject(
   scripts: readonly OpenElementHeadScript[] | undefined,
@@ -276,11 +275,18 @@ export function headScriptsToInject(
         'CONFIG_INVALID',
       );
     }
+    if (script.injectsIslands !== undefined && typeof script.injectsIslands !== 'boolean') {
+      throw configError(
+        `${context}.injectsIslands must be a boolean; got ${describe(script.injectsIslands)}.`,
+        'CONFIG_INVALID',
+      );
+    }
     return {
       src: script.src,
       ...(script.defer === undefined ? {} : { defer: script.defer }),
       ...(crossOrigin === undefined ? {} : { crossorigin: crossOrigin }),
       ...(script.integrity === undefined ? {} : { integrity: script.integrity }),
+      ...(script.injectsIslands === undefined ? {} : { injectsIslands: script.injectsIslands }),
     };
   });
 }
@@ -291,6 +297,7 @@ export interface FrameworkScriptEntry {
   defer?: boolean;
   crossorigin?: 'anonymous' | 'use-credentials';
   integrity?: string;
+  injectsIslands?: boolean;
 }
 
 /**

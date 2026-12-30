@@ -56,10 +56,10 @@ beforeEach(async () => {
   sheetDir = await mkdtemp(join(tmpdir(), 'oe-style-assets-'));
   // A tracked importing module and its authored sheet file: the protocol's
   // one byte source.
-  importer = join(sheetDir, 'app', 'islands', 'open-layout.tsx');
+  importer = join(sheetDir, 'app', 'components', 'open-layout.tsx');
   sheetFile = styleRequestFile(importer, SPECIFIER);
   registryKey = styleRequestModuleId(importer, SPECIFIER);
-  await mkdir(join(sheetDir, 'app', 'islands'), { recursive: true });
+  await mkdir(join(sheetDir, 'app', 'components'), { recursive: true });
   await writeFile(sheetFile, SHEET, 'utf8');
   registerStyleRequest(styleContext, {
     moduleId: registryKey,
@@ -125,7 +125,7 @@ test('the client plugin fails closed on a tracked edge with no registry entry', 
 });
 
 test('identical sheets share one asset named after the final CSS bytes', async () => {
-  const root = await realpath(join(sheetDir, 'app', 'islands'));
+  const root = await realpath(join(sheetDir, 'app', 'components'));
   const entry = join(root, 'entry.js');
   await writeFile(
     entry,
@@ -155,7 +155,7 @@ test('identical sheets share one asset named after the final CSS bytes', async (
 test.each(['/client/', './'])(
   'authored sheets preserve emitted asset URLs under %s',
   async (base) => {
-    const root = await realpath(join(sheetDir, 'app', 'islands'));
+    const root = await realpath(join(sheetDir, 'app', 'components'));
     const entry = join(root, 'entry.js');
     await writeFile(entry, `import sheet from '${SPECIFIER}'; console.log(sheet);`);
     await writeFile(
@@ -306,7 +306,9 @@ test('the dev plugin serves the resource-URL adapter, fail-closed', async () => 
   // The server half declares the same resource and never fetches it: its
   // delivery is the parser-visible link the DSD template / head carries.
   const serverAdapter = (await load.call({}, styleAssetGraphId(registryKey))) as string;
-  expect(serverAdapter).toContain("import { StyleSheet } from '@openelement/element';");
+  expect(serverAdapter).toContain(
+    "import { StyleSheet } from '@openelement/element/internal/style-sheet';",
+  );
   expect(serverAdapter).toMatch(
     /sheet\['__openElementStyleSheetUrl'\] = "\/\.openElement\/authored-css\.[0-9a-f]{16}\.css";/,
   );
@@ -344,7 +346,7 @@ describe('CL-8: parent-relative sheet specifiers resolve, never ride verbatim', 
 });
 
 test('the nested authored-sheet compile runs the style engine plugins supplied by the build', async () => {
-  const root = await realpath(join(sheetDir, 'app', 'islands'));
+  const root = await realpath(join(sheetDir, 'app', 'components'));
   const entry = join(root, 'entry.js');
   await writeFile(entry, `import sheet from '${SPECIFIER}'; console.log(sheet);`);
   await writeFile(sheetFile, ':host { color: PENDING; }\n');

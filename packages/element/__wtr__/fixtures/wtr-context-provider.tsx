@@ -1,4 +1,4 @@
-import { provideContext, useContext } from '@openelement/element/lifecycle';
+import { provideContext, useContext } from '@openelement/element';
 import { themeContext } from './context-token.ts';
 
 export const openElement = {

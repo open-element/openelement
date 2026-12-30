@@ -47,7 +47,7 @@ test('a module the collector cannot read is skipped, not fatal (a deleted file)'
   const contributed = await collectShadowClassCandidates({
     root,
     candidates,
-    modules: [{ path: 'app/islands/gone.tsx' }],
+    modules: [{ path: 'app/components/gone.tsx' }],
   });
   expect(contributed).toBe(0);
   expect(candidates.all()).toEqual([]);
@@ -57,13 +57,13 @@ test('a module with no compiled-element grammar registers absence, clearing stal
   // The watcher reports a `.tsx` that turned into a plain helper (or one that
   // never was a component). Its registration is "no candidates", which is how a
   // class removed from the app stops riding the sheet.
-  const root = await scratchRoot({ 'app/islands/helper.tsx': 'export const helper = 1;\n' });
+  const root = await scratchRoot({ 'app/components/helper.tsx': 'export const helper = 1;\n' });
   const candidates = createClassCandidateRegistry();
-  candidates.register(join(root, 'app/islands/helper.tsx'), ['p-9'], { shadow: true });
+  candidates.register(join(root, 'app/components/helper.tsx'), ['p-9'], { shadow: true });
   const contributed = await collectShadowClassCandidates({
     root,
     candidates,
-    modules: [{ path: 'app/islands/helper.tsx' }],
+    modules: [{ path: 'app/components/helper.tsx' }],
   });
   expect(contributed).toBe(0);
   expect(candidates.all()).toEqual([]);
@@ -75,15 +75,24 @@ test('a package island resolves through the app root’s own resolution', async 
   // channel sees a linked package's component exactly as the build does.
   //
   // The RESOLUTION half is what this row owns, and it is asserted on the package
-  // specifier itself. The CANDIDATE half is asserted on a LOCAL class-authored
-  // component, because `@openelement/ui` no longer ships a class-authored
-  // shadow component: every ui component now rides the generated lane (open-
-  // button and open-input were the last two), and the generated lane has no
-  // class-candidate collector yet — its utilities travel through the sidecar
-  // `styles` declarations instead. Asserting `contributed > 0` on the package
-  // specifier would therefore pin the generated lane's missing collector as if
-  // it were the contract.
-  const fixtureRoot = join(import.meta.dirname!, '../../../tests/fixtures/router-ui-dogfood');
+  // specifier itself, with a generated-lane component that carries no utility
+  // candidates: its utilities travel through the sidecar `styles` declarations
+  // instead. The package entry is registered authoritatively with zero
+  // candidates.
+  const fixtureRoot = await scratchRoot({
+    'node_modules/@probe/ui/package.json': JSON.stringify({
+      name: '@probe/ui',
+      version: '1.0.0',
+      type: 'module',
+      exports: { './open-button': './src/open-button.tsx' },
+    }),
+    'node_modules/@probe/ui/src/open-button.tsx': `
+export const openElement = ({ tag: 'open-button', root: 'shadow' });
+export default function OpenButton() {
+  return <button>probe</button>;
+}
+`,
+  });
 
   // (1) The package specifier resolves from the app root and registers an
   // authoritative entry for the module it lands on — including the generated
@@ -92,7 +101,7 @@ test('a package island resolves through the app root’s own resolution', async 
   await collectShadowClassCandidates({
     root: fixtureRoot,
     candidates: packageCandidates,
-    modules: [{ path: '@openelement/ui/open-button', resolve: true }],
+    modules: [{ path: '@probe/ui/open-button', resolve: true }],
   });
   expect(
     packageCandidates.all().length,
@@ -104,9 +113,8 @@ test('a package island resolves through the app root’s own resolution', async 
   // in Alpha16, and `collectShadowClassCandidates` now reads the generated lane, so
   // the fixture is a sidecar-admitted island — the only shape a component can take.
   const generatedRoot = await scratchRoot({
-    'app/components/generated-probe.tsx': `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ tag: 'generated-probe', root: 'shadow' });
+    'app/components/generated-probe.tsx': `
+export const openElement = ({ tag: 'generated-probe', root: 'shadow' });
 export default function GeneratedProbe() {
   return <p class="p-4 rounded-lg">probe</p>;
 }
@@ -136,9 +144,8 @@ test('a specifier that does not resolve is skipped, not fatal', async () => {
 
 test('serverRenderedStyleEdgesPlugin collects shadow utilities for a styleless convention island without explicit tag', async () => {
   const root = await scratchRoot({
-    'app/islands/open-counter.tsx': `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+    'app/components/open-counter.tsx': `
+export const openElement = ({
   root: 'shadow',
   hydrate: 'visible',
   ssr: true,
@@ -149,7 +156,7 @@ export default function OpenCounter() {
 }
 `,
   });
-  const islandFile = join(root, 'app', 'islands', 'open-counter.tsx');
+  const islandFile = join(root, 'app', 'components', 'open-counter.tsx');
   const candidates = createClassCandidateRegistry();
   const plugin = serverRenderedStyleEdgesPlugin(
     {},
@@ -163,7 +170,7 @@ export default function OpenCounter() {
     () => null,
     undefined,
     undefined,
-    createGeneratedElementSiteResolver('app/islands'),
+    createGeneratedElementSiteResolver('app/components'),
   );
   (plugin.configResolved as unknown as (config: unknown) => void)({
     root,

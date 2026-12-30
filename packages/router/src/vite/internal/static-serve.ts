@@ -18,6 +18,7 @@ import { basename, extname, join, normalize, relative, resolve } from 'pathe';
 import { publicFileDigest, type PublicFiles } from './publish-manifest.ts';
 import { cacheControlFor } from './static-cache.ts';
 import { dispatchHttpApp, type HttpAppExport } from '../../internal/http-app-dispatch.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../../internal/deployment-base.ts';
 
 export { cacheControlFor } from './static-cache.ts';
 
@@ -320,6 +321,13 @@ export interface DispatchRequestOptions {
   env?: Record<string, string>;
   platform?: unknown;
   onHandlerError?: (error: unknown) => void;
+  /**
+   * Build-time deployment base recorded in the publish manifest. Static
+   * lookup maps public paths under this base onto the base-less public tree;
+   * the native request-time server still receives the public Request so its
+   * loaders/middleware observe the deployed URL.
+   */
+  deploymentBase?: string;
 }
 
 /**
@@ -342,8 +350,10 @@ export async function dispatchRequest(
   request: Request,
   options: DispatchRequestOptions,
 ): Promise<Response> {
-  const { distDir, publicFiles, serverMod, env, platform, onHandlerError } = options;
-  const url = new URL(request.url);
+  const { distDir, publicFiles, serverMod, env, platform, onHandlerError, deploymentBase } =
+    options;
+  let url = new URL(request.url);
+  let requestForServer = request;
 
   // Vite strips the mount before calling the development handler. Keep
   // production admission, static lookup and the Request on that same path.
@@ -351,7 +361,29 @@ export async function dispatchRequest(
   if (base) {
     if (!url.pathname.startsWith(base)) return new Response('Not Found', { status: 404 });
     url.pathname = url.pathname.slice(base.length - 1);
-    request = new Request(url, request);
+    const init: RequestInit & { duplex?: 'half' } = {
+      method: request.method,
+      headers: request.headers,
+      signal: request.signal,
+    };
+    const body = request.body;
+    if (body !== null) {
+      init.body = body;
+      init.duplex = 'half';
+    }
+    requestForServer = new Request(url, init);
+  } else {
+    // A native build's generated app owns base stripping for route matching
+    // and keeps the public URL in loaders/middleware; only the static lookup
+    // maps `/sub/foo` onto the base-less `dist-public/foo` artifact.
+    const basePath = deploymentBasePath(deploymentBase);
+    if (basePath !== '') {
+      const routePath = stripDeploymentBase(url.pathname, basePath);
+      if (routePath !== url.pathname) {
+        url = new URL(url.href);
+        url.pathname = routePath;
+      }
+    }
   }
 
   // Malformed-% parity (M-R7): the static layer answers a malformed
@@ -370,7 +402,7 @@ export async function dispatchRequest(
 
   const invokeServer = async (): Promise<Response> => {
     try {
-      return await dispatchHttpApp(serverMod!.default, request, { env, platform });
+      return await dispatchHttpApp(serverMod!.default, requestForServer, { env, platform });
     } catch (error) {
       onHandlerError?.(error);
       return new Response('Internal Server Error', { status: 500 });
@@ -416,6 +448,8 @@ export interface FetchHandlerOptions {
   serverMod: RequestTimeServerModule | null;
   env: Record<string, string>;
   platform?: unknown;
+  /** Build-time deployment base (from the verified publish manifest). */
+  deploymentBase?: string;
   /** Test seam; production always uses the canonical dispatchRequest. */
   dispatch?: typeof dispatchRequest;
 }
@@ -439,6 +473,7 @@ export function createFetchHandler(
         serverMod: options.serverMod,
         env: options.env,
         platform: options.platform,
+        ...(options.deploymentBase === undefined ? {} : { deploymentBase: options.deploymentBase }),
         onHandlerError: (error) =>
           console.error('[openElement start] request-time handler error:', error),
       });

@@ -28,7 +28,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { transformIslandSource } from '@openelement/element/build-utils';
+import { transformIslandSource } from '@openelement/element/internal/build-utils';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
 import { extractRequestTimeStyleLinks } from '../../lib/qualify-harness/style-links.ts';
 import { analyzeGeneratedSsrStyleLinks } from './ssr-verify.ts';
@@ -36,8 +36,8 @@ import { analyzeGeneratedSsrStyleLinks } from './ssr-verify.ts';
 const fixtureRoot = new URL('./', import.meta.url);
 
 /** The build's default islands directory (`packages/router/src/vite/internal/paths.ts`). */
-const islandsDir = 'app/islands';
-const islandFile = 'app/islands/interop-generated-ssr-card.tsx';
+const islandsDir = 'app/components';
+const islandFile = 'app/components/interop-generated-ssr-card.tsx';
 const tag = 'interop-generated-ssr-card';
 
 function readFixtureFile(relativePath: string): Promise<string> {
@@ -104,7 +104,7 @@ test('the real generated page nests the ssr:true host with literal attributes an
   // The light child the DSD template's `<slot name='x'>` projects.
   expect(page).toContain(`<span slot='x'>light & child</span>`);
   // The island rides the generated client delivery graph like its siblings.
-  expect(page).toContain("import '../islands/interop-generated-ssr-card.tsx'");
+  expect(page).toContain("import '../components/interop-generated-ssr-card.tsx'");
 });
 
 test('the real generated page compiles with the literal host attributes and light child', async () => {

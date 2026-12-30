@@ -1,23 +1,34 @@
 # @openelement/create
 
-Project scaffolding CLI for openElement applications.
+**Scaffold HTML-first openElement apps, WinterCG/Hono HTTP services, or Oros documentation sites with zero-JS static pages and native Custom Elements.**
 
-Docs and guides: <https://openelement.org>.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Fcreate)](https://www.npmjs.com/package/@openelement/create) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-`@openelement/create` defaults to the showcase starter with a static-first landing page with two islands, a static
-About page, an `/api/ping` server route, and a Tailwind design-token sheet.
-The `http` template generates an explicit HTTP application instead, with one
-shared page and one of three server entries selected by `--http`.
-Its lifecycle scripts are plain Node commands and the manifest has no
-`packageManager` pin.
+[Documentation](https://openelement.org/start/getting-started/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [CLI & Config](https://openelement.org/guides/cli-and-config/)
+
+`@openelement/create` is the project scaffolding CLI for openElement applications. The default `showcase` starter is a clean 20-file, zero-bloat app: a `vite.config.ts` with one `openElement()` call, Tailwind v4 design tokens in `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island, an `/api/ping` server route, and `node --test` coverage. The `http` template generates an explicit HTTP application with a shared page and one of three server entries selected by `--http`; `oros` scaffolds a documentation site. Every lifecycle script is plain Node and the manifest has no `packageManager` pin.
+
+## Templates
+
+| Template | Bootstrap | What you get |
+| --- | --- | --- |
+| `showcase` (default) | `npm create @openelement my-app` | 20-file zero-bloat starter: `vite.config.ts`, Tailwind v4 `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island (`my-counter`), `/api/ping`, and `node --test` coverage |
+| `http` | `npm create @openelement my-app -- --template http` | Shared page and document serializer with one server entry: `wintercg` (default), `hono`, or `fetch` via `--http`; implies `--template http` |
+| `oros` | `npm create @openelement@latest my-docs -- --template oros` | Oros documentation site with English and Chinese guides, search and the Basecoat theme; requires Node.js 22.18+ |
+
+Bootstrap with npm, pnpm or bun — the CLI installs dependencies with the invoking package manager, and the generated project runs on any of them:
+
+| Package manager | Bootstrap | Start developing |
+| --- | --- | --- |
+| npm | `npm create @openelement my-app` | `cd my-app && npm run dev` |
+| pnpm | `pnpm create @openelement my-app` | `cd my-app && pnpm run dev` |
+| bun | `bun create @openelement my-app` | `cd my-app && bun run dev` |
 
 ## Usage
 
 ```bash
 npm create @openelement my-app
 ```
-
-To reproduce the published Beta 2 starter, run `npm create @openelement@1.0.0-beta.2 my-app`. The previous Beta 1 starter remains available with `npm create @openelement@1.0.0-beta.1 my-app`.
 
 The CLI installs dependencies with the invoking package manager, so the command
 above uses npm even when pnpm is on `PATH`. On a direct CLI invocation with no
@@ -30,7 +41,7 @@ Start the dev server from the generated project. Edit the heading in
 `app/routes/index.tsx` and save to see the home page update. Stop the dev
 server, run `npm run build` and `npm start`, then open the production URL.
 The build writes an uploadable public directory at `dist-public/` and a
-request-time server at `dist/server/`. [Deployment](https://openelement.org/guide/deployment/)
+request-time server at `dist/server/`. [Build and preview](https://openelement.org/start/getting-started/#build-and-preview)
 
 ### Create a documentation site
 
@@ -41,18 +52,23 @@ npm run dev
 ```
 
 Omit the project name to use `my-docs`, or replace it with your own name.
-The project includes an English and Chinese guide, an API example and search.
-In the new project, edit `./docs/index.md` and save to see the page reload. Run `npm run build`
-and `npm run preview` to check the static site, or `npm run manual` to
-generate an offline index. The only direct dependency is `@openelement/oros`.
+The project includes an English and Chinese guide, an API example, search and
+Oros's built-in Basecoat documentation theme. To override colors and
+typography, add a `theme.css` entry and import `@openelement/oros/theme.css`
+before your own tokens, then set `theme: './theme.css'` in `oros.config.mjs`.
+Or edit `./docs/index.md` and save to see the page reload. Run `npm run build`
+and `npm run preview` to check the static site, or `npm run manual` to generate
+an offline index. The only direct dependency is `@openelement/oros >=0.2.2`.
+The Oros template requires Node.js 22.18+ and writes `.node-version` with
+`22.18.0`.
 
 ### Create an explicit HTTP app
 
 The `http` template is one shared starter, not three copies: the page, document
-serializer, stylesheet, manifest and README are identical in every variant, and
-only `server.ts` differs. Pick the server entry with `--http=<mode>`; it implies
-`--template http`. `--template http` alone defaults to `wintercg`, and a bare
-`--http` also selects the default entry.
+serializer, stylesheet and README are identical in every variant; only
+`server.ts` and the manifest's dependency list differ. Pick the server entry
+with `--http=<mode>`; it implies `--template http`. `--template http` alone
+defaults to `wintercg`, and a bare `--http` also selects the default entry.
 
 ```bash
 npm create @openelement@latest my-http-app -- --template http
@@ -64,27 +80,30 @@ npm run dev
 
 | `--http` mode | `server.ts` default export | What runs inside |
 | --- | --- | --- |
-| `wintercg` (default) | `toFetchHandler(app)` | A Hono app internally; the page is mounted with `toHonoHandler(createPageHandler(...))` |
-| `hono` | `app` directly | The same Hono app exported as the escape hatch |
-| `fetch` | a plain `(request, env?, platform?) => Response` handler | `createRouteMiddleware` and `createPageHandler` from `@openelement/router/http`; no Hono |
+| `wintercg` (default) | `fetchHandler(request)` | Framework-neutral `createRouteMiddleware` from `@openelement/router/http` with explicit `/`, `/api/hello` and 404 answers; no Hono import or direct `hono` dependency |
+| `hono` | `app` directly | A Hono app exported as the explicit opt-in escape hatch; the only mode that imports and declares `hono` |
+| `fetch` | an async `(request, env?, platform?) => Response` handler | `createRouteMiddleware` from `@openelement/router/http` plus a `publicCache` fetch middleware; no Hono |
 
 `--http=<mode>` cannot be combined with `--template showcase` or
 `--template oros`; an unknown mode fails before any files are written. Edit
 `page.ts` for the page and document, and `server.ts` for the routes or the
 exported handler. The build prerenders `/` to `dist-public/index.html` and
-writes the server entry to `dist/server/index.js`. The manifest includes
-`hono` because the `wintercg` and `hono` entries import it; the `fetch` entry
-does not, so it can be removed in a framework-free project.
+writes the server entry to `dist/server/index.js`. Only the explicit `hono`
+mode installs `hono`; the default `wintercg` and `fetch` modes depend on
+`@openelement/router` alone. `@openelement/router/hono` remains available as an
+opt-in adapter (`toFetchHandler`, `toHonoHandler`) for bridging an existing
+Hono app or mounting a handler on Hono.
 
 ### Optional flags
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-t, --template <name>` | `showcase` | `showcase` for apps, `oros` for documentation sites, or `http` for an explicit HTTP application |
-| `--http <mode>` | `wintercg` | HTTP starter server entry: `wintercg` (thin WinterCG handler over Hono), `hono` (Hono app exported directly), or `fetch` (plain fetch handler, no Hono). Implies `--template http`; a bare `--http` selects `wintercg` |
+| `--http <mode>` | `wintercg` | HTTP starter server entry: `wintercg` (default; lean framework-neutral `fetchHandler` built on `@openelement/router/http`), `hono` (explicit opt-in Hono app exported directly; the only mode that installs `hono`), or `fetch` (three-argument plain fetch handler with a middleware chain, no Hono). Implies `--template http`; a bare `--http` selects `wintercg` |
 | `--install` / `--no-install` | install | dependency installation after scaffolding; a skipped install is taught in the handoff box (the detected manager's `<pm> install`, or `npm install`) |
 | `--start` | off | start the dev server after a successful install |
 | `--git` / `--no-git` | git init | initialize a git repository, skipped with a note when the target already lives inside one (requires the scaffold's `.gitignore`) |
+| `-v, --version` | off | print the CLI version and exit |
 
 The target is a new directory, an existing EMPTY directory, or `.` for the
 current directory (which the same emptiness rule applies to):
@@ -106,38 +125,47 @@ All templates run without prompts, including on a TTY.
 npx @openelement/create my-app --no-install --no-git -t showcase
 ```
 
-The canonical install command is exported from `@openelement/create/install-command` (one builder, every documented copy derives from it).
+The canonical install command is built by the CLI's `install-command` module
+(the same builder is used by the release consumer-alias check). The published
+package is a bin-only CLI: it exposes `openelement-create` and
+`create-openelement`, and no library entry points.
 
 ## The bootstrap is a plain npm invocation; the generated project is Node
 
 The documented bootstrap runs the generator through `npm create` (or the
 `npx` short form, or `pnpm dlx`) — plain Node tooling, no second runtime.
-Node.js 24.2+ is the only host requirement for both the bootstrap and the
-generated project. The packed package ships two equivalent npm bins
-(`openelement-create`, `create-openelement`, both the same entry), so the pnpm
-form must name one explicitly:
+Node.js 22.12+ is the host requirement for the bootstrap and the framework
+templates (`--template oros` requires Node.js 22.18+). The packed package ships
+two equivalent npm bins
+(`openelement-create`, `create-openelement`, both the same entry), so the
+explicit `pnpm dlx` form must name one:
 
 ```bash
 npx @openelement/create my-app
 pnpm dlx --package=@openelement/create openelement-create my-app
 ```
 
-The scaffolded project runs on Node.js 24.2+ under npm, pnpm, yarn, or bun.
-Keep using the package manager that installed its dependencies. For a checkout
+The scaffolded project runs on Node.js 22.12+ under npm, pnpm, yarn, or bun;
+the `--template oros` scaffold requires Node.js 22.18+ and pins `.node-version`
+to `22.18.0`. Keep using the package manager that installed its dependencies. For a checkout
 whose source version is ahead of npm, the [source preview](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout)
 builds the starter against the checkout’s packages.
 
 ## Requirements
 
-- **Bootstrap:** Node.js 24.2+ with npm (or pnpm for the `pnpm dlx` variant) —
+- **Bootstrap:** Node.js 22.12+ with npm (or pnpm for the `pnpm dlx` variant) —
   the verified floor this repository exercises in CI. The generator checks the
   host version before it writes anything: an older Node exits 1 with the exact
-  install command instead of scaffolding a project it cannot run.
-- **Generated project:** Node.js 24.2+ (the floor the packed `@openelement/*`
+  install command instead of scaffolding a project it cannot run. The
+  `--template oros` scaffold additionally requires Node.js 22.18+ and is
+  refused before any files are written on an older host.
+- **Generated project:** Node.js 22.12+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts.
-  The scaffold ships a `.node-version` pinning 24.18.0, the development line
-  this repository pins at its root.
+  the lifecycle scripts. The showcase and HTTP templates ship a `.node-version`
+  pinning `22.12.0` and declare `engines.node` `>=22.12`; the
+  `--template oros` scaffold requires Node.js 22.18+ (`engines.node` `>=22.18`)
+  and writes `.node-version` `22.18.0`. The repository root may pin a newer
+  22.x development release.
 - **git (optional):** `git init` runs by default and skips silently when git
   is not on PATH.
 
@@ -148,21 +176,19 @@ builds the starter against the checkout’s packages.
   `start` run the router's `oe` bin, `fmt`/`lint` run `oxfmt`/`oxlint`)
 - `tsconfig.json` - the type-check surface for `npm run typecheck`: JSX authoring
   through the element import source, whole-`app/` coverage
-- `vite.config.ts` - Vite build configuration only; framework options still
-  have exactly one home:
-- `openelement.config.ts` - the framework options. It is OPTIONAL and nearly
-  empty by default; every option it omits comes from a file convention —
-  design tokens from `app/styles/theme.css` (the @theme role sheet), structural document-head
-  content from `app/head.tsx`, the site title from `package.json`. Passing
-  framework options inline to `openElement()` while this file carries options
-  is a hard error, and an unknown key fails the build with the accepted-key
-  list.
+- `vite.config.ts` - Vite build configuration that registers `openElement()`
+  with the starter's framework options: `tailwind: { theme: ["app/styles/theme.css"] }`
+  and `head` (`title`, `description`, `favicon`). `openElement()` is the one
+  home for framework options; omitted options come from file conventions —
+  design tokens from `app/styles/theme.css` (the @theme role sheet), structural
+  document-head entries from `app/head.tsx`. An unknown option key fails the
+  build with the accepted-key list.
 - `app/` - the showcase application:
   - `app/routes/` — `/` and `/about` are prerendered at build time (SSG).
     The styled 404 renders at request time.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
-  - `app/islands/` — the two authored client components (`my-counter` hydrating
+  - `app/components/` — the two authored client components (`my-counter` hydrating
     on idle, `live-timer` client-only)
   - `app/layout.tsx` — the shared layout used to render the starter's pages
   - `app/styles/theme.css` — the @theme role sheet, Tailwind-ON single-default
@@ -171,25 +197,32 @@ builds the starter against the checkout’s packages.
 - `tests/` - Node tests, including one for the `/api/ping` response
 - `public/` - static assets
 - `README.md`, `AGENTS.md` and `.gitignore` - starter docs, agent entry point and ignore rules
-- `.node-version` - the Node development pin (`24.18.0`; the supported floor
-  stays `24.2`)
+- `.node-version` - the Node development pin (`22.12.0`; the supported floor
+  stays `22.12`)
 
-The generated dependency set intentionally keeps protocol and build internals
-out of the starter surface. Advanced contracts remain available through the
-published workspace packages when a project needs them.
+The generated dependency set intentionally keeps private protocol and
+compiler/build internals out of the starter surface. Only
+`@openelement/element`, `@openelement/router`, and `@openelement/create` are
+published; `@openelement/compiler` and `@openelement/protocol` are private
+workspace internals, and the compiler capability ships inside
+`@openelement/element`.
 
 ## What the HTTP template creates
 
-The three `--http` modes share every file except `server.ts`, so switching the
-entry never changes the page or its dependencies.
+The three `--http` modes share every file except `server.ts` and the manifest's
+dependency list, so switching the entry never changes the page, renderer or
+build.
 
 - `server.ts` - the explicit HTTP entry for the selected mode: the `/` page
   route, `/api/hello`, the 404 answer and the default export accepted by
-  `httpApp`. `wintercg` exports `toFetchHandler(app)`; `hono` exports the Hono
-  app directly; `fetch` exports a plain `(request, env?, platform?) => Response`
-  handler built with `createRouteMiddleware`.
-- `page.ts` - the `/` page declared with `definePage` and bound with
-  `createPageHandler`; it also exports the shared `hello()` JSON handler.
+  `httpApp`. `wintercg` (default) exports `fetchHandler(request)`, a lean
+  framework-neutral WinterCG handler built with `createRouteMiddleware` from
+  `@openelement/router/http`; `hono` exports a Hono app directly (the explicit
+  opt-in and the only mode that imports Hono); `fetch` exports an async
+  `(request, env?, platform?) => Response` handler with a `publicCache` fetch
+  middleware, also framework-neutral.
+- `page.ts` - the shared `pageHandler` (`HttpHandler`) that returns the
+  rendered document for `/`, plus the `hello()` JSON handler for `/api/hello`.
 - `render.ts` - the small document serializer (`renderDocument`,
   `escapeHtml`) used by the page; replace it with your own template engine or
   JSX serializer.
@@ -198,8 +231,8 @@ entry never changes the page or its dependencies.
 - `tests/render.test.ts` - a Node test for the serializer, run by `npm test`.
 - `package.json`, `tsconfig.json`, `README.md`, `AGENTS.md`, `.gitignore` and
   `.node-version` - the same lifecycle scripts and aligned toolchain pins as
-  the showcase starter; the only runtime dependencies are `@openelement/router`
-  and `hono`.
+  the showcase starter; every mode depends on `@openelement/router`, and only
+  the explicit `hono` mode adds the direct `hono` dependency.
 
 `oe build` prerenders `/` to `dist-public/index.html`, copies the stylesheet,
 and writes the server entry to `dist/server/index.js`. `npm start` serves

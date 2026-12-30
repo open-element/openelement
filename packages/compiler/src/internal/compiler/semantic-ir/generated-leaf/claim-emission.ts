@@ -18,10 +18,14 @@
  */
 
 import { createEmitState } from './component-state.ts';
+import { CLAIM_REHEARSAL_PROPERTY } from '@openelement/protocol/part-program';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { emitChildrenRecipeGuard } from './children-channel.ts';
-import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
+import {
+  type FunctionModelComponent,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import {
@@ -103,6 +107,24 @@ function claimWalk(...args: Parameters<ClaimNodeWalk>): void {
   emitClaimInto(claimHandlers, ...args);
 }
 
+/**
+ * True when a component's root set is exactly one element after flattening
+ * fragments. Such a claim must consume the whole root region; the element
+ * claim's early tail check then distinguishes a root-leading extra node from
+ * a recoverable mid-position mismatch inside the real root.
+ */
+function hasSingleRootElement(nodes: readonly FunctionModelNode[]): boolean {
+  const flat: FunctionModelNode[] = [];
+  const visit = (list: readonly FunctionModelNode[]): void => {
+    for (const node of list) {
+      if (node.kind === 'fragment') visit(node.children);
+      else flat.push(node);
+    }
+  };
+  visit(nodes);
+  return flat.length === 1 && flat[0]!.kind === 'element';
+}
+
 interface ClaimEmission {
   readonly lines: string[];
   readonly diagnostics: readonly IrDiagnostic[];
@@ -118,17 +140,33 @@ interface ClaimEmission {
  *
  * ONE spelling for both cursor forms: the general cursor walk and the
  * shared-cursor owner call this emitter, and the predicate is the leaf-runtime
- * helper re-exported from the canonical marked-link owner
- * (`style-link-tags.ts` `isMarkedStyleLinkNode`), never an inline
+ * helper re-exported from the canonical marked-style-delivery owner
+ * (`style-link-tags.ts` `isMarkedStyleDeliveryNode`), never an inline
  * `nodeName === "LINK"` test with a private marker check. The claim steps over
- * borrowed server DOM; it never adopts, trusts, moves or rewrites a link.
+ * borrowed server DOM (marked external links or marked inline DSD styles); it
+ * never adopts, trusts, moves or rewrites a delivery node.
  */
 function emitMarkedStyleLinkPrefixSkip(state: EmitState, nodeVar: string): void {
-  const isMarkedStyleLinkNode = state.helpers.use('isMarkedStyleLinkNode');
+  const isMarkedStyleDeliveryNode = state.helpers.use('isMarkedStyleDeliveryNode');
   push(
     state,
-    `while (${nodeVar} !== null && ${isMarkedStyleLinkNode}(${nodeVar})) ${nodeVar} = ${nodeVar}.nextSibling;`,
+    `while (${nodeVar} !== null && ${isMarkedStyleDeliveryNode}(${nodeVar})) ${nodeVar} = ${nodeVar}.nextSibling;`,
   );
+}
+
+/** True while the claim runs against a recovery staging clone. */
+function claimRehearsalExpression(): string {
+  const property = JSON.stringify(CLAIM_REHEARSAL_PROPERTY);
+  return `${CLAIM_PARENT}?.[${property}] === true || ${MOUNT_SCOPE}?.[${property}] === true`;
+}
+
+/** Emit a block skipped during a pure claim rehearsal validation. */
+function emitLiveClaimOnly(state: EmitState, emitBody: () => void): void {
+  push(state, `if (!(${claimRehearsalExpression()})) {`);
+  state.indent += 1;
+  emitBody();
+  state.indent -= 1;
+  push(state, '}');
 }
 
 export function emitClaimFunction(
@@ -173,6 +211,7 @@ export function emitClaimFunction(
   const inherited = emission.inheritedNamespace.has(`c:${component.name}`);
   const context = inherited ? 'inherited' : 'html';
   const rootDirectory = inherited ? null : staticElementDirectory(component.roots);
+  const rootOnlyElement = hasSingleRootElement(component.roots);
   const useShared = sharedClaimCursor && rootDirectory === null;
   const propsName = component.propsParam;
   const state = createEmitState(component, file, componentByName, emission, helpers, {
@@ -183,6 +222,8 @@ export function emitClaimFunction(
     crossModuleChildren,
     projectionOwnState,
   });
+  const sharedBindPlan = emission.sharedBindings?.get(component) ?? null;
+  state.sharedBindPlan = sharedBindPlan;
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {
       lines: [],
@@ -202,14 +243,26 @@ export function emitClaimFunction(
     // 16b-LC depth >= 2: capture the token only when a retained child is
     // itself a retaining body; a depth-1 module keeps the bare call bytes.
     const beginCall = `${state.helpers.use('beginInstancePass')}(${MOUNT_HOST}.instance)`;
-    push(
-      state,
-      state.retention?.transaction === true
-        ? `const ${TRANSACTION_VAR} = ${beginCall};`
-        : `${beginCall};`,
-    );
+    if (state.retention?.transaction === true) {
+      push(state, `let ${TRANSACTION_VAR};`);
+      push(state, `if (!(${claimRehearsalExpression()})) ${TRANSACTION_VAR} = ${beginCall};`);
+    } else {
+      push(state, `if (!(${claimRehearsalExpression()})) ${beginCall};`);
+    }
   }
   const phase2: Array<() => void> = [];
+  if (sharedBindPlan !== null) {
+    phase2.push(() => {
+      if (sharedBindPlan.targets.some((target) => target === null)) {
+        throw new Error('internal: shared binding target was not recorded by the claim walk');
+      }
+      push(
+        state,
+        `${sharedBindPlan.name}(${MOUNT_SCOPE}, ${MOUNT_PROPS}, ${MOUNT_HOST}, [${sharedBindPlan.targets.join(', ')}]);`,
+        component.span,
+      );
+    });
+  }
   // M08-2 B2: only the shared-cursor claim queues activation. Its per-element
   // blocks are flushed before the enclosing cursor owner's final structure
   // check, so they must append closures and let the owner drain after that
@@ -237,7 +290,7 @@ export function emitClaimFunction(
   } else {
     scoped = emitUnretainedSetup(state, localLines, conditions);
   }
-  emitJoinTransaction(state);
+  emitJoinTransaction(state, claimRehearsalExpression());
   if (!useShared) push(state, `const ${rootAdoptedVar} = [];`);
   // M09-2e / #1803 + F16: a DSD template may PREFIX its claimed content with
   // canonical marked stylesheet links — this module's own declared sheets, or a
@@ -286,6 +339,8 @@ export function emitClaimFunction(
       CLAIM_PARENT,
       true,
       context,
+      undefined,
+      rootOnlyElement,
     );
     emitClaimCursorEnd(state, rootCursor, '/', component.span);
   } else {
@@ -321,18 +376,26 @@ export function emitClaimFunction(
       CLAIM_PARENT,
       true,
       context,
+      undefined,
+      rootOnlyElement,
     );
     push(
       state,
       `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError(state, 'extra node at /', component.span)};`,
     );
-    emitPhase2Steps(state, phase2);
-    emitClaimActivationCapture(state, activationSteps);
+    emitLiveClaimOnly(state, () => {
+      emitPhase2Steps(state, phase2);
+      emitClaimActivationCapture(state, activationSteps);
+    });
     state.indent -= 1;
     emitClaimOwnerFinally(state);
-    emitClaimActivationDrain(state, activationSteps);
-    if (state.retainBody)
-      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
+    emitLiveClaimOnly(state, () => emitClaimActivationDrain(state, activationSteps));
+    if (state.retainBody) {
+      push(
+        state,
+        `if (!(${claimRehearsalExpression()})) ${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`,
+      );
+    }
     push(state, `return ${adoptedVar};`);
   }
   if (state.diagnostics.length > 0) {
@@ -344,9 +407,13 @@ export function emitClaimFunction(
     };
   }
   if (!useShared) {
-    emitPhase2Steps(state, phase2);
-    if (state.retainBody)
-      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
+    if (phase2.length > 0) emitLiveClaimOnly(state, () => emitPhase2Steps(state, phase2));
+    if (state.retainBody) {
+      push(
+        state,
+        `if (!(${claimRehearsalExpression()})) ${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`,
+      );
+    }
     push(state, `return ${rootAdoptedVar};`);
   }
   if (scoped) push(state, '}');
@@ -367,10 +434,18 @@ export function emitClaimFunction(
   // claim work. No setup is repeated (the callbacks come from the retained
   // instance record) and the probe is absent on the hook-free bytes path.
   if (connectReplaySource !== null) {
-    for (const line of emitLifecycleReplay(state, connectReplaySource)) prologue.push(line);
+    const lines = emitLifecycleReplay(state, connectReplaySource);
+    const guard = claimRehearsalExpression();
+    prologue.push(`  if (!(${guard})) {`);
+    for (const line of lines) prologue.push(`  ${line}`);
+    prologue.push('  }');
   }
   if (connectEnvReplaySource !== null) {
-    for (const line of emitLifecycleEnvReplay(state, connectEnvReplaySource)) prologue.push(line);
+    const lines = emitLifecycleEnvReplay(state, connectEnvReplaySource);
+    const guard = claimRehearsalExpression();
+    prologue.push(`  if (!(${guard})) {`);
+    for (const line of lines) prologue.push(`  ${line}`);
+    prologue.push('  }');
   }
   for (const line of compactClaimPrologueLines(state)) prologue.push(line);
   const shift = fragmentLineCount(prologue);

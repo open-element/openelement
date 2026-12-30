@@ -188,21 +188,19 @@ jobs:
             git status --porcelain
             exit 1
           fi
-      - name: Check committed UI and theme outputs and generate site content
-        run: node tools/repo/gate.ts --descriptor source --phase generated
       - name: Site and Playwright typecheck (gate:source)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www typecheck
       - name: Tools typecheck (gate:source)
         # `gate:source` runs `@openelement/tools-repo#typecheck` (which compiles
         # tools/tsconfig.json: tools/repo, tools/lib, tools/release), and no CI
         # step did. The root `typecheck` filters protocol/element/compiler/
-        # router/create/ui, no package tsconfig references tools/, and the only
+        # router/create/oros, no package tsconfig references tools/, and the only
         # other caller is `tools/release#typecheck` — so it was the one
         # gate:source step left with no automated path at all. The selector
         # resolves by exact package name and `--fail-if-no-match` turns a
         # renamed task into a red step instead of a silent no-op.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo typecheck
-      - name: Interface snapshot check
+      - name: Interface snapshots check (author surface + internal ABI)
         run: node tools/repo/check-public-interface-snapshot.ts
       - name: Seams registry (P8 reader)
         # `docs/architecture/seams.md` is the ADR-0163 / P8 live registry, but
@@ -254,21 +252,22 @@ jobs:
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element test
       - name: Router tests (includes 3-engine browser tests)
         run: vp run --no-cache --fail-if-no-match --filter @openelement/router test
-      - name: UI, create and tools tests
-        # The review gap: the PR layer ran only element+router, so ui/create/
-        # tools reds (style shells, stale schedule assertions) were invisible
-        # until the release train. All six product surfaces now gate the PR.
+      - name: Oros tests (default theme, starter, adapter and site build)
+        # Oros is released independently (ADR-0194), but its built-in theme,
+        # starter templates and create template wiring live in this workspace;
+        # keep its suite on the PR gate alongside the framework packages.
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/oros test
+      - name: Create and tools tests
+        # The review gap: the PR layer ran only element+router, so create/
+        # tools reds (stack templates, stale schedule assertions) were invisible
+        # until the release train. Create and tools now gate the PR too.
         # The tools suites ride the root vitest "tools" project (the repo
         # package has no aggregate test task by design).
         run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/ui test
           vp run --no-cache --fail-if-no-match --filter @openelement/create test
-          # The tools suites read www's generated data modules (release-line,
-          # content) — a fresh checkout carries none until this runs.
-          vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content
           ./node_modules/.bin/vitest run --project tools
       - name: Compiler tests (independent suite)
-        # The PR layer ran element+router+ui+create+www+tools but never the
+        # The PR layer ran element+router+create+www+tools but never the
         # compiler's own suite, so a lowering/candidate regression was invisible
         # until the release train. It is the package the whole compiled-authoring
         # contract rests on; it gates the PR now.
@@ -278,6 +277,9 @@ jobs:
         # says which engines it ran — the three-engine matrix is
         # `browser:gate:full`, wired into the e2e-full job below, and this step
         # used to be called "full matrix" while running chromium alone.
+        # A full-qualification dispatch runs that matrix (which includes
+        # Chromium), so skip this duplicate Chromium pass there.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test
 
   # ── Job 3: Site E2E (chromium-only in PR; full on main) ───────────────
@@ -300,15 +302,23 @@ jobs:
       - name: Build site
         run: vp run site:build
       - name: WWW unit tests (build-output invariants)
-        # The www vitest project asserts on the built site (www/dist), so it
-        # needs the Build site step above. After the #1567 redesign no CI lane
-        # ran it — only the release train's coverage step did — yet it carries
-        # the guards registered in seams.md (#1544 shared element-runtime
-        # chunk, #1552 eager-script budget, #1555 pagefind filter).
+        # The www vitest project asserts on the built site (www/dist-public),
+        # so it needs the Build site step above. After the #1567 redesign no CI
+        # lane ran it — only the release train's coverage step did — yet it
+        # carries the guards registered in seams.md (#1544 shared
+        # element-runtime chunk, #1552 eager-script budget, #1555 pagefind
+        # filter).
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www test
       - name: Site E2E (chromium only in the base layer; 3-engine runs in e2e-full)
+        # Full qualification runs the 3-engine matrix in e2e-full (site-e2e
+        # leg), which already includes Chromium; skip the duplicate base pass.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: vp run --no-cache --fail-if-no-match --filter @openelement/www e2e:chromium
       - name: Static Router light-probe E2E (Chromium)
+        # The full-qualification fixture-gates leg runs the complete static
+        # fixture gate (base-path build + all engines) below; skip the base
+        # Chromium-only duplicate there.
+        if: github.event_name != 'workflow_dispatch' || inputs.full_qualification != true
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only typecheck
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only build:base-path
@@ -321,8 +331,8 @@ jobs:
         with:
           name: site-e2e-chromium-failure-artifacts
           path: |
-            www/e2e/test-results/**
-            www/e2e/playwright-report/**
+            www/test-results/**
+            www/playwright-report/**
           if-no-files-found: ignore
 
   # ── Job 4: Pack & Consumer Verification ────────────────────────────────
@@ -332,7 +342,9 @@ jobs:
   # also carries the TPL-03 fresh-scaffold quality gate (create -> typecheck ->
   # lint -> test -> build -> smoke) as a step inside THIS job, not a new job:
   # the job already pays for the packed scaffold and its install, and the
-  # qualification contract's job IDs and instance counts stay intact.
+  # qualification contract's job IDs and instance counts stay intact. The
+  # Node 22.12 packed-consumer proof (ADR-0205) rides the same job after the
+  # starter smoke, reusing the candidate tarballs the dry-run already wrote.
   pack:
     # pinned: Playwright 1.59.1 has no ubuntu-26.04 support
     needs: [sha-guard]
@@ -361,6 +373,21 @@ jobs:
         env:
           OPENELEMENT_PACKED_DRY_RUN_DIGEST: ${{ steps.pack-dry-run.outputs.packed_digest || 'missing' }}
         run: vp run --no-cache --fail-if-no-match --filter @openelement/e2e-starter-smoke gate
+      - name: Node 22.12 packed-consumer proof (beta 3 three-package closure)
+        # ADR-0205: Node 22.12 is the published consumer floor, so qualification
+        # must exercise the packed tarballs on that floor, not only the pinned
+        # development Node. The publish dry-run above already wrote the three
+        # candidate tarballs; verify-beta3-candidate installs them outside the
+        # monorepo and runs typecheck, Vite build, HTTP and CLI flows, including
+        # the `--node22` runs executed through `npm exec --package=node@22.12.0`.
+        run: |
+          candidate="$(mktemp -d)"
+          trap 'rm -rf "$candidate"' EXIT
+          version="$(node --input-type=module -e "import { readProductVersion } from './tools/release/verify-beta3-candidate-lib.mjs'; console.log(await readProductVersion(process.cwd()))")"
+          for name in element router create; do
+            cp "packages/${name}/openelement-${name}-${version}.tgz" "$candidate/"
+          done
+          node tools/release/verify-beta3-candidate.mjs "$candidate" --node22
       - name: Upload starter-smoke browser failure artifacts
         # A3b: the packed-starter Playwright suite (`test`, inside `gate` above)
         # is the other browser surface with a Playwright config. It keeps
@@ -431,8 +458,8 @@ jobs:
         with:
           name: site-e2e-full-failure-artifacts
           path: |
-            www/e2e/test-results/**
-            www/e2e/playwright-report/**
+            www/test-results/**
+            www/playwright-report/**
           if-no-files-found: ignore
       - name: Element browser gate (full matrix, chromium+firefox+webkit)
         if: matrix.leg == 'fixture-gates'
@@ -442,7 +469,6 @@ jobs:
         if: matrix.leg == 'fixture-gates'
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-native-framework gate
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-ui-dogfood gate
           # The static Router gate checks the root build and serves the shared
           # /sub/ build for the base-path and light-probe browser cases.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only gate

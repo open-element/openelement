@@ -15,6 +15,7 @@ import { nativePageImports, nativeServerImport } from './renderer-adapter.ts';
 export function buildEntryImports(
   pageRoutes: readonly PageRouteDecl[],
   options: EntryDescriptorOptions,
+  hasErrorBoundaries = false,
 ): ImportDecl[] {
   // --- Imports ---
   const imports: ImportDecl[] = [];
@@ -24,27 +25,35 @@ export function buildEntryImports(
   // registry guard, and the page-render bindings — is the imported runtime;
   // the entry keeps imports + descriptor data + wiring. It replaces the
   // entry-emitted `new Hono()` and the bridge import.
-  imports.push({ from: '@openelement/router/server-runtime', names: ['createGeneratedApp'] });
+  imports.push({
+    from: '@openelement/router/internal/server-runtime',
+    names: ['createGeneratedApp'],
+  });
   if (pageRoutes.length > 0) {
     imports.push(nativeServerImport());
     imports.push({
-      from: '@openelement/router/document',
+      from: '@openelement/router/internal/document',
       names: ['resolvePageDocument'],
       alias: '__resolvePageDocument',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['ACTION_FETCH_HEADER'],
       alias: '__actionFetchHeader',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['mergeChannelHeaders'],
       alias: '__mergeChannelHeaders',
     });
-    if (pageRoutes.some(isFunctionPage)) {
+    imports.push({
+      from: '@openelement/router/internal/server-runtime',
+      names: ['composeRouteMiddleware'],
+      alias: '__composeRouteMiddleware',
+    });
+    if (hasErrorBoundaries || pageRoutes.some(isFunctionPage)) {
       imports.push({
-        from: '@openelement/router/server-runtime',
+        from: '@openelement/router/internal/server-runtime',
         names: ['renderFunctionPageAwaited'],
         alias: '__renderFunctionPageAwaited',
       });
@@ -55,17 +64,17 @@ export function buildEntryImports(
     // keeps the call sites. The default body limit is bound inside the
     // generated-app factory to the canonical policy constant (#1470 block e).
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['runActionProtocol'],
       alias: '__runActionProtocol',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['actionRedirectResponse'],
       alias: '__actionRedirectResponse',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['actionErrorResponse'],
       alias: '__actionErrorResponse',
     });
@@ -75,34 +84,34 @@ export function buildEntryImports(
   }
 
   // Conditional middleware imports: the built-in HTTP middleware runs on the
-  // Hono app through `app.useHono`; the imported factories are thin wrappers
-  // over Hono's upstream `hono/cors`, `hono/secure-headers`,
-  // `hono/request-id` and `hono/logger` middleware.
+  // generated WinterCG app through the shared fetch-middleware chain. The
+  // imported factories are pure WinterCG `(request, next) => Promise<Response>`
+  // implementations with no Hono or `hono/*` middleware dependency.
   const mw = options.middleware;
   if (mw?.requestId !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createRequestIdMiddleware'],
       alias: '__requestId',
     });
   }
   if (mw?.logger !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createLoggerMiddleware'],
       alias: '__logger',
     });
   }
   if (mw?.cors !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createCorsMiddleware'],
       alias: '__cors',
     });
   }
   if (mw?.securityHeaders !== false) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createSecureHeadersMiddleware'],
       alias: '__secureHeaders',
     });
@@ -113,7 +122,7 @@ export function buildEntryImports(
   // guard's contained 500. The policy itself stays generated data.
   if (mw?.csp) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['withMutableHeaders'],
       alias: '__withMutableHeaders',
     });
@@ -125,19 +134,32 @@ export function buildEntryImports(
   // out of static bytes (the SSG nonce contract — SSG output carries none).
   if (mw?.csp?.nonce) {
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['isSsgPrerenderDispatch'],
       alias: '__ssgPrerenderPass',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['createCspNonce'],
       alias: '__cspCreateNonce',
     });
     imports.push({
-      from: '@openelement/router/server-runtime',
+      from: '@openelement/router/internal/server-runtime',
       names: ['applyCspNonce'],
       alias: '__cspApplyNonce',
+    });
+  }
+
+  if (options.globalMiddlewareModule !== undefined) {
+    imports.push({
+      from: '@openelement/router/internal/server-runtime',
+      names: ['wrapHttpRouteHandlers'],
+      alias: '__wrapHttpRouteHandlers',
+    });
+    imports.push({
+      from: '@openelement/router/internal/server-runtime',
+      names: ['wrapHttpRouteFunction'],
+      alias: '__wrapHttpRouteFunction',
     });
   }
 
@@ -193,6 +215,8 @@ export interface EntryDescriptorOptions {
   /** @security Injected as raw HTML without sanitization */
   headExtras?: string;
   allowHeadExtrasScripts?: boolean;
+  /** Whether structured head scripts may dynamically create island hosts. */
+  headExtrasMayInjectIslands?: boolean;
   html?: { lang?: string; title?: string };
   upgradeStrategy?: HydrationStrategy;
   layout?: FrameworkOptions['layout'];
@@ -221,6 +245,10 @@ export interface EntryDescriptorOptions {
   warnOnDefaultCors?: boolean;
   /** Declared project locales; absent keeps the single-locale descriptor shape. */
   i18n?: { locales: string[]; defaultLocale: string };
+  /** Compile-time CSRF policy from `openElement({ csrf })`. */
+  csrf?: false | { readonly allowedOrigins?: readonly string[] };
+  /** Resolved module specifier of global `app/middleware.ts` when present. */
+  globalMiddlewareModule?: string;
   /**
    * Build-only route → document stylesheet facts (task12), obtained by the
    * build from the router's internal carrier getter. Rides the descriptor as

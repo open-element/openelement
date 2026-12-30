@@ -18,8 +18,8 @@ const SITE: GeneratedElementSite = { tag: 'x-counter' };
 /** One island module: the sidecar entries plus the component body, verbatim. */
 function island(entries: string, component: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ root: 'shadow', hydrate: 'idle', properties: { ${entries} } });\n` +
+    '\n' +
+    `export const openElement = ({ root: 'shadow', hydrate: 'idle', properties: { ${entries} } });\n` +
     component
   );
 }

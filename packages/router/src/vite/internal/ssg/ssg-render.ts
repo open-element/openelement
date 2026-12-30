@@ -42,7 +42,7 @@ import {
   EMPTY_CLIENT_ASSET_MANIFEST,
   serializeClientAssetsModule,
 } from '@openelement/protocol/client-assets';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
 import { SPECULATION_FILES, SPECULATION_HEADERS } from '../paths.ts';
@@ -50,8 +50,9 @@ import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
 import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './page-artifact.ts';
 import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
 import { resetIslandManifests, routeFromRelativePath } from './island-manifest.ts';
-import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
+import { formatJson, normalizeSeparators } from '@openelement/element/internal/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
+import { buildRequestPath } from '../../../internal/deployment-base.ts';
 import { SSG_PRERENDER_ENV_KEY } from '../server-runtime/response-channel.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
 import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
@@ -92,6 +93,7 @@ async function prerenderStaticPages(
   app: SsgDispatchApp,
   targets: readonly string[],
   outputDir: string,
+  base: string | undefined,
   hooks: {
     onRequestTimeExcluded(path: string): boolean;
     onNon200(path: string, status: number): void;
@@ -103,7 +105,11 @@ async function prerenderStaticPages(
   for (const path of targets) {
     if (hooks.onRequestTimeExcluded(path)) continue;
     const response = await app.fetch(
-      new Request('http://localhost' + path, { method: 'GET' }),
+      // The prerender request carries the public deployment URL (base
+      // included), matching the dynamic/i18n renderRoute owner. The generated
+      // app strips the base for route matching while middleware and loaders
+      // observe the public URL.
+      new Request('http://localhost' + buildRequestPath(base, path), { method: 'GET' }),
       ssgEnv,
     );
     // The ONE artifact contract (page-artifact.ts): a declared static page must
@@ -282,7 +288,10 @@ export async function ssgRender(
   // and the seam row "SSG page render ownership split").
   const eligibleStaticPaths = routeInfo
     .filter(
-      (r) => r.rendering !== 'dynamic' && !r.isDynamic && ownsPageUrl(matchRouteId, r, r.path),
+      (r) =>
+        r.rendering !== 'dynamic' &&
+        !r.isDynamic &&
+        ownsPageUrl(matchRouteId, r, r.path, { base: options.base }),
     )
     .map((r) => r.path);
   // Host fn-form API mounts coexisting on the app suppress the canonical GET
@@ -300,7 +309,7 @@ export async function ssgRender(
   );
 
   generatedPages.push(
-    ...(await prerenderStaticPages(app, prerenderTargets, outputDir, {
+    ...(await prerenderStaticPages(app, prerenderTargets, outputDir, options.base, {
       onRequestTimeExcluded: (path) => requestTimePaths.has(path),
       onNon200: (path, status) => staticNon200.push({ path, status }),
       onError: (error) => {

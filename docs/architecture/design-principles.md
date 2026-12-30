@@ -70,7 +70,6 @@ Human developers and agents follow the same [developer guide](../../DEVELOPER.md
 and provide the same evidence. Start with the affected questions below, then
 apply P1–P8 using the constituency order above to resolve conflicts. These questions describe design goals.
 Only tested behavior supports a compatibility claim.
-[Decision record](../adr/ADR-0192-design-review.md)
 
 - **Runtime Agnostic (P3, P8).** Which host capabilities does the change need?
   Isolate them in adapters. Exercise the same public contract on each host
@@ -196,8 +195,8 @@ References: [HTML Design Principles §3.2 Degrade Gracefully][html-dp];
 [Remix documentation][remix].
 
 In this repository: a page exporting an action may keep a static GET —
-prerendered with static cache semantics — while its POST runs at request time
-(ADR-0120 amendment); action POSTs answer 303 PRG redirects, 422 validation
+prerendered with static cache semantics — while its POST runs at request time;
+action POSTs answer 303 PRG redirects, 422 validation
 re-renders, and RFC 9457 problem JSON for fetch callers; framework-generated
 scripts carry the per-request CSP nonce so the browser's own security boundary
 accepts them; SSG rejects nonces by design rather than emitting incorrect

@@ -1,3 +1,4 @@
+import { adapterPageMatcher, directPagePlugin } from '../vite/internal/page-source.ts';
 /**
  * @openelement/router - CLI: SSG Build
  *
@@ -14,7 +15,6 @@
 import { clearStyleRequests } from '../vite/internal/style-requests.ts';
 import { normalizePath } from 'vite';
 import { join, resolve } from 'pathe';
-import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
@@ -22,10 +22,11 @@ import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { clientIslandStyleAssets } from '../vite/internal/island-style-build-assets.ts';
 import { islandStyleEntryLinks } from '../vite/internal/ssg/route-style-links.ts';
 import { ssgRender } from '../vite/internal/ssg/index.ts';
-import { SsrRenderError } from '@openelement/element/build-utils';
-import { createLogger, formatError } from '@openelement/element';
+import { SsrRenderError } from '@openelement/element/internal/build-utils';
+import { createLogger } from '@openelement/element/internal/logger';
+import { formatError } from '@openelement/element';
 import { createSsgRenderEvidence } from './ssg-render.ts';
-import { quoteGeneratedJavaScriptValue } from '../vite/internal/ssg/codegen-literals.ts';
+import { clientOnlyIslandStubSource } from '../vite/internal/ssg/client-only-island-stub.ts';
 import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';
 import { compiledElementPlugin, stableModuleId } from '@openelement/compiler';
 import {
@@ -136,6 +137,7 @@ async function buildSSG(
       // half compiled, so the source order is shared.
       ctx.phase1.declaredElementTags,
       ctx,
+      new Set(ctx.phase1.islandFiles),
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
       islandTagNames.map((tagName, index) => {
@@ -143,7 +145,10 @@ async function buildSSG(
         const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
         // Same root-kind rule the generated lane's class-candidate
         // registration uses: only an open shadow root reads the component sheet.
-        return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
+        return {
+          file,
+          rootKind: site?.root === 'shadow' || site?.root === 'closed' ? 'shadow' : 'light',
+        };
       });
 
     // Keep SSR lowering identical to the outer Vite and client builds;
@@ -184,6 +189,12 @@ async function buildSSG(
     await viteBuild({
       configFile: false,
       root,
+      // The generated entry reads import.meta.env.BASE_URL to give its app the
+      // deployment base: static prerender requests carry the public URL while
+      // route records stay route-relative. Without this the SSR bundle would
+      // inline the Vite default `/` and a non-root deployment would 404 on
+      // every prefixed request.
+      base,
       logLevel: 'error',
       // The SSR bundle is a build-time artifact, not a deployable tree:
       // copying public/ into dist/server would duplicate every static asset
@@ -231,6 +242,15 @@ async function buildSSG(
         },
       },
       plugins: [
+        directPagePlugin(
+          () => root,
+          () => ctx.phase3.routesDir,
+          {
+            // Adapter virtual page modules live outside routesDir: lower them
+            // with the same direct-page transform the phase-1 scan applied.
+            isAdapterPage: adapterPageMatcher(ctx.phase1.adapterPageModuleIds),
+          },
+        ),
         // The component stylesheet URLs (alpha15 S lane): the generated entry
         // imports this module, which hands the emitted asset addresses to the
         // element runtime before the render pass (and at request-time startup,
@@ -292,18 +312,7 @@ async function buildSSG(
             // Client-only stub marker uses an unbranded attribute.
             // SSR outputs <tag-name data-client-only="true"></tag-name>
             // Client runtime imports the real module and upgrades the element.
-            return [
-              `import { ${ISLAND_ADMISSION.exportName} } from '${ISLAND_ADMISSION.moduleSpecifier}';`,
-              `export const tagName = ${quoteGeneratedJavaScriptValue(tagName)};`,
-              `export const openElement = ${ISLAND_ADMISSION.exportName}({ ssr: false });`,
-              `export default class OpenClientOnlyStub extends HTMLElement {
-  connectedCallback() {
-    if (!this.hasAttribute('data-client-only')) {
-      this.setAttribute('data-client-only', 'true');
-    }
-  }
-}`,
-            ].join('\n');
+            return clientOnlyIslandStubSource(tagName);
           },
         },
       ],

@@ -32,7 +32,7 @@ import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from '../vite/internal/build-diagnostics.ts';
 import { buildError, RouteScanErrorCode } from '../internal/error-codes.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 
 const log = createLogger('build-ssg');
 
@@ -55,6 +55,7 @@ interface SsgEntryDescriptorInputs {
   /** @security Injected as raw HTML without sanitization */
   headExtras?: string;
   allowHeadExtrasScripts?: boolean;
+  headExtrasMayInjectIslands?: boolean;
   html?: { lang?: string; title?: string };
   upgradeStrategy: HydrationStrategy;
   layout?: FrameworkOptions['layout'];
@@ -199,6 +200,7 @@ export function buildSsgEntryDescriptor(
     foreignTags: inputs.foreignTags || [],
     headExtras: inputs.headExtras,
     allowHeadExtrasScripts: inputs.allowHeadExtrasScripts,
+    headExtrasMayInjectIslands: inputs.headExtrasMayInjectIslands,
     html: inputs.html,
     upgradeStrategy: inputs.upgradeStrategy,
     layout: inputs.layout,
@@ -209,6 +211,10 @@ export function buildSsgEntryDescriptor(
     renderer: inputs.renderer,
     i18n: inputs.i18n,
     routeDocumentStyleLinks: inputs.routeDocumentStyleLinks,
+    ...(ctx.options.csrf !== undefined ? { csrf: ctx.options.csrf } : {}),
+    ...(ctx.phase1.globalMiddlewareModule !== undefined
+      ? { globalMiddlewareModule: ctx.phase1.globalMiddlewareModule }
+      : {}),
   });
   ctx.phase1.ssrAdmissionPlan = descriptor.ssrAdmissionPlan;
   return descriptor;

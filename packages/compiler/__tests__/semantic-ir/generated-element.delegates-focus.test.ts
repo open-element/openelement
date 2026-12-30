@@ -36,8 +36,8 @@ function parse(source: string): ts.SourceFile {
 /** One island module with the given sidecar entry list, verbatim. */
 function island(entries: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    `export const openElement = defineIslandConfig({ ${entries} });\n` +
+    '\n' +
+    `export const openElement = ({ ${entries} });\n` +
     'function Profile() {\n' +
     '  return <p id="profile">hello</p>;\n' +
     '}\n' +
@@ -79,6 +79,42 @@ describe('M09-2a sidecar delegatesFocus source (D-delegatesFocus)', () => {
         tag: undefined,
       },
     });
+  });
+
+  test('a closed shadow sidecar reads delegatesFocus true', () => {
+    expect(readIslandMetadata(parse(island("root: 'closed', delegatesFocus: true")))).toEqual({
+      kind: 'read',
+      facts: {
+        root: 'shadow-closed',
+        clientOnly: false,
+        serverOnly: false,
+        delegatesFocus: true,
+        formAssociated: false,
+        declaresStyles: false,
+        styles: [],
+        properties: undefined,
+        tag: undefined,
+      },
+    });
+    const admitted = admitGeneratedElementSite(
+      parse(island("root: 'closed', delegatesFocus: true")),
+      SITE,
+    );
+    expect(admitted.kind).toBe('admitted');
+    if (admitted.kind !== 'admitted') throw new Error('unreachable');
+    expect(admitted.admission.root).toBe('shadow-closed');
+    expect(admitted.admission.delegatesFocus).toBe(true);
+    const compiled = compileGeneratedElementIfAdmitted(
+      island("root: 'closed', delegatesFocus: true"),
+      FILE,
+      { site: SITE },
+    );
+    expect(compiled).not.toBeNull();
+    expect(compiled!.code).toContain('root: "shadow-closed",');
+    expect(compiled!.code).toContain('delegatesFocus: true,');
+    expect(compiled!.code).toContain(
+      'dsd: { delegatesFocus: true, customElementRegistry: nestedHost?.scoped },',
+    );
   });
 
   test('false is read as the default fact and needs no shadow root', () => {

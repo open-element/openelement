@@ -154,7 +154,7 @@ test('a gate argv resolves descriptor and phase forms', () => {
   expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'nope'])).toBeUndefined();
 });
 
-test('generate:all runs the workspace generators and theme init', () => {
+test('generate:all runs the workspace generators and releases catalog', () => {
   const generate = [...workspaceTasks()]
     .filter(([name]) => name !== 'root')
     .flatMap(([name, tasks]) =>
@@ -164,29 +164,14 @@ test('generate:all runs the workspace generators and theme init', () => {
     );
   const command = scriptsAt('../../package.json')['generate:all']!;
   const steps = resolveGateArgv(command.split(/\s+/).slice(2))!;
-  expect(steps.indexOf('@openelement/ui#generate:ui-manifest')).toBeLessThan(
-    steps.indexOf('@openelement/ui#generate:ui-cem'),
-  );
   expect(steps.toSorted()).toEqual(
-    [
-      ...generate,
-      'tools/repo/generate-theme-init.ts',
-      'tools/release/generate-releases-catalog.ts',
-    ].sort(),
-  );
-  expect(steps.indexOf('tools/release/generate-releases-catalog.ts')).toBeLessThan(
-    steps.indexOf('@openelement/www#generate:content'),
+    [...generate, 'tools/release/generate-releases-catalog.ts'].sort(),
   );
 });
 
-test('the root verify descriptor covers tracked checks before source checks', () => {
-  const tracked = ['@openelement/ui#ui-manifest:check', '@openelement/ui#ui-cem:check'];
-  expect(resolveGateArgv(['--descriptor', 'verify'])!.slice(0, 5)).toEqual([
-    'check',
-    ...tracked,
-    'tools/repo/generate-theme-init.ts --check',
-    'test',
-  ]);
+test('the root verify descriptor runs check and test before source checks', () => {
+  const steps = resolveGateArgv(['--descriptor', 'verify'])!;
+  expect(steps.slice(0, 2)).toEqual(['check', 'test']);
   expect(
     readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
   ).toContain('tools/repo/gate.ts --descriptor verify');
@@ -201,6 +186,15 @@ test('release gate and root check run the release consistency check', () => {
   );
 });
 
+test('release gate has no retired generated-surfaces phase', () => {
+  expect(
+    resolveGateArgv(['--descriptor', 'release', '--phase', 'generated-surfaces']),
+  ).toBeUndefined();
+  expect(resolveGateArgv(['--descriptor', 'release'])).not.toContain(
+    '@openelement/www#check:content-data',
+  );
+});
+
 test('the derived releases catalog is generated and checked by the release consistency guard', () => {
   const scripts = scriptsAt('../../package.json');
   expect(scripts['generate:all']).toContain('tools/release/generate-releases-catalog.ts');
@@ -208,4 +202,19 @@ test('the derived releases catalog is generated and checked by the release consi
   expect(resolveGateArgv(['--descriptor', 'release'])).toContain(
     'tools/repo/check-release-consistency.ts',
   );
+});
+
+test('packed gate descriptors stage one producer before the artifact check and consumers', () => {
+  for (const [name, producer] of [
+    ['packed', '@openelement/tools-release#pack:dry-run'],
+    ['packed-publish-dry-run', '@openelement/tools-release#publish:npm:dry-run'],
+  ] as const) {
+    const steps = resolveGateArgv(['--descriptor', name])!;
+    expect(steps[0]).toBe(producer);
+    expect(steps[1]).toBe('tools/release/check-package-artifacts.ts --prepacked');
+    expect(steps.indexOf('@openelement/e2e-starter-smoke#gate')).toBeGreaterThan(1);
+    expect(
+      steps.indexOf('@openelement/fixture-third-party-web-components#smoke:packed'),
+    ).toBeGreaterThan(1);
+  }
 });

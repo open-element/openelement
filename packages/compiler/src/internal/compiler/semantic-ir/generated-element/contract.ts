@@ -77,6 +77,33 @@ export interface GeneratedElementSite {
    * this fact is ignored when it could only duplicate a delivery.
    */
   readonly styles?: readonly string[];
+  /**
+   * Standalone `defineElement` module marker: the site fact came from a
+   * `defineElement` declaration rather than a Router island scan.
+   */
+  readonly standalone?: true;
+  /**
+   * Authored side-effect CSS specifiers of a standalone `defineElement`
+   * module, in source order (`import './counter.css'`).
+   *
+   * These are DIFFERENT from `styles`: a Router client-only island's `styles`
+   * are host-resolved specifiers whose build intercept already answers each
+   * import with a sheet object. A standalone `defineElement` module's CSS
+   * import is authored syntax with no host intercept, so the emitter imports
+   * each specifier with Vite's `?inline` query, wraps the returned text in a
+   * `StyleSheet`, and passes the sheet on the descriptor's `styles` row. The
+   * shell's `CompiledStyleScope` then adopts it into the light document, the
+   * open shadow root, or the closed shadow root.
+   */
+  readonly standaloneStyles?: readonly string[];
+  /**
+   * Authored non-CSS side-effect import statements of a standalone
+   * `defineElement` module. The generated leaf emits them verbatim before the
+   * runtime import (standalone modules have no authored base to keep them);
+   * mixed modules keep them through their base instead, so the site omits this
+   * list when the module is merged.
+   */
+  readonly standaloneScripts?: readonly string[];
 }
 
 /** The three primitive property types the generated-element shell admits. */
@@ -158,7 +185,7 @@ export interface GeneratedElementPlatformProperty {
 export const GENERATED_ELEMENT_DIAGNOSTIC = {
   /** A site module default-exports a function that is not an admitted component. */
   NOT_A_COMPONENT: 'OEIR_GENERATED_ELEMENT_NOT_A_COMPONENT',
-  /** The root component takes props without a declared properties table. */
+  /** The root component takes props the lane cannot infer or declare. */
   UNDECLARED_PROPS: 'OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS',
   /** The generated body reads `host.bindings[*]` and no binding source exists. */
   UNBOUND_BINDING: 'OEIR_GENERATED_ELEMENT_UNBOUND_BINDING',
@@ -200,9 +227,9 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   PROPS_TYPE_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
   /**
    * The sidecar `properties` table and the typed props member list disagree
-   * (a declared key with no typed member or a typed member with no entry, or a
-   * declaration without a props parameter). The two declarations are
-   * cross-checked, never inferred one from the other.
+   * (a declared key with no typed member, a non-primitive typed member with no
+   * explicit entry, or a declaration without a props parameter). Primitive
+   * typed members without an entry are inferred; explicit entries still win.
    */
   PROPERTY_MISMATCH: 'OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH',
   /**
@@ -432,17 +459,8 @@ export interface GeneratedRecipeModuleAdmission {
   readonly cycle?: GeneratedRecipeCycleFact | null;
 }
 
-/**
- * The two specifiers that name the same factory/intrinsic symbols. The
- * tree-shakeable `/lifecycle` subpath re-exports the identical functions, so it
- * classifies identically — a consumer imported from either spelling is a real
- * signal, and the tracked-slot dependency rule must not depend on which one the
- * author happened to use.
- */
-const FACTORY_SPECIFIERS: ReadonlySet<string> = new Set([
-  '@openelement/element',
-  '@openelement/element/lifecycle',
-]);
+/** The package root is the one specifier that names the factory/intrinsic symbols. */
+const FACTORY_SPECIFIERS: ReadonlySet<string> = new Set(['@openelement/element']);
 
 export const GENERATED_ELEMENT_IMPORT_CLASSIFIER: ImportClassifier = {
   classifySymbol: (specifier, importedName) => {

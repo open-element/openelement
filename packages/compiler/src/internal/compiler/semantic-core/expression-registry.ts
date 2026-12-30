@@ -30,6 +30,7 @@
 
 import ts from 'typescript';
 import { asyncEventFunction } from './async-event-handlers.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
   anchorsToSegments,
@@ -84,6 +85,8 @@ export interface LoweredExpressionRecord {
   readonly inlineArrow?: true;
   readonly asyncEvent?: true;
   readonly declarationForm?: 'function';
+  /** True when the lowered text dispatches on `__oe_host.__oe_hostElement`. */
+  readonly usesHostElement?: true;
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -212,6 +215,149 @@ function filterResolution(
   };
 }
 
+/** Drop reads of the compiler-erased `emit` import from a resolved expression. */
+function withoutIntrinsicReads(
+  resolution: FilteredResolution,
+  intrinsicKeys: ReadonlySet<string>,
+): FilteredResolution {
+  const reads = resolution.reads.filter((read) => !intrinsicKeys.has(bindingKey(read.binding)));
+  return {
+    reads,
+    captures: resolution.captures.filter((id) => !intrinsicKeys.has(bindingKey(id))),
+    dependencies: resolution.dependencies.filter((id) => !intrinsicKeys.has(bindingKey(id))),
+    unresolvedReads: resolution.unresolvedReads,
+    diagnostics: resolution.diagnostics,
+  };
+}
+
+/**
+ * Rewrite a canonical `emit(name, detail?, options?)` call (a named import of
+ * `@openelement/element`, aliases followed) to one native dispatch on the
+ * owning host element. The emitted expression adds no shared runtime helper.
+ */
+function emitDispatchExpression(
+  call: ts.CallExpression,
+  module: ResolvedModule,
+): ts.Expression | undefined {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isIdentifier(callee)) return undefined;
+  const binding = module.resolveIdentifier(callee);
+  const origin = binding?.origin;
+  if (
+    binding === undefined ||
+    binding.role === 'type' ||
+    origin?.form !== 'import' ||
+    origin.specifier !== '@openelement/element' ||
+    origin.importedName !== 'emit'
+  ) {
+    return undefined;
+  }
+  if (call.arguments.length < 1 || call.arguments.length > 3) {
+    return undefined;
+  }
+  const [name, detail, options] = call.arguments;
+  const properties: ts.ObjectLiteralElementLike[] = [
+    ts.factory.createPropertyAssignment('detail', detail ?? ts.factory.createVoidZero()),
+    ts.factory.createPropertyAssignment('bubbles', ts.factory.createTrue()),
+    ts.factory.createPropertyAssignment('composed', ts.factory.createTrue()),
+    ...(options === undefined ? [] : [ts.factory.createSpreadAssignment(options)]),
+  ];
+  const event = ts.factory.createNewExpression(
+    ts.factory.createIdentifier('CustomEvent'),
+    undefined,
+    [name!, ts.factory.createObjectLiteralExpression(properties, false)],
+  );
+  const host = ts.factory.createPropertyAccessExpression(
+    ts.factory.createPropertyAccessExpression(
+      ts.factory.createIdentifier('__oe_host'),
+      ts.factory.createIdentifier('__oe_hostElement'),
+    ),
+    ts.factory.createIdentifier('dispatchEvent'),
+  );
+  return ts.factory.createCallExpression(host, undefined, [event]);
+}
+
+/** The call whose callee is this `emit` identifier, through transparent wrappers. */
+function emitCallCalleeOf(identifier: ts.Identifier): ts.CallExpression | undefined {
+  let current: ts.Node = identifier;
+  for (;;) {
+    const parent = current.parent as ts.Node | undefined;
+    if (parent === undefined) return undefined;
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent)
+    ) {
+      current = parent;
+      continue;
+    }
+    return ts.isCallExpression(parent) && parent.expression === current ? parent : undefined;
+  }
+}
+
+/** Refuse every authored use of the canonical `emit` import that cannot lower. */
+function emitIntrinsicDiagnostics(
+  node: ts.Node,
+  module: ResolvedModule,
+  emitIntrinsicKeys: ReadonlySet<string>,
+  sourceFile: ts.SourceFile,
+): ScopeDiagnostic[] {
+  if (emitIntrinsicKeys.size === 0) return [];
+  const diagnostics: ScopeDiagnostic[] = [];
+  const visit = (current: ts.Node): void => {
+    if (ts.isIdentifier(current) && isValueIdentifier(current)) {
+      const binding = module.resolveIdentifier(current);
+      if (
+        binding !== undefined &&
+        binding.role !== 'type' &&
+        emitIntrinsicKeys.has(bindingKey(binding.id))
+      ) {
+        const call = emitCallCalleeOf(current);
+        if (call === undefined) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit must be called directly as emit(name, detail?, options?); it cannot be ' +
+              'used as a value',
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+        if (call.arguments.some((argument) => ts.isSpreadElement(argument))) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit(...) does not accept spread arguments; pass the event name, optional ' +
+              'detail and options explicitly',
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+        if (call.arguments.length < 1 || call.arguments.length > 3) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'OEIR_EXPRESSION_INVALID',
+            message:
+              'emit(...) expects 1 to 3 arguments (name, detail?, options?); got ' +
+              `${call.arguments.length}`,
+            span: sourceSpan(sourceFile, current),
+            origin: 'source',
+          });
+          return;
+        }
+      }
+    }
+    ts.forEachChild(current, visit);
+  };
+  visit(node);
+  return diagnostics;
+}
+
 /** One identifier spelling that can appear after the props-record dot. */
 const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -298,6 +444,16 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
   const records: LoweredExpressionRecord[] = [];
   const byId = new Map<ExprId, LoweredExpressionRecord>();
   let ordinal = 0;
+  const emitIntrinsicKeys = new Set<string>();
+  for (const binding of module.bindings) {
+    if (
+      binding.origin.form === 'import' &&
+      binding.origin.specifier === '@openelement/element' &&
+      binding.origin.importedName === 'emit'
+    ) {
+      emitIntrinsicKeys.add(bindingKey(binding.id));
+    }
+  }
 
   const foreign = (): ScopeDiagnostic => ({
     severity: 'error',
@@ -343,30 +499,50 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
         ],
       };
     }
+    const emitDiagnostics = emitIntrinsicDiagnostics(node, module, emitIntrinsicKeys, sourceFile);
+    if (emitDiagnostics.length > 0) {
+      return { record: null, diagnostics: emitDiagnostics };
+    }
+    let rewroteEmit = false;
     const lowered = lowerExpressionText(sourceFile, node, {
       recipeReference: options.recipeReference,
+      ...(emitIntrinsicKeys.size === 0
+        ? {}
+        : {
+            rewriteCall: (call: ts.CallExpression) => {
+              const rewritten = emitDispatchExpression(call, module);
+              if (rewritten !== undefined) rewroteEmit = true;
+              return rewritten;
+            },
+          }),
       ...(lowerOptions.asyncEvent === true ? { asyncEventRoot: asyncEventFunction(node) } : {}),
       ...(lowerOptions.propsRecord === undefined
         ? {}
         : {
             rewriteIdentifier: (identifier: ts.Identifier) =>
-              rewritePropsMemberRead(
-                module,
-                lowerOptions.propsRecord!,
-                identifier,
-                lowerOptions.propsMemberPaths,
-                lowerOptions.propsMemberDefaults,
-              ),
+              identifier.pos < 0
+                ? undefined
+                : rewritePropsMemberRead(
+                    module,
+                    lowerOptions.propsRecord!,
+                    identifier,
+                    lowerOptions.propsMemberPaths,
+                    lowerOptions.propsMemberDefaults,
+                  ),
           }),
     });
     if (lowered.diagnostics.length > 0) {
       return { record: null, diagnostics: lowered.diagnostics };
     }
     // A1 is the authority for reads/captures/dependencies; never re-derive it.
-    const resolved = filterResolution(
+    const rawResolved = filterResolution(
       module.resolveExpression(node, mode, lowerOptions.eventRoot),
       lowered.replacedJsxSpans,
     );
+    const resolved =
+      rewroteEmit && emitIntrinsicKeys.size > 0
+        ? withoutIntrinsicReads(rawResolved, emitIntrinsicKeys)
+        : rawResolved;
     if (resolved.diagnostics.length > 0) {
       return { record: null, diagnostics: resolved.diagnostics };
     }
@@ -402,6 +578,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       ...(ts.isArrowFunction(unwrapExpression(node)) ? { inlineArrow: true } : {}),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
+      ...(rewroteEmit ? { usesHostElement: true } : {}),
       unresolvedReads: resolved.unresolvedReads,
       anchors,
       segments,

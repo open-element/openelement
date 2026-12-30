@@ -28,7 +28,7 @@ export const TAILWIND_ENTRY_PATH = '.openElement/tailwind.css' as const;
 export interface ResolvedTailwindOptions {
   /**
    * The sources the entry `@import`s after Tailwind itself: package CSS
-   * specifiers (`@openelement/ui/theme.css`) or app-relative paths. Their
+   * specifiers (`@acme/ui/theme.css`) or app-relative paths. Their
    * `@theme` blocks, `@import`s and `url()` references compile through the
    * official plugin like any other Tailwind CSS source.
    */
@@ -74,7 +74,7 @@ export function tailwindEntryModuleId(root: string, id: string): string | undefi
  * Whether one declared style source is a package specifier rather than an
  * app-relative path.
  *
- * A scoped or subpath-import specifier (`@openelement/ui/theme.css`,
+ * A scoped or subpath-import specifier (`@acme/ui/theme.css`,
  * `#site-ui/tokens.css`) can only be a package reference, and a `./`/`../`/
  * `/` spelling can only be a path. The remaining ambiguity is a bare word
  * path: `app/styles/theme.css` (the documented app-relative form) and

@@ -7,14 +7,13 @@
     "dev": "oe dev",
     "build": "oe build",
     "start": "oe start",
-    "test": "node --test",
+    "test": "node --experimental-strip-types --test",
     "fmt": "oxfmt",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openelement/router": ">=${v.router}",
-    "hono": "5.0.0"
+    "@openelement/router": ">=${v.router}"
   },
   "devDependencies": {
     "@types/node": "26.5.0",
@@ -24,6 +23,6 @@
     "vite": "8.1.7"
   },
   "engines": {
-    "node": ">=24.2"
+    "node": ">=22.12"
   }
 }

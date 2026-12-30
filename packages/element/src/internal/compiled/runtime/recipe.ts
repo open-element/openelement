@@ -69,10 +69,15 @@
 import {
   raiseFrameworkError,
   RUNTIME_MESSAGES_ENABLED,
-  RuntimeErrorCode,
+  RUNTIME_LEAF_CLAIM_UNAVAILABLE_CODE,
 } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
-import { beginClaimNamespacePass, endClaimNamespacePass } from './claim-pass.ts';
+import {
+  beginClaimNamespacePass,
+  endClaimNamespacePass,
+  markNestedClaimRegionError,
+} from './claim-pass.ts';
+export { isNestedClaimRegionError } from './claim-pass.ts';
 import { assertOwnProjectionAllowed, assertProjectionAllowed } from './lineage.ts';
 import {
   recordOwnerCreated,
@@ -211,6 +216,8 @@ function rollbackProjection(owner: LifetimeScope, detachOwnedNodes: boolean): vo
   }
 }
 
+let claimRegionDepth = 0;
+
 /**
  * The common projection operation once the caller has validated ownership.
  * Mount inserts the produced nodes. Claim adopts an existing region.
@@ -228,6 +235,8 @@ function project<P>(
   const region = nextRegionId++;
   recordRegionAllocated();
 
+  const nestedInClaim = claimRegionDepth > 0;
+  if (!insert) claimRegionDepth += 1;
   let props: P;
   let nodes: Node[];
   try {
@@ -240,7 +249,10 @@ function project<P>(
     }
   } catch (error) {
     rollbackProjection(owner, insert);
+    if (nestedInClaim) markNestedClaimRegionError(error);
     throw error;
+  } finally {
+    if (!insert) claimRegionDepth -= 1;
   }
 
   // Register removal before a mount can place any part of the region, or
@@ -311,10 +323,10 @@ export function claimRecipe<P>(
     const where = `[compiled-runtime] ${recipe.source}`;
     raiseFrameworkError(
       'csr',
-      RuntimeErrorCode.LEAF_CLAIM_UNAVAILABLE,
+      RUNTIME_LEAF_CLAIM_UNAVAILABLE_CODE,
       RUNTIME_MESSAGES_ENABLED
         ? `${where}: no generated claim`
-        : `${where}: ${RuntimeErrorCode.LEAF_CLAIM_UNAVAILABLE}`,
+        : `${where}: ${RUNTIME_LEAF_CLAIM_UNAVAILABLE_CODE}`,
     );
   }
   return project(

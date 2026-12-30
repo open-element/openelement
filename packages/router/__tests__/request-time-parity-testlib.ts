@@ -84,7 +84,7 @@ export async function bootDevServer(appRoot: string): Promise<ServerHandle> {
   return listenDevServer(server);
 }
 
-async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
+export async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
   const httpServer = createNodeServer((request, response) => {
     server.middlewares(request, response, (error: unknown) => {
       response.statusCode = error ? 500 : 404;
@@ -140,40 +140,35 @@ async function waitForLoopbackServer(server: Server): Promise<ServerHandle> {
 
 export const I18N = { locales: ['en', 'zh'], defaultLocale: 'en' };
 
-const HOME_ROUTE = `import { definePage } from '@openelement/router';
+const HOME_ROUTE = `export const head = { title: 'url parity home' };
 
-export function HomePage() {
+export default function HomePage() {
   return <main id='probe-home'>home</main>;
 }
-
-export default definePage(HomePage, { head: { title: 'url parity home' } });
 `;
 
-const DOCS_ROUTE = `import { definePage, fail } from '@openelement/router';
+const DOCS_ROUTE = `import { fail } from '@openelement/router';
 
-export function DocsPage() {
+export const head = { title: 'url parity docs' };
+
+export default function DocsPage() {
   return <main id='probe-docs'>docs</main>;
 }
 
 export function action() {
   return fail(422, { message: 'probe-docs-action' });
 }
-
-export default definePage(DocsPage, { head: { title: 'url parity docs' } });
 `;
 
-const NOT_FOUND_ROUTE = `import { definePage } from '@openelement/router';
+const NOT_FOUND_ROUTE = `export const head = { title: 'url parity 404' };
 
-export function NotFoundPage() {
+export default function NotFoundPage() {
   return <main id='probe-404'>not found</main>;
 }
-
-export default definePage(NotFoundPage, { head: { title: 'url parity 404' } });
 `;
 
-const LAYOUT = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
+const LAYOUT = `
+export const openElement = ({
   tag: 'app-layout',
   properties: {
     locale: { default: '' },
@@ -243,7 +238,7 @@ export function useLocalizedDevApp(name: string, api: Record<string, string>) {
         configFile: false,
         oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
         server: { middlewareMode: true, ws: false },
-        plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', i18n: I18N }),
+        plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/components', i18n: I18N }),
       });
       handle = await listenDevServer(server);
       return handle;

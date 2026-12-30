@@ -35,11 +35,11 @@ export function legacyGeneratedElementOutput(code: string): string {
     : recipeBackedCode;
   return genericDescriptor
     .replace(
-      /^import \{ createGeneratedElementClassWithFeatures as __oe_createElementClass(?:, GeneratedElementForm as __oe_formFeature)?(?:, createGeneratedElementContext as __oe_contextFeature)?(?:, generatedElementLedger as __oe_ledgerFeature)?(?:, generatedElementProperties as __oe_propertiesFeature)?(?=[, ])/m,
+      /^import \{ createGeneratedElementClassWithFeatures as __oe_createElementClass(?:, GeneratedElementForm as __oe_formFeature)?(?:, generatedElementInternals as __oe_internalsFeature)?(?:, createGeneratedElementContext as __oe_contextFeature)?(?:, generatedElementLedger as __oe_ledgerFeature)?(?:, generatedElementProperties as __oe_propertiesFeature)?(?:, generatedElementClaimRecovery as __oe_recoveryFeature)?(?:, generatedElementStyles as __oe_stylesFeature)?(?=[, ])/m,
       'import { createGeneratedElementClass',
     )
     .replace(
-      /__oe_createElementClass\(__oeElementDescriptor, \{(?: (?:form: __oe_formFeature|context: __oe_contextFeature|ledger: __oe_ledgerFeature|properties: __oe_propertiesFeature)(?:, (?:form: __oe_formFeature|context: __oe_contextFeature|ledger: __oe_ledgerFeature|properties: __oe_propertiesFeature))* )?\}\);/,
+      /__oe_createElementClass\(__oeElementDescriptor, \{(?: (?:form: __oe_formFeature|internals: __oe_internalsFeature|context: __oe_contextFeature|ledger: __oe_ledgerFeature|properties: __oe_propertiesFeature|recovery: __oe_recoveryFeature|styles: __oe_stylesFeature)(?:, (?:form: __oe_formFeature|internals: __oe_internalsFeature|context: __oe_contextFeature|ledger: __oe_ledgerFeature|properties: __oe_propertiesFeature|recovery: __oe_recoveryFeature|styles: __oe_stylesFeature))* )?\}\);/,
       'createGeneratedElementClass(__oeElementDescriptor);',
     )
     .replace(

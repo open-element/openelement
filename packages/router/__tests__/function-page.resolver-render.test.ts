@@ -231,6 +231,48 @@ test('renderFunctionPageAwaited is Promise<string>; a sync render still fulfills
   expect(await awaitedHtml).toEqual('<p>later</p>');
 });
 
+test('a direct function page marks its top-level custom-element root for morph preservation', async () => {
+  const page = {
+    render: () =>
+      '<form-page data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  };
+  expect(await renderFunctionPageAwaited(page, {})).toEqual(
+    '<form-page data-oe-page-root="" data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  );
+  expect(renderFunctionPage(page, {})).toEqual(
+    '<form-page data-oe-page-root="" data-oe-prop-seed="{}"><template shadowrootmode="open"></template></form-page>',
+  );
+  // A plain document root (or a custom element nested inside one) is not a page root.
+  expect(
+    await renderFunctionPageAwaited({ render: () => '<main><form-page></form-page></main>' }, {}),
+  ).toEqual('<main><form-page></form-page></main>');
+  // An already-marked host is returned unchanged.
+  const marked = '<form-page data-oe-page-root=""></form-page>';
+  expect(await renderFunctionPageAwaited({ render: () => marked }, {})).toEqual(marked);
+});
+
+test('markFunctionPageRoot skips leading comments linearly and respects attribute boundaries', () => {
+  const page = (html: string) => ({ render: () => html });
+  expect(
+    renderFunctionPage(
+      page('  <!-- lead -->\n<!-- second -->\t<form-page data-x="1"></form-page>'),
+      {},
+    ),
+  ).toEqual(
+    '  <!-- lead -->\n<!-- second -->\t<form-page data-oe-page-root="" data-x="1"></form-page>',
+  );
+  // An unclosed leading comment leaves the render HTML untouched.
+  const unclosed = '<!-- <form-page></form-page>';
+  expect(renderFunctionPage(page(unclosed), {})).toEqual(unclosed);
+  // Only a complete attribute name counts; a longer name still gets marked.
+  expect(
+    renderFunctionPage(page('<form-page data-oe-page-root-extra=""></form-page>'), {}),
+  ).toEqual('<form-page data-oe-page-root="" data-oe-page-root-extra=""></form-page>');
+  // A long run of hyphenated characters is scanned once, never backtracked.
+  const hostile = `<${'a-'.repeat(5000)}!>`;
+  expect(renderFunctionPage(page(hostile), {})).toEqual(hostile);
+});
+
 test('the sync seam still String()s a thenable and does not observe it', async () => {
   let observed = 0;
   const promise = Promise.resolve('<p>hidden</p>');
@@ -263,7 +305,7 @@ test('the awaited seam uses the same synchronous boundary codes', () => {
 
 test('a function page does not put server helpers or the page function on the client entry', () => {
   const client = generateClientEntry([]);
-  expect(client).not.toContain('@openelement/element/server');
+  expect(client).not.toContain('@openelement/element/internal/server');
   expect(client).not.toContain('renderFunctionPage');
   expect(client).not.toContain('AboutPage');
   expect(client).not.toContain('__h(');

@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { OPEN_ELEMENT_CONFIG_KEYS } from '../../router/src/config.ts';
 import { createInstallCommand } from '../src/install-command.ts';
 import {
   assertUnifiedProductVersions,
@@ -20,7 +19,7 @@ import {
   resolveVersions,
   TEMPLATE_FILES,
 } from '../src/template-builder.ts';
-import { CREATE_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
+import { CREATE_VERSION, OROS_STARTER_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
 import { assertNodeManifests, packageDir } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
@@ -34,7 +33,7 @@ function readTemplate(path: string): string {
 test('starter exposes only product dependencies and the standard lifecycle', () => {
   const manifest = JSON.parse(readTemplate('package.json.tmpl'));
   // B5 (ADR-0161): the import map collapsed into plain npm dependencies.
-  // Subpaths (jsx-runtime, /vite, /nitro-mount, ...) resolve through the
+  // Subpaths (jsx-runtime, /vite, /html, ...) resolve through the
   // published packages' own exports maps — they are never separate pins.
   // The app declares only the two framework packages as direct runtime dependencies.
   expect(Object.keys(manifest.dependencies).sort()).toEqual([
@@ -51,7 +50,6 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // No browser-automation dependency ships: the starter has no Playwright
   // surface (owner ruling 2026-10-09).
   expect(Object.keys(manifest.devDependencies).sort()).toEqual([
-    '@openelement/compiler',
     '@tailwindcss/vite',
     '@types/node',
     'oxfmt',
@@ -87,7 +85,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   expect('packageManager' in manifest).toBeFalsy();
   expect(manifest.scripts.typecheck).toEqual('tsc --noEmit');
   // The built-in runner discovers the shipped tests/ping.test.ts.
-  expect(manifest.scripts.test).toEqual('node --test');
+  expect(manifest.scripts.test).toEqual('node --experimental-strip-types --test');
   // Lifecycle scripts run the router's bin by NAME: npm materializes the
   // shim from the packed router manifest at install time, so the scripts
   // never name an installed-tree path (#1633). One entry, two bins.
@@ -100,7 +98,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
       `starter script must not name an installed-tree path: ${command}`,
     ).toBeFalsy();
   }
-  expect(manifest.engines).toEqual({ node: '>=24.2' });
+  expect(manifest.engines).toEqual({ node: '>=22.12' });
   expect(JSON.stringify(manifest).includes('@openelement/core')).toBeFalsy();
   expect(JSON.stringify(manifest).includes('@openelement/app')).toBeFalsy();
   expect(JSON.stringify(manifest).includes('@openelement/signal')).toBeFalsy();
@@ -110,13 +108,13 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   expect(tsconfig.compilerOptions.jsx).toEqual('react-jsx');
   expect(tsconfig.compilerOptions.jsxImportSource).toEqual('@openelement/element');
   expect(tsconfig.compilerOptions.noEmit).toEqual(true);
-  expect(tsconfig.include).toEqual(['app', 'tests', 'vite.config.ts', 'openelement.config.ts']);
+  expect(tsconfig.include).toEqual(['app', 'tests', 'vite.config.ts']);
   // TPL-01: the `types` allowlist names BOTH the CSS-module surface and node.
   // Without "node" a generated starter fails `tsc --noEmit` with TS2591 on its
   // first `process`/`Buffer`/timer reference; the fix is the entry, never an
   // `exclude` that drops whole authoring directories (app/components) from the
   // type-check surface.
-  expect(tsconfig.compilerOptions.types).toEqual(['@openelement/element/css-modules', 'node']);
+  expect(tsconfig.compilerOptions.types).toEqual(['vite/client', 'node']);
   expect('exclude' in tsconfig).toBeFalsy();
 });
 
@@ -221,7 +219,6 @@ test('guard: no published package declares vite-plus', () => {
     'packages/element/package.json',
     'packages/protocol/package.json',
     'packages/router/package.json',
-    'packages/ui/package.json',
   ]) {
     expect(paths, `the walk must include ${required}`).toContain(required);
   }
@@ -281,16 +278,15 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'README.md',
     'app/head.tsx',
     'app/layout.tsx',
-    'app/islands/live-timer.css',
-    'app/islands/live-timer.tsx',
-    'app/islands/my-counter.css',
-    'app/islands/my-counter.tsx',
+    'app/components/live-timer.css',
+    'app/components/live-timer.tsx',
+    'app/components/my-counter.css',
+    'app/components/my-counter.tsx',
     'app/routes/404.tsx',
     'app/routes/about.tsx',
     'app/routes/api/ping.ts',
     'app/routes/index.tsx',
     'app/styles/theme.css',
-    'openelement.config.ts',
     'package.json',
     'public/openelement-mark.svg',
     'tests/ping.test.ts',
@@ -307,8 +303,8 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(manifest.devDependencies['@tailwindcss/vite']).toEqual('4.3.3');
   expect(manifest.devDependencies.tailwindcss).toEqual('4.3.3');
   expect(templates['app/styles/theme.css']).toContain('@theme');
-  expect(templates['vite.config.ts']).toContain('plugins: [...openElement()]');
-  expect(templates['openelement.config.ts']).toContain('tailwind: { theme: [');
+  expect(templates['vite.config.ts']).toContain('tailwind: { theme: ["app/styles/theme.css"] }');
+  expect(templates['vite.config.ts']).toContain('head: {');
   expect(templates).not.toHaveProperty('pnpm-workspace.yaml');
   expect(manifest).not.toHaveProperty('overrides');
   expect(manifest).not.toHaveProperty('resolutions');
@@ -339,6 +335,26 @@ test('the starter manifest consumes the version-pin constants (S2-12)', async ()
   expect(rawTemplate).toContain('${v.tailwind}');
 });
 
+test('the showcase starter uses Beta 3 authoring conventions and no retired APIs', async () => {
+  const templates = await buildTemplates(resolveVersions(), 'sample-app');
+  const source = Object.values(templates).join('\n');
+  for (const retired of [
+    'definePage(',
+    'defineIslandConfig(',
+    'openPipeline(',
+    '@openelement/compiler',
+    'app/islands',
+  ]) {
+    expect(source, `starter must not contain ${retired}`).not.toContain(retired);
+  }
+  expect(templates['app/routes/index.tsx']).toContain('export default function HomePage');
+  expect(templates['app/routes/index.tsx']).toContain('export const head =');
+  expect(templates['app/components/my-counter.tsx']).toContain('export const openElement =');
+  expect(templates['app/head.tsx']).toContain('export default [{ meta');
+  expect(templates['app/layout.tsx']).toContain('tag: "app-layout"');
+  expect(templates['vite.config.ts']).toContain('openElement({');
+});
+
 const starterPages = {
   'app/routes/index.tsx': 'HomePage',
   'app/routes/about.tsx': 'AboutPage',
@@ -348,10 +364,9 @@ const starterPages = {
 test('each starter page declares its own server function and projects one heading into the layout', () => {
   for (const [path, name] of Object.entries(starterPages)) {
     const page = readTemplate(path);
-    expect(page, path).toContain(`export function ${name}()`);
-    expect(page, path).toContain('definePage(');
-    const mode = page.match(/^ {2}renderIntent: \{ mode: "(\w+)" \}/m)?.[1];
-    expect(mode, path).toBe(name === 'NotFoundPage' ? 'dynamic' : undefined);
+    expect(page, path).toContain(`export default function ${name}()`);
+    expect(page, path).toContain('export const head');
+    expect(page.includes('export const render = "dynamic"'), path).toBe(name === 'NotFoundPage');
     expect(page, path).not.toContain('import ' + name);
     expect(page, path).not.toMatch(/@element\(|defineElement|registerSignal/);
     expect(page, path).toContain('class="page-content"');
@@ -365,10 +380,10 @@ test('each starter page declares its own server function and projects one headin
 });
 
 test('the starter counter hydrates on idle and the timer runs while connected', () => {
-  const counter = readTemplate('app/islands/my-counter.tsx');
-  const timer = readTemplate('app/islands/live-timer.tsx');
+  const counter = readTemplate('app/components/my-counter.tsx');
+  const timer = readTemplate('app/components/live-timer.tsx');
   for (const island of [counter, timer]) {
-    expect(island).toContain('defineIslandConfig({');
+    expect(island).toContain('export const openElement = {');
     expect(island).toContain('root: "shadow"');
     expect(island).not.toMatch(/@element\(|extends OpenElement|static override styles|data-signal/);
   }
@@ -432,7 +447,7 @@ test('the document and counter use utilities from the starter theme', () => {
     expect(tokens).toContain(entry);
   expect(readTemplate('vite.config.ts')).not.toContain('headFragments');
 
-  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/islands/my-counter.tsx']
+  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/components/my-counter.tsx']
     .map(readTemplate)
     .join('\n');
   for (const utility of [
@@ -449,7 +464,7 @@ test('the document and counter use utilities from the starter theme', () => {
 
 test('the client-only clock styles its display in its own shadow stylesheet (#1582)', () => {
   const sheet = (name: string) =>
-    readTemplate(`app/islands/${name}.css`)
+    readTemplate(`app/components/${name}.css`)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .trim();
   expect(sheet('my-counter')).toMatch(
@@ -458,7 +473,7 @@ test('the client-only clock styles its display in its own shadow stylesheet (#15
   const timer = sheet('live-timer');
   // No DSD link delivers utility classes into this client-created shadow root.
   expect(timer).toMatch(/^:host\s*\{[^{}]*\}\s*#elapsed\s*\{[^{}]*\}$/);
-  expect(readTemplate('app/islands/live-timer.tsx')).toContain('id="elapsed"');
+  expect(readTemplate('app/components/live-timer.tsx')).toContain('id="elapsed"');
   const clock = timer.slice(timer.indexOf('#elapsed'));
   expect(clock).toContain('color: var(--color-brand)');
   expect(clock).toContain('font-variant-numeric: tabular-nums');
@@ -480,8 +495,8 @@ test('TypeScript starter sources are pack-safe template payloads', () => {
     'vite.config.ts',
     'app/head.tsx',
     'app/layout.tsx',
-    'app/islands/my-counter.tsx',
-    'app/islands/live-timer.tsx',
+    'app/components/my-counter.tsx',
+    'app/components/live-timer.tsx',
     'app/routes/index.tsx',
     'app/routes/about.tsx',
     'app/routes/404.tsx',
@@ -578,19 +593,13 @@ test('starter app/head.tsx is the structural head convention (alpha.4)', () => {
   expect(source.includes('head.meta'), source).toBeTruthy();
 });
 
-test('starter openelement.config.ts keeps framework options in one home', () => {
-  const source = readTemplate('openelement.config.ts');
-  const written = [...source.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((match) => match[1]);
-  for (const key of written) {
-    expect(
-      OPEN_ELEMENT_CONFIG_KEYS.includes(key),
-      `starter config writes unknown key "${key}"; accepted: ${OPEN_ELEMENT_CONFIG_KEYS.join(
-        ', ',
-      )}`,
-    ).toBeTruthy();
-  }
-  // The raw-head channel has no home in the config file, and the retired inline
-  // spelling must not reappear.
+test('starter vite.config.ts keeps framework options in one home', () => {
+  const source = readTemplate('vite.config.ts');
+  expect(source).toContain('openElement({');
+  expect(source).toContain('tailwind: { theme: ["app/styles/theme.css"] }');
+  expect(source).toContain('head: {');
+  // The raw-head channel has no home in framework options, and the retired
+  // inline spelling must not reappear.
   expect(source.includes('inject'), source).toBeFalsy();
   expect(source.includes('html:'), source).toBeFalsy();
 });
@@ -673,12 +682,43 @@ test('create README documents the versionless canonical install and registry-tru
 });
 
 test('Create and all support-distribution packages share one release version', () => {
-  const versions = ['router', 'create', 'element', 'compiler'].map(
+  const versions = ['router', 'create', 'element'].map(
     (name) =>
       JSON.parse(readFileSync(join(packageDir, '..', name, 'package.json'), 'utf8'))
         .version as string,
   );
   expect([...new Set(versions)]).toEqual([resolveVersions().router]);
+});
+
+test('the Oros template uses the default theme, real Markdown templates and the current Oros floor', async () => {
+  const orosManifest = JSON.parse(
+    readFileSync(join(packageDir, '..', '..', 'oros', 'package.json'), 'utf8'),
+  ) as { version: string };
+  expect(OROS_STARTER_VERSION).toEqual(orosManifest.version);
+  const templates = await buildTemplates(resolveVersions(), 'my-docs', 'oros');
+  expect(Object.keys(templates).sort()).toEqual([
+    '.gitignore',
+    '.node-version',
+    'docs/api.md',
+    'docs/guide.md',
+    'docs/index.md',
+    'docs/zh/api.md',
+    'docs/zh/guide.md',
+    'docs/zh/index.md',
+    'oros.config.mjs',
+    'package.json',
+  ]);
+  expect(templates['oros.config.mjs']).toBe(
+    "export default { title: 'my-docs', base: '/', search: true };\n",
+  );
+  expect(templates['theme.css']).toBeUndefined();
+  const manifest = JSON.parse(templates['package.json']!) as {
+    devDependencies: Record<string, string>;
+    engines?: { node?: string };
+  };
+  expect(manifest.devDependencies['@openelement/oros']).toEqual('>=' + orosManifest.version);
+  expect(manifest.engines?.node).toBe('>=22.18');
+  expect(templates['.node-version']?.trim()).toBe('22.18.0');
 });
 
 test('Create rejects mixed product versions instead of silently generating', () => {
@@ -687,7 +727,6 @@ test('Create rejects mixed product versions instead of silently generating', () 
       assertUnifiedProductVersions({
         router: '0.41.0-alpha.12',
         element: '0.41.0-alpha.13',
-        compiler: '0.41.0-alpha.12',
       }),
     Error,
     'same-version release invariant',
@@ -748,7 +787,7 @@ test('generated starter floats the OpenElement dependencies from the current min
   const versions = resolveVersions();
   const pkg = JSON.parse((await buildTemplates(versions, 'sample-app'))['package.json']);
   // The release that produced the scaffold is its minimum.
-  expect(pkg.devDependencies['@openelement/compiler']).toEqual(`>=${versions.compiler}`);
+  expect(pkg.devDependencies['@openelement/compiler']).toBeUndefined();
   expect(pkg.dependencies['@openelement/router']).toEqual(`>=${versions.router}`);
   expect(pkg.dependencies['@openelement/element']).toEqual(`>=${versions.element}`);
 });
@@ -756,10 +795,9 @@ test('generated starter floats the OpenElement dependencies from the current min
 test('starter pins the Vite tree directly, aligned with the router', async () => {
   const raw = JSON.parse(readTemplate('package.json.tmpl'));
   // The direct-pin form (alpha.15): `vite` is a plain devDependency at the
-  // exact version the router itself resolves (its own `vite` dependency), so
-  // a single Vite copy is guaranteed by the pin plus the router's aligned
-  // dependency — no workspace catalog, no `vite@*` override, and no Vite+
-  // build to alias onto.
+  // exact version the router itself dev-pins (its optional peer stays the
+  // floor), so a single Vite copy is guaranteed by the starter pin — no
+  // workspace catalog, no `vite@*` override, and no Vite+ build to alias onto.
   const generated = JSON.parse(
     (await buildTemplates(resolveVersions(), 'sample-app'))['package.json'],
   );
@@ -767,8 +805,10 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   const compilerManifest = JSON.parse(
     readFileSync(join(packageDir, '..', 'compiler', 'package.json')),
   );
-  expect(raw.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
-  expect(generated.devDependencies.vite).toEqual(routerManifest.dependencies.vite);
+  expect(routerManifest.peerDependencies.vite).toEqual('>=8.1.7');
+  expect(routerManifest.dependencies.vite).toBeUndefined();
+  expect(raw.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
+  expect(generated.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
   expect(raw.devDependencies['vite-plus']).toEqual(undefined);
   expect(generated.devDependencies['vite-plus']).toEqual(undefined);
   // The build-time TypeScript pin stays aligned with @openelement/compiler.

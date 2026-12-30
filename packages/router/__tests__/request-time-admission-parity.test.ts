@@ -28,7 +28,7 @@ import { pathToFileURL } from 'node:url';
 import { Hono } from 'hono';
 import { createRouteMiddleware } from '../../router/src/http.ts';
 import { URLPatternRouter } from '../../router/src/internal/router/url-pattern-router.ts';
-import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
+import { normalizeRoutePatternForURLPattern } from '@openelement/router/http';
 import { renderRequestTimeServerModule } from '../src/vite/internal/ssg/ssg-helpers.ts';
 import { dispatchRequest } from '../src/vite/internal/static-serve.ts';
 
@@ -307,7 +307,7 @@ describe('request-time admission parity: one observable winner across the corpus
         // 2. Server semantics: the entry's Hono app picks the SAME winner.
         const response = await hono.request(
           `http://parity.test${probe.pathname}${probe.search ?? ''}`,
-          { method },
+          { method, headers: { origin: 'http://parity.test' } },
         );
         if (probe.winner === null) {
           expect(

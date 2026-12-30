@@ -1,8 +1,12 @@
+import { adapterPageMatcher, directPagePlugin } from './internal/page-source.ts';
+// Server-only URLPattern polyfill boundary: the dev server matches error
+// pages with the global URLPattern, which Node 22 does not ship.
+import '../internal/router/url-pattern-init.ts';
 /**
  * This is the core build plugin implementation. It is NOT part of the
- * public API. Use `openPipeline()` from the main entry instead.
+ * public API. Use `openElement()` from the main entry instead.
  *
- * Internal only: called by openPipeline() and the @openelement/router umbrella.
+ * Internal only: called by the @openelement/router umbrella.
  *
  * This file only COMPOSES: the shared plugin state comes from
  * plugin-config.ts, each hook family lives in its own single-duty module
@@ -13,8 +17,9 @@
 
 import type { Plugin } from 'vite';
 import { compiledElementPlugin } from '@openelement/compiler';
-import type { FrameworkOptions } from './framework.ts';
+import type { AppConfigOptions } from './app-config.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
+import { deploymentBasePath, stripDeploymentBase } from '../internal/deployment-base.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import { compilerProjectOf } from './internal/compiler-project.ts';
 import { OpenElementBuildContext } from './build-context.ts';
@@ -39,34 +44,22 @@ import {
 import { devStyleAssetPlugin } from './internal/style-assets-dev.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 
-/** Internal-only third argument of {@linkcode createOpenPlugin}. */
-export interface CreateOpenPluginInternalOptions {
-  /**
-   * Whether the caller supplied framework options inline. `openElement()`
-   * forwards the user object verbatim, so it can be derived; `openPipeline()`
-   * builds a full options object from its own config shape and must state it.
-   */
-  inlineOptionsPresent?: boolean;
-}
-
 /**
  * This is the core build plugin implementation. It is NOT part of the
- * public API. Use `openPipeline()` from @openelement/router instead.
+ * public API. Use `openElement()` from @openelement/router/vite instead.
  *
- * Internal only: called by openPipeline() and the @openelement/router umbrella.
+ * Internal only: called by the @openelement/router umbrella.
  * Jamstack: M=SSG+DSD, A=API Routes, J=Islands.
  *
  * @param options - Framework options
  * @param externalCtx - Optional shared OpenElementBuildContext (used by openElement() umbrella)
- * @param internal - Internal wiring switches (never user-facing)
  * @internal
  */
 export function createOpenPlugin(
-  options: FrameworkOptions & { ssg?: SsgBehaviorOptions } = {},
+  options: AppConfigOptions & { ssg?: SsgBehaviorOptions } = {},
   externalCtx?: OpenElementBuildContext,
-  internal: CreateOpenPluginInternalOptions = {},
 ): Plugin[] {
-  const state = createOpenPluginState(options, externalCtx, internal);
+  const state = createOpenPluginState(options, externalCtx);
   // Keep the Compiler's project and dependency watcher. open:core still owns
   // the role ordering, re-exports, style registration and emitted shape in dev.
   const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin({
@@ -105,6 +98,17 @@ export function createOpenPlugin(
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
     compilerProjectPlugin,
+    directPagePlugin(
+      () => state.viteRoot ?? process.cwd(),
+      () => state.resolvedOptions.routesDir || 'app/routes',
+      {
+        // Adapter virtual page modules are scanned and lowered in memory by
+        // phase 1; the Vite transform must lower the same modules (outside
+        // routesDir / behind `virtual:` ids) for dev, SSG and inline builds.
+        isAdapterPage: (id, cleanPath) =>
+          adapterPageMatcher(state.ctx.phase1.adapterPageModuleIds)(id, cleanPath),
+      },
+    ),
     corePlugin,
     // the dev half of the island style asset protocol — the
     // compiled-element transform above activates the protocol, and this plugin
@@ -138,15 +142,20 @@ export function createOpenPlugin(
         ...(state.devPageError ? [state.devPageError] : []),
         ...(state.devPageSyntaxErrors?.values() ?? []),
       ];
-      return candidates.find((failure) => new URLPattern({ pathname: failure.path }).test(req.url));
+      if (candidates.length === 0) return undefined;
+      const base = deploymentBasePath(state.resolvedConfig?.base);
+      const pathname = stripDeploymentBase(new URL(req.url).pathname, base);
+      return candidates.find((failure) =>
+        new URLPattern({ pathname: failure.path }).test({ pathname }),
+      );
     }),
     // The layout convention module lives outside islandsDir
     // (`app/layout.tsx`): the gate admits exactly the resolved layout
     // module with its resolved tag (router-convention ↔ element-compile-gate
     // seam, docs/architecture/seams.md).
     islandTransformPlugin(
-      state.resolvedOptions.islandsDir!,
-      layoutAdmissionFromOptions(state.resolvedOptions.layout),
+      () => state.resolvedOptions.islandsDir!,
+      () => layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
     buildPlugin(state.resolvedOptions, state.ctx, compilerProject),
     // Dev serves a stable URL while production uses the emitted entry hash.

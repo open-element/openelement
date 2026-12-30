@@ -105,7 +105,7 @@ async function appWithPackage(
   if (options.island !== undefined) {
     await write(
       root,
-      'app/islands/counter.tsx',
+      'app/components/counter.tsx',
       [
         "import { element, OpenElement } from '@openelement/element';",
         ...(options.island === '' ? [] : [options.island]),
@@ -144,7 +144,7 @@ async function appWithPackage(
   return root;
 }
 
-/** One installed package with an element module (named export, like @openelement/ui). */
+/** One installed package with an element module (named export, like a component package). */
 async function writeComponentPackage(
   root: string,
   packageName: string,
@@ -260,7 +260,7 @@ function deriveInput(
     resolve: resolverFor(root),
     routes: ROUTES,
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandFiles: [],
     ...overrides,
   };

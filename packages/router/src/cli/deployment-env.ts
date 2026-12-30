@@ -7,14 +7,16 @@
  * while `OPEN_ELEMENT_PUBLIC_ORIGIN` was passed through even when it could not
  * be an origin.
  *
- * This parser keeps that policy byte-for-byte — a deployment configured today
- * resolves to the same {@link DeploymentEnv} — and returns an additive
- * `warnings` list the caller prints, so a typo becomes diagnosable instead of
- * being indistinguishable from "unset". Failing closed on an unrecognized value
- * would change behaviour for existing deployments and is deliberately NOT done
- * here; that is a recorded Owner decision in the API audit, not a silent
- * hardening.
+ * This parser validates `OPEN_ELEMENT_PUBLIC_ORIGIN` as a strict bare http(s)
+ * origin and rejects malformed values (path, query, fragment, credentials or
+ * non-URLs) instead of forwarding them to the server, and returns a `warnings`
+ * list the caller prints so the rejection is diagnosable instead of being
+ * indistinguishable from "unset".
  */
+import { parseBareOrigin } from '../internal/bare-origin.ts';
+
+export { parseBareOrigin };
+
 export interface DeploymentEnv {
   /** Absolute origin the browser sees; omitted when unset or empty. */
   publicOrigin?: string;
@@ -23,30 +25,31 @@ export interface DeploymentEnv {
 }
 
 export interface DeploymentEnvParse {
-  /** The exact origin policy the server runs (unchanged from before validation). */
+  /** The validated origin policy the server runs. */
   env: DeploymentEnv;
-  /** Additive diagnostics for values the policy silently ignores. */
+  /** Diagnostics for values the parser rejects or ignores. */
   warnings: string[];
 }
 
 const TRUST_PROXY_ACCEPTED = new Set(['1', '0']);
 
 /**
- * Parse the serve env. Pure: it never reads `process.env`, never throws, and
- * always returns the same policy the pre-validation code produced.
+ * Parse the serve env. Pure: it never reads `process.env` and never throws.
+ * Invalid `OPEN_ELEMENT_PUBLIC_ORIGIN` values are omitted from the policy with
+ * a warning rather than passed through to the request origin comparison.
  */
 export function parseDeploymentEnv(source: Record<string, string | undefined>): DeploymentEnvParse {
   const warnings: string[] = [];
 
   const rawOrigin = source['OPEN_ELEMENT_PUBLIC_ORIGIN'];
-  const publicOrigin = rawOrigin === undefined || rawOrigin === '' ? undefined : rawOrigin;
-  if (publicOrigin !== undefined) {
+  let publicOrigin: string | undefined;
+  if (rawOrigin !== undefined && rawOrigin !== '') {
     try {
-      new URL(publicOrigin);
+      publicOrigin = parseBareOrigin(rawOrigin);
     } catch {
       warnings.push(
-        `OPEN_ELEMENT_PUBLIC_ORIGIN=${JSON.stringify(publicOrigin)} is not an absolute URL; ` +
-          'the server uses it verbatim (browser origins may never match)',
+        `OPEN_ELEMENT_PUBLIC_ORIGIN=${JSON.stringify(rawOrigin)} is not a bare http(s) origin ` +
+          '(no path, query, fragment or credentials); the server ignores it',
       );
     }
   }

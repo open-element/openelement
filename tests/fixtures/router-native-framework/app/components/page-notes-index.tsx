@@ -14,9 +14,8 @@
  * `<notes-index><template shadowrootmode="open">`, which only a shadow root
  * emits, and it reads the rows and `#note-count` through that root.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'notes-index',
   root: 'shadow',
   properties: {

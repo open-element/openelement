@@ -11,7 +11,7 @@
  *   middleware is contained as a 500 by the existing handler-error path.
  */
 import { parse as parseCookie } from 'hono/utils/cookie';
-import type { Middleware } from '@openelement/element';
+import type { FetchMiddleware } from '@openelement/router/middleware';
 import { appendLayer } from '../lib/middleware-marker.ts';
 
 const SHORT_CIRCUIT_PARAM = 'mw-short';
@@ -19,7 +19,7 @@ const BOOM_PARAM = 'mw-boom';
 const PROOF_COOKIE = 'fixture-proof';
 const PROOF_HEADER = 'x-fixture-cookie-proof';
 
-const inner: Middleware = async (request, next) => {
+const inner: FetchMiddleware = async (request, next) => {
   const url = new URL(request.url);
   if (url.searchParams.has(BOOM_PARAM)) {
     throw new Error('fixture middleware boom');

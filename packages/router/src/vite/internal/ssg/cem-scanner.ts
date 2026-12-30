@@ -1,6 +1,6 @@
 /** CEM manifest discovery and compatibility classification. */
 import type { CompatibilityClassification } from '../../framework.ts';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import { join } from 'pathe';
 import { classifyCemManifest, parseCem } from './cem-compat.ts';
 import { safeReadDir, safeReadFile } from './route-scanner-fs.ts';

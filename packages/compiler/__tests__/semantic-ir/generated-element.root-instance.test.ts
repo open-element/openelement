@@ -21,8 +21,8 @@ import { functionRange, functionText, occurrences } from './testlib/emitted-func
 const FILE = '/proj/src/islands/seed-card.tsx';
 const SITE: GeneratedElementSite = { tag: 'x-seed-card' };
 const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light', properties: { seed: { default: 0 }, label: { default: 'null' } } });\n";
+  '\n' +
+  "export const openElement = ({ root: 'light', properties: { seed: { default: 0 }, label: { default: 'null' } } });\n";
 
 /** Rows 1/2/4/5: one admitted root with two local setup snapshots. */
 const ROOT_SOURCE =

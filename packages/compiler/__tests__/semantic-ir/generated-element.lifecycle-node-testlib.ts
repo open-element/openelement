@@ -13,14 +13,14 @@ import {
 } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-export const ISLANDS_DIR = 'app/islands';
+export const ISLANDS_DIR = 'app/components';
 
 export const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 export function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'

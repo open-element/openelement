@@ -14,11 +14,15 @@
  *   Finalize (BuildArtifacts + BuildPlan verification + publish-manifest.json)
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { orderAdapters, type BuildLedger } from './adapter.ts';
+import { createBuildLedger } from './internal/build-ledger.ts';
+import { walkFileEntries } from './internal/html-files.ts';
 import process from 'node:process';
 import { join } from 'pathe';
 import type { ResolvedConfig } from 'vite';
-import { createLogger } from '@openelement/element';
+import { createLogger } from '@openelement/element/internal/logger';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementBuildContext } from './build-context.ts';
@@ -48,6 +52,7 @@ const log = createLogger('build');
 
 export type BuildPluginOptions = FrameworkOptions & {
   allowHeadExtrasScripts?: boolean;
+  headExtrasMayInjectIslands?: boolean;
   ssg?: SsgBehaviorOptions;
 };
 
@@ -270,7 +275,50 @@ export function finalizeBuildOutput(
     complete: !publishesPartialRecord(),
     invokingProject: invokingProject ?? phase1.config.root,
     rememberOutput: invokingProject !== undefined,
+    base: ctx.phase3.base,
+    corsOriginConfigured: phase1.options.middleware?.corsOrigin !== undefined,
   });
+}
+
+/** Run adapter completion hooks before sealing the public output inventory. */
+async function completeAdapters(
+  ctx: OpenElementBuildContext,
+  phase1: Phase1Snapshot,
+  phase3: SsgStageOutput,
+  clientFiles: readonly string[],
+): Promise<string[]> {
+  const adapters = orderAdapters(phase1.options.adapters);
+  if (!adapters.some((adapter) => adapter.onBuildComplete)) return [];
+  const snapshot = () =>
+    new Map(
+      walkFileEntries(phase1.outputDir).map((file) => [
+        file.relativePath,
+        createHash('sha256').update(readFileSync(file.absolutePath)).digest('hex'),
+      ]),
+    );
+  const before = snapshot();
+  const files = [
+    ...phase3.publicDocuments,
+    ...clientFiles,
+    ...phase3.islandManifestFiles,
+    ...(phase3.speculationHeaders ? SPECULATION_FILES : []),
+    ...(phase3.viewTransitionStyle ? [phase3.viewTransitionStyle] : []),
+  ];
+  const artifacts = collectBuildArtifacts(ctx.buildPlan!, files);
+  if (!artifacts.success) throw new Error(artifacts.errors.join('; '));
+  const ledger: BuildLedger = await createBuildLedger(
+    artifacts.pages,
+    artifacts.clientAssets,
+    phase1.outputDir,
+    ctx.phase3.base,
+  );
+  for (const adapter of adapters) await adapter.onBuildComplete?.(ledger, phase1.outputDir);
+  const after = snapshot();
+  for (const [path, hash] of before) {
+    if (after.get(path) !== hash)
+      throw new Error(`Adapter changed an existing build output: ${path}`);
+  }
+  return [...after.keys()].filter((path) => !before.has(path));
 }
 
 /** Run the complete Phase 1 → Phase 2 → Phase 3 → Finalize pipeline. */
@@ -278,5 +326,14 @@ export async function runBuildPipeline(input: RunBuildPipelineInput): Promise<vo
   const phase1 = preparePhase1Snapshot(input);
   const phase2 = await runClientStage(input.ctx, phase1, input.compilerProject);
   const phase3 = await runSsgStage(input.ctx, phase1, phase2, input.compilerProject);
-  finalizeBuildOutput(input.ctx, phase1, phase2, phase3);
+  const adapterFiles = await completeAdapters(
+    input.ctx,
+    phase1,
+    phase3,
+    phase2.clientOutput?.files ?? [],
+  );
+  finalizeBuildOutput(input.ctx, phase1, phase2, {
+    ...phase3,
+    publicDocuments: [...phase3.publicDocuments, ...adapterFiles],
+  });
 }

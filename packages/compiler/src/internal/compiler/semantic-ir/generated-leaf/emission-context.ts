@@ -10,7 +10,12 @@
  * cannot inherit a previous call's state.
  */
 
-import type { FunctionModelImport } from '../../semantic-core/function-frontend.ts';
+import type {
+  FunctionModelComponent,
+  FunctionModelImport,
+} from '../../semantic-core/function-frontend.ts';
+import type { SharedBindingPlan } from './shared-bindings.ts';
+import type { FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 
 /**
@@ -90,10 +95,30 @@ export interface LeafEmissionContext {
   readonly registryField: string;
   readonly inheritedNamespace: ReadonlySet<string>;
   /**
+   * Browser production bundles (`clientBundle: true`) omit authored source
+   * positions from claim/mount diagnostics: runtime prose is stripped there
+   * anyway (`OE_RUNTIME_MESSAGES=false`), and the file/line/column literals
+   * only inflate shipped bytes. Dev, SSR and package builds keep them.
+   */
+  readonly omitClaimOrigins?: boolean;
+  /**
+   * Production client bundles (`clientBundle: true`) route repeated DOM writes
+   * through the shared compact helpers the leaf runtime exports.
+   */
+  readonly compactDom?: boolean;
+  /**
    * The host-resolved cross-module targets, or `undefined` when this module
    * composes no imported component (the emitters then keep their pre-B2 bytes).
    */
   readonly externalComponents: ExternalComponentContext | undefined;
+  /**
+   * Module-level shared binding plans created by the compact template mount
+   * pass and consumed by the corresponding claim walk. One per component; the
+   * map belongs to this emission only.
+   */
+  readonly sharedBindings?: Map<FunctionModelComponent, SharedBindingPlan>;
+  /** Module-level condition branch builders keyed by their branch node array. */
+  readonly hoistedBuilders?: Map<readonly FunctionModelNode[], string>;
 }
 
 /** The cross-module target a JSX tag in this emission names, if any. */

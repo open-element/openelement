@@ -50,7 +50,7 @@ function write(root: string, path: string, source: string): void {
 }
 
 /** A generated-element module (the sidecar is what the admission derivation reads). */
-const WIDGET_SOURCE = `export const openElement = defineIslandConfig({ root: 'shadow' });
+const WIDGET_SOURCE = `export const openElement = ({ root: 'shadow' });
 
 export default function ProbeWidget() {
   return <span class="probe">probe</span>;
@@ -139,8 +139,8 @@ function createFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), 'oe-manifest-read-policy-'));
   roots.push(root);
   write(root, 'package.json', JSON.stringify({ name: 'manifest-policy-app', private: true }));
-  const islandFile = join(root, 'app/islands/root.tsx');
-  write(root, 'app/islands/root.tsx', ISLAND_SOURCE);
+  const islandFile = join(root, 'app/components/root.tsx');
+  write(root, 'app/components/root.tsx', ISLAND_SOURCE);
   const packageRoot = join(root, 'node_modules', PACKAGE);
   write(
     root,
@@ -195,7 +195,7 @@ function deriveAdmission(fixture: Fixture): Promise<DerivedAdmission> {
     resolve: fixture.resolve,
     routes: [],
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandFiles: ['root.tsx'],
   });
 }
@@ -303,7 +303,7 @@ function createDualCopyFixture(): DualCopyFixture {
   const root = mkdtempSync(join(tmpdir(), 'oe-rk08-dual-copy-'));
   roots.push(root);
   write(root, 'package.json', JSON.stringify({ name: 'dual-copy-app', private: true }));
-  write(root, 'app/islands/root.ts', `import '${DUAL_HOST}';\nexport const root = 1;\n`);
+  write(root, 'app/components/root.ts', `import '${DUAL_HOST}';\nexport const root = 1;\n`);
   const admittedManifest = join(root, `node_modules/${DUAL}/manifest.js`);
   write(root, `node_modules/${DUAL}/package.json`, dualPackageJsonSource(DUAL));
   write(root, `node_modules/${DUAL}/manifest.js`, dualManifestSource('dual-admitted-v1'));
@@ -331,7 +331,7 @@ function createDualCopyFixture(): DualCopyFixture {
       if (specifier === `${DUAL}/widget`) {
         // Nearest-node_modules resolution, exactly what the bundler does: from
         // the dependency's importer the NESTED copy is the one that answers.
-        let dir = dirname(importer ?? join(root, 'app/islands'));
+        let dir = dirname(importer ?? join(root, 'app/components'));
         for (;;) {
           const candidate = join(dir, 'node_modules', DUAL, 'widget.tsx');
           if (existsSync(candidate)) return Promise.resolve({ id: candidate });
@@ -353,7 +353,7 @@ function collectDualCopyAdmission(fixture: DualCopyFixture) {
     resolvedOptions: {
       packageIslands: [DUAL],
       routesDir: 'app/routes',
-      islandsDir: 'app/islands',
+      islandsDir: 'app/components',
     },
   } as unknown as OpenPluginState;
   return collectPackageAdmission(state, [], {
@@ -424,7 +424,7 @@ function createFailureFixture(manifestBody: string): FailureFixture {
   const root = mkdtempSync(join(tmpdir(), 'oe-rk08-failure-'));
   roots.push(root);
   write(root, 'package.json', JSON.stringify({ name: 'failure-app', private: true }));
-  write(root, 'app/islands/root.tsx', `import '${FAILURE}/widget';\nexport default 1;\n`);
+  write(root, 'app/components/root.tsx', `import '${FAILURE}/widget';\nexport default 1;\n`);
   const installed = `node_modules/${FAILURE}`;
   write(
     root,
@@ -460,7 +460,7 @@ function deriveFailureFixture(fixture: FailureFixture): Promise<DerivedAdmission
     resolve: fixture.resolve,
     routes: [],
     routesDir: 'app/routes',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandFiles: ['root.tsx'],
   });
 }

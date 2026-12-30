@@ -15,8 +15,7 @@ import { typescriptParser } from '../../src/internal/compiler/semantic-core/pars
 
 describe('clientBundle dead-branch (__ssr) elimination', () => {
   const shadowSource = [
-    "import { defineIslandConfig } from '@openelement/router';",
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'search-panel',",
     "  root: 'shadow',",
     "  styles: ['./panel.css'],",
@@ -33,8 +32,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   ].join('\n');
 
   const lightSource = [
-    "import { defineIslandConfig } from '@openelement/router';",
-    'export const openElement = defineIslandConfig({',
+    'export const openElement = ({',
     "  tag: 'light-banner',",
     "  root: 'light',",
     "  properties: { title: { default: 'Hello' } },",
@@ -53,12 +51,12 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('default (false/omitted) keeps 100% byte-identical output', () => {
     const omitted = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       { site: { tag: 'search-panel', root: 'shadow' }, componentModules: null },
     );
     const explicitFalse = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       {
         site: { tag: 'search-panel', root: 'shadow' },
         componentModules: null,
@@ -75,7 +73,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle: true omits __ssr, __ssrHost, and SSR-only runtime imports on shadow islands', () => {
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       shadowSource,
-      'app/islands/search-panel.tsx',
+      'app/components/search-panel.tsx',
       {
         site: { tag: 'search-panel', root: 'shadow' },
         componentModules: null,
@@ -86,9 +84,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
     expect(client!.ssrHostExport).toBeNull();
     expect(client!.lightSsr).toBe(false);
     expect(client!.classCandidates).toEqual(['panel', 'shell']);
-    expect(client!.code).toContain(
-      'createGeneratedElementClassWithFeatures as __oe_createElementClass',
-    );
+    expect(client!.code).toContain('createDirectScalarShadowClient as __oe_createElementClass');
     expect(client!.code).toContain('function SearchPanel__mount(');
     expect(client!.code).toContain('function SearchPanel__claim(');
     expect(client!.code).toContain('name: "query"');
@@ -105,12 +101,12 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle: true omits ssrProducer and __ssr on light-root islands', () => {
     const ssrEnabled = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource,
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       { site: { tag: 'light-banner', root: 'light' }, componentModules: null },
     );
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource,
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       {
         site: { tag: 'light-banner', root: 'light' },
         componentModules: null,
@@ -121,7 +117,7 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
       'createGeneratedElementClassWithFeatures as __oe_createElementClass',
     );
     expect(client!.code).toContain(
-      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+      'createDirectScalarLightElementClass as __oe_createElementClass',
     );
     expect(ssrEnabled!.lightSsr).toBe(true);
     expect(ssrEnabled!.code).toContain('ssrProducer: LightBanner__ssr,');
@@ -136,11 +132,11 @@ describe('clientBundle dead-branch (__ssr) elimination', () => {
   test('clientBundle uses the light factory for the default root', () => {
     const client = compileGeneratedElementCrossModuleIfAdmitted(
       lightSource.replace("  root: 'light',", ''),
-      'app/islands/light-banner.tsx',
+      'app/components/light-banner.tsx',
       { site: { tag: 'light-banner' }, componentModules: null, clientBundle: true },
     );
     expect(client!.code).toContain(
-      'createGeneratedLightElementClassWithFeatures as __oe_createElementClass',
+      'createDirectScalarLightElementClass as __oe_createElementClass',
     );
   });
 
@@ -285,11 +281,10 @@ describe('cross-phase AST & component analysis cache', () => {
 });
 
 describe('compact leaf claim codegen', () => {
-  test('emits __oe_claimEl, __oe_loc, and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
+  test('emits __oe_claimEl and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
     const multiSource = [
-      "import { defineIslandConfig } from '@openelement/router';",
       "import { signal } from '@openelement/element';",
-      'export const openElement = defineIslandConfig({',
+      'export const openElement = ({',
       "  tag: 'open-search',",
       "  root: 'shadow',",
       "  properties: { placeholder: { default: 'Search docs...' } },",
@@ -331,19 +326,30 @@ describe('compact leaf claim codegen', () => {
 
     const compiled = compileGeneratedElementCrossModuleIfAdmitted(
       multiSource,
-      'app/islands/open-search.tsx',
+      'app/components/open-search.tsx',
       { site: { tag: 'open-search', root: 'shadow' }, componentModules: null, clientBundle: true },
     )!;
-    expect(compiled.code).toContain('const __oe_file = "app/islands/open-search.tsx";');
-    expect(compiled.code).toContain('const __oe_loc = (line, column) =>');
-    expect(compiled.code).toContain('const __oe_empty = [];');
-    expect(compiled.code).toContain(
-      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column, ns, retained)',
-    );
-    expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
-    expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
+    const dev = compileGeneratedElementCrossModuleIfAdmitted(
+      multiSource,
+      'app/components/open-search.tsx',
+      { site: { tag: 'open-search', root: 'shadow' }, componentModules: null },
+    )!;
+    // Production client bundles carry no dev source positions or locations.
+    expect(compiled.code).not.toContain('const __oe_file =');
+    expect(compiled.code).not.toContain('const __oe_loc =');
+    expect(compiled.code).not.toContain('__oe_loc(');
+    expect(compiled.code).not.toContain('{ file: "app/components/open-search.tsx"');
+    expect(compiled.code).not.toContain('const __oe_empty = [];');
+    expect(compiled.code).not.toContain('function __oe_claimEl(');
+    expect(compiled.code.match(/claimElement\(/g)?.length).toBeGreaterThanOrEqual(13);
+    expect(compiled.code).not.toContain('missing node at ');
+    expect(compiled.code).not.toContain("expected element '");
+    expect(compiled.code).not.toContain('extra node at ');
     expect(compiled.code).not.toContain('OEIR_LEAF_EVENT_HANDLER_INVALID');
-    expect(compiled.code).not.toContain('{ file: "app/islands/open-search.tsx"');
+    // The dev / SSR / package emission keeps the authored origin literals.
+    expect(dev.code).toContain('const __oe_file = "app/components/open-search.tsx";');
+    expect(dev.code).toContain('const __oe_loc = (line, column) =>');
+    expect(dev.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
   });
 
   test('server-component OEC9000 flattens chained TypeScript DiagnosticMessageChain objects instead of [object Object]', () => {
@@ -382,5 +388,108 @@ describe('compact leaf claim codegen', () => {
     expect(diag.code).toBe('OEC9000');
     expect(diag.message).not.toContain('[object Object]');
     expect(diag.message).toBe('Outer syntax error.\n  Inner nested detail.');
+  });
+});
+
+describe('clientBundle template-mount and direct-driver audit regressions', () => {
+  const compileClient = (source: string, tag: string, root: 'shadow' | 'light' = 'shadow') =>
+    compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
+      site: { tag, root },
+      componentModules: null,
+      clientBundle: true,
+    });
+
+  test('top-level dynamic text keeps the ordinary mount path so initial nodes are not orphaned', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });
+export default function TopDynamic() {
+  const count = signal(0);
+  return <><button id="btn" onClick={() => count.value++}>inc</button>{count.value}</>;
+}`,
+      'oe-top-dynamic',
+    )!;
+    expect(compiled).not.toBeNull();
+    const mountStart = compiled.code.indexOf('function TopDynamic__mount(');
+    const mountEnd = compiled.code.indexOf('export function createTopDynamicRecipe(', mountStart);
+    expect(compiled.code.slice(mountStart, mountEnd)).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function TopDynamic__mount(');
+    expect(compiled.code).toContain('setTextSlot(');
+  });
+
+  test('top-level conditions keep the ordinary mount path so branch nodes are not orphaned', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });
+export default function TopCondition() {
+  const show = signal(false);
+  return <><h1>A</h1><button id="btn" onClick={() => { show.value = !show.value; }}>toggle</button>{show.value && <p id="when">B</p>}</>;
+}`,
+      'oe-top-condition',
+    )!;
+    expect(compiled).not.toBeNull();
+    const mountStart = compiled.code.indexOf('function TopCondition__mount(');
+    const mountEnd = compiled.code.indexOf('export function createTopConditionRecipe(', mountStart);
+    expect(compiled.code.slice(mountStart, mountEnd)).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function TopCondition__mount(');
+  });
+
+  test('two components in one client bundle get distinct hoisted when-branch builder names', () => {
+    const compiled = compileClient(
+      `export const openElement = ({ root: 'shadow' });
+function First(props: { label: string; show: boolean }) {
+  return <div><span>{props.label}</span>{props.show ? <span>first</span> : null}</div>;
+}
+function Second(props: { label: string; show: boolean }) {
+  return <section><span>{props.label}</span>{props.show ? <b>second</b> : null}</section>;
+}
+export default function Main(props: { show: boolean }) {
+  return <main><First label="one" show={props.show} /><Second label="two" show={props.show} /></main>;
+}`,
+      'oe-two-hoist',
+    )!;
+    expect(compiled).not.toBeNull();
+    const moduleFunctions = [...compiled.code.matchAll(/^function ([\w$]+)\(/gm)].map(
+      (match) => match[1]!,
+    );
+    expect(new Set(moduleFunctions).size).toBe(moduleFunctions.length);
+    expect(moduleFunctions.some((name) => name.startsWith('__oe_whenBranchFirst'))).toBe(true);
+    expect(moduleFunctions.some((name) => name.startsWith('__oe_whenBranchSecond'))).toBe(true);
+  });
+
+  test('a mount-only light-root scalar-props island does not use the claim-only direct scalar factory', () => {
+    const compiled = compileClient(
+      `import { signal } from '@openelement/element';
+export const openElement = ({
+  tag: 'oe-mount-only-light',
+  root: 'light',
+  properties: { label: { default: 'Hi' } },
+});
+export default function MountOnlyLight(props: { label: string }) {
+  const on = signal(false);
+  return <div><textarea>{on.value ? <span>yes</span> : null}</textarea></div>;
+}`,
+      'oe-mount-only-light',
+      'light',
+    )!;
+    expect(compiled).not.toBeNull();
+    expect(compiled.code).not.toContain('createDirectScalarLightElementClass');
+    expect(compiled.code).toContain('createGeneratedLightElementClassWithFeatures');
+  });
+
+  test('a conditional SVG anchor in an inherited-namespace component never uses the HTML template builder', () => {
+    const compiled = compileClient(
+      `export const openElement = ({ root: 'shadow' });
+function Link(props: { active: boolean }) {
+  return <>{props.active ? <a id="link" href="#x"><circle r="2" /></a> : <line id="line" />}</>;
+}
+export default function Diagram() {
+  return <div><svg viewBox="0 0 10 10"><Link active={true} /></svg></div>;
+}`,
+      'oe-inherited-svg-link',
+    )!;
+    expect(compiled).not.toBeNull();
+    expect(compiled.code).not.toMatch(/mountTemplate\(/);
+    expect(compiled.code).toContain('function Link__claim(');
   });
 });

@@ -8,7 +8,10 @@
 
 import type { Plugin } from 'vite';
 import type { IslandTransformOptions } from '@openelement/protocol/island';
-import { normalizeSeparators, transformIslandSource } from '@openelement/element/build-utils';
+import {
+  normalizeSeparators,
+  transformIslandSource,
+} from '@openelement/element/internal/build-utils';
 
 /** Layout-convention admission for {@linkcode islandTransformPlugin}. */
 export interface IslandTransformLayoutAdmission {
@@ -41,21 +44,21 @@ export function layoutAdmissionFromOptions(
 
 /** Vite plugin that injects `__island` and `__tagName` markers into island components */
 export function islandTransformPlugin(
-  islandsDir: string,
-  layout?: IslandTransformLayoutAdmission,
+  islandsDir: string | (() => string),
+  layout?: IslandTransformLayoutAdmission | (() => IslandTransformLayoutAdmission | undefined),
 ): Plugin {
-  const normalizedDir = normalizeSeparators(islandsDir);
-
   return {
     name: 'open:island-transform',
 
     transform(code, id) {
       try {
+        const rawDir = typeof islandsDir === 'function' ? islandsDir() : islandsDir;
+        const resolvedLayout = typeof layout === 'function' ? layout() : layout;
         const options: IslandTransformOptions = {
-          islandsDir: normalizedDir,
+          islandsDir: normalizeSeparators(rawDir),
           filePath: normalizeSeparators(id),
         };
-        if (layout) options.layout = layout;
+        if (resolvedLayout) options.layout = resolvedLayout;
         const result = transformIslandSource(code, options);
 
         if (result.islands.length === 0) return null;

@@ -11,10 +11,9 @@
  * `static styles = []`, which declares no sheet at all, so the sidecar declares
  * none.
  */
-import { defineIslandConfig } from '@openelement/router';
-import '../islands/probe-panel.tsx';
+import '../components/probe-panel.tsx';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'panel-dynamic-page',
   root: 'shadow',
   properties: {

@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import type * as Compiler from '@openelement/compiler';
+import { isMainModule } from '../../tools/lib/is-main-module.ts';
 
 const harness = fileURLToPath(new URL('.', import.meta.url));
 const repo = resolve(harness, '../..');
@@ -268,4 +269,4 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main();
+if (isMainModule(import.meta)) await main();

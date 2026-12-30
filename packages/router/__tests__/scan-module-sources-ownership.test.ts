@@ -27,12 +27,13 @@ import {
 
 const FILE = '/proj/app/routes/index.tsx';
 const SOURCE = [
-  "import { definePage } from '@openelement/router';",
+  "import { attachPageDescriptor } from '@openelement/router/internal/page';",
   "import './runtime';",
   "void import('./lazy');",
-  'export default definePage(function Page() {',
+  'export function Page() {',
   '  return <probe-card />;',
-  '});',
+  '}',
+  'export default attachPageDescriptor(Page);',
 ].join('\n');
 
 type PluginWithApi = ReturnType<typeof compiledElementPlugin> & {
@@ -52,7 +53,7 @@ test('scan sources read the build project’s own frozen graph facts', () => {
 
   const facts = scans.analyzeRouterModule(SOURCE, FILE);
   expect(facts.dynamicImportSpecifiers).toEqual(['./lazy']);
-  expect(facts.moduleSpecifiers).toEqual(['@openelement/router', './runtime']);
+  expect(facts.moduleSpecifiers).toEqual(['@openelement/router/internal/page', './runtime']);
   // The project cache freezes the shared view; a private scanner copy could not
   // hand back the same object the plugin api sees.
   expect(Object.isFrozen(facts)).toBe(true);

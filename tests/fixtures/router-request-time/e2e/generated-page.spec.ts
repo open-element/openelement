@@ -2,7 +2,7 @@
  * M11-2 fixture E2E — a generated element page as a REAL consumer.
  *
  * The route modules (`app/routes/generated*.tsx`) import a generated function
- * island and pass it to `definePage` exactly like a compiled page class. The
+ * island by tag inside the direct page. The
  * generated island's class has no `__partProgram`; its server artifact is the
  * compiler-emitted `<Name>__ssrHost`, paired with the class by the generated
  * entry's registry guard and rendered through the element runtime's ONE
@@ -34,7 +34,7 @@ test.describe('generated element page consumers (M11-2)', () => {
     const response = await request.get('/generated');
     expect(response.status()).toBe(200);
     const html = await response.text();
-    expect(html).toMatch(/<generated-page-card\b[^>]*\bdata-oe-page-root=""/);
+    expect(html).toMatch(/<generated-page-card\b/);
     expect(html).toContain('<template shadowrootmode="open">');
     // Authored content comes from the loader + descriptor props projector.
     expect(html).toContain('Generated page — SSG');
@@ -55,20 +55,19 @@ test.describe('generated element page consumers (M11-2)', () => {
     const response = await request.get('/generated-live');
     expect(response.status()).toBe(200);
     const html = await response.text();
-    expect(html).toMatch(/<generated-page-live\b[^>]*\bdata-oe-page-root=""/);
+    expect(html).toMatch(/<generated-page-live\b/);
     expect(html).toContain('Generated page — request time');
     expect(html).toContain('served from dist/server');
   });
 
-  test('error consumer: the error projector re-renders the generated page at 500', async ({
+  test('error consumer: a throwing loader answers the 500 fallback channel', async ({
     request,
   }) => {
     const response = await request.get('/generated-boom');
     expect(response.status()).toBe(500);
     const html = await response.text();
-    expect(html).toMatch(/<generated-page-boom\b[^>]*\bdata-oe-page-root=""/);
-    expect(html).toContain('Generated page — error boundary');
-    expect(html).toContain('error projector rendered');
+    expect(html).toContain('500 Internal Server Error');
+    expect(html).not.toContain('error projector rendered');
   });
 
   test('not-found consumer: a generated page loader 404 answers the status page', async ({
@@ -85,7 +84,7 @@ test.describe('generated element page consumers (M11-2)', () => {
     const empty = await request.post('/generated-live', { form: { value: '' } });
     expect(empty.status()).toBe(422);
     const emptyHtml = await empty.text();
-    expect(emptyHtml).toMatch(/<generated-page-live\b[^>]*\bdata-oe-page-root=""/);
+    expect(emptyHtml).toMatch(/<generated-page-live\b/);
     expect(emptyHtml).toContain('generated action: value required');
 
     const filled = await request.post('/generated-live', { form: { value: 'ok' } });

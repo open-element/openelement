@@ -162,8 +162,8 @@ export interface PageRouteDecl {
   paramNames?: string[];
   /**
    * The server function page fact (alpha15 server lane): the exported server
-   * function component the route's `export default definePage(Component)`
-   * named — compiled into the module by the server component lane. No element
+   * function component the route's direct page default export names —
+   * compiled into the module by the server component lane. No element
    * class exists to register; both render channels render through the
    * descriptor's render function (the compiled constructor) and feed the same
    * renderer/layout/document wraps.
@@ -217,10 +217,10 @@ export interface StaticComponentDecl {
    */
   root?: 'light' | 'shadow' | 'closed';
   /**
-   * True when this record is a PAGE COMPONENT (the module a route passes to
-   * `definePage`), not a nested component. A page root is rendered by the route
-   * handler, so the entry must register its host pair even though no JSX
-   * reference to the tag exists anywhere.
+   * True when this record is a page-local component reached through an
+   * explicit page-definition import, not a nested JSX component. Historical
+   * generated-element page fact retained for the island/static-component
+   * pipeline; direct pages compose components by tag or nested call.
    */
   pageComponent?: boolean;
   /** A generated host reached through a page component’s side-effect imports. */
@@ -253,11 +253,18 @@ export interface RendererDecl {
   depth: number;
 }
 
-/** The scope one middleware applies to (all routes or a named route set). */
-export interface MiddlewareScopeDecl {
+/**
+ * One `_error.tsx` error-boundary module registration. `scope` is the
+ * directory prefix the boundary covers (`/` for the root boundary, `/posts`
+ * for `posts/_error.tsx`); `depth` is the scope's segment count. The emitted
+ * entry sorts declarations deepest-first so the nearest enclosing boundary
+ * wins.
+ */
+export interface ErrorBoundaryDecl {
   varName: string;
   scope: string;
   importPath: string;
+  depth: number;
 }
 
 /** The document-level facts a build bakes into the generated entry. */
@@ -266,6 +273,11 @@ export interface DocumentConfig {
   title: string;
   headExtras: string;
   allowHeadExtrasScripts: boolean;
+  /**
+   * Whether the structured head scripts may dynamically create island hosts.
+   * Absent keeps the conservative `allowHeadExtrasScripts` decision.
+   */
+  headExtrasMayInjectIslands?: boolean;
 }
 
 /** The layout module a build resolves: tag, import path, and serialized props. */
@@ -327,7 +339,11 @@ export interface EntryDescriptor {
   ssrAdmissionPlan: SsrAdmissionPlan;
   cemClassifications?: CompatibilityClassification[];
   renderers: RendererDecl[];
-  middlewareScopes: MiddlewareScopeDecl[];
+  /**
+   * `_error.tsx` error boundaries, deepest scope first. Absent for a project
+   * with no error boundary, keeping the generated entry byte-identical.
+   */
+  errorBoundaries?: ErrorBoundaryDecl[];
   document: DocumentConfig;
   layout: LayoutPlan;
   upgradeStrategy?: HydrationStrategy;

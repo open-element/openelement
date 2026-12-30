@@ -1,4 +1,5 @@
 // Keep marker parsing and key codecs out of the shared static claim path.
+import { RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
 import { leafClaimMismatch, type ClaimOrigin } from './claim-invariants.ts';
 import { LIST_KEY_UNSUPPORTED } from './list-key.ts';
 import {
@@ -9,13 +10,14 @@ import {
 } from './markers.ts';
 
 // Keep diagnostic formatting off the successful claim path. Never echo comment data.
-function markerMismatch(
+export function markerMismatch(
   node: Node | null | undefined,
   marker: string,
   where: string,
   origin?: ClaimOrigin,
   ordinal?: number,
 ): never {
+  if (!RUNTIME_MESSAGES_ENABLED) throw leafClaimMismatch('marker mismatch', origin);
   if (node == null) throw leafClaimMismatch(`${marker} is missing at ${where}`, origin);
   if (node.nodeType !== 8) {
     throw leafClaimMismatch(`${marker} at ${where} is not a comment`, origin);

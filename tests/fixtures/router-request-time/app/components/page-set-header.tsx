@@ -8,9 +8,8 @@
  * attribute wire for it); the typed props record still needs a sidecar entry,
  * so the row keeps the property-only spelling.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'set-header',
   root: 'shadow',
   properties: {

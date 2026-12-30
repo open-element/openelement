@@ -19,7 +19,11 @@ import {
   resolvePackedAppTarballs,
 } from './consumer-packaged-tarballs.ts';
 import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
-import { TAILWIND_STARTER_PIN, CREATE_VERSION } from '../../packages/create/src/version.ts';
+import {
+  TAILWIND_STARTER_PIN,
+  CREATE_VERSION,
+  OROS_STARTER_VERSION,
+} from '../../packages/create/src/version.ts';
 import { tmpdir } from 'node:os';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -62,9 +66,7 @@ export async function scaffoldPackedStarter(appDir: string, prepacked: boolean) 
     });
   const tarballFor = starterTarballLookup(
     await resolvePackedAppTarballs([
-      '@openelement/protocol',
       '@openelement/element',
-      '@openelement/compiler',
       '@openelement/router',
       '@openelement/create',
     ]),
@@ -131,13 +133,14 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
     version: '0.0.0',
     private: true,
     type: 'module',
+    engines: { node: '>=22.18' },
     scripts: {
       dev: 'oros dev',
       build: 'oros build',
       preview: 'oros preview',
       manual: 'oros manual',
     },
-    devDependencies: { '@openelement/oros': '>=0.1.0' },
+    devDependencies: { '@openelement/oros': '>=' + OROS_STARTER_VERSION },
   });
   for (const file of [
     '.gitignore',
@@ -150,6 +153,8 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
     'docs/zh/api.md',
   ])
     assert.ok(existsSync(join(docs, file)), 'Missing Oros file ' + file);
+  assert.ok(!existsSync(join(docs, 'theme.css')), 'The default theme ships inside Oros');
+  assert.match(await readFile(join(docs, 'oros.config.mjs'), 'utf8'), /search: true/);
   assert.match(await readFile(join(docs, 'docs/index.md'), 'utf8'), /Welcome to my-docs/);
   assert.ok(!existsSync(join(docs, 'app')));
 
@@ -201,9 +206,7 @@ export async function stagePackedStarterDependencies(
   if (existsSync(join(starter, 'pnpm-workspace.yaml')))
     throw new Error('The starter must leave workspace configuration to the consumer');
   const frameworkPackages = [
-    '@openelement/protocol',
     '@openelement/element',
-    '@openelement/compiler',
     '@openelement/router',
     ...additionalFrameworkDependencies,
   ];
@@ -247,11 +250,17 @@ export async function stageShowcaseStarter(
   assert.equal(manifest.packageManager, undefined);
   assert.doesNotMatch(JSON.stringify(manifest), /catalog:/);
   assert.equal(devDependencies['vite-plus'], undefined);
-  assert.equal(devDependencies['@openelement/compiler'], '>=' + PACKAGE_VERSION);
+  // Beta 3 three-package line: compiler/protocol are private and inlined;
+  // the starter must not depend on them directly.
+  assert.equal(devDependencies['@openelement/compiler'], undefined);
+  assert.equal(devDependencies['@openelement/protocol'], undefined);
   const router = JSON.parse(
     await readFile(new URL('../../packages/router/package.json', import.meta.url), 'utf8'),
   );
-  assert.equal(router.dependencies.vite, ROOT_DEV_PINS.vite);
+  assert.equal(router.dependencies?.vite, undefined);
+  assert.equal(router.peerDependencies.vite, `>=${ROOT_DEV_PINS.vite}`);
+  assert.equal(router.peerDependenciesMeta.vite.optional, true);
+  assert.equal(router.devDependencies.vite, ROOT_DEV_PINS.vite);
   for (const [name, pin] of Object.entries({
     vite: ROOT_DEV_PINS.vite,
     tailwindcss: TAILWIND_STARTER_PIN,
@@ -271,10 +280,10 @@ export async function stageShowcaseStarter(
     'app/routes/404.tsx',
     'app/layout.tsx',
     'app/styles/theme.css',
-    'app/islands/my-counter.tsx',
-    'app/islands/my-counter.css',
-    'app/islands/live-timer.tsx',
-    'app/islands/live-timer.css',
+    'app/components/my-counter.tsx',
+    'app/components/my-counter.css',
+    'app/components/live-timer.tsx',
+    'app/components/live-timer.css',
     'tests/ping.test.ts',
   ])
     assert.ok(existsSync(join(starter, path)), 'Missing starter file ' + path);

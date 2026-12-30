@@ -1,54 +1,34 @@
 # @openelement/compiler
 
-**Build-time TSX compiler that lowers openElement components into Declarative Shadow DOM HTML renderers and native Custom Elements with source-located `OEC*` diagnostics.**
+**Workspace-private build-time TSX compiler that lowers openElement components into server renderers, Declarative Shadow DOM hosts and native Custom Elements with source-located `OEC*` diagnostics.**
 
-[![npm](https://img.shields.io/npm/v/%40openelement%2Fcompiler)](https://www.npmjs.com/package/@openelement/compiler) ![Node.js 24.2+](https://img.shields.io/badge/node-%3E%3D24.2-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
+> **Private package — not published or installable in Beta 3.** `@openelement/compiler` is a workspace source package (`"private": true`). Since `1.0.0-beta.3` its compiled implementation is inlined into `@openelement/element`
+> ([ADR-0205](../../docs/adr/ADR-0205-beta3-three-package-topology.md)); do not add it to an
+> application or library `package.json`, and do not import `@openelement/compiler/*`. Existing
+> npm versions belong to the Beta 2 line; this checkout is the Beta 3 candidate.
 
-[Compiled Grammar](https://openelement.org/guide/compiled-grammar/) · [Error Codes](https://openelement.org/errors/) · [API Reference](https://openelement.org/reference/compiler/)
+## Public Beta 3 surface
 
-## Install & standalone Vite usage
+Use the compiler capability through the public Element entries:
 
-```bash
-npm install @openelement/element
-npm install -D @openelement/compiler
-```
-
-```ts
-// vite.config.ts — use compiled Custom Elements in any Vite 8 app without Router
-import { element } from '@openelement/compiler/vite';
-import { defineConfig } from 'vite';
-
-export default defineConfig({
-  plugins: [element()],
-});
-```
-
-When using `clientBundle: true`, install the same version of
-`@openelement/element` as `@openelement/compiler`. Browser bundles can import
-specialized internal factories for light DOM components and simple open
-shadow roots. Server builds and precompiled component packages keep their
-existing entry points. Third-party dev servers that install live styles for
-hot updates must omit `clientBundle` so components keep their stylesheet
-adoption path, even when they initially have no client styles.
-
-A native JSX event listener can call `fetch` and dispatch a `new CustomEvent(...)`
-directly. This applies to the listener body, including a local function used
-only as a listener. Setup expressions, server rendering, refs and nested
-callbacks do not inherit these globals. Local bindings still take precedence.
-
-## Subpaths
-
-| Subpath | Import it for |
+| Public entry | What it provides |
 | --- | --- |
-| `@openelement/compiler` | Compiler integration for build hosts. Use `analyzeModuleSemantics` for discovery, `compileServerComponentIfAdmitted` for server components, and `compileGeneratedElementIfAdmitted` for generated elements. This entry also exposes structured diagnostics, style-edge helpers, and `stableModuleId`. |
-| `@openelement/compiler/vite` | The standalone `element()` Vite plugin, which runs before Vite lowers JSX. Hosts enable the generated-element transform by supplying a tag through `generatedElementSite`. |
-| `@openelement/compiler/package` | The Node.js-only producer for precompiled component packages. `buildComponentPackage({ root, outDir })` stages compiled component ESM modules, the `componentManifest` on the package `./manifest` channel, CSS assets and declaration files from an authored library (`package.json` + `src/*.tsx` + side-effect `.css` imports). Call it from the library's build script, then pack and publish with `npm`. |
+| `@openelement/element/vite` | Standalone `element()` Vite plugin plus the host-side compiler bridge (`analyzeModuleSemantics`, `compileServerComponentIfAdmitted`, `compileGeneratedElementIfAdmitted`, `stableModuleId` and related helpers). |
+| `@openelement/element/package` | The Node-only component-package producer: `buildComponentPackage({ root, outDir })` and the `ComponentManifest` contract. |
+| `@openelement/element` | Runtime surface, compiler diagnostics/types (`DiagnosticEnvelope`, `DiagnosticReport`, `compilerDiagnosticsToEnvelopes`, `errorToEnvelope`, `serializeDiagnosticReport`) and error codes. |
+| `@openelement/router/vite` | `openElement()` for Router applications; it uses the compiler carried by Element internally. |
+
+The compiler's public authoring behaviour is documented with
+[Components](https://openelement.org/core/components/),
+[Error Codes](https://openelement.org/errors/),
+[Element API Reference](https://openelement.org/reference/element/) and
+[Router API Reference](https://openelement.org/reference/router/).
 
 ### Building a component package
 
 ```ts
-// scripts/build-package.mjs — the component library's own build script
-import { buildComponentPackage } from '@openelement/compiler/package';
+// scripts/build-package.mjs — the library's own build script
+import { buildComponentPackage } from '@openelement/element/package';
 
 const built = buildComponentPackage({ root: process.cwd(), outDir: 'dist-package' });
 console.log(`staged ${built.files.length} files, ${built.componentManifest.components.length} components`);
@@ -67,74 +47,44 @@ use data URLs, fragment references, site-root URLs supplied by the host or
 remote URLs. The producer reports `OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID`
 for package-relative and filesystem resource references, including `@import`.
 
-## Boundary
+When using `clientBundle: true` in a standalone Vite application, keep
+`@openelement/element` and Vite as the installed public packages. Browser bundles
+can import specialized internal factories for light DOM components and simple
+open shadow roots; server builds and precompiled component packages keep their
+existing entry points. Third-party dev servers that install live styles for hot
+updates must omit `clientBundle` so components keep their stylesheet adoption
+path, even when they initially have no client styles.
 
-Compiler and Router build tooling share the Node-only package identity resolver
-through the internal `@openelement/compiler/internal/package-identity` export.
-Router's Native scanners read the TypeScript compiler API through the internal
-`@openelement/compiler/internal/typescript` export, and its Native style passes
-read PostCSS through `@openelement/compiler/internal/postcss`, so the Compiler
-owns those build-time parser dependencies and a Router install without Compiler
-carries none.
+A native JSX event listener can call `fetch` and dispatch a `new CustomEvent(...)`
+directly. This applies to the listener body, including a local function used
+only as a listener. Setup expressions, server rendering, refs and nested
+callbacks do not inherit these globals. Local bindings still take precedence.
 
-The standalone Vite plugin requires `vite@>=8.1.7`. The compiler API works without Vite.
+## Internal workspace role
 
-Native Router applications install `@openelement/compiler` as a development
-dependency. The `openElement()` plugin from `@openelement/router/vite`
-uses that installation. Router reads the sidecar
-declared with `defineIslandConfig` and supplies the tag plus an optional root
-hint for style scoping. The sidecar determines the emitted element's root.
-Unsupported syntax in an admitted component produces a source-located
-compiler diagnostic.
+This package owns the semantic core, generated-element and generated-leaf
+emitters, the Vite integration and the component-package producer as workspace
+source. Its source exports are consumed only by other workspace packages:
 
-Compiler entry points use the TypeScript compiler API and belong in build
+- Element's `./vite` and `./package` entries re-export the public compiler
+  bridge and producer; Element's packed output inlines the compiler under its
+  `./internal/_compiler/*` entries.
+- Router's build tools consume compiler internals through workspace specifiers.
+  At pack time (`tools/lib/packed-private-inline.ts`) those specifiers are
+  rewritten to Element's `@openelement/element/internal/_compiler/*` entries,
+  so a published install carries one inlined copy and no private-package
+  dependency.
+- `@openelement/compiler` internal subpaths are implementation detail, not an
+  author API. Direct workspace consumers only use them through the owning
+  packages; see [the package-boundary ADR](../../docs/adr/ADR-0205-beta3-three-package-topology.md).
+
+The compiler entry points use the TypeScript compiler API and belong in build
 tooling. The browser loads the generated element module and its Element runtime.
+Supported syntax and admission rules are described in
+[Components](https://openelement.org/core/components/) and in the repository's
+TSX author contract. Unsupported syntax in an admitted component produces a
+source-located compiler diagnostic.
 
-See the [authoring guide](https://openelement.org/guide/compiled-grammar/) for
-supported component syntax.
+## License
 
-## Offline task — Repair an unsupported attribute spread
-
-- Environment: `Node`
-- Entry: `@openelement/compiler`
-- Symbols: `compileGeneratedElementIfAdmitted`
-- Diagnostics: `OEC9042`
-
-In a Node build script, catch the error with code `OE_COMPILER_DIAGNOSTICS`.
-Use `error.diagnostics.find(item => item.code === "OEC9042")` to locate
-the spread whose keys the compiler cannot prove. To reproduce it, use
-`const attrs = JSON.parse('{}')` followed by `<p {...attrs}/>`.
-Use a static set of known attributes.
-
-```js
-import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
-const result = compileGeneratedElementIfAdmitted(
-  "export const openElement={root:'shadow'}; export default function Badge(){return <p title='ok'/>}",
-  'badge.tsx', { site: { tag: 'demo-badge' } });
-console.log(Boolean(result?.code));
-```
-
-Expect true. A missing result means the module was not admitted.
-
-The installed `./agent-docs.json` index links to this task for the exact package version.
-
-## Offline task — Build a reusable component without Router
-
-- Environment: `Node`
-- Entry: `@openelement/compiler/package`
-- Symbols: `buildComponentPackage`, `componentManifest`
-
-From a component library with a package manifest and authored TSX under
-`src/`, run this ESM build script.
-
-```js
-import { buildComponentPackage } from '@openelement/compiler/package';
-import { resolve } from 'node:path';
-await buildComponentPackage({ root: process.cwd(), outDir: resolve('dist') });
-```
-
-Inspect the staged package's exports, declarations and CSS. Pack the staged
-directory with `npm pack ./dist` and install the tarball into a clean host.
-Import the library's documented component and `./manifest` entry. Verify
-the tag and a property update in a browser. If the host tries to compile
-TSX, check that the installed exports reference emitted JavaScript.
+MIT

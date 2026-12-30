@@ -9,7 +9,7 @@
 
 import { expect, test } from 'vitest';
 import { composeFetchMiddleware } from '../src/build-utils.ts';
-import type { Middleware } from '../src/index.ts';
+import type { Middleware } from '@openelement/protocol/framework';
 
 const okHandler = (request: Request): Promise<Response> =>
   Promise.resolve(new Response(`handled:${new URL(request.url).pathname}`));

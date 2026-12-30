@@ -16,14 +16,14 @@ import { chromium, type Browser } from 'playwright';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
-export const ISLANDS_DIR = 'app/islands';
+export const ISLANDS_DIR = 'app/components';
 
 export const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
 
 export function sidecar(properties: string): string {
   return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
+    '\n' +
+    'export const openElement = ({\n' +
     "  root: 'light',\n" +
     `  properties: { ${properties} },\n` +
     '});\n'
@@ -239,8 +239,8 @@ export const PROPERTY_CHANGE_SOURCE =
 
 export const FORM_SHADOW_CHANGE_SOURCE =
   `import { onPropertyChange } from '@openelement/element';\n` +
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   "  root: 'shadow',\n" +
   '  formAssociated: true,\n' +
   "  properties: { seed: { default: 0 }, error: { default: '' } },\n" +

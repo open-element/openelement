@@ -97,8 +97,8 @@ export function modulePreamble(
   canonical?: CanonicalPreamble,
 ): AuthoredPreamble | PreambleRefusal | null {
   const { sourceFile, bindings, scopes } = resolved;
-  if (hasIslandPolicyStatement(sourceFile) !== (canonical !== undefined)) return null;
-  const policy = islandPolicyObjectLiteral(sourceFile, true);
+  if (!hasIslandPolicyStatement(sourceFile)) return null;
+  const policy = islandPolicyObjectLiteral(sourceFile);
   if (policy === null) return null;
   const policyStatement = ts.findAncestor(policy, ts.isVariableStatement);
   const rootExport = findDefaultExport(sourceFile);

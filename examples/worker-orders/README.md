@@ -23,11 +23,11 @@ Build the candidate archives at the repository root and install them in an indep
 
 ```sh
 node_modules/.bin/vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-version=$(node -p "require('./docs/release/release-state.json').sourceVersion")
+version=$(node --input-type=module -e "import state from './docs/release/release-state.json' with { type: 'json' }; console.log(state.sourceVersion)")
 demo=$(mktemp -d)
 cp -R examples/worker-orders "$demo/app"
 mkdir -p "$demo/app/archives/base"
-cp "packages/protocol/openelement-protocol-$version.tgz" "packages/router/openelement-router-$version.tgz" "$demo/app/archives/base/"
+cp "packages/element/openelement-element-$version.tgz" "packages/router/openelement-router-$version.tgz" "$demo/app/archives/base/"
 cd "$demo/app"
 npm install --ignore-scripts ./archives/base/*.tgz
 npm run build

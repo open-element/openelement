@@ -2,9 +2,10 @@
  * check-release-consistency.ts — P6 single-source release stamp check.
  *
  * `docs/release/release-state.json` is the one source of truth for `sourceVersion`.
- * Every tracked version stamp is a projection of it and must not drift: the six
- * retained package manifests (names from `tools/lib/release-roster.ts`),
- * `CREATE_VERSION`, the private `www`/`tools/repo`/`tools/release` manifests, the
+ * Every tracked version stamp is a projection of it and must not drift: the three
+ * retained package manifests (names from `tools/lib/release-roster.ts`), the three
+ * workspace-private `packages/*` manifests (compiler/protocol/ui), `CREATE_VERSION`,
+ * the private `www`/`tools/repo`/`tools/release` manifests, the
  * generated UI manifest, the `README.md` / `README.zh.md` source-preview lines,
  * the top `CHANGELOG.md` release heading, and release-state identity
  * (`activeTarget === 'v' + sourceVersion`; `maturity` matching the alpha/beta/rc/
@@ -13,9 +14,7 @@
  * `www/content/releases.json` is generated from release-state by
  * `tools/release/generate-releases-catalog.ts`; this checker requires that
  * tracked projection to be byte-identical too, so the catalog is never a
- * second hand-maintained ledger. `www/tools/release-line.ts` and
- * `www/__tests__/release-copy.test.ts` remain the consumer-side validation of
- * the generated data.
+ * second hand-maintained ledger.
  *
  * Every mismatch is printed with its file path; exit 0 only when all agree.
  * Usage: node tools/repo/check-release-consistency.ts [--root=<dir>]
@@ -23,14 +22,15 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
-import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { PRIVATE_PACKAGE_MANIFEST_PATHS, RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { renderReleasesCatalog } from '../release/generate-releases-catalog.ts';
 import { checkerRootArg, emitSummary } from './checker-io.ts';
+import { isMainModule } from '../lib/is-main-module.ts';
 
+export { PRIVATE_PACKAGE_MANIFEST_PATHS };
 export const RELEASE_STATE_PATH = 'docs/release/release-state.json';
 export const RELEASES_CATALOG_PATH = 'www/content/releases.json';
 export const CREATE_VERSION_PATH = 'packages/create/src/version.ts';
-export const UI_MANIFEST_PATH = 'packages/ui/src/generated-manifest.json';
 export const CHANGELOG_PATH = 'CHANGELOG.md';
 export const README_PATHS = ['README.md', 'README.zh.md'] as const;
 
@@ -50,9 +50,9 @@ export const PRIVATE_MANIFEST_PATHS = [
 export const RELEASE_CONSISTENCY_FILES = [
   RELEASE_STATE_PATH,
   ...PACKAGE_MANIFEST_PATHS,
+  ...PRIVATE_PACKAGE_MANIFEST_PATHS,
   CREATE_VERSION_PATH,
   ...PRIVATE_MANIFEST_PATHS,
-  UI_MANIFEST_PATH,
   ...README_PATHS,
   CHANGELOG_PATH,
   RELEASES_CATALOG_PATH,
@@ -273,15 +273,13 @@ export function checkReleaseConsistency(files: ReleaseConsistencyFiles): Release
     violations.push(`${RELEASE_STATE_PATH}: sourceVersion must be a non-empty string`);
     return { sourceVersion, packageCount, checkedFiles, violations };
   }
-  for (const path of [...PACKAGE_MANIFEST_PATHS, ...PRIVATE_MANIFEST_PATHS]) {
+  for (const path of [
+    ...PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_PACKAGE_MANIFEST_PATHS,
+    ...PRIVATE_MANIFEST_PATHS,
+  ]) {
     checkVersionStamp(path, manifestVersion(files, path, violations), sourceVersion, violations);
   }
-  checkVersionStamp(
-    UI_MANIFEST_PATH,
-    manifestVersion(files, UI_MANIFEST_PATH, violations),
-    sourceVersion,
-    violations,
-  );
   checkCreateVersion(files, sourceVersion, violations);
   checkReadmePreview(files, 'README.md', 'en', sourceVersion, violations);
   checkReadmePreview(files, 'README.zh.md', 'zh', sourceVersion, violations);
@@ -324,7 +322,7 @@ export async function readReleaseConsistencyInput(
   return Object.fromEntries(entries);
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   const root = checkerRootArg(process.argv.slice(2));
   const report = checkReleaseConsistency(await readReleaseConsistencyInput(root));
   if (report.violations.length > 0) {

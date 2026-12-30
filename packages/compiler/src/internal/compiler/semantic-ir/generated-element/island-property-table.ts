@@ -40,6 +40,12 @@ export interface IslandPropertyDeclaration {
   readonly attributeExplicit: boolean;
   readonly reflect: boolean;
   /**
+   * Synthesized from a typed primitive props member that the sidecar did not
+   * list. Inferred rows carry the kebab attribute channel, no reflection and
+   * the primitive type's safe zero default.
+   */
+  readonly inferred?: true;
+  /**
    * Authored default. Primitives carry the literal value; non-primitive rows
    * carry either the recursively literal array/object graph or the
    * trustedHtml literal string (already proven from the canonical import).

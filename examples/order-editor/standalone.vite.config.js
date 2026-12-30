@@ -1,10 +1,10 @@
-import { element } from '@openelement/compiler/vite';
+import { element } from '@openelement/element/vite';
 export default {
   plugins: [
     element({
       generatedElementSite(id) {
-        if (id === 'app/islands/order-jsx.jsx') return { tag: 'order-jsx', root: 'shadow' };
-        if (id === 'app/islands/order-tsx.tsx') return { tag: 'order-tsx', root: 'shadow' };
+        if (id === 'app/components/order-jsx.jsx') return { tag: 'order-jsx', root: 'shadow' };
+        if (id === 'app/components/order-tsx.tsx') return { tag: 'order-tsx', root: 'shadow' };
         return null;
       },
     }),

@@ -109,6 +109,13 @@ test('personal-site primitives: drafts, post/list layouts, nav, RSS feed, and OG
     const newerHtml = await readFile(join(outDir, 'posts/newer.html'), 'utf8');
     const rss = await readFile(join(outDir, 'rss.xml'), 'utf8');
 
+    // The built-in Basecoat default theme is compiled and linked on every site.
+    expect(existsSync(join(outDir, 'oros.css'))).toBe(false);
+    expect(existsSync(join(outDir, 'oros-theme.css'))).toBe(true);
+    expect(indexHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
+    expect(newerHtml).toContain('<link rel="stylesheet" href="/oros-theme.css">');
+    expect(indexHtml).toContain('<meta name="color-scheme" content="light dark">');
+
     // Top nav + RSS discovery link + reverse-chronological list layout.
     expect(indexHtml).toContain('class="oros-nav"');
     expect(indexHtml).toContain('type="application/rss+xml"');

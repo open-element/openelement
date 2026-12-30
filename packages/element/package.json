@@ -1,7 +1,7 @@
 {
   "name": "@openelement/element",
-  "version": "1.0.0-beta.2",
-  "description": "Runtime and authoring APIs for OpenElement function components and custom elements.",
+  "version": "1.0.0-beta.3",
+  "description": "Compile TSX function components into native Custom Elements with fine-grained signals, Declarative Shadow DOM, and zero-VDOM hydration.",
   "keywords": [
     "openelement",
     "web-components",
@@ -10,21 +10,33 @@
     "signals",
     "ssg"
   ],
+  "license": "MIT",
+  "homepage": "https://openelement.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-element/openelement.git",
+    "directory": "packages/element"
+  },
+  "bugs": {
+    "url": "https://github.com/open-element/openelement/issues"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./css-modules": "./src/css-modules.d.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
-    "./authoring": "./src/authoring.ts",
     "./html": "./src/html.ts",
-    "./server": "./src/server.ts",
-    "./logger": "./src/logger.ts",
-    "./build-utils": "./src/build-utils.ts",
+    "./internal/server": "./src/server.ts",
+    "./internal/build-utils": "./src/build-utils.ts",
+    "./internal/logger": "./src/internal/core/logger.ts",
+    "./internal/security": "./src/internal/core/security.ts",
+    "./internal/style-sheet": "./src/internal/core/style-sheet.ts",
     "./internal/compiled/generated-element/shell": "./src/internal/compiled/generated-element/shell.ts",
     "./internal/compiled/leaf-runtime": "./src/internal/compiled/leaf-runtime.ts",
-    "./lifecycle": "./src/lifecycle.ts",
-    "./document-services": "./src/document-services.ts"
+    "./internal/document-services": "./src/document-services.ts",
+    "./vite": "./src/vite.ts",
+    "./package": "./src/package.ts"
   },
   "sideEffects": false,
   "files": [
@@ -39,7 +51,8 @@
     "browser:gate:full": "OE_BROWSER_MATRIX=full pnpm run browser:test"
   },
   "dependencies": {
-    "@openelement/protocol": "workspace:*"
+    "@openelement/protocol": "workspace:*",
+    "@openelement/compiler": "workspace:*"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
@@ -48,5 +61,8 @@
     "@types/node": "26.5.0",
     "lit": "3.3.3",
     "vite": "8.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

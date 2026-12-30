@@ -13,7 +13,7 @@ import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { renderToString } from '@openelement/element';
+import { renderToString } from '@openelement/element/html';
 import {
   MARKERS,
   entryKeyMarker,
@@ -64,12 +64,12 @@ describe('generated SSR nested light-host slot groups', () => {
   ): Promise<readonly { code: string | undefined; message: string }[]> {
     const parentCompiled = compileGeneratedElementIfAdmitted(
       parentSource,
-      `/proj/app/islands/${parentTag}.tsx`,
+      `/proj/app/components/${parentTag}.tsx`,
       { site: { tag: parentTag } },
     );
     const childCompiled = compileGeneratedElementIfAdmitted(
       childSource,
-      `/proj/app/islands/${childTag}.tsx`,
+      `/proj/app/components/${childTag}.tsx`,
       { site: { tag: childTag } },
     );
     if (parentCompiled === null || childCompiled === null)

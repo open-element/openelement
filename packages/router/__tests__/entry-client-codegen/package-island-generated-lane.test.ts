@@ -11,13 +11,13 @@ type Carrier = { readonly kind: string; readonly component: string };
  * `attachPackageIslandHostIdentities` (the scan's resolution) both hang the
  * compiler-owned `generatedElementHost` carrier on the `IslandDecl`. The branch
  * must read the SAME single verdict the local branch reads — before the fix it
- * never set the lane fact, so every `@openelement/ui` island was delivered as
+ * never set the lane fact, so every package island was delivered as
  * class-lane and kept the full executor runtime alive.
  */
 function packageEntries(carrier?: Carrier): ClientIslandDeliveryEntry[] {
   const decl = {
     tagName: 'op-button',
-    modulePath: '@openelement/ui/open-button',
+    modulePath: '@acme/ui/open-button',
     source: 'package',
     exportName: 'OpenButton',
     hydrate: 'load',
@@ -25,7 +25,7 @@ function packageEntries(carrier?: Carrier): ClientIslandDeliveryEntry[] {
   } as unknown as IslandDecl;
   return buildClientIslandEntries({
     root: '/proj',
-    islandsDir: 'app/islands',
+    islandsDir: 'app/components',
     islandTagNames: [],
     islandFiles: [],
     islandMeta: {},

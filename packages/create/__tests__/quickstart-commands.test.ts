@@ -1,8 +1,9 @@
 /**
  * First-run command single-source gate.
  *
- * The documented first run lives in eight copies (two root READMEs, the create
- * README, the starter README the scaffold ships, and the two guide pairs). Each
+ * The documented first run lives in six copies (two root READMEs, the create
+ * README, the starter README the scaffold ships, and the two getting-started
+ * guide locales). Each
  * one used to spell its own commands: some still ran `npm install` after a
  * generator that had already installed, and the root READMEs said `pnpm dev`
  * where the example said `npm create`. This gate holds every copy to the two
@@ -34,10 +35,8 @@ const QUICKSTART_FILES: readonly string[] = [
   'README.zh.md',
   'packages/create/README.md',
   'packages/create/templates/README.tmpl',
-  'www/content/docs/guide/getting-started.md',
-  'www/content/docs/guide/getting-started.zh.md',
-  'www/content/docs/guide/tutorial.md',
-  'www/content/docs/guide/tutorial.zh.md',
+  'www/content/start/getting-started.md',
+  'www/content/start/getting-started.zh.md',
 ];
 
 /** Fenced code blocks, language tag included in the discarded first line. */
@@ -128,7 +127,7 @@ function documentsCanonicalInstall(text: string): boolean {
 test('every documented first run repeats the commands the create CLI prints', () => {
   // Fail closed on the file list itself: a renamed guide must not turn this
   // gate into one that reads nothing.
-  expect(QUICKSTART_FILES.length).toBeGreaterThanOrEqual(8);
+  expect(QUICKSTART_FILES.length).toBeGreaterThanOrEqual(6);
   for (const relative of QUICKSTART_FILES) {
     const text = readFileSync(join(repoRoot, relative), 'utf8');
     expect(

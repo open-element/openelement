@@ -20,7 +20,7 @@ import {
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
-const FILE = '/project/app/islands/snapshot-probe.tsx';
+const FILE = '/project/app/components/snapshot-probe.tsx';
 
 function compile(source: string) {
   return compileFunctionModule(source, FILE, {
@@ -88,7 +88,7 @@ test('warns when a setup local captures a signal or flows through a local chain'
 test('does not warn for inline reactive reads, computed, setup seeds, handlers or static locals', () => {
   const result = compile(`
     import { signal, computed } from '@openelement/element';
-    import { onConnect } from '@openelement/element/lifecycle';
+    import { onConnect } from '@openelement/element';
 
     export default function CleanComponent(props: { initial: number; error: string }) {
       const staticLabel = 'status';

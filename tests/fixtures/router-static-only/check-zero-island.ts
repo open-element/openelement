@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { isMainModule } from '../../../tools/lib/is-main-module.ts';
 
 // This fixture has no islands, authored browser scripts, or enhanced forms.
 const requiredPages = ['index.html', 'about/index.html', 'docs/nested-page/index.html'];
@@ -39,7 +40,7 @@ export function assertZeroIslandOutput(dist: string): void {
   }
 }
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   assertZeroIslandOutput(join(import.meta.dirname, 'dist'));
   console.log('zero-island output: no island manifests, client assets, or script references');
 }

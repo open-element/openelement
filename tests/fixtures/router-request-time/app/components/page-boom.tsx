@@ -14,9 +14,8 @@
  * variant flag onto the host that nothing reads. `boomNormal` keeps its
  * class-lane default of 1 so the success path renders without a projection.
  */
-import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({
+export const openElement = ({
   tag: 'boom-page',
   root: 'shadow',
   properties: {

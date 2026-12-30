@@ -17,6 +17,13 @@
  */
 
 import type { Environment, Plugin } from 'vite';
+import {
+  definedElementSite,
+  finalizeDefinedElementModule,
+  isNodeModulesModuleId,
+  normalizeDefinedElement,
+  resolveDefinedElementBaseSource,
+} from './defined-element.ts';
 import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
@@ -65,12 +72,13 @@ export { stableModuleId } from './vite-module-path.ts';
  * light, the pre-P-1 default — is what keeps a shadow generated island's
  * utilities in the sheet that can actually reach them.
  */
-function generatedSiteRootIsShadow(
+export function generatedSiteRootIsShadow(
   site: { readonly root?: 'light' | 'shadow' | 'closed' } | null | undefined,
 ): boolean {
-  return site?.root === 'shadow';
+  return site?.root === 'shadow' || site?.root === 'closed';
 }
 
+/** Options for the compiled-element Vite plugin. */
 export interface CompiledElementPluginOptions {
   /**
    * Workspace root used as the second identity anchor: Vite ids outside the
@@ -401,6 +409,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
       const observeTypes = propsTypeWatch.begin(this.environment, id);
       let typeModules: ReturnType<typeof moduleTypes> | undefined;
+      let definition: ReturnType<typeof normalizeDefinedElement> = null;
       const projectModule = () =>
         (typeModules ??= moduleTypes(
           code,
@@ -412,13 +421,14 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           observeTypes,
         ));
       try {
+        definition = isNodeModulesModuleId(id) ? null : normalizeDefinedElement(code, moduleId);
+        if (definition) code = definition.source;
         const clientBundle = options.clientBundle === true;
         // Host-resolved islands are generated components; recipe modules run before
         // server components, and dual role admission fails closed.
-        const site =
-          options.generatedElementSite === undefined
-            ? null
-            : options.generatedElementSite(moduleId);
+        const site = definition
+          ? definedElementSite(definition)
+          : (options.generatedElementSite?.(moduleId) ?? null);
         const recipeModule =
           options.generatedRecipeModule === undefined
             ? null
@@ -474,6 +484,42 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
                   : { compiledTags: options.compiledTags }),
               })
             : null;
+        // A `defineElement` module that also keeps a default export or extra
+        // exports is compiled in two views: the element lane above, and a base
+        // module (server-component lane for a page default, otherwise the
+        // authored module with the element declaration replaced by a
+        // placeholder). The two are merged before returning, so the page/default
+        // and unrelated exports survive alongside the generated element.
+        let mergedBaseCode: string | undefined;
+        if (definition?.merge !== undefined) {
+          mergedBaseCode = await resolveDefinedElementBaseSource(definition, async (baseSource) => {
+            const baseModule = moduleTypes(
+              baseSource,
+              moduleId,
+              id,
+              viteRoot,
+              workspaceRoot,
+              (file) => this.addWatchFile(file),
+              observeTypes,
+            );
+            const resolveBase =
+              options.resolveServerComponentModule === undefined
+                ? undefined
+                : await prepareServerComponentImports(
+                    baseSource,
+                    moduleId,
+                    async (specifier) =>
+                      (await options.resolveServerComponentModule!(specifier, moduleId, (target) =>
+                        this.resolve(target, id),
+                      )) ?? undefined,
+                  );
+            const baseCompiled = baseModule.compileServer({
+              ...(resolveBase === undefined ? {} : { resolveModule: resolveBase }),
+              ...(options.compiledTags === undefined ? {} : { compiledTags: options.compiledTags }),
+            });
+            return baseCompiled?.code ?? baseSource;
+          });
+        }
         // A component's statically admitted class tokens (alpha15 S lane)
         // travel through the candidate registry: the host build hands them to
         // the OFFICIAL Tailwind compiler as explicit candidates and emits the
@@ -554,6 +600,17 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // M09-1b adds to the packed manifest.
         if (generated !== null) {
           emitWarnings(generated.warnings);
+          if (definition) {
+            const finalized = finalizeDefinedElementModule({
+              definition,
+              generatedCode: generated.code,
+              ...(mergedBaseCode === undefined ? {} : { mergedBaseCode }),
+            });
+            return {
+              code: finalized.code,
+              map: finalized.merged ? null : generated.map,
+            };
+          }
           return { code: generated.code, map: generated.map };
         }
         // The recipe module is the content-only leaf plus its frozen entries:

@@ -1,3 +1,4 @@
+import { isMainModule } from './is-main-module.ts';
 /**
  * @openelement/router/cli/dev - CLI: Vite dev server (SSR + HMR)
  *
@@ -31,6 +32,7 @@ import {
   formatNativeBuildFailure,
 } from '../vite/internal/failure-diagnostics.ts';
 import { enforceNodeFloor } from './node-version.ts';
+import { defaultViteConfigLoader } from '../internal/vite-config-loader.ts';
 
 const USAGE = [
   'Usage: openelement dev [options]',
@@ -167,26 +169,25 @@ async function main(argv: string[]): Promise<void> {
   const options = parseDevArgs(argv);
   cliDebug = options.debug;
 
-  // Vite is an OPTIONAL peer of @openelement/router (the same contract the
-  // build has): a consumer that never runs
-  // `dev` must not need it, and a consumer that does gets one line naming
-  // what to install instead of ERR_MODULE_NOT_FOUND.
+  // Vite is a runtime dependency of @openelement/router; keep the dynamic
+  // import's failure actionable if a package-manager install is incomplete
+  // instead of surfacing a bare ERR_MODULE_NOT_FOUND.
   let createServer: typeof import('vite').createServer;
   try {
     ({ createServer } = await import('vite'));
   } catch (cause) {
     throw new Error(
-      'openElement dev mode requires vite (an optional peer of @openelement/router). ' +
-        'Install it into your app to use `oe dev`: add "vite" to the devDependencies of ' +
-        'your package.json (`npm install --save-dev vite` does the same).',
+      'openElement dev mode requires vite, a runtime dependency of @openelement/router. ' +
+        'The installation is incomplete: reinstall @openelement/router (or run `npm install` in the app).',
       { cause },
     );
   }
 
   const server = await createServer({
     // The project's own vite.config.ts is the one place the app registers
-    // `openElement()`; loading it natively is what `oe build` does too.
-    configLoader: 'native',
+    // `openElement()`; pick the loader from the runtime's TypeScript support
+    // exactly like `oe build` does.
+    configLoader: defaultViteConfigLoader(),
     server: {
       ...(options.port === undefined ? {} : { port: options.port }),
       ...(options.host === undefined ? {} : { host: options.host }),
@@ -218,6 +219,6 @@ export async function runDevCli(argv: string[] = []): Promise<void> {
 
 enforceNodeFloor();
 
-if (import.meta.main) {
+if (isMainModule(import.meta)) {
   await runDevCli(process.argv.slice(2));
 }

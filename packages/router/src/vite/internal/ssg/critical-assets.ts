@@ -7,7 +7,8 @@
  * a CDN is an operational dependency, not a harmless formatting choice.
  */
 
-import { escapeAttr, OpenElementError } from '@openelement/element';
+import { OpenElementError } from '@openelement/element';
+import { escapeAttr } from '@openelement/element/html';
 import { postcss } from '@openelement/compiler/internal/postcss';
 import { assertSafeStyleCss } from '../../../internal/head-safety.ts';
 import { validateSafeUrl } from '../../head-injection.ts';

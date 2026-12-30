@@ -33,9 +33,7 @@ const FILE = '/proj/src/islands/profile.tsx';
 // D-root-source (2026-11-13): the host fact carries the tag only; the root is
 // read by the lane from the authored sidecar (see generated-element.root-source.test.ts).
 const SITE: GeneratedElementSite = { tag: 'x-profile' };
-const SIDECAR =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  "export const openElement = defineIslandConfig({ root: 'light' });\n";
+const SIDECAR = '\n' + "export const openElement = ({ root: 'light' });\n";
 
 const PROFILE = `${SIDECAR}
 function Profile() {
@@ -113,7 +111,7 @@ describe('M09-1a generated element emitter', () => {
     expect(tail.match(/__oe_createElementClass\(/g)?.length).toBe(1);
     expect(tail.match(/export default /g)?.length).toBe(1);
     expect(tail).toContain(
-      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
+      `import { createGeneratedElementClassWithFeatures as __oe_createElementClass, generatedElementClaimRecovery as __oe_recoveryFeature, generatedElementStyles as __oe_stylesFeature } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
     );
     expect(tail).toContain('tag: "x-profile"');
     expect(tail).toContain('root: "light"');
@@ -266,9 +264,9 @@ export default function () {
     }
   });
 
-  test('a default-exported expression (a page call) passes through', () => {
+  test('a default-exported expression (a page definition call) passes through', () => {
     const source = `${SIDECAR}
-export default definePage({ render: () => <p>hello</p> });
+export default pageFactory({ render: () => <p>hello</p> });
 `;
     expect(compileGeneratedElementIfAdmitted(source, FILE, { site: SITE })).toBeNull();
   });

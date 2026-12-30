@@ -12,8 +12,8 @@ import {
 const ISLAND_ID = `${ISLANDS_DIR}/counter-card.tsx`;
 
 const ISLAND_SOURCE =
-  "import { defineIslandConfig } from '@openelement/router';\n" +
-  'export const openElement = defineIslandConfig({\n' +
+  '\n' +
+  'export const openElement = ({\n' +
   "  hydrate: 'idle',\n" +
   "  root: 'shadow',\n" +
   '  properties: {\n' +

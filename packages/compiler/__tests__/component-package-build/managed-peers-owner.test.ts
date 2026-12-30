@@ -24,8 +24,13 @@ const LOCAL_DECLARATION = /(?:const|let|var)\s+MANAGED_PEER_PACKAGES\s*[:=]/;
 test('the managed peer set has exactly ONE owner (S3-10)', () => {
   const owner = read('managed-peers.ts');
   expect(owner).toContain(
-    "export const MANAGED_PEER_PACKAGES = ['@openelement/element', '@openelement/protocol'] as const;",
+    "export const MANAGED_PEER_PACKAGES = ['@openelement/element'] as const;",
   );
+  // Both the generated `peerDependencies` range and `readComponentManifest`
+  // share ONE range function (`runtimeVersionRange` in component-package-manifest.ts):
+  // the peer owner calls it rather than spelling a range template of its own.
+  expect(owner).toContain('runtimeVersionRange(versions[name])');
+  expect(owner).not.toMatch(/['"`]>=\$\{/);
 
   // The import rule must IMPORT the owner and use the binding — a local
   // declaration is an equivalent second set that no behavioural test can

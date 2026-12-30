@@ -10,6 +10,7 @@
  * this module, so the two halves of the wire cannot drift apart.
  */
 import { camelToKebab } from '@openelement/protocol/forbidden-sinks';
+import { RUNTIME_MESSAGES_ENABLED as verbose } from '@openelement/protocol/errors';
 import { convertFromAttribute, convertToAttribute } from '../../core/property-conversion.ts';
 import { CompiledProgramValidationError } from '../runtime/values.ts';
 import { GENERATED_PROP_SEED } from './runtime-only-host-attributes.ts';
@@ -132,8 +133,10 @@ function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unkno
   const unencodable = () =>
     new CompiledProgramValidationError(
       'props',
-      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
-        'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.',
+      verbose
+        ? `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
+            'value is not JSON-encodable, so the JSON seed cannot carry it faithfully.'
+        : UNSEEDABLE_PROPERTY,
     );
   let snapshot = false;
   let encoded: string;
@@ -144,7 +147,9 @@ function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unkno
       if (Array.isArray(this) && item === undefined) {
         throw new CompiledProgramValidationError(
           'props',
-          `${UNSEEDABLE_PROPERTY}: ${property.name} has a missing or undefined array index ${key}. JSON would replace it with null.`,
+          verbose
+            ? `${UNSEEDABLE_PROPERTY}: ${property.name} has a missing or undefined array index ${key}. JSON would replace it with null.`
+            : UNSEEDABLE_PROPERTY,
         );
       }
       if (key && (typeof item === 'function' || typeof item === 'symbol')) throw unencodable();
@@ -158,8 +163,10 @@ function jsonSnapshot(property: GeneratedElementProperty, value: unknown): unkno
   if (encoded === undefined) {
     throw new CompiledProgramValidationError(
       'props',
-      `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
-        `value serializes to ${String(encoded)} under JSON; the seed would not round-trip.`,
+      verbose
+        ? `${UNSEEDABLE_PROPERTY}: ${property.name} is declared property-only but its supplied ` +
+            `value serializes to ${String(encoded)} under JSON; the seed would not round-trip.`
+        : UNSEEDABLE_PROPERTY,
     );
   }
   return snapshot ? JSON.parse(encoded) : value;
@@ -221,7 +228,9 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
           if (parameterDefault && value === null) {
             throw new CompiledProgramValidationError(
               'props',
-              `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null as an authored string parameter input.`,
+              verbose
+                ? `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null as an authored string parameter input.`
+                : UNSEEDABLE_PROPERTY,
             );
           }
           if (value === undefined && primitiveFallback !== undefined) return primitiveFallback;
@@ -246,10 +255,12 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     if (unrepresentableAttribute !== undefined) {
       throw new CompiledProgramValidationError(
         'hostAttributes',
-        `${UNSEEDABLE_PROPERTY}: ${property.name} is a boolean authored false on the host ` +
-          `attribute ${JSON.stringify(unrepresentableAttribute)} while its declared default ` +
-          'renders as presence-true; the HTML attribute wire cannot express false, so the ' +
-          'claim would re-read the default.',
+        verbose
+          ? `${UNSEEDABLE_PROPERTY}: ${property.name} is a boolean authored false on the host ` +
+              `attribute ${JSON.stringify(unrepresentableAttribute)} while its declared default ` +
+              'renders as presence-true; the HTML attribute wire cannot express false, so the ' +
+              'claim would re-read the default.'
+          : UNSEEDABLE_PROPERTY,
       );
     }
     const propertyType = property.type;
@@ -329,9 +340,11 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
       if (!Object.is(seededValue, fallback)) {
         throw new CompiledProgramValidationError(
           'hostAttributes',
-          `${UNSEEDABLE_PROPERTY}: ${property.name} is a boolean whose false value cannot be ` +
-            'expressed as an attribute while its declared default renders as presence-true; the ' +
-            'claim would re-read the default.',
+          verbose
+            ? `${UNSEEDABLE_PROPERTY}: ${property.name} is a boolean whose false value cannot be ` +
+                'expressed as an attribute while its declared default renders as presence-true; the ' +
+                'claim would re-read the default.'
+            : UNSEEDABLE_PROPERTY,
         );
       }
       continue;
