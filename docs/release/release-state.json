@@ -6,7 +6,7 @@
   "maturity": "beta",
   "registry": {
     "source": "registry.npmjs.org",
-    "verifiedAt": "2026-12-27",
+    "verifiedAt": "2026-12-30",
     "method": "read-only npm view versions + dist-tags"
   },
   "packages": [
@@ -15,8 +15,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.2",
-        "latest": "1.0.0-beta.2"
+        "beta": "1.0.0-beta.3",
+        "latest": "1.0.0-beta.3"
       }
     },
     {
@@ -24,8 +24,8 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.2",
-        "latest": "1.0.0-beta.2"
+        "beta": "1.0.0-beta.3",
+        "latest": "1.0.0-beta.3"
       }
     },
     {
@@ -33,15 +33,15 @@
       "status": "published",
       "registry": {
         "alpha": "1.0.0-alpha.20",
-        "beta": "1.0.0-beta.2",
-        "latest": "1.0.0-beta.2"
+        "beta": "1.0.0-beta.3",
+        "latest": "1.0.0-beta.3"
       }
     }
   ],
   "commonCompleteVersion": null,
   "commonCompleteVersionNote": "There is no stable release shared by the three active release-line packages. Any non-null value here must be present in every published package and is verified by tools/release/generate-releases-catalog.ts and the release catalog checker.",
   "latestPrerelease": {
-    "version": "1.0.0-beta.2",
+    "version": "1.0.0-beta.3",
     "distTag": "latest",
     "state": "complete",
     "publishedPackages": [
@@ -50,6 +50,6 @@
       "@openelement/create"
     ],
     "missingPackages": [],
-    "note": "Registry read-back on 2026-12-27 (tools/release/sync-registry-state.ts): npm serves 1.0.0-beta.2 on latest/beta for the three active release-line packages; sourceVersion 1.0.0-beta.3 is an unpublished local release candidate."
+    "note": "Registry read-back on 2026-12-30 (tools/release/sync-registry-state.ts): the per-package registry blocks record the dist-tags npm served, and 1.0.0-beta.3 is the shared latest version."
   }
 }
