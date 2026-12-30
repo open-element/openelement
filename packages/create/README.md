@@ -30,6 +30,12 @@ Bootstrap with npm, pnpm or bun — the CLI installs dependencies with the invok
 npm create @openelement my-app
 ```
 
+To pin the exact version `@latest` resolves to, tag the scope alias:
+
+```bash
+npm create @openelement@1.0.0-beta.3 my-app
+```
+
 The CLI installs dependencies with the invoking package manager, so the command
 above uses npm even when pnpm is on `PATH`. On a direct CLI invocation with no
 package manager identified, it checks `PATH` in pnpm, npm, yarn, bun order. You
