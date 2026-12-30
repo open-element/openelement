@@ -77,7 +77,7 @@ summary: Locked 1.0.0-beta.3 specification; D1-D8 govern spec drafts, migration 
 3. **三项 TypeScript 指标独立核算**：严格区分“浏览器零 TS 代码”、“用户安装包依赖面”与“公开接口快照零 TS 类型泄漏”。
 4. **渲染引擎定位**：**Element** 为默认原生编译引擎（0 B 静态擦除、自主标签、原生 DSD）；**Lit** 为可选 WC 生态兼容渲染器（非默认开启，可选 peer 依赖，接住已有 Lit / Web Awesome 生态团队）。
 5. **删除 `@openelement/ui`**：P5 已停发且确认无历史用户，源码与活跃引用彻底清理（历史保留在 Git）；核心能力已迁入测试 fixture 或退役。
-6. **快照预算定位**：`public-interface-snapshot.json` 仅存作者公开入口（记录 shape 哈希与逐符号摘要），当前 **≤ 60 KB 参考量级**；`./internal/*` 内部 ABI 单独记录在 `docs/release/internal-abi-snapshot.json`，两者同源生成、分别校验，作为审查参考信号而非架构正确性硬门槛。
+6. **快照预算定位**：`public-interface-snapshot.json` 仅存作者公开入口（记录 shape 哈希与逐符号摘要），当前 **≤ 60 kB 参考量级**；`./internal/*` 内部 ABI 单独记录在 `docs/release/internal-abi-snapshot.json`，两者同源生成、分别校验，作为审查参考信号而非架构正确性硬门槛。
 
 ---
 
@@ -165,7 +165,7 @@ my-app/
 3. **序列化边界（`OE-ISLAND-001`）**：
    - 允许：基础类型、纯对象、数组、`Date`、`URL`。
    - 明确规则并校验：`undefined`、`NaN`、`Infinity`、`Map`/`Set`、`toJSON()`、自定义类实例、函数、`Symbol`、`BigInt`、循环引用；配套运行时兜底。
-   - Dev 期单组件序列化 props > `16 KB` 打印警告。
+   - Dev 期单组件序列化 props > `16 kB` 打印警告。
 
 ### 4. 构建账本（`dist/oe-ledger.json`）
 每次生产构建输出结构化账本并接入 `budgets` CI 门禁，分别计量：
@@ -178,8 +178,8 @@ my-app/
 ## 六、运行时、生产自愈与 DSD 样式契约
 
 ### 1. 运行时体积与自主标签（D7）
-- **共享核心运行时**：目标 **4–6 KB gzip 上限**；`ElementInternals` 表单桥、WCCG Context、`Form` 增强按需 tree-shake。
-- **实测基线与差异（当前 `www` 生产构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`，`www/dist-public/client/islands/`）**：共享运行时闭包现为 `element-runtime`（**15,422 B raw / 5,988 B gzip -9**）+ `element-bootstrap`（**1,053 B raw / 614 B gzip -9**）+ `document-shared`（**7,420 B raw / 3,205 B gzip -9**），共 **23,895 B raw / 9,271 B gzip -9（合并）**、逐文件 gzip 合计 9,807 B；相比 Slice 3 基线（`shell-class` 26,379 raw / 9,227 gzip、共享闭包 44,211 raw / 15,537 merged gzip、逐文件 16,681 B）减少 20,316 B raw（-46.0%）与 6,266 B merged gzip（-40.3%，逐文件 -6,874 B / -41.2%）。`element-runtime` 与各 Element 岛 chunk 中 `attachInternals` / `ElementInternals` / `formAssociated` / `context` / `MutationObserver` / `adoptedStyleSheets` / `CompiledStyleScope` / `themeHosts` / `trustedHtml` / `OEIR_SHELL_PROP_SEED_MISMATCH` / `lightSsrProducerWithoutRows` / `ssrPropertyOnlyNames` 均为 **0 处**；生产主路径不加载 claim recovery，`claim-recovery` 拆为独立按需 chunk（4,121 B raw / 1,745 B gzip -9），仅首次 connected 的可恢复中间位置 mismatch 才动态 `import()` 并上报恢复遥测，根位置/根前导或尾部额外节点/重连/嵌套 region 一律 fail closed 且绝不请求该 chunk；dev、非 `clientBundle` 与 `createGeneratedElementClass` 保留同步 recovery。Element 岛 chunk：`oe-hero-island` **8,807 B raw / 3,631 B gzip（closure 25,282 / 10,233）**、`oe-quote-lane` **7,257 / 3,126（closure 23,732 / 9,728）**、`oe-xray-tabs` 8,979 / 3,589（closure 25,607 / 10,332）；`client` entry 1,336 / 719，`activate` 159 / 153；Lit lane 为 `lit` 14,071 / 5,054、`lit-hydrate` 13,155 / 5,363 与入口 chunk 126 / 121（**closure 27,352 raw / 10,538 gzip**）。首页初始 JS 为 **38,626 B raw / 15,580 B gzip -9**（`homepageJs` 总计 56,412 / 22,800，含 `load` 策略首屏岛 17,786 / 7,220）；Element lane 闭包 **23,732 B raw / 9,728 B gzip -9**，Shadow DSD `oe-hero-island` 闭包 **25,282 B raw / 10,233 B gzip -9**，两条 Element 路径均低于 Lit lane 27,352 raw / 10,538 gzip（Light DOM lane raw 少 3,620 B、gzip 少 810 B，为 Lit gzip 的 0.92×）。剩余共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、实例台账以及文档调度服务，共享闭包逐文件 gzip 合计 9,807 B、合并 9,271 B，**仍高于 4–6 KB 目标**（`element-runtime` 单块 5,988 B 已低于 6 KB）；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳时必须重新计量并收敛此预算。
+- **共享核心运行时**：目标 **4–6 kB gzip 上限**；`ElementInternals` 表单桥、WCCG Context、`Form` 增强按需 tree-shake。
+- **实测基线与差异（当前 `www` 生产构建，`OE_RUNTIME_MESSAGES=false` + `clientBundle: true`，`www/dist-public/client/islands/`）**：共享运行时闭包现为 `element-runtime`（**15,422 B raw / 5,988 B gzip -9**）+ `element-bootstrap`（**1,053 B raw / 614 B gzip -9**）+ `document-shared`（**7,420 B raw / 3,205 B gzip -9**），共 **23,895 B raw / 9,271 B gzip -9（合并）**、逐文件 gzip 合计 9,807 B；相比 Slice 3 基线（`shell-class` 26,379 raw / 9,227 gzip、共享闭包 44,211 raw / 15,537 merged gzip、逐文件 16,681 B）减少 20,316 B raw（-46.0%）与 6,266 B merged gzip（-40.3%，逐文件 -6,874 B / -41.2%）。`element-runtime` 与各 Element 岛 chunk 中 `attachInternals` / `ElementInternals` / `formAssociated` / `context` / `MutationObserver` / `adoptedStyleSheets` / `CompiledStyleScope` / `themeHosts` / `trustedHtml` / `OEIR_SHELL_PROP_SEED_MISMATCH` / `lightSsrProducerWithoutRows` / `ssrPropertyOnlyNames` 均为 **0 处**；生产主路径不加载 claim recovery，`claim-recovery` 拆为独立按需 chunk（4,121 B raw / 1,745 B gzip -9），仅首次 connected 的可恢复中间位置 mismatch 才动态 `import()` 并上报恢复遥测，根位置/根前导或尾部额外节点/重连/嵌套 region 一律 fail closed 且绝不请求该 chunk；dev、非 `clientBundle` 与 `createGeneratedElementClass` 保留同步 recovery。Element 岛 chunk：`oe-hero-island` **9,169 B raw / 3,845 B gzip（closure 25,644 / 10,447）**、`oe-quote-lane` **7,267 / 3,116（closure 23,742 / 9,718）**、`oe-xray-tabs` 9,049 / 3,614（closure 25,677 / 10,357）；`client` entry 1,336 / 719，`activate` 159 / 153；Lit lane 为 `lit` 14,071 / 5,054、`lit-hydrate` 13,155 / 5,363 与入口 chunk 126 / 121（**closure 27,352 raw / 10,538 gzip**）。首页初始 JS 为 **38,626 B raw / 15,580 B gzip -9**（`homepageJs` 总计 56,844 / 23,039，含 `load` 策略首屏岛 18,218 / 7,459）；Element lane 闭包 **23,742 B raw / 9,718 B gzip -9**，Shadow DSD `oe-hero-island` 闭包 **25,644 B raw / 10,447 B gzip -9**，两条 Element 路径以及 `oe-xray-tabs` 闭包（25,677 / 10,357）均低于 Lit lane 27,352 raw / 10,538 gzip（Light DOM lane raw 少 3,610 B、gzip 少 820 B，为 Lit gzip 的 0.92×）。剩余共享壳仍承载 Beta 3 生产必需的最小水合结构校验与自愈、signal 调度、实例台账以及文档调度服务，共享闭包逐文件 gzip 合计 9,807 B、合并 9,271 B，**仍高于 4–6 kB 目标**（`element-runtime` 单块 5,988 B 已低于 6 kB）；按 `design-principles.md` 的 **comply or explain** 如实记录为已知预算偏差，后续拆分共享壳时必须重新计量并收敛此预算。
 - **自主标签**：活组件输出独立自主 Custom Element 标签（如 `<oe-counter>`），Light DOM 宿主默认 `display: contents`，直接复用浏览器原生 `customElements.define` 升级；静态组件无宿主标签、0 B JS。
 - **水合前交互与降级**：保留早期点击捕获回放机制，确保原生表单与链接在 JS 到达前始终可用；缺 `requestIdleCallback` 自动回退 `setTimeout`。
 
@@ -504,7 +504,7 @@ export function openElement(options?: OpenElementOptions): Plugin[];
 > 内部 ABI 快照为 12 个内部入口 / 239 symbols（177,056 B）；`check-seams.ts`
 > 覆盖 183 行且全部 guarded。当前 `www` 生产构建产出 44 个 ledger 页面
 > （加 `404.html` 共 45 个 HTML 文件），首页初始 JS 为 38,626 B raw / 15,580 B
-> gzip -9（`homepageJs` 总计 56,412 / 22,800）。CP2 原型验收、CP3 同候选全矩阵
+> gzip -9（`homepageJs` 总计 56,844 / 23,039）。CP2 原型验收、CP3 同候选全矩阵
 > 验收、发布授权与 Phase 3 最终验收仍未完成。用户已确认 Phase 3 的
 > `www`/`oros-site` 视觉与信息架构按旧版保留并切换 Cloudflare Pages 到
 > `www/dist-public`，因此 Phase 3 不勾选。
@@ -516,7 +516,7 @@ export function openElement(options?: OpenElementOptions): Plugin[];
 | 验收维度 | 硬标准 |
 |---|---|
 | **对外发包与闭包** | 严格 3 包（`element` / `router` / `create`）；仓外独立 tarball 安装 + typecheck + Vite + HTTP 全通 |
-| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 KB gzip——**当前实测基线 9,807 B gzip -9（共享闭包逐文件合计；合并 gzip 9,271 B；`element-runtime` 单块 5,988 B、`document-shared` 3,205 B、`element-bootstrap` 614 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 KB 作审查参考 |
+| **体积与账本** | 静态页生产响应 `0 B` 可执行 JS（框架客户端脚本为 0；站点自有 `/preference.js`、`/search.js` 单独计量）；共享运行时目标 ≤ 6 kB gzip——**当前实测基线 9,807 B gzip -9（共享闭包逐文件合计；合并 gzip 9,271 B；`element-runtime` 单块 5,988 B、`document-shared` 3,205 B、`element-bootstrap` 614 B），按 §6.1 已用 comply-or-explain 记录偏差**；同步报告整页可达 JS、HTML raw/gzip 与 DOM 节点数；快照体积 ≤ 60 kB 作审查参考 |
 | **水合与安全** | 三引擎全绿（含无 JS、慢网、HMR 恢复、干扰节点 Prod 自愈与草稿/焦点保留）；CSRF 全矩阵 403 拦截；`trustedHtml` 运行时 `WeakSet` 校验通过 |
 | **环境矩阵** | 精确最低支持版 `Node 22.12.x` 与 `Node 24.x` 双绿 |
 | **生态与文档闭环** | Oros 独立安装构建双语站全绿；`www/` 旧词清零、0 内联脚本 CSP、`/llms.txt` 校验全绿 |

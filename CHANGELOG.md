@@ -48,10 +48,10 @@ Use Node.js 22.12 or newer (`>=22.12.0`). Once published, start a project with
   `openElement()` with `routesDir` / `islandsDir` /
   `island: { upgradeStrategy }` / `build: { outDir }` instead of the old
   `routes.dir` / `island.dir` / `output.outDir` spellings.
-- `defineConfig()` is removed from `@openelement/router`.
-  `openelement.config.ts` now default-exports a plain object typed with
-  `OpenElementUserConfig`:
-  `export default { ... } satisfies OpenElementUserConfig`.
+- `defineConfig()` and `OpenElementUserConfig` are removed from
+  `@openelement/router`. `openelement.config.ts` is no longer read; configure
+  the framework with `openElement({ ... })` in `vite.config.ts`, alongside
+  Vite's own `defineConfig()`.
 - `definePage`, `defineIslandConfig`, `defineConfig` and `openPipeline` are
   removed from the author surface with no compatibility shims. Page modules
   default-export a function page and declare optional named `head`, `render`,

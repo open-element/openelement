@@ -137,7 +137,7 @@ export function escapeHtml(value: string): string {
  */
 export function highlightedCodeBody(highlighted: string, fallback: string): string {
   if (!highlighted) return escapeHtml(fallback);
-  const match = /^<pre\b[^>]*><code>([\s\S]*)<\/code><\/pre>$/.exec(highlighted);
+  const match = /^<pre\b[^>]*><code\b[^>]*>([\s\S]*)<\/code><\/pre>$/.exec(highlighted);
   return match ? match[1]! : highlighted;
 }
 

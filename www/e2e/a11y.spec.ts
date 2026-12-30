@@ -86,6 +86,36 @@ test('representative page templates and interactive states have zero axe violati
   expect(await violations(page), 'mobile menu open').toEqual([]);
 });
 
+test('homepage hero scaffolder and inspector states have zero axe violations', async ({ page }) => {
+  await page.goto('/');
+  expect(await violations(page), 'hero initial').toEqual([]);
+  const hero = page.locator('oe-hero-island');
+  await hero.locator('#hero-project').fill('Invalid Name!');
+  await expect(hero.locator('[role="alert"]')).toBeVisible();
+  expect(await violations(page), 'hero invalid name').toEqual([]);
+  await hero.locator('button[value="http"]').click();
+  await hero.locator('button[value="pnpm"]').click();
+  await hero.locator('#hero-project').fill('docs-site');
+  await expect(hero.locator('[role="alert"]')).toHaveCount(0);
+  expect(await violations(page), 'hero valid http pnpm').toEqual([]);
+  await page.waitForFunction(
+    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
+  );
+  for (const tab of [/02 SSR HTML/, /03 DSD/, /04 Island JS/, /01 Source/]) {
+    await page.getByRole('tab', { name: tab }).click();
+    expect(await violations(page), `inspector ${tab}`).toEqual([]);
+  }
+  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
+  expect(await violations(page), 'no-js snapshot open').toEqual([]);
+  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  await page.goto('/zh/');
+  expect(await violations(page), 'zh hero').toEqual([]);
+  await page.locator('oe-hero-island #hero-project').fill('INVALID');
+  await expect(page.locator('oe-hero-island [role="alert"]')).toBeVisible();
+  expect(await violations(page), 'zh hero invalid name').toEqual([]);
+});
+
 test('all published pages pass axe and expose usable heading anchors', async ({
   page,
   browserName,
@@ -647,8 +677,11 @@ test('without JavaScript, JS-only controls are hidden and fallbacks stay usable'
         visibleButtons: visibleButtons.length,
         themeDisplay: getComputedStyle(document.querySelector('[data-theme-toggle]')!).display,
         demoDisplay: getComputedStyle(document.querySelector('[data-theme-demo]')!).display,
-        heroRow: hero?.shadowRoot?.querySelector('.row')
-          ? getComputedStyle(hero.shadowRoot.querySelector('.row')!).display
+        heroSeg: hero?.shadowRoot?.querySelector('.seg')
+          ? getComputedStyle(hero.shadowRoot.querySelector('.seg')!).display
+          : null,
+        heroCopy: hero?.shadowRoot?.querySelector('.bar button')
+          ? getComputedStyle(hero.shadowRoot.querySelector('.bar button')!).display
           : null,
         litActions: lit?.shadowRoot?.querySelector('.lit-actions')
           ? getComputedStyle(lit.shadowRoot.querySelector('.lit-actions')!).display
@@ -666,7 +699,8 @@ test('without JavaScript, JS-only controls are hidden and fallbacks stay usable'
       visibleButtons: 0,
       themeDisplay: 'none',
       demoDisplay: 'none',
-      heroRow: 'none',
+      heroSeg: 'none',
+      heroCopy: 'none',
       litActions: 'none',
       searchFallbackVisible: true,
       snapshotVisible: true,

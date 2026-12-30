@@ -9,27 +9,10 @@
   box-sizing: border-box;
 }
 .island {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
   color: var(--card-foreground);
-  padding: 0;
-  box-shadow: none;
 }
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.18rem 0.55rem;
+.eyebrow {
+  margin: 0;
   color: var(--muted-foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.66rem;
@@ -37,133 +20,129 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.dot {
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 999px;
-  background: var(--foreground);
-}
-.tech {
-  color: var(--muted-foreground);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.68rem;
-}
 h2 {
-  margin: 0.4rem 0 0.55rem;
+  margin: 0.35rem 0 0.2rem;
   font-size: 1.0625rem;
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
-.copy {
-  margin: 0 0 0.7rem;
+.label {
+  margin: 0.7rem 0 0.3rem;
   color: var(--muted-foreground);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.field {
+.seg {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.25rem;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--muted);
+}
+.seg button {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--muted-foreground);
+  padding: 0 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.seg button:hover {
+  color: var(--foreground);
+}
+.seg button[aria-pressed='true'] {
+  background: var(--foreground);
+  color: var(--background);
+}
+label {
+  display: block;
+  margin: 0.75rem 0 0.3rem;
   font-size: 0.78rem;
   font-weight: 600;
 }
-.hint {
-  color: var(--muted-foreground);
-  font-weight: 400;
-}
-.row {
-  display: flex;
-  gap: 0.5rem;
-}
 input {
-  flex: 1;
-  min-width: 0;
-  height: 2.4rem;
+  width: 100%;
+  height: 2.75rem;
   border: 1px solid var(--input);
   border-radius: 0.5rem;
   background: var(--background);
   color: var(--foreground);
   padding: 0 0.7rem;
   font: inherit;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
 }
-input:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-color: var(--ring);
-}
-input[aria-invalid="true"] {
+input[aria-invalid='true'] {
   border-color: var(--destructive);
 }
-.step {
-  width: 2.4rem;
-  height: 2.4rem;
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 1.05rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.step:hover {
-  background: var(--muted);
-}
-.step:focus-visible {
+button:focus-visible,
+input:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .error {
-  margin: 0.5rem 0 0;
+  margin: 0.4rem 0 0;
   color: var(--destructive);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 500;
 }
-.total {
+.bar {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px dashed var(--border);
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--background);
 }
-.total span {
+.bar::before {
+  content: '$';
   color: var(--muted-foreground);
+  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.78rem;
 }
 output {
-  font-size: 1.5rem;
-  font-weight: 680;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-footer {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.55rem;
-  color: var(--muted-foreground);
-  font-size: 0.7rem;
-}
-.pill {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.12rem 0.45rem;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+}
+.bar button {
+  flex: none;
+  min-height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--muted);
+  color: var(--foreground);
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bar button:hover {
+  background: var(--accent);
 }
 
-/* The DSD island is still readable before upgrade or without JavaScript;
- * hide controls that only the defined element can operate so no-JS and
- * pre-upgrade readers do not get focusable dead inputs. */
-:host(:not(:defined)) .field,
-:host(:not(:defined)) .row,
-:host(:not(:defined)) .error {
+/* The DSD island is readable before upgrade or without JavaScript; hide
+ * controls only the defined element can operate so no dead inputs are exposed. */
+:host(:not(:defined)) .seg,
+:host(:not(:defined)) label,
+:host(:not(:defined)) input,
+:host(:not(:defined)) .error,
+:host(:not(:defined)) .bar button {
   display: none;
 }

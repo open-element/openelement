@@ -1,7 +1,8 @@
 import { onConnect } from '@openelement/element';
 
 /**
- * Light DOM `oe element` driving the Basecoat tabs around the X-Ray views.
+ * Light DOM `oe element` driving the Basecoat tabs around the unified 4-tab
+ * inspector (`source`, `ssr`, `dsd`, `js`).
  *
  * The element is a shadow-root DSD shell whose only content is `<slot>`: the
  * authored light-DOM children (Basecoat `.tabs` scaffold, panels, snapshot)
@@ -14,8 +15,6 @@ import { onConnect } from '@openelement/element';
 export const openElement = {
   root: 'shadow',
   hydrate: 'load',
-  ssr: true,
-  dsd: true,
   styles: ['./oe-xray-tabs.css'],
 };
 
@@ -72,7 +71,8 @@ export default function XrayTabs() {
       });
     }
 
-    select(0);
+    const initial = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    select(initial >= 0 ? initial : 0);
   });
 
   return <slot></slot>;

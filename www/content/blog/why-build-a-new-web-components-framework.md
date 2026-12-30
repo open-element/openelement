@@ -21,22 +21,29 @@ openElement closes those gaps with one compiler-first model: ordinary TSX pages 
 
 Size claims are cheap until they are measured on the same page. This site — `openelement.org` — is built by the repository's own Vite/Rolldown production build. The build measures every island chunk and its full static import closure in raw and `gzip -9` bytes, renders the same live quote widget twice on the homepage, and fails closed if two measurement passes disagree.
 
-The Element lane (`<oe-quote-lane>`) is a compiled Light DOM component with a range slider, steppers, Signals and bidirectional `CustomEvent` sync. The Lit lane (`<oe-lit-quote>`) uses `@openelement/router/lit` with `@lit-labs/ssr-client` hydration on the exact same controls. The Shadow DSD hero (`<oe-hero-island>`) is a server-rendered shadow component with real form controls.
+The Element lane (`<oe-quote-lane>`) is a compiled Light DOM component with a range slider, steppers, Signals and bidirectional `CustomEvent` sync. The Lit lane (`<oe-lit-quote>`) uses `@openelement/router/lit` with `@lit-labs/ssr-client` hydration on the exact same controls. The Shadow DSD hero (`<oe-hero-island>`) is a server-rendered shadow component with an interactive template and package-manager scaffolder, a validated project-name field and an inline copy button. **This comparison is scoped to SSR/DSD-hydrated islands**: both lanes start from server-rendered HTML and hydrate it in place, so the number that matters is the full closure needed to take over that HTML, not a client-only widget.
 
 | What the browser ships | Raw | gzip -9 |
 | --- | ---: | ---: |
 | Framework JS required for first paint | **0 B** | **0 B** |
-| Element lane (`oe-quote-lane`, Light DOM) | **23,732 B** (23.7 KB) | **9,728 B** (9.7 KB) |
-| Shadow DSD hero island (`oe-hero-island`) | **25,282 B** (25.3 KB) | **10,233 B** (10.2 KB) |
-| Lit lane (`oe-lit-quote`, same controls) | **27,352 B** (27.4 KB) | **10,538 B** (10.5 KB) |
-| Full homepage initial JS (scripts + module preloads) | **38,626 B** (38.6 KB) | **15,580 B** (15.6 KB) |
+| Element lane (`oe-quote-lane`, Light DOM, `visible`) | **23,742 B** (23.7 kB) | **9,718 B** (9.7 kB) |
+| Shadow DSD hero island (`oe-hero-island`, interactive scaffolder) | **25,644 B** (25.6 kB) | **10,447 B** (10.4 kB) |
+| Shadow DSD X-Ray island (`oe-xray-tabs`, `load`) | **25,677 B** (25.7 kB) | **10,357 B** (10.4 kB) |
+| Lit lane (`oe-lit-quote`, same controls, `visible`) | **27,352 B** (27.4 kB) | **10,538 B** (10.5 kB) |
+| Homepage initial module graph (`homepage`, scripts + module preloads + static imports) | **38,626 B** (38.6 kB) | **15,580 B** (15.6 kB) |
+| Homepage JS on load (`homepageJs`, initial graph + both eager `load` island chunks) | **56,844 B** (56.8 kB) | **23,039 B** (23.0 kB) |
+| Site search bundle (part of initial graph, site chrome) | 12,808 B (12.8 kB) | 4,635 B (4.6 kB) |
 | Pre-paint theme script (site chrome, not framework runtime) | 434 B | 270 B |
 
 With JavaScript disabled, the page still renders its full HTML and Declarative Shadow DOM at 0 B of framework JavaScript. The 434 B theme script is the site's own pre-paint preference bootstrap, not a framework dependency. The production `oe start` server serves the built output with 0 Vite runtime dependency.
 
-**The punchline: openElement is measurably lighter than Lit on both Light DOM and Shadow DSD — while giving you a TSX compiler, fine-grained Signals, full-stack routing, native forms, CSRF, and zero-Vite production serving.**
+The two homepage totals are reported separately and should not be conflated. `homepage` (**38,626 B raw / 15,580 B gzip -9**) is the initial module graph fetched by scripts, module preloads and their static imports; it includes the site's own 12.8 kB (12,808 B / 4,635 B gzip -9) search bundle and 434 B (270 B gzip -9) pre-paint theme chrome, neither of which is framework runtime. `homepageJs` (**56,844 B raw / 23,039 B gzip -9**) is what the homepage actually downloads on load: the initial graph plus both eager `load`-strategy island chunks (`oe-hero-island` 9,169 B and `oe-xray-tabs` 9,049 B, 18,218 B / 7,459 B gzip -9), which is the figure shown on the homepage evidence strip. The two `visible`-strategy lanes stay below the fold and are excluded from both totals.
 
-That is not a blank-widget benchmark. The Element lane lands 23,732 B raw / 9,728 B gzip against Lit's 27,352 B raw / 10,538 B gzip — 3,620 B lighter raw and 810 B lighter gzip — with the same slider, steppers and cross-lane event protocol. The Shadow DSD hero lands 25,282 B raw / 10,233 B gzip, also below the Lit lane's 27,352 B raw / 10,538 B gzip. The compiler emits direct DOM recipes and signal bindings; it ships no virtual DOM, no template-literal runtime and no static component JavaScript. Static pages stay at 0 B, and each island pays only for its own compiled closure.
+The win is specifically on **SSR/DSD-hydrated islands**. openElement's compiler-generated `claim` attaches listeners and bindings directly to the existing DOM, so the Element closures carry no hydration framework. The Lit lane must ship `@lit-labs/ssr-client` plus its `lit-html` hydration runtime — the 13,155 B raw / 5,363 B gzip -9 `lit-hydrate` chunk (13.2 kB / 5.4 kB) — on top of the 14,071 B raw / 5,054 B gzip -9 `lit` runtime, and Lit embeds its `static styles` CSS inside that client JS chunk. openElement's Shadow CSS stays in the DSD `<template>` HTML and never enters the island JS chunk. To be fair to Lit: a client-only Lit island that skips SSR hydration does not pay for the `@lit-labs/ssr-client` hydration layer and can therefore be smaller than an openElement SSR/DSD closure. The win claimed here is on SSR/DSD-hydrated islands, where compiled `claim` replaces the hydration library.
+
+**The punchline: on SSR/DSD-hydrated islands, openElement is measurably lighter than Lit on both Light DOM and Shadow DSD — while giving you a TSX compiler, fine-grained Signals, full-stack routing, native forms, CSRF, and zero-Vite production serving.**
+
+That is not a blank-widget benchmark. The Element lane lands 23,742 B raw / 9,718 B gzip against Lit's 27,352 B raw / 10,538 B gzip — 3,610 B lighter raw and 820 B lighter gzip — with the same slider, steppers and cross-lane event protocol. The Shadow DSD hero lands 25,644 B raw / 10,447 B gzip, also below the Lit lane's 27,352 B raw / 10,538 B gzip; the `oe-xray-tabs` closure is 25,677 B raw / 10,357 B gzip, below Lit as well. The compiler emits direct DOM recipes and signal bindings; it ships no virtual DOM, no template-literal runtime and no static component JavaScript. Static pages stay at 0 B, and each island pays only for its own compiled closure.
 
 ## 10/10 TSX ergonomics without VDOM or `$` magic
 
@@ -70,14 +77,16 @@ export const openElement = {
   styles: ['./seat-picker.css'],
 };
 
-export default function SeatPicker(props: { price?: number; max?: number }) {
+export default function SeatPicker({ price = 24, max = 12 }: { price?: number; max?: number }) {
   const seats = signal(1);
-  const total = computed(() => seats.value * (props.price ?? 24));
+  const total = computed(() => seats.value * price);
 
   effect(() => {
-    globalThis.localStorage.setItem('seat-picker-seats', String(seats.value));
+    document.title = `${seats.value} seats · $${total.value}`;
     emit('seat-change', { seats: seats.value, total: total.value });
-    return () => globalThis.localStorage.removeItem('seat-picker-seats');
+    return () => {
+      document.title = 'Seat picker';
+    };
   });
 
   return (
@@ -92,13 +101,13 @@ export default function SeatPicker(props: { price?: number; max?: number }) {
         −
       </button>
       <output aria-live="polite">
-        {seats.value} × ${props.price ?? 24} = ${total.value}
+        {seats.value} × ${price} = ${total.value}
       </output>
       <button
         type="button"
         aria-label="Add one seat"
         onClick={() => {
-          seats.value = Math.min(props.max ?? 12, seats.value + 1);
+          seats.value = Math.min(max, seats.value + 1);
         }}
       >
         +

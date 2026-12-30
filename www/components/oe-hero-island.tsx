@@ -1,102 +1,65 @@
-import { computed, onConnect, signal } from '@openelement/element';
-
-/**
- * The live left half of the hero: a compiled `oe element` rendered as
- * Declarative Shadow DOM. Its declared shadow stylesheet is deliberately thin
- * structural CSS that reads the SAME `:root` Basecoat tokens as the document;
- * no Tailwind sheet is copied into the shadow tree.
- */
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'load',
-  ssr: true,
-  dsd: true,
-  properties: {
-    price: { default: 24 },
-    lang: { default: 'en' },
-  },
-  styles: ['./oe-hero-island.css'],
-};
-
-export default function HeroIsland(props: { price: number; lang: string }) {
-  const raw = signal('3');
-  const parsed = computed(() => globalThis.Number(raw.value));
-  const valid = computed(
-    () =>
-      raw.value.trim() !== '' &&
-      globalThis.Number.isInteger(parsed.value) &&
-      parsed.value >= 1 &&
-      parsed.value <= 50,
-  );
-  const total = computed(() => (valid.value ? parsed.value * props.price : 0));
-  const displayTotal = computed(() => (valid.value ? '$' + total.value : '—'));
-
-  onConnect(() => {
-    // No timers or observers: the signals own every update. Kept as the one
-    // lifecycle hook so the island's upgrade is explicit.
-  });
-
-  const step = (delta: number) => {
-    const base = valid.value ? parsed.value : 1;
-    raw.value = globalThis.String(globalThis.Math.min(50, globalThis.Math.max(1, base + delta)));
+import { computed, signal } from '@openelement/element';
+import { commandFor, flashCopy, heroCopy } from './hero-copy.ts';
+export const openElement = { root: 'shadow', hydrate: 'load', styles: ['./oe-hero-island.css'] };
+export default function HeroIsland({ lang = 'en' }: { lang?: string }) {
+  const t = heroCopy[lang === 'zh' ? 'zh' : 'en'];
+  const tpl = signal('showcase');
+  const pm = signal('npm');
+  const name = signal('my-app');
+  const copied = signal(false);
+  const valid = computed(() => /^[a-z0-9][a-z0-9._-]{0,39}$/.test(name.value));
+  const cmd = computed(() => (valid.value ? commandFor(tpl.value, pm.value, name.value) : '—'));
+  const select = (key: 'template' | 'pm', event: Event) => {
+    const value = (event.target as HTMLButtonElement).value;
+    if (!value) return;
+    if (key === 'template') tpl.value = value;
+    else pm.value = value;
   };
-
   return (
     <section class='island' aria-labelledby='hero-island-title'>
-      <div class='top'>
-        <span class='badge'>
-          <span class='dot' aria-hidden='true' />
-          {props.lang === 'zh' ? '实时 DSD 岛' : 'Live DSD island'}
-        </span>
-        <span class='tech'>oe element · signals</span>
-      </div>
-      <h2 id='hero-island-title'>{props.lang === 'zh' ? '实时席位报价' : 'Live seat quote'}</h2>
-      <label class='field' for='hero-seats'>
-        <span>{props.lang === 'zh' ? '席位数' : 'Seats'}</span>
-        <span class='hint'>{props.lang === 'zh' ? '1–50 的整数' : 'Whole number, 1–50'}</span>
-      </label>
-      <div class='row'>
-        <button
-          type='button'
-          class='step'
-          aria-label={props.lang === 'zh' ? '减少一个席位' : 'Remove one seat'}
-          onClick={() => step(-1)}
-        >
-          −
+      <h2 id='hero-island-title'>{t.title}</h2>
+      <div class='seg' onClick={(event: Event) => select('template', event)}>
+        <button type='button' value='showcase' aria-pressed={tpl.value === 'showcase'}>
+          {t.showcase}
         </button>
-        <input
-          id='hero-seats'
-          type='number'
-          inputmode='numeric'
-          min='1'
-          max='50'
-          step='1'
-          value={raw.value}
-          aria-invalid={valid.value ? 'false' : 'true'}
-          aria-describedby={valid.value ? undefined : 'hero-seats-error'}
-          onInput={(event: Event) => {
-            raw.value = (event.currentTarget as HTMLInputElement).value;
-          }}
-        />
-        <button
-          type='button'
-          class='step'
-          aria-label={props.lang === 'zh' ? '增加一个席位' : 'Add one seat'}
-          onClick={() => step(1)}
-        >
-          +
+        <button type='button' value='http' aria-pressed={tpl.value === 'http'}>
+          {t.http}
+        </button>
+        <button type='button' value='oros' aria-pressed={tpl.value === 'oros'}>
+          {t.oros}
         </button>
       </div>
+      <div class='seg' onClick={(event: Event) => select('pm', event)}>
+        <button type='button' value='npm' aria-pressed={pm.value === 'npm'}>
+          npm
+        </button>
+        <button type='button' value='pnpm' aria-pressed={pm.value === 'pnpm'}>
+          pnpm
+        </button>
+        <button type='button' value='bun' aria-pressed={pm.value === 'bun'}>
+          bun
+        </button>
+      </div>
+      <label for='hero-project'>{t.project}</label>
+      <input
+        id='hero-project'
+        value={name.value}
+        aria-invalid={!valid.value}
+        aria-describedby={valid.value ? undefined : 'hero-project-error'}
+        onInput={(event: Event) => {
+          name.value = (event.currentTarget as HTMLInputElement).value;
+        }}
+      />
       {valid.value ? null : (
-        <p class='error' id='hero-seats-error' role='alert'>
-          {props.lang === 'zh'
-            ? '请输入 1–50 之间的整数。'
-            : 'Enter a whole number between 1 and 50.'}
+        <p class='error' id='hero-project-error' role='alert'>
+          {t.error}
         </p>
       )}
-      <div class='total'>
-        <span>{props.lang === 'zh' ? '合计（含 $24/席位）' : 'Total at $24 / seat'}</span>
-        <output aria-live='polite'>{displayTotal.value}</output>
+      <div class='bar'>
+        <output aria-live='polite'>{cmd.value}</output>
+        <button type='button' onClick={() => flashCopy(cmd.value, copied)}>
+          {copied.value ? t.copied : t.copy}
+        </button>
       </div>
     </section>
   );

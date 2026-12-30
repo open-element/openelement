@@ -10,7 +10,6 @@ import { computed, emit, onConnect, signal } from '@openelement/element';
 export const openElement = {
   root: 'light',
   hydrate: 'visible',
-  ssr: true,
   properties: {
     price: { default: 24 },
     lang: { default: 'en' },
@@ -135,8 +134,8 @@ export default function QuoteLane(props: { price: number; lang: string }) {
       </div>
       <p class='oe-lane-note text-xs leading-relaxed text-muted-foreground'>
         {props.lang === 'zh'
-          ? '没有框架运行时：这是编译器生成的原生 Custom Element。'
-          : 'No framework runtime: this is a compiler-generated native Custom Element.'}
+          ? '没有 VDOM 或桥接运行时：编译器生成的原生 Custom Element 与 signals。'
+          : 'No VDOM or bridge runtime: compiled native Custom Element + signals.'}
       </p>
     </section>
   );

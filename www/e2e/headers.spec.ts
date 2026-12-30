@@ -38,9 +38,16 @@ test('the shipped CSP and security headers hold on every page without violations
   expect(headers['strict-transport-security']).toContain('max-age=31536000');
 
   // Exercise the live island, the X-Ray tabs and the theme switch under CSP.
-  await page.locator('oe-hero-island #hero-seats').fill('4');
-  await expect(page.locator('oe-hero-island output')).toHaveText('$96');
-  await page.getByRole('tab', { name: /02 DSD/ }).click();
+  await page.locator('oe-hero-island #hero-project').fill('docs-site');
+  await page.locator('oe-hero-island button[value="http"]').click();
+  await page.locator('oe-hero-island button[value="pnpm"]').click();
+  await expect(page.locator('oe-hero-island output')).toHaveText(
+    'pnpm create @openelement docs-site --template http',
+  );
+  await page.waitForFunction(
+    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
+  );
+  await page.getByRole('tab', { name: /03 DSD/ }).click();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await page.locator('[data-theme-toggle]').click();
   await expect(page.locator('html')).toHaveClass(/dark/);

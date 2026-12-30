@@ -59,6 +59,9 @@ export default function HomePage(props: HomePageProps) {
   const routingHref = zh ? '/zh/core/routing/' : '/core/routing/';
   const interopHref = zh ? '/zh/guides/interop/' : '/guides/interop/';
   const releaseHref = zh ? '/zh/changelog/' : '/changelog/';
+  const blogHref = zh
+    ? '/zh/blog/why-build-a-new-web-components-framework/'
+    : '/blog/why-build-a-new-web-components-framework/';
   const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
   const glossDsdHref = zh
     ? '/zh/guides/styling/#dsdssr-与表单边界'
@@ -129,7 +132,7 @@ export default function HomePage(props: HomePageProps) {
                 class='oe-demo-jump mt-4 inline-block text-sm text-foreground underline underline-offset-4 hover:decoration-2'
                 href='#home-live-demo'
               >
-                {zh ? '试用实时报价' : 'Try the live quote'}
+                {zh ? '试用实时生成器' : 'Try the live scaffolder'}
               </a>
               <div
                 class='oe-command mt-4 flex min-h-12 items-center gap-2 rounded-xl border border-border px-3 font-mono text-[13px]'
@@ -180,30 +183,12 @@ export default function HomePage(props: HomePageProps) {
               <figcaption class='oe-window-head flex items-baseline justify-between gap-4 px-5 pt-4 pb-1.5 font-mono text-xs'>
                 <span class='oe-window-file font-medium text-foreground'>oe-hero-island.tsx</span>
                 <span class='oe-window-stamp text-xs text-muted-foreground'>
-                  {zh ? '构建使用的源码' : 'Source used in this build'}
+                  {zh ? '实时 Shadow DSD' : 'Live Shadow DSD'}
                 </span>
               </figcaption>
               <div class='oe-window-body px-5 pb-4'>
-                <div class='oe-demo'>
-                  <div class='oe-demo-head mb-1.5 flex flex-wrap items-baseline justify-between gap-2 font-mono text-xs'>
-                    <span class='oe-demo-label text-foreground'>
-                      <span class='oe-demo-index text-muted-foreground'>01</span> HTML ·{' '}
-                      {zh ? '服务端输出' : 'server output'}
-                    </span>
-                    <span class='oe-demo-state inline-flex items-center gap-1.5 text-xs text-muted-foreground'>
-                      <span
-                        class='oe-demo-dot size-1.5 rounded-full bg-foreground'
-                        aria-hidden='true'
-                      />
-                      {zh ? '由服务端渲染' : 'Rendered on the server'}
-                    </span>
-                  </div>
-                  <div class='oe-demo-region ml-1.5 border-l border-border pl-4'>
-                    <span class='oe-region-label mb-1.5 block font-mono text-xs text-muted-foreground'>
-                      <span class='oe-demo-index'>02</span> DSD · #shadow-root
-                    </span>
-                    <oe-hero-island price='24' lang={props.lang}></oe-hero-island>
-                  </div>
+                <div class='oe-demo py-2'>
+                  <oe-hero-island lang={props.lang}></oe-hero-island>
                 </div>
                 <div class='oe-window-rule my-3 h-px bg-border' />
                 <oe-xray-tabs lang={props.lang}>
@@ -214,7 +199,7 @@ export default function HomePage(props: HomePageProps) {
                           class='oe-live-dot size-1.5 rounded-full bg-foreground'
                           aria-hidden='true'
                         />
-                        {zh ? '渲染剖面' : 'Rendering X-Ray'}
+                        {zh ? '检查器' : 'Inspector'}
                       </span>
                       <button
                         type='button'
@@ -238,16 +223,31 @@ export default function HomePage(props: HomePageProps) {
                         <button
                           type='button'
                           role='tab'
-                          id='xray-tab-ssr'
-                          data-xray-tab='ssr'
-                          aria-controls='xray-panel-ssr'
+                          id='xray-tab-source'
+                          data-xray-tab='source'
+                          aria-controls='xray-panel-source'
                           aria-selected='true'
                           tabindex='0'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          01 SSR HTML{' '}
+                          01 Source{' '}
                           <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
-                            {zh ? '服务端输出' : 'server output'}
+                            {zh ? '组件源码' : 'island source'}
+                          </span>
+                        </button>
+                        <button
+                          type='button'
+                          role='tab'
+                          id='xray-tab-ssr'
+                          data-xray-tab='ssr'
+                          aria-controls='xray-panel-ssr'
+                          aria-selected='false'
+                          tabindex='-1'
+                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
+                        >
+                          02 SSR HTML{' '}
+                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
+                            {zh ? '宿主标签' : 'host tag'}
                           </span>
                         </button>
                         <button
@@ -260,7 +260,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='-1'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          {'02 DSD <template>'}{' '}
+                          {'03 DSD <template>'}{' '}
                           <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
                             {zh ? '影子树' : 'shadow root'}
                           </span>
@@ -275,7 +275,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='-1'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          03 Island JS{' '}
+                          04 Island JS{' '}
                           <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
                             chunk
                           </span>
@@ -283,10 +283,63 @@ export default function HomePage(props: HomePageProps) {
                       </div>
                       <div
                         role='tabpanel'
+                        id='xray-panel-source'
+                        class='xray-panel min-w-0 pt-1'
+                        data-xray-panel='source'
+                        aria-labelledby='xray-tab-source'
+                      >
+                        <div class='mb-2 flex flex-wrap items-center justify-between gap-2'>
+                          <span
+                            class='oe-source-label font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'
+                            id='hero-source-label'
+                          >
+                            oe-hero-island.tsx
+                          </span>
+                          <div class='flex items-center gap-2'>
+                            <button
+                              type='button'
+                              class='oe-copy oe-copy-outline btn h-8 rounded-lg px-2.5 font-medium'
+                              data-variant='outline'
+                              data-size='sm'
+                              data-copy-target='hero-source-code'
+                              data-copy-label={zh ? '复制源码' : 'Copy source'}
+                              data-copied-label={zh ? '已复制' : 'Copied'}
+                            >
+                              {zh ? '复制源码' : 'Copy source'}
+                            </button>
+                            <button
+                              type='button'
+                              class='oe-source-toggle btn h-8 rounded-lg px-2.5 font-mono text-xs font-normal'
+                              data-variant='outline'
+                              data-size='sm'
+                              data-source-toggle='hero-source-view'
+                              data-view-label={zh ? '展开' : 'Expand'}
+                              data-hide-label={zh ? '收起' : 'Collapse'}
+                            >
+                              {zh ? '展开' : 'Expand'} · {props.heroSourceLines}{' '}
+                              {zh ? '行' : 'lines'}
+                            </button>
+                          </div>
+                        </div>
+                        <div class='oe-source-view' id='hero-source-view'>
+                          <pre
+                            class='oe-code oe-source-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                            id='hero-source-code'
+                            tabindex='0'
+                            role='region'
+                            aria-labelledby='hero-source-label'
+                          >
+                            <code innerHTML={props.heroSourceHtml} trustedHtml />
+                          </pre>
+                        </div>
+                      </div>
+                      <div
+                        role='tabpanel'
                         id='xray-panel-ssr'
                         class='xray-panel min-w-0 pt-1'
                         data-xray-panel='ssr'
                         aria-labelledby='xray-tab-ssr'
+                        hidden
                       >
                         <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
                           {zh
@@ -341,53 +394,6 @@ export default function HomePage(props: HomePageProps) {
                     </div>
                   </div>
                 </oe-xray-tabs>
-                <div class='oe-window-rule my-3 h-px bg-border' />
-                <div class='oe-source min-w-0'>
-                  <div class='oe-source-head mb-2 flex items-center justify-between gap-3'>
-                    <span
-                      class='oe-source-label font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'
-                      id='hero-source-label'
-                    >
-                      {zh ? '组件主体' : 'Component body'}
-                    </span>
-                    <button
-                      type='button'
-                      class='oe-copy oe-copy-outline btn h-8 rounded-lg px-2.5 font-medium'
-                      data-variant='outline'
-                      data-size='sm'
-                      data-copy-target='hero-source-code'
-                      data-copy-label={zh ? '复制源码' : 'Copy source'}
-                      data-copied-label={zh ? '已复制' : 'Copied'}
-                    >
-                      {zh ? '复制源码' : 'Copy source'}
-                    </button>
-                  </div>
-                  <div class='oe-source-view' id='hero-source-view'>
-                    <pre
-                      class='oe-code oe-source-code shiki css-variables max-h-28 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
-                      id='hero-source-code'
-                      tabindex='0'
-                      role='region'
-                      aria-labelledby='hero-source-label'
-                    >
-                      <code innerHTML={props.heroSourceHtml} trustedHtml />
-                    </pre>
-                  </div>
-                  <div class='oe-source-foot mt-2 flex justify-end'>
-                    <button
-                      type='button'
-                      class='oe-source-toggle btn h-8 rounded-lg px-2.5 font-mono text-xs font-normal'
-                      data-variant='outline'
-                      data-size='sm'
-                      data-source-toggle='hero-source-view'
-                      data-view-label={zh ? '查看源码' : 'View source'}
-                      data-hide-label={zh ? '收起源码' : 'Hide source'}
-                    >
-                      {zh ? '查看源码' : 'View source'} · {props.heroSourceLines}{' '}
-                      {zh ? '行' : 'lines'}
-                    </button>
-                  </div>
-                </div>
               </div>
             </figure>
 
@@ -670,6 +676,14 @@ export default function HomePage(props: HomePageProps) {
                     : 'Measured on-demand chunk closures from this same build (raw and gzip -9 bytes), not illustrative numbers.'}
                 </p>
                 <div innerHTML={props.laneCostHtml} trustedHtml />
+                <p class='mt-3 text-xs leading-relaxed'>
+                  <a
+                    class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                    href={blogHref}
+                  >
+                    {zh ? '阅读完整拆解与架构说明 →' : 'Read the full breakdown →'}
+                  </a>
+                </p>
               </article>
             </div>
           </div>

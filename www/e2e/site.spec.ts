@@ -13,34 +13,97 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
 
-  // Left lane of the hero: real compiled oe element, shadow DSD, signals + validation.
-  const seats = page.locator('oe-hero-island #hero-seats');
-  await expect(seats).toHaveValue('3');
-  await seats.fill('0');
-  await expect(page.locator('oe-hero-island [role="alert"]')).toBeVisible();
-  await expect(page.locator('oe-hero-island output')).toHaveText('—');
-  await seats.fill('4');
-  await expect(page.locator('oe-hero-island [role="alert"]')).toHaveCount(0);
-  await expect(page.locator('oe-hero-island output')).toHaveText('$96');
+  // Left lane of the hero: real compiled oe element, shadow DSD scaffolder.
+  const hero = page.locator('oe-hero-island');
+  const project = hero.locator('#hero-project');
+  const command = hero.locator('output');
+  await expect(project).toHaveValue('my-app');
+  const tplShowcase = hero.locator('button[value="showcase"]');
+  const tplHttp = hero.locator('button[value="http"]');
+  const tplOros = hero.locator('button[value="oros"]');
+  const pmNpm = hero.locator('button[value="npm"]');
+  const pmPnpm = hero.locator('button[value="pnpm"]');
+  const pmBun = hero.locator('button[value="bun"]');
+  await expect(tplShowcase).toHaveText('Full-stack');
+  await expect(tplHttp).toHaveText('HTTP API');
+  await expect(tplOros).toHaveText('Oros Docs');
+  await expect(tplShowcase).toHaveAttribute('aria-pressed', 'true');
+  await expect(pmNpm).toHaveAttribute('aria-pressed', 'true');
+  await expect(command).toHaveText('npm create @openelement my-app');
+
+  // Template switching: Full-stack / HTTP API / Oros Docs.
+  await tplHttp.click();
+  await expect(tplHttp).toHaveAttribute('aria-pressed', 'true');
+  await expect(tplShowcase).toHaveAttribute('aria-pressed', 'false');
+  await expect(command).toHaveText('npm create @openelement@latest my-app -- --template http');
+  await tplOros.click();
+  await expect(tplOros).toHaveAttribute('aria-pressed', 'true');
+  await expect(command).toHaveText('npm create @openelement@latest my-app -- --template oros');
+  await tplShowcase.click();
+  await expect(command).toHaveText('npm create @openelement my-app');
+
+  // Package-manager switching: npm / pnpm / bun, including template flags.
+  await pmPnpm.click();
+  await expect(pmPnpm).toHaveAttribute('aria-pressed', 'true');
+  await expect(pmNpm).toHaveAttribute('aria-pressed', 'false');
+  await expect(command).toHaveText('pnpm create @openelement my-app');
+  await pmBun.click();
+  await expect(pmBun).toHaveAttribute('aria-pressed', 'true');
+  await expect(command).toHaveText('bun create @openelement my-app');
+  await tplHttp.click();
+  await expect(command).toHaveText('bun create @openelement my-app --template http');
+  await pmNpm.click();
+  await expect(command).toHaveText('npm create @openelement@latest my-app -- --template http');
+
+  // Validation: invalid name exposes role=alert, aria-describedby and '—' output.
+  await project.fill('Invalid Name!');
+  await expect(project).toHaveAttribute('aria-invalid', 'true');
+  await expect(project).toHaveAttribute('aria-describedby', 'hero-project-error');
+  const alert = hero.locator('[role="alert"]');
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveAttribute('id', 'hero-project-error');
+  await expect(alert).toContainText('1–40');
+  await expect(command).toHaveText('—');
+  await project.fill('docs-site');
+  await expect(project).toHaveAttribute('aria-invalid', 'false');
+  await expect(project).not.toHaveAttribute('aria-describedby', /.*/);
+  await expect(alert).toHaveCount(0);
+  await expect(command).toHaveText('npm create @openelement@latest docs-site -- --template http');
+
+  // Inline copy button switches to Copied for the current command.
+  const heroCopy = hero.locator('.bar button');
+  await heroCopy.click();
+  await expect(heroCopy).toHaveText('Copied');
 
   // Right: Basecoat tabs driven by a light-DOM oe element; four views.
-  await expect(page.getByRole('tab', { name: /01 SSR HTML/ })).toHaveAttribute(
+  await page.waitForFunction(
+    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
+  );
+  await expect(page.getByRole('tab', { name: /01 Source/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.locator('[data-xray-panel="source"]')).toBeVisible();
+  await expect(page.locator('[data-xray-panel="source"]')).toContainText('oe-hero-island.tsx');
+  await expect(page.locator('#hero-source-code .hc-k').first()).toBeVisible();
+  await page.getByRole('tab', { name: /02 SSR HTML/ }).click();
+  await expect(page.getByRole('tab', { name: /02 SSR HTML/ })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
+  await expect(page.locator('[data-xray-panel="source"]')).toBeHidden();
   await expect(page.locator('[data-xray-panel="ssr"]')).toContainText('<oe-hero-island');
   await expect(
     page.locator('[data-xray-panel="ssr"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await expect(page.locator('#hero-source-code .hc-k').first()).toBeVisible();
-  await page.getByRole('tab', { name: /02 DSD/ }).click();
+  await page.getByRole('tab', { name: /03 DSD/ }).click();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="dsd"]')).toContainText('shadowrootmode="open"');
   await expect(
     page.locator('[data-xray-panel="dsd"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: /03 Island JS/ }).click();
+  await page.getByRole('tab', { name: /04 Island JS/ }).click();
   await expect(page.locator('[data-xray-panel="js"] [data-island="oe-hero-island"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="js"]')).toContainText('gzip');
 
@@ -192,8 +255,13 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
     // The DSD shadow tree paints the live island; the static snapshot is the
     // X-Ray fallback; the tabs and toggle stay hidden without JS.
-    await expect(page.locator('oe-hero-island h2')).toContainText('Live seat quote');
-    await expect(page.locator('oe-hero-island output')).toHaveText('$72');
+    await expect(page.locator('oe-hero-island h2')).toContainText('Interactive project scaffolder');
+    await expect(page.locator('oe-hero-island output')).toHaveText(
+      'npm create @openelement my-app',
+    );
+    await expect(page.locator('oe-hero-island .seg').first()).toBeHidden();
+    await expect(page.locator('oe-hero-island input')).toHaveValue('my-app');
+    await expect(page.locator('oe-hero-island input')).toBeHidden();
     await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
     await expect(page.locator('.xray-tabs')).toBeHidden();
     await expect(page.locator('[data-xray-toggle]')).toBeHidden();
@@ -202,6 +270,10 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     await page.getByRole('link', { name: '中文' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('用浏览器原生能力');
+    await expect(page.locator('oe-hero-island h2')).toContainText('交互式项目生成器');
+    await expect(page.locator('oe-hero-island output')).toHaveText(
+      'npm create @openelement my-app',
+    );
 
     await page.goto('/core/components');
     await expect(page.getByRole('heading', { level: 1, name: 'Components' })).toBeVisible();
@@ -340,6 +412,11 @@ test('install command and source copy buttons work and the source toggle expands
   if (browserName === 'chromium') {
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
     expect(clipboard).toBe('npm create @openelement my-app');
+    const heroCopy = page.locator('oe-hero-island .bar button');
+    await heroCopy.click();
+    await expect(heroCopy).toHaveText('Copied');
+    const heroClipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(heroClipboard).toBe('npm create @openelement my-app');
   }
   const toggle = page.locator('[data-source-toggle="hero-source-view"]');
   await expect(toggle).toBeVisible();
@@ -592,7 +669,10 @@ test('320px pages do not overflow and the X-Ray window contains its own scrollin
     expect(headerOverflow, route + ' header overflow').toBeLessThanOrEqual(1);
   }
   await page.goto('/');
-  await page.getByRole('tab', { name: /02 DSD/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
+  );
+  await page.getByRole('tab', { name: /03 DSD/ }).click();
   const contained = await page.evaluate(() => {
     const window = document.querySelector('.oe-window');
     const root = document.querySelector('.xray-root');

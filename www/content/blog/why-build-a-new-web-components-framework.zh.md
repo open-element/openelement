@@ -21,22 +21,29 @@ openElement 用同一套编译器优先模型补上这些缺口：普通 TSX 页
 
 体积结论只有放在同一页面上实测才算数。本站 `openelement.org` 由仓库自身的 Vite/Rolldown 生产构建生成。构建会测量每个交互岛 chunk 及其完整静态导入闭包的 raw 与 `gzip -9` 字节数，在首页用同一个实时报价控件分别渲染两条轨道，并用两轮构建互相校验，结果不一致就直接失败。
 
-Element 轨道（`<oe-quote-lane>`）是编译出的 Light DOM 组件，包含范围滑块、步进按钮、Signals 和双向 `CustomEvent` 同步。Lit 轨道（`<oe-lit-quote>`）使用 `@openelement/router/lit` 与 `@lit-labs/ssr-client` 水合，承载完全相同的控件。Shadow DSD 首屏岛（`<oe-hero-island>`）则是一个服务端渲染、带真实表单控件的 shadow 组件。
+Element 轨道（`<oe-quote-lane>`）是编译出的 Light DOM 组件，包含范围滑块、步进按钮、Signals 和双向 `CustomEvent` 同步。Lit 轨道（`<oe-lit-quote>`）使用 `@openelement/router/lit` 与 `@lit-labs/ssr-client` 水合，承载完全相同的控件。Shadow DSD 首屏岛（`<oe-hero-island>`）则是一个服务端渲染的 shadow 组件，带有可切换模板与包管理器的交互式生成器、带校验的项目名输入和行内复制按钮。**这组对比只针对 SSR/DSD 水合交互岛**：两条轨道都从服务端渲染的 HTML 出发并原地水合，因此真正有意义的是接管这份 HTML 所需的完整闭包，而不是纯客户端小组件。
 
 | 浏览器实际交付 | Raw | gzip -9 |
 | --- | ---: | ---: |
 | 首屏绘制前所需的框架 JS | **0 B** | **0 B** |
-| Element 轨道（`oe-quote-lane`，Light DOM） | **23,732 B**（23.7 KB） | **9,728 B**（9.7 KB） |
-| Shadow DSD 首屏岛（`oe-hero-island`） | **25,282 B**（25.3 KB） | **10,233 B**（10.2 KB） |
-| Lit 轨道（`oe-lit-quote`，相同控件） | **27,352 B**（27.4 KB） | **10,538 B**（10.5 KB） |
-| 首页初始 JS 总量（脚本 + modulepreload） | **38,626 B**（38.6 KB） | **15,580 B**（15.6 KB） |
+| Element 轨道（`oe-quote-lane`，Light DOM，`visible`） | **23,742 B**（23.7 kB） | **9,718 B**（9.7 kB） |
+| Shadow DSD 首屏岛（`oe-hero-island`，交互式生成器） | **25,644 B**（25.6 kB） | **10,447 B**（10.4 kB） |
+| Shadow DSD X-Ray 岛（`oe-xray-tabs`，`load`） | **25,677 B**（25.7 kB） | **10,357 B**（10.4 kB） |
+| Lit 轨道（`oe-lit-quote`，相同控件，`visible`） | **27,352 B**（27.4 kB） | **10,538 B**（10.5 kB） |
+| 首页初始模块图（`homepage`，脚本 + modulepreload + 静态 import） | **38,626 B**（38.6 kB） | **15,580 B**（15.6 kB） |
+| 首页加载时 JS（`homepageJs`，初始图 + 两个急加载 `load` 岛） | **56,844 B**（56.8 kB） | **23,039 B**（23.0 kB） |
+| 站内搜索 bundle（属初始图，站点自身） | 12,808 B（12.8 kB） | 4,635 B（4.6 kB） |
 | 首绘前主题脚本（站点自身，不属于框架运行时） | 434 B | 270 B |
 
 禁用 JavaScript 时，页面仍以 0 B 框架 JavaScript 完整呈现 HTML 与声明式 Shadow DOM。434 B 的主题脚本是站点自己的首绘偏好引导，不是框架依赖。生产环境 `oe start` 提供构建产物时不需要任何 Vite 运行时依赖。
 
-**关键结论：openElement 在 Light DOM 与 Shadow DSD 两条路径上都实测比 Lit 更轻——同时仍然给你 TSX 编译器、细粒度 Signals、全栈路由、原生表单、CSRF，以及零 Vite 运行时依赖的生产服务。**
+首页的两个总量分开计算，不应混用。`homepage`（**38,626 B raw / 15,580 B gzip -9**）是脚本、modulepreload 及其静态 import 组成的初始模块图，其中包含站点自身的 12.8 kB（12,808 B / 4,635 B gzip -9）搜索 bundle 与 434 B（270 B gzip -9）首绘前主题脚本，两者都不是框架运行时。`homepageJs`（**56,844 B raw / 23,039 B gzip -9**）是首页加载时实际下载的 JavaScript：初始模块图加上两个 `load` 策略的首屏岛 chunk（`oe-hero-island` 9,169 B 与 `oe-xray-tabs` 9,049 B，合计 18,218 B / 7,459 B gzip -9），也就是首页证据条展示的数字。两条 `visible` 策略轨道位于首屏之下，不计入这两个总量。
 
-这不是空白组件的微基准。Element 轨道实测 23,732 B raw / 9,728 B gzip，对比 Lit 的 27,352 B raw / 10,538 B gzip——原始体积少 3,620 B，gzip 少 810 B——二者使用相同的滑块、步进按钮和跨轨道事件协议。Shadow DSD 首屏岛为 25,282 B raw / 10,233 B gzip，同样低于 Lit 轨道的 27,352 B raw / 10,538 B gzip。编译器只生成直接 DOM 配方和信号绑定；不携带虚拟 DOM，不携带模板字符串运行时，也不为静态组件生成任何 JavaScript。静态页保持 0 B，每个岛只为其自身的编译闭包付费。
+对比的优势来自 **SSR/DSD 水合交互岛**。openElement 的编译器生成 `claim` 直接把事件和绑定挂到已有 DOM 上，因此 Element 闭包不需要水合框架。Lit 轨道则必须在 `lit` 运行时（14,071 B raw / 5,054 B gzip -9）之外再加载 `@lit-labs/ssr-client` 与 `lit-html` 的 13,155 B raw / 5,363 B gzip -9 水合块（13.2 kB / 5.4 kB），而且 Lit 会把 `static styles` CSS 内嵌在客户端 JS chunk 里。openElement 的 Shadow CSS 留在 DSD `<template>` HTML 中，不进入交互岛 JS chunk。对 Lit 公平地说：不进行 SSR 水合的纯客户端 Lit 岛不需要这层 `@lit-labs/ssr-client` 水合运行时，体积可能更小；openElement 在这里的胜出范围是 SSR/DSD 水合岛。
+
+**关键结论：在 SSR/DSD 水合交互岛上，openElement 在 Light DOM 与 Shadow DSD 两条路径上都实测比 Lit 更轻——同时仍然给你 TSX 编译器、细粒度 Signals、全栈路由、原生表单、CSRF，以及零 Vite 运行时依赖的生产服务。**
+
+这不是空白组件的微基准。Element 轨道实测 23,742 B raw / 9,718 B gzip，对比 Lit 的 27,352 B raw / 10,538 B gzip——原始体积少 3,610 B，gzip 少 820 B——二者使用相同的滑块、步进按钮和跨轨道事件协议。Shadow DSD 首屏岛为 25,644 B raw / 10,447 B gzip，同样低于 Lit 轨道的 27,352 B raw / 10,538 B gzip；`oe-xray-tabs` 闭包为 25,677 B raw / 10,357 B gzip，也在 Lit 之下。编译器只生成直接 DOM 配方和信号绑定；不携带虚拟 DOM，不携带模板字符串运行时，也不为静态组件生成任何 JavaScript。静态页保持 0 B，每个岛只为其自身的编译闭包付费。
 
 ## 不需要 VDOM 和 `$` 魔法的 10/10 TSX 开发体验
 
@@ -70,14 +77,16 @@ export const openElement = {
   styles: ['./seat-picker.css'],
 };
 
-export default function SeatPicker(props: { price?: number; max?: number }) {
+export default function SeatPicker({ price = 24, max = 12 }: { price?: number; max?: number }) {
   const seats = signal(1);
-  const total = computed(() => seats.value * (props.price ?? 24));
+  const total = computed(() => seats.value * price);
 
   effect(() => {
-    globalThis.localStorage.setItem('seat-picker-seats', String(seats.value));
+    document.title = `${seats.value} seats · $${total.value}`;
     emit('seat-change', { seats: seats.value, total: total.value });
-    return () => globalThis.localStorage.removeItem('seat-picker-seats');
+    return () => {
+      document.title = 'Seat picker';
+    };
   });
 
   return (
@@ -92,13 +101,13 @@ export default function SeatPicker(props: { price?: number; max?: number }) {
         −
       </button>
       <output aria-live="polite">
-        {seats.value} × ${props.price ?? 24} = ${total.value}
+        {seats.value} × ${price} = ${total.value}
       </output>
       <button
         type="button"
         aria-label="Add one seat"
         onClick={() => {
-          seats.value = Math.min(props.max ?? 12, seats.value + 1);
+          seats.value = Math.min(max, seats.value + 1);
         }}
       >
         +

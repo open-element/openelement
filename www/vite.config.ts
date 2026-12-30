@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,13 +58,22 @@ function siteCssDev(): Plugin {
   };
 }
 mkdirSync(join(root, '.openElement'), { recursive: true });
+const ledgerPath = join(root, '.openElement/site-ledger.ts');
+const ledgerTmp = `${ledgerPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
 try {
-  writeFileSync(join(root, '.openElement/site-ledger.ts'), ledgerModuleSource(EMPTY_SITE_METRICS), {
-    flag: 'wx',
-  });
-} catch (error) {
-  // Another process seeded it first; that ledger stays authoritative.
-  if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  writeFileSync(ledgerTmp, ledgerModuleSource(EMPTY_SITE_METRICS));
+  try {
+    linkSync(ledgerTmp, ledgerPath);
+  } catch (error) {
+    // Another process seeded it first; that ledger stays authoritative.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+} finally {
+  try {
+    unlinkSync(ledgerTmp);
+  } catch {
+    // The temporary file was never created or is already gone.
+  }
 }
 
 export default defineConfig({
@@ -131,14 +141,18 @@ export default defineConfig({
               join(outDir, 'oe-site-metrics.json'),
               JSON.stringify(siteMetrics, null, 2) + '\n',
             );
+            const escapeXml = (value: string) =>
+              value
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&apos;');
             const urls = ledger.pages
               .filter(({ path }) => path !== '/404')
               .map(
                 ({ path }) =>
-                  '<url><loc>' +
-                  SITE_ORIGIN +
-                  publicPath(path).replaceAll('&', '&amp;') +
-                  '</loc></url>',
+                  '<url><loc>' + escapeXml(SITE_ORIGIN + publicPath(path)) + '</loc></url>',
               );
             await writeFile(
               join(outDir, 'sitemap.xml'),

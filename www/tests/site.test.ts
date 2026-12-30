@@ -9,6 +9,7 @@ import {
   renderIslandJsHtml,
   renderSnapshotHtml,
 } from '../site-metrics-format.ts';
+import { commandFor, heroCopy } from '../components/hero-copy.ts';
 
 const output = fileURLToPath(new URL('../dist-public/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -283,10 +284,11 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
     expect(html).toContain('<oe-xray-tabs');
-    expect(html).toContain('01 SSR HTML');
-    expect(html).toContain('02 DSD &lt;template&gt;');
+    expect(html).toContain('01 Source');
+    expect(html).toContain('02 SSR HTML');
+    expect(html).toContain('03 DSD &lt;template&gt;');
     expect(html).not.toContain('&amp;lt;template');
-    expect(html).toContain('03 Island JS');
+    expect(html).toContain('04 Island JS');
     expect(html).toContain(html === en ? 'No-JS snapshot' : 'No-JS 快照');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
@@ -296,6 +298,15 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain('data-home-metrics');
     expect(html).toContain('data-island-js');
     expect(html).toContain('data-lane-cost');
+    expect(html).toContain('data-xray-panel="source"');
+    expect(html).toContain('data-xray-panel="ssr"');
+    expect(html).toContain('data-xray-panel="dsd"');
+    expect(html).toContain('data-xray-panel="js"');
+    expect(html).toContain('data-xray-toggle');
+    expect(html).toContain('id="hero-project"');
+    expect(html).toContain('value="my-app"');
+    expect(html).toContain('aria-invalid="false"');
+    expect(html).toContain('<output aria-live="polite">');
     // Basecoat components carry the UI: badges, buttons, cards and tabs.
     expect(html).toContain('badge ');
     expect(html).toContain('btn ');
@@ -308,6 +319,25 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   expect(en).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
   expect(zh).toContain('Lit Adapter 默认不启用：没有 Lit 岛的页面加载 0 字节。');
   expect(zh).not.toContain('Lit Adapter is opt-in');
+  expect(en).toContain('Interactive project scaffolder');
+  expect(en).toContain('Full-stack');
+  expect(en).toContain('HTTP API');
+  expect(en).toContain('Oros Docs');
+  expect(en).toContain('Project name');
+  expect(en).toContain('npm create @openelement my-app');
+  expect(zh).toContain('交互式项目生成器');
+  expect(zh).toContain('全栈应用');
+  expect(zh).toContain('Oros 文档');
+  expect(zh).toContain('项目名称');
+  const heroSource = readFileSync(
+    join(repo, 'www/components/oe-hero-island.tsx'),
+    'utf8',
+  ).trimEnd();
+  const heroSourceLines = heroSource.split('\n').length;
+  expect(heroSourceLines).toBeGreaterThanOrEqual(55);
+  expect(heroSourceLines).toBeLessThanOrEqual(68);
+  expect(en).toContain(`Expand · ${heroSourceLines} lines`);
+  expect(zh).toContain(`展开 · ${heroSourceLines} 行`);
 });
 
 test('homepage metrics come from the same production build and the measured chunks exist', () => {
@@ -393,6 +423,14 @@ test('homepage metrics come from the same production build and the measured chun
   expect(metrics.lanes.lit.closureFiles.some((file) => /\/lit-hydrate-[^/]+\.js$/.test(file))).toBe(
     true,
   );
+  const litClosureGzip = metrics.lanes.lit.closureGzipBytes;
+  for (const tag of ['oe-hero-island', 'oe-quote-lane', 'oe-xray-tabs']) {
+    const island = metrics.islands.find((item) => item.tag === tag);
+    expect(island, tag).toBeTruthy();
+    expect(island!.closureGzipBytes, `${tag} closure below Lit`).toBeLessThan(litClosureGzip);
+  }
+  expect(metrics.islands.find((island) => island.tag === 'oe-hero-island')!.strategy).toBe('load');
+  expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')!.strategy).toBe('load');
 });
 
 test('hero SSR markup and DSD are the real emitted markup', () => {
@@ -405,8 +443,121 @@ test('hero SSR markup and DSD are the real emitted markup', () => {
   expect(en).toContain(metrics.hero.en.dsdHtml);
   expect(zh).toContain(metrics.hero.zh.dsdHtml);
   expect(metrics.hero.en.dsdHtml).toContain('<template shadowrootmode="open">');
-  expect(metrics.hero.en.dsdHtml).toContain('value="3"');
+  expect(metrics.hero.en.dsdHtml).toContain('id="hero-project"');
+  expect(metrics.hero.en.dsdHtml).toContain('value="my-app"');
+  expect(metrics.hero.en.dsdHtml).toContain('aria-invalid="false"');
+  expect(metrics.hero.en.dsdHtml).toContain('<output aria-live="polite">');
+  expect(metrics.hero.en.dsdHtml).toContain('npm create @openelement my-app');
+  expect(metrics.hero.en.dsdHtml).toContain('HTTP API');
+  expect(metrics.hero.en.dsdHtml).toContain('pnpm');
+  expect(metrics.hero.zh.dsdHtml).toContain('交互式项目生成器');
+  expect(metrics.hero.zh.dsdHtml).toContain('项目名称');
+  expect(metrics.hero.zh.dsdHtml).toContain('全栈应用');
   expect(en).toContain('data-hero-dsd');
+});
+
+test('hero scaffolder keeps accessible source and exact command matrix', () => {
+  const source = readFileSync(join(repo, 'www/components/oe-hero-island.tsx'), 'utf8');
+  expect(source).toContain('aria-pressed=');
+  expect(source).toContain('aria-invalid=');
+  expect(source).toContain('aria-describedby=');
+  expect(source).toContain("role='alert'");
+  expect(source).toContain('<output aria-live=');
+  expect(source).toContain('aria-labelledby=');
+  expect(source).not.toContain('localStorage');
+  expect(source).not.toContain('hero-seats');
+  expect(commandFor('showcase', 'npm', 'my-app')).toBe('npm create @openelement my-app');
+  expect(commandFor('showcase', 'pnpm', 'my-app')).toBe('pnpm create @openelement my-app');
+  expect(commandFor('showcase', 'bun', 'my-app')).toBe('bun create @openelement my-app');
+  expect(commandFor('http', 'npm', 'my-app')).toBe(
+    'npm create @openelement@latest my-app -- --template http',
+  );
+  expect(commandFor('http', 'pnpm', 'my-app')).toBe(
+    'pnpm create @openelement my-app --template http',
+  );
+  expect(commandFor('oros', 'bun', 'my-app')).toBe(
+    'bun create @openelement my-app --template oros',
+  );
+  expect(heroCopy.en.title).toContain('scaffolder');
+  expect(heroCopy.zh.title).toContain('生成器');
+  expect(heroCopy.en.copy).toBe('Copy');
+  expect(heroCopy.zh.copied).toBe('已复制');
+});
+
+test('blog and beta3 architecture spec quote the verified build metrics', () => {
+  const blogEn = readFileSync(
+    join(repo, 'www/content/blog/why-build-a-new-web-components-framework.md'),
+    'utf8',
+  );
+  const blogZh = readFileSync(
+    join(repo, 'www/content/blog/why-build-a-new-web-components-framework.zh.md'),
+    'utf8',
+  );
+  const spec = readFileSync(join(repo, 'docs/architecture/beta3-spec.md'), 'utf8');
+  const comma = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const kb = (value: number) => (value / 1000).toFixed(1) + ' kB';
+  const island = (tag: string) => metrics.islands.find((item) => item.tag === tag)!;
+  const hero = island('oe-hero-island');
+  const lane = island('oe-quote-lane');
+  const xray = island('oe-xray-tabs');
+  const lit = island('oe-lit-quote');
+  for (const doc of [blogEn, blogZh]) {
+    for (const item of [hero, lane, xray, lit]) {
+      expect(doc).toContain(`**${comma(item.closureRawBytes)} B**`);
+      expect(doc).toContain(`**${comma(item.closureGzipBytes)} B**`);
+      expect(doc).toContain(kb(item.closureRawBytes));
+      expect(doc).toContain(kb(item.closureGzipBytes));
+    }
+    expect(doc).toContain(`**${comma(metrics.homepage.javascriptBytes)} B**`);
+    expect(doc).toContain(`**${comma(metrics.homepage.gzipBytes)} B**`);
+    expect(doc).toContain(`**${comma(metrics.homepageJs.rawBytes)} B**`);
+    expect(doc).toContain(`**${comma(metrics.homepageJs.gzipBytes)} B**`);
+    expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandRawBytes)} B`);
+    expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandGzipBytes)} B`);
+    expect(doc).toContain('12,808 B');
+    expect(doc).toContain('434 B');
+    expect(doc).not.toMatch(/\bKB\b/);
+    expect(doc).toContain('export default function SeatPicker({ price = 24, max = 12 }');
+    expect(doc).not.toContain('props.price ?? 24');
+    expect(doc).not.toContain('props.max ?? 12');
+    expect(doc).not.toContain('localStorage.removeItem');
+    expect(doc).toContain('SSR/DSD');
+  }
+  expect(blogEn).toContain('client-only Lit');
+  expect(blogZh).toContain('纯客户端 Lit');
+  for (const doc of [blogEn, blogZh, spec]) {
+    for (const stale of [
+      '25,632',
+      '10,439',
+      '25,282',
+      '10,233',
+      '23,732',
+      '9,728',
+      '25,607',
+      '10,332',
+      '56,832',
+      '23,028',
+      '18,206',
+      '7,451',
+      '15,577',
+      '56,412',
+      '22,800',
+      '17,786',
+      '7,220',
+    ]) {
+      expect(doc, `stale metric ${stale}`).not.toContain(stale);
+    }
+  }
+  expect(spec).toContain(
+    `oe-hero-island\` **${comma(hero.rawBytes)} B raw / ${comma(hero.gzipBytes)} B gzip（closure ${comma(hero.closureRawBytes)} / ${comma(hero.closureGzipBytes)}）**`,
+  );
+  expect(spec).toContain(
+    `\`homepageJs\` 总计 ${comma(metrics.homepageJs.rawBytes)} / ${comma(metrics.homepageJs.gzipBytes)}`,
+  );
+  expect(spec).toContain(
+    `首页初始 JS 为 **${comma(metrics.homepage.javascriptBytes)} B raw / ${comma(metrics.homepage.gzipBytes)} B gzip -9**`,
+  );
+  expect(spec).not.toMatch(/\bKB\b/);
 });
 
 test('homepage code regions are pre-highlighted Shiki blocks', () => {
@@ -1243,7 +1394,7 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
   expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
   expect(read('index.html')).toMatch(
-    /:host\(:not\(:defined\)\) \.field,:host\(:not\(:defined\)\) \.row,:host\(:not\(:defined\)\) \.error\{display:none\}/,
+    /:host\(:not\(:defined\)\) \.seg,:host\(:not\(:defined\)\) label,:host\(:not\(:defined\)\) input,:host\(:not\(:defined\)\) \.error,:host\(:not\(:defined\)\) \.bar button\{display:none\}/,
   );
   expect(read('index.html')).not.toContain('scripting:none');
   const litChunks = readdirSync(join(output, 'client', 'islands'))
