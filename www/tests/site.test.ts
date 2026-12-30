@@ -284,10 +284,9 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
     expect(html).toContain('<oe-xray-tabs');
-    expect(html).toContain('01 Source');
+    expect(html).toContain(html === en ? '01 Source' : '01 源码');
     expect(html).toContain('02 SSR HTML');
-    expect(html).toContain('03 DSD &lt;template&gt;');
-    expect(html).not.toContain('&amp;lt;template');
+    expect(html).toContain('03 DSD');
     expect(html).toContain('04 Island JS');
     expect(html).toContain(html === en ? 'No-JS snapshot' : 'No-JS 快照');
     expect(html).toContain('<oe-quote-lane');

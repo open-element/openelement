@@ -230,10 +230,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='0'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          01 Source{' '}
-                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
-                            {zh ? '组件源码' : 'island source'}
-                          </span>
+                          {zh ? '01 源码' : '01 Source'}
                         </button>
                         <button
                           type='button'
@@ -245,10 +242,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='-1'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          02 SSR HTML{' '}
-                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
-                            {zh ? '宿主标签' : 'host tag'}
-                          </span>
+                          02 SSR HTML
                         </button>
                         <button
                           type='button'
@@ -260,10 +254,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='-1'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          {'03 DSD <template>'}{' '}
-                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
-                            {zh ? '影子树' : 'shadow root'}
-                          </span>
+                          03 DSD
                         </button>
                         <button
                           type='button'
@@ -275,10 +266,7 @@ export default function HomePage(props: HomePageProps) {
                           tabindex='-1'
                           class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
                         >
-                          04 Island JS{' '}
-                          <span class='oe-tab-reading text-xs font-normal tracking-[0.06em] text-muted-foreground uppercase'>
-                            chunk
-                          </span>
+                          04 Island JS
                         </button>
                       </div>
                       <div
