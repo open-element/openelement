@@ -1,15 +1,28 @@
 # @openelement/create
 
-Project scaffolding CLI for openElement applications.
+**Scaffold HTML-first openElement apps, WinterCG/Hono HTTP services, or Oros documentation sites with zero-JS static pages and native Custom Elements.**
 
-Docs and guides: <https://openelement.org>.
+[![npm](https://img.shields.io/npm/v/%40openelement%2Fcreate)](https://www.npmjs.com/package/@openelement/create) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-`@openelement/create` defaults to the showcase starter with a static-first landing page with two islands, a static
-About page, an `/api/ping` server route, and a Tailwind design-token sheet.
-The `http` template generates an explicit HTTP application instead, with one
-shared page and one of three server entries selected by `--http`.
-Its lifecycle scripts are plain Node commands and the manifest has no
-`packageManager` pin.
+[Documentation](https://openelement.org/start/getting-started/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [CLI & Config](https://openelement.org/guides/cli-and-config/)
+
+`@openelement/create` is the project scaffolding CLI for openElement applications. The default `showcase` starter is a clean 20-file, zero-bloat app: a `vite.config.ts` with one `openElement()` call, Tailwind v4 design tokens in `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island, an `/api/ping` server route, and `node --test` coverage. The `http` template generates an explicit HTTP application with a shared page and one of three server entries selected by `--http`; `oros` scaffolds a documentation site. Every lifecycle script is plain Node and the manifest has no `packageManager` pin.
+
+## Templates
+
+| Template | Bootstrap | What you get |
+| --- | --- | --- |
+| `showcase` (default) | `npm create @openelement my-app` | 20-file zero-bloat starter: `vite.config.ts`, Tailwind v4 `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island (`my-counter`), `/api/ping`, and `node --test` coverage |
+| `http` | `npm create @openelement my-app -- --template http` | Shared page and document serializer with one server entry: `wintercg` (default), `hono`, or `fetch` via `--http`; implies `--template http` |
+| `oros` | `npm create @openelement@latest my-docs -- --template oros` | Oros documentation site with English and Chinese guides, search and the Basecoat theme; requires Node.js 22.18+ |
+
+Bootstrap with npm, pnpm or bun — the CLI installs dependencies with the invoking package manager, and the generated project runs on any of them:
+
+| Package manager | Bootstrap | Start developing |
+| --- | --- | --- |
+| npm | `npm create @openelement my-app` | `cd my-app && npm run dev` |
+| pnpm | `pnpm create @openelement my-app` | `cd my-app && pnpm run dev` |
+| bun | `bun create @openelement my-app` | `cd my-app && bun run dev` |
 
 ## Usage
 
@@ -124,8 +137,8 @@ The documented bootstrap runs the generator through `npm create` (or the
 Node.js 22.12+ is the host requirement for the bootstrap and the framework
 templates (`--template oros` requires Node.js 22.18+). The packed package ships
 two equivalent npm bins
-(`openelement-create`, `create-openelement`, both the same entry), so the pnpm
-form must name one explicitly:
+(`openelement-create`, `create-openelement`, both the same entry), so the
+explicit `pnpm dlx` form must name one:
 
 ```bash
 npx @openelement/create my-app

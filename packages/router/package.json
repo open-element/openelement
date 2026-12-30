@@ -1,7 +1,7 @@
 {
   "name": "@openelement/router",
   "version": "1.0.0-beta.3",
-  "description": "Routing, application runtime, and lifecycle tooling for the OpenElement framework.",
+  "description": "HTML-first full-stack router for openElement: zero-JS static pages, island hydration, native forms with CSRF, WinterCG/Hono HTTP, and opt-in Lit DSD SSR.",
   "keywords": [
     "openelement",
     "web-components",

@@ -1,12 +1,21 @@
 # @openelement/element
 
-**Signals, reactive runtime, and Custom Element primitives for openElement — usable standalone in any Vite or browser app without Router.**
+**Compile TSX function components into native Custom Elements with fine-grained signals, Declarative Shadow DOM, and zero-VDOM hydration — standalone in any Vite or browser app, or inside openElement Router.**
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Felement)](https://www.npmjs.com/package/@openelement/element) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/core/components/) · [Standalone Vite Example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite) · [API Reference](https://openelement.org/reference/element/)
+[Documentation](https://openelement.org/core/components/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [Lit & Standalone Interop](https://openelement.org/guides/interop/) · [API Reference](https://openelement.org/reference/element/)
 
-Use `@openelement/element` to compile TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals. The compiler and protocol capability ships inside the element package through its `./vite` and `./package` entries; there is no separate compiler package to install and no public protocol subpath.
+`@openelement/element` compiles TSX function components into standard Custom Elements that render HTML on the server, claim existing Declarative Shadow DOM in place, and update reactively with fine-grained signals. The compiler and protocol capability ships inside the element package through its `./vite` and `./package` entries; there is no separate compiler package to install and no public protocol subpath.
+
+## Why `@openelement/element`?
+
+- **Ordinary TSX + Signals**: write standard TSX with `signal`, `computed` and `effect`; there is no virtual DOM and no `$` serialization step.
+- **Lighter than Lit on SSR/DSD-hydrated islands**: measured on `openelement.org`, `9.7 kB` Light DOM and `10.4 kB` Shadow DSD vs Lit at `10.5 kB` gzip, while static pages stay at `0 B`.
+- **Auto-inferred TS props**: primitive TypeScript props (`string`, `number`, `boolean`) become reactive kebab-case attributes automatically, with defaults from destructured parameter values.
+- **Auto-scoped top-level `effect()`**: a top-level `effect()` skips SSR, starts on connect, disposes on disconnect and restarts on reconnect.
+- **One-line native `emit()`**: `emit('seat-change', detail)` compiles to a native `CustomEvent` on the host with `bubbles: true, composed: true` defaults and no shared runtime helper.
+- **Standalone Vite or Router**: mount `element()` from `@openelement/element/vite` and declare elements with `defineElement(Comp, { root: 'shadow' })`; the same component runs without Router or inside a Router app.
 
 Key primitives included:
 
@@ -29,37 +38,63 @@ carried by `@openelement/element/vite` and `@openelement/element/package`.
 
 ## Usage
 
-In a Router application, default-export the component function and declare
-its tag, root and reactive properties in a plain `openElement` sidecar object.
+In a Router application, default-export a component function and add a plain
+`openElement` sidecar. The filename derives the tag (`seat-picker.tsx` becomes
+`<seat-picker>`), `root: 'shadow'` server-renders Declarative Shadow DOM, and
+destructured parameter defaults declare reactive props without a `properties`
+table:
 
 ```tsx
-export const openElement = {
-  tag: 'my-card',
-  root: 'shadow',
-  properties: { title: { attribute: false } },
-};
+// app/components/seat-picker.tsx
+import { computed, effect, emit, signal } from '@openelement/element';
 
-export default function MyCard(props: { title: string }) {
+export const openElement = { root: 'shadow' };
+
+export default function SeatPicker({ price = 24, max = 12 }: { price?: number; max?: number }) {
+  const seats = signal(2);
+  const total = computed(() => seats.value * price);
+
+  effect(() => {
+    emit('seat-change', { seats: seats.value, total: total.value });
+  });
+
   return (
-    <article>
-      <h2>{props.title}</h2>
-    </article>
+    <fieldset>
+      <legend>Seats · ${total.value}</legend>
+      <button
+        type="button"
+        onClick={() => seats.value--}
+        disabled={seats.value <= 1}
+        aria-label="Remove seat"
+      >
+        −
+      </button>
+      <output aria-live="polite">{seats.value}</output>
+      <button
+        type="button"
+        onClick={() => seats.value++}
+        disabled={seats.value >= max}
+        aria-label="Add seat"
+      >
+        +
+      </button>
+    </fieldset>
   );
 }
 ```
 
-The sidecar's `openElement.properties` table (or `props` on standalone
-`defineElement`) is an override surface for the reactive state contract, not a
-required declaration: primitive TypeScript props (`string`, `number`,
-`boolean`) are inferred automatically as reactive kebab-case attributes with
-type-zero defaults (or parameter defaults). Add an entry only to override a
-default, set `reflect: true`, disable an attribute channel with
-`attribute: false`, or choose a custom attribute name. In the Router sidecar,
-arrays, objects and `trustedHtml` also require an explicit entry with
-`attribute: false` and an explicit default. The compiler wires each row to the
-signal engine so server output, fresh DOM, and claimed DOM share one identity
-model. Styles ship via a declared `.css` sheet in the sidecar; raw-text
-`<style>`/`<script>` tags are rejected from templates.
+The `openElement.properties` table (or `props` on standalone `defineElement`)
+is an override surface for the reactive state contract, not a required
+declaration: primitive TypeScript props (`string`, `number`, `boolean`) are
+inferred automatically as reactive kebab-case attributes with type-zero
+defaults (or parameter defaults). Add an entry only to override a default, set
+`reflect: true`, disable an attribute channel with `attribute: false`, or
+choose a custom attribute name. In the Router sidecar, arrays, objects and
+`trustedHtml` also require an explicit entry with `attribute: false` and an
+explicit default. The compiler wires each row to the signal engine so server
+output, fresh DOM, and claimed DOM share one identity model. Styles ship via a
+declared `.css` sheet in the sidecar; raw-text `<style>`/`<script>` tags are
+rejected from templates.
 
 For browser effects, a direct top-level `effect(fn)` statement in a compiled
 component is automatically scoped to the element connection: it is skipped
@@ -68,6 +103,28 @@ on disconnect, and restarts on reconnect. Keep `onConnect` for imperative host
 setup and DOM listeners; `emit(...)` calls inside event handlers, `onConnect`
 or top-level effects compile to direct native `CustomEvent` dispatches on the
 host element.
+
+### Standalone in Vite
+
+Outside Router, mount `element()` from `@openelement/element/vite` and register
+the component with `defineElement(Component, options)`. Importing the module
+registers `<seat-picker>`:
+
+```tsx
+import { defineElement, signal } from '@openelement/element';
+function SeatPicker() {
+  const seats = signal(2);
+  return <button type="button" onClick={() => seats.value++}>{seats.value} seats</button>;
+}
+export default defineElement(SeatPicker, { tag: 'seat-picker', root: 'shadow' });
+```
+
+`defineElement` always takes two arguments, and its options must be static
+literals. `styles` is not a `defineElement` option: import a `.css` file as a
+side effect in the module and the compiler adopts it into the element root.
+The component must be a local function declaration in the same module. See
+[Lit & Standalone Interop](https://openelement.org/guides/interop/) for the
+full Vite setup and type configuration.
 
 ## Subpath exports
 

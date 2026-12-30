@@ -1,10 +1,15 @@
 # @openelement/router
 
-**HTML-first SSR/SSG/streaming router, WinterCG HTTP handlers, Vite 8 build pipeline, and Lit T2 Declarative Shadow DOM SSR adapter.**
+**HTML-first full-stack router for openElement: zero-JS static pages, island hydration, native forms with CSRF, WinterCG/Hono HTTP, and opt-in Lit DSD SSR.**
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/core/routing/) · [Styling and DSD](https://openelement.org/guides/styling/) · [API Reference](https://openelement.org/reference/router/)
+[Documentation](https://openelement.org/core/routing/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [Styling and DSD](https://openelement.org/guides/styling/) · [Deployment](https://openelement.org/guides/deployment/) · [API Reference](https://openelement.org/reference/router/)
+
+- **0 B first-paint framework JS**: static routes prerender to complete HTML; browser JavaScript loads only for declared islands and enhanced forms.
+- **HTML-first native forms + `Form` enhancement + default CSRF**: plain `<form>` posts work with JavaScript disabled, while `Form`, `action`/`actions`, `fail` and `redirect` enhance them in place with same-origin CSRF protection on by default.
+- **Zero-Vite production `oe start` + WinterCG `fetch`**: serve the verified build on Node.js without Vite at runtime, or deploy the standard `(request, env?, platform?) => Response` handler to Node, Cloudflare Workers, or any WinterCG host.
+- **Opt-in Lit DSD lane at 0 B when unused**: `@openelement/router/lit` renders Lit and Web Awesome components into Declarative Shadow DOM only on routes that import it; non-Lit pages ship no Lit runtime.
 
 ## Choose your mode
 
@@ -23,6 +28,16 @@ The generated runtime ABI is intentionally **internal**, not author API:
 `@openelement/router/internal/nitro-mount`, and
 `@openelement/router/internal/page` serve generated entries, deployment hosts,
 and tooling. Applications import only the author entries listed above.
+
+## Quick start
+
+Scaffold an app with [`@openelement/create`](https://www.npmjs.com/package/@openelement/create) and start the dev server:
+
+```sh
+npm create @openelement my-app
+cd my-app
+npm run dev
+```
 
 Author pages and islands as JSX or TSX function components. A route module
 default-exports its page function and declares optional named exports
@@ -51,14 +66,20 @@ page composes that island by its registered tag. See
 [Routing](https://openelement.org/core/routing/) for both
 forms.
 
-Use the Vite facade from `@openelement/router/vite` in `vite.config.ts`:
+Use the Vite facade from `@openelement/router/vite` in `vite.config.ts` — one
+`openElement({ ... })` call holds the plugin and every framework option:
 
 ```ts
 import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [...openElement()],
+  plugins: [
+    openElement({
+      tailwind: { theme: ['app/styles/theme.css'] },
+      head: { title: 'My App' },
+    }),
+  ],
 });
 ```
 

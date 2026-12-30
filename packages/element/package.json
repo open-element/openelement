@@ -1,7 +1,7 @@
 {
   "name": "@openelement/element",
   "version": "1.0.0-beta.3",
-  "description": "Runtime and authoring APIs for OpenElement function components and custom elements.",
+  "description": "Compile TSX function components into native Custom Elements with fine-grained signals, Declarative Shadow DOM, and zero-VDOM hydration.",
   "keywords": [
     "openelement",
     "web-components",
