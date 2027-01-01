@@ -16,13 +16,7 @@
 :root {
   --radius-l: 8px;
   --content-width: 80rem;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-  }
+  color-scheme: light dark;
 }
 
 [data-theme="light"] {
@@ -94,12 +88,14 @@ code {
   @apply size-11 text-xl;
 }
 
-my-counter:not(:defined) button {
+live-timer:defined ~ .timer-note {
   display: none;
 }
 
-live-timer:defined ~ .timer-note {
-  display: none;
+@media (scripting: none) {
+  my-counter button {
+    display: none;
+  }
 }
 
 @media (scripting: none) {
@@ -114,5 +110,10 @@ live-timer:defined ~ .timer-note {
     background: ButtonFace;
     color: ButtonText;
     border-color: currentColor;
+  }
+
+  button:disabled {
+    color: GrayText;
+    border-color: GrayText;
   }
 }

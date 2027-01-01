@@ -213,7 +213,7 @@ test('Oros adapter keeps MDX opt-in and fails closed on unsafe MDX elements', as
   }
 });
 
-test('Oros articleJsx rejects unsafe MDX output after an explicit opt-in', async () => {
+test('Oros MDX rejects unsafe document elements after an explicit opt-in', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oros-mdx-'));
   try {
     await writeFile(
@@ -221,10 +221,9 @@ test('Oros articleJsx rejects unsafe MDX output after an explicit opt-in', async
       '# Post\n\n<link rel="stylesheet" href="https://evil.test/x.css" />\n',
     );
     const { buildArticles } = await import('../src/generator.js');
-    const articles = await buildArticles([join(root, 'post.mdx')], { mdx: true });
-    expect(articles).toHaveLength(1);
-    expect(articles[0]!.html).toContain('rel="stylesheet"');
-    expect(() => articleJsx(articles[0]!.html)).toThrow(/unsafe document element link/);
+    await expect(buildArticles([join(root, 'post.mdx')], { mdx: true })).rejects.toThrow(
+      /unsafe document element link/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

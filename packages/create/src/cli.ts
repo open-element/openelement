@@ -34,6 +34,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { posix } from 'node:path';
 import process from 'node:process';
 import {
   buildTemplates,
@@ -84,31 +85,6 @@ function isPermissionDenied(error: unknown): boolean {
 function fail(message: string): never {
   console.error(`error: ${message}`);
   process.exit(1);
-}
-
-function joinPosix(...parts: string[]): string {
-  return parts.join('/').replace(/\/{2,}/g, '/');
-}
-
-function dirnameOf(path: string): string {
-  const normalized = path.replace(/\\+/g, '/');
-  const idx = normalized.lastIndexOf('/');
-  if (idx <= 0) return '.';
-  return path.slice(0, idx);
-}
-
-/**
- * The parent of an absolute-or-relative path, or `null` at a filesystem root.
- * node:path is deliberately not imported (the CLI keeps its module surface to
- * node: builtins it actually needs), so the walk below owns the root case:
- * `/Users` → `/`, `C:\` → `null`.
- */
-function parentOf(path: string): string | null {
-  const normalized = path.replace(/\\+/g, '/').replace(/\/+$/, '');
-  const idx = normalized.lastIndexOf('/');
-  if (idx < 0) return null;
-  if (idx === 0) return '/';
-  return path.slice(0, idx);
 }
 
 /** `a, b, c (+3 more)` — the conflicting entries an occupied target lists. */
@@ -304,7 +280,7 @@ interface TargetPlan {
  * in-place run can never fail on a directory called `My App`.
  */
 function planTarget(name: string): TargetPlan {
-  const cwd = process.cwd().replace(/\/+$/, '') || '/';
+  const cwd = process.cwd().replaceAll('\\', '/').replace(/\/+$/, '') || '/';
   if (name === IN_PLACE_TARGET) {
     return {
       directory: cwd,
@@ -326,7 +302,7 @@ function planTarget(name: string): TargetPlan {
   ) {
     fail(`Refusing to create project outside the current directory: ${name}`);
   }
-  return { directory: `${cwd}/${name}`, label: name, projectName: name, inPlace: false };
+  return { directory: posix.join(cwd, name), label: name, projectName: name, inPlace: false };
 }
 
 /**
@@ -397,8 +373,11 @@ function initGitRepository(targetDir: string, label: string): void {
  * submodules. `null` when the walk reaches the filesystem root without one.
  */
 function findEnclosingRepository(startDir: string): string | null {
-  for (let dir: string | null = startDir; dir !== null; dir = parentOf(dir)) {
-    if (existsSync(joinPosix(dir, '.git'))) return dir;
+  let dir: string | null = startDir;
+  while (dir !== null) {
+    if (existsSync(posix.join(dir, '.git'))) return dir;
+    const parent = posix.dirname(dir);
+    dir = parent === dir ? null : parent;
   }
   return null;
 }
@@ -501,8 +480,8 @@ async function main(): Promise<void> {
     await mkdir(plan.directory, { recursive: true });
     const TPL = await buildTemplates(v, plan.projectName, selection.template, selection.http);
     for (const [path, content] of Object.entries(TPL)) {
-      const fullPath = joinPosix(plan.directory, path);
-      await mkdir(dirnameOf(fullPath), { recursive: true });
+      const fullPath = posix.join(plan.directory, path);
+      await mkdir(posix.dirname(fullPath), { recursive: true });
       await writeFile(fullPath, content, 'utf8');
       console.info(`  created ${path}`);
     }
@@ -537,7 +516,7 @@ async function main(): Promise<void> {
   if (flags.git !== false) {
     // .gitignore 校验: the repo step must not run against a scaffold that
     // failed to write its ignore rules (node_modules would land in git).
-    if (!existsSync(joinPosix(plan.directory, '.gitignore'))) {
+    if (!existsSync(posix.join(plan.directory, '.gitignore'))) {
       fail(
         'The scaffold did not write .gitignore; refusing to initialize a repository that would ' +
           'track build output. Remove the directory and retry.',

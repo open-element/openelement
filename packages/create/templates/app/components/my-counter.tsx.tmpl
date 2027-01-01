@@ -10,10 +10,10 @@ export default function MyCounter() {
       <button
         type="button"
         class="counter-step"
-        aria-label="Decrease count (-)"
+        aria-label="Decrease count"
         onClick={() => count.value--}
       >
-        -
+        −
       </button>
       <output aria-live="polite" class="min-w-[2ch] text-center text-xl font-semibold tabular-nums">
         {count.value}
@@ -22,7 +22,7 @@ export default function MyCounter() {
         ref={incBtn}
         type="button"
         class="counter-step"
-        aria-label="Increase count (+)"
+        aria-label="Increase count"
         onClick={() => count.value++}
       >
         +

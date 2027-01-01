@@ -3,6 +3,26 @@ import { cleanPath } from '../paths.ts';
 import { createRouter } from '@openelement/router/client';
 import { syncSearchTriggerLabels } from './search-trigger.ts';
 
+interface LayoutLabels {
+  copy?: string;
+  copied: string;
+  copyFailed: string;
+}
+
+// Every <oros-code-copy> on a page shares the layout's one labels payload.
+const layoutLabels = new WeakMap<HTMLElement, LayoutLabels>();
+
+function labelsFor(layout: HTMLElement): LayoutLabels | undefined {
+  const source = layout.dataset.labels;
+  if (!source) return undefined;
+  let labels = layoutLabels.get(layout);
+  if (!labels) {
+    labels = JSON.parse(source) as LayoutLabels;
+    layoutLabels.set(layout, labels);
+  }
+  return labels;
+}
+
 class OrosCodeCopy extends HTMLElement {
   private timer: number | undefined;
   private controller: AbortController | null = null;
@@ -10,10 +30,8 @@ class OrosCodeCopy extends HTMLElement {
   connectedCallback() {
     if (!navigator.clipboard?.writeText) return;
     const layout = this.closest<HTMLElement>('.oros-layout');
-    if (!layout?.dataset.labels) return;
-    const labels: { copy?: string; copied: string; copyFailed: string } = JSON.parse(
-      layout.dataset.labels,
-    );
+    const labels = layout ? labelsFor(layout) : undefined;
+    if (!labels) return;
     const label = this.getAttribute('label') ?? labels.copy ?? 'Copy';
     let button = this.querySelector<HTMLButtonElement>('button.oros-copy');
     if (!button) {
@@ -67,7 +85,7 @@ if (!customElements.get('oros-code-copy')) {
 }
 
 function enhanceCopy(layout: HTMLElement) {
-  if (!navigator.clipboard?.writeText || !layout.dataset.labels) return;
+  if (!navigator.clipboard?.writeText || !labelsFor(layout)) return;
   for (const code of layout.querySelectorAll('main pre > code')) {
     const pre = code.parentElement;
     if (!pre) continue;
@@ -83,7 +101,7 @@ function enhanceCopy(layout: HTMLElement) {
 function enhanceOutline(signal: AbortSignal) {
   const outline = document.querySelector<HTMLDetailsElement>('.oros-outline');
   const summary = outline?.querySelector('summary');
-  if (!outline || !summary) return;
+  if (!outline || !summary || signal.aborted) return;
   const wide = matchMedia('(min-width: 70.001rem)');
   const links = Array.from(outline.querySelectorAll('a'));
   const headings = links.map((link) =>
@@ -92,20 +110,34 @@ function enhanceOutline(signal: AbortSignal) {
   const translations = document.querySelectorAll<HTMLAnchorElement>('header a[data-sections]');
 
   const title = summary.textContent;
-  outline.onclick = (event) => {
-    if (!wide.matches && event.target instanceof Element && event.target.closest('a'))
-      outline.open = false;
-  };
+  outline.addEventListener(
+    'click',
+    (event) => {
+      if (!wide.matches && event.target instanceof Element && event.target.closest('a'))
+        outline.open = false;
+    },
+    { signal },
+  );
   let active: HTMLAnchorElement | undefined;
+  let offsets: Array<number | null> = [];
+  let frame = 0;
+  let needsMeasure = true;
+  const measure = () => {
+    const scrollY = window.scrollY;
+    offsets = headings.map((heading) =>
+      heading ? heading.getBoundingClientRect().top + scrollY : null,
+    );
+    needsMeasure = false;
+  };
   const markSection = () => {
+    if (needsMeasure) measure();
+    const offset = wide.matches ? 100 : 144;
     const end =
       window.scrollY > 0 &&
       window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
     const index = end
       ? links.length - 1
-      : headings.findLastIndex(
-          (heading) => heading && heading.getBoundingClientRect().top <= (wide.matches ? 100 : 144),
-        );
+      : offsets.findLastIndex((top) => top !== null && top <= window.scrollY + offset);
     const current = links[index];
     const label = wide.matches || !current ? title : title + ' · ' + current.textContent;
     if (summary.textContent !== label) summary.textContent = label;
@@ -117,15 +149,36 @@ function enhanceOutline(signal: AbortSignal) {
     current?.setAttribute('aria-current', 'location');
     active = current;
   };
-  outline.classList.add('enhanced');
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      markSection();
+    });
+  };
+  const scheduleMeasure = () => {
+    needsMeasure = true;
+    schedule();
+  };
   const adapt = () => {
     outline.open = wide.matches;
+    needsMeasure = true;
     markSection();
   };
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    },
+    { once: true },
+  );
+  outline.classList.add('enhanced');
   adapt();
   wide.addEventListener('change', adapt, { signal });
-  window.addEventListener('scroll', markSection, { passive: true, signal });
-  window.addEventListener('load', markSection, { signal });
+  window.addEventListener('scroll', schedule, { passive: true, signal });
+  window.addEventListener('resize', scheduleMeasure, { signal });
+  window.addEventListener('load', scheduleMeasure, { signal });
 }
 
 async function loadArticle(link: HTMLAnchorElement, signal: AbortSignal) {
@@ -233,6 +286,7 @@ function enhanceSite(chapters: HTMLDetailsElement) {
       article = new AbortController();
       enhanceCopy(layout);
       enhanceOutline(article.signal);
+      observeSearchUi();
       if (navigation.transition?.navigationType === 'push' && !location.hash) scrollTo(0, 0);
       main.focus({ preventScroll: true });
     },
@@ -287,30 +341,48 @@ function guardBackdropScrollDialogs(root: ParentNode = document): void {
   }
 }
 
+const modalObservers = new WeakMap<Element, MutationObserver>();
+
+function observeModal(modal: Element): void {
+  if (modalObservers.has(modal)) return;
+  const observer = new MutationObserver(() => guardBackdropScrollDialogs(modal));
+  observer.observe(modal, { childList: true });
+  modalObservers.set(modal, observer);
+  guardBackdropScrollDialogs(modal);
+}
+
 // Pagefind's trigger component owns the button and its visible shortcut text.
-// Sync its accessible name once the element upgrades, and again whenever the
-// component re-renders or a client navigation replaces header controls. The
-// same observer mounts the dialog-scoped backdrop guard when Pagefind creates
-// or re-renders its dialog.
-const syncSearchTriggers = () => syncSearchTriggerLabels(document);
-guardBackdropScrollDialogs();
-const searchUiObserver = (records: MutationRecord[]): void => {
-  for (const record of records) {
-    for (const node of record.addedNodes) {
-      if (!(node instanceof Element)) continue;
-      if (node.matches('dialog.pf-modal')) guardBackdropScroll(node as HTMLDialogElement);
-      guardBackdropScrollDialogs(node);
+// Sync its accessible name through a header-scoped observer instead of
+// watching document.body forever; the modal gets the same narrow observer for
+// the dialog it renders and re-renders.
+let observedHeader: HTMLElement | null = null;
+let headerObserver: MutationObserver | null = null;
+
+function observeSearchUi(): void {
+  const header = document.querySelector<HTMLElement>('body > header[data-header]');
+  if (header !== observedHeader) {
+    headerObserver?.disconnect();
+    headerObserver = null;
+    observedHeader = header;
+    if (header) {
+      const current = header;
+      headerObserver = new MutationObserver(() => syncSearchTriggerLabels(current));
+      headerObserver.observe(current, { childList: true, subtree: true });
     }
   }
-  syncSearchTriggers();
-};
+  if (header) syncSearchTriggerLabels(header);
+  for (const modal of document.querySelectorAll('pagefind-modal')) observeModal(modal);
+}
+
+guardBackdropScrollDialogs();
+observeSearchUi();
 if (!customElements.get('pagefind-modal-trigger')) {
   void customElements.whenDefined('pagefind-modal-trigger').then(() => {
-    syncSearchTriggers();
-    queueMicrotask(syncSearchTriggers);
+    observeSearchUi();
+    syncSearchTriggerLabels(document);
+    queueMicrotask(() => syncSearchTriggerLabels(document));
   });
 }
-new MutationObserver(searchUiObserver).observe(document.body, {
-  childList: true,
-  subtree: true,
-});
+if (!customElements.get('pagefind-modal')) {
+  void customElements.whenDefined('pagefind-modal').then(() => observeSearchUi());
+}

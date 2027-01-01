@@ -60,13 +60,13 @@ export function article(
         throw Error(path + ': unsupported URL ' + href);
       node.properties.href = href;
     }
-    if (node.tagName === 'table' || node.tagName === 'pre') {
+    if (node.tagName === 'pre') {
       node.properties.tabIndex = 0;
       node.properties.role = 'region';
-      node.properties.ariaLabel ??=
-        node.tagName === 'pre'
-          ? (lang === 'zh' ? '代码示例 ' : 'Code example ') + ++codeRegions
-          : (lang === 'zh' ? '数据表格 ' : 'Data table ') + ++tableRegions;
+      node.properties.ariaLabel ??= (lang === 'zh' ? '代码示例 ' : 'Code example ') + ++codeRegions;
+    }
+    if (node.tagName === 'table') {
+      node.properties.ariaLabel ??= (lang === 'zh' ? '数据表格 ' : 'Data table ') + ++tableRegions;
     }
     if (
       node.tagName === 'pre' &&
@@ -79,6 +79,22 @@ export function article(
       const html = highlight(code.children[0]?.value?.replace(/\n$/, '') ?? '', lang, toHtml(node));
       Object.assign(node, { type: 'raw', value: html, children: [] });
     }
+  });
+  // Keep native table/row/cell semantics intact: a focusable scroll wrapper
+  // owns horizontal overflow instead of forcing `display: block` on <table>.
+  visit(tree, 'element', (node, index, parent) => {
+    if (node.tagName !== 'table' || !parent || typeof index !== 'number') return;
+    parent.children[index] = {
+      type: 'element',
+      tagName: 'div',
+      properties: {
+        className: ['oros-table-wrap'],
+        tabIndex: 0,
+        role: 'group',
+        ariaLabel: 'Scrollable table',
+      },
+      children: [node],
+    };
   });
   let hasRawNodes = Boolean(highlight);
   visit(tree, 'raw', () => {

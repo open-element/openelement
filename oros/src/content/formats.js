@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { renderMdxToHtml } from './mdx-jsx-runtime.js';
 
 export const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/;
 
@@ -22,13 +21,15 @@ async function mdxNative(path, source, components) {
   const { runnerImport } = await import('vite');
   const { default: gfm } = await import('remark-gfm');
   const runtimePath = join(import.meta.dirname, 'mdx-jsx-runtime.js');
+  const runtimeId = '@oros-mdx-runtime/jsx-runtime';
+  const entry = '\0oros-mdx-entry';
   const {
-    module: { default: Document },
-  } = await runnerImport(path, {
+    module: { default: render },
+  } = await runnerImport(entry, {
     root: import.meta.dirname,
     resolve: {
       alias: {
-        '@oros-mdx-runtime/jsx-runtime': runtimePath,
+        [runtimeId]: runtimePath,
         '@oros-mdx-runtime/jsx-dev-runtime': runtimePath,
       },
     },
@@ -36,7 +37,19 @@ async function mdxNative(path, source, components) {
       {
         name: 'oros-mdx-native',
         enforce: 'pre',
+        resolveId(id) {
+          if (id === entry) return entry;
+        },
         async load(id) {
+          if (id === entry) {
+            return (
+              `import Document from ${JSON.stringify(path)};\n` +
+              `import { renderMdxToHtml } from ${JSON.stringify(runtimeId)};\n` +
+              'export default function render(components) {\n' +
+              '  return renderMdxToHtml(Document({ components }));\n' +
+              '}\n'
+            );
+          }
           if (!id.endsWith('.mdx')) return;
           const value =
             id === path ? source : (await readFile(id, 'utf8')).replace(frontmatter, '');
@@ -54,7 +67,7 @@ async function mdxNative(path, source, components) {
       },
     ],
   });
-  return renderMdxToHtml(Document({ components: components ?? {} }));
+  return render(components ?? {});
 }
 
 async function mdxReact(path, source, components) {

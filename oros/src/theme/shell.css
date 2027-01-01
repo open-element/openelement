@@ -213,9 +213,18 @@
     min-block-size: 2.75rem;
   }
 
-  header pagefind-modal-trigger:not(:defined),
   pagefind-modal:not(:defined) {
     display: none;
+  }
+
+  /* With scripting enabled the trigger reserves its final box before Pagefind
+     upgrades it, so the header does not shift when the button appears. Only
+     scripting-disabled documents hide the inert trigger. */
+  @media (scripting: none) {
+    header pagefind-modal-trigger,
+    pagefind-modal {
+      display: none;
+    }
   }
 
   header pagefind-modal-trigger,

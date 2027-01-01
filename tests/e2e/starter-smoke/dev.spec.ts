@@ -26,7 +26,7 @@ test('dev islands hydrate and handle clicks in Light DOM (#951)', async ({ page 
   const counter = page.locator('my-counter');
   await expect(counter.locator('output')).toHaveText('0');
   expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
-  await counter.getByRole('button', { name: '+' }).click();
+  await counter.getByRole('button', { name: 'Increase count' }).click();
   await expect(counter.locator('output')).toHaveText('1');
 });
 

@@ -326,6 +326,9 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(home).toContain('<MyCounter />');
   expect(home).toContain('<LiveTimer hydrate="only" />');
   expect(home).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
+  expect(home).toContain('id="counter-label"');
+  expect(home).toContain('aria-labelledby="counter-label"');
+  expect(home).toContain('role="group"');
   expect(home).not.toMatch(/<(?:my-counter|live-timer)[\s>]/);
   const about = templates['app/routes/about.tsx'];
   expect(about).not.toMatch(/<(?:my-counter|live-timer)\b/);
@@ -433,6 +436,11 @@ test('the starter counter is a Light DOM island with ref focus and native disabl
   expect(counter).toContain('onClick={() => count.value--}');
   expect(counter).toContain('onClick={() => count.value++}');
   expect(counter).toContain('{count.value}');
+  expect(counter).toContain('aria-label="Decrease count"');
+  expect(counter).toContain('aria-label="Increase count"');
+  expect(counter).toContain('−');
+  expect(counter).not.toContain('Decrease count (-)');
+  expect(counter).not.toContain('Increase count (+)');
   expect(counter).not.toContain('id="increment"');
 
   expect(timer).toContain('function LiveTimer()');
@@ -442,6 +450,17 @@ test('the starter counter is a Light DOM island with ref focus and native disabl
   expect(timer).toContain('const id = setInterval(() => {');
   expect(timer).toContain('performance.now()');
   expect(timer).toContain('return () => clearInterval(id);');
+  expect(timer).toContain('const paused = signal(false)');
+  expect(timer).toContain('paused.value ? "Resume" : "Pause"');
+  expect(timer).toContain('paused.value = !paused.value');
+  expect(timer).toContain('prefers-reduced-motion: reduce');
+  expect(timer).toContain('1000 : 100');
+  expect(timer).toContain('document.hidden');
+  expect(timer).toContain('addEventListener("visibilitychange"');
+  expect(timer).toContain('removeEventListener("visibilitychange"');
+  expect(timer).toContain('role="timer"');
+  expect(timer).toContain('aria-label="Time elapsed on this page"');
+  expect(timer).toContain('aria-live="off"');
   expect(timer).not.toContain('onConnect');
   expect(timer).not.toContain('ssr: false');
   expect(timer).not.toMatch(/connectedCallback|disconnectedCallback/);
@@ -459,6 +478,14 @@ test('the shared static shell owns all page chrome and imports no client code', 
   }
   expect(shell).toContain('site-head');
   expect(shell).toContain('site-foot');
+  expect(shell).toContain('tabindex="-1"');
+  expect(shell).toContain('focus:fixed');
+  expect(shell).toContain('focus:top-3');
+  expect(shell).toContain('focus:start-4');
+  expect(shell).toContain('focus:z-50');
+  expect(shell).toContain('focus:rounded-(--radius-l)');
+  expect(shell).toContain('focus:bg-brand');
+  expect(shell).toContain('focus:text-brand-ink');
   for (const path of ['app/components/site-shell.tsx', ...Object.keys(starterPages)]) {
     expect(readTemplate(path), path).not.toMatch(/>[^<>{}\n]*'[a-z]/);
   }
@@ -471,7 +498,7 @@ test('the document and counter use utilities from the starter theme', () => {
     ':root {',
     'body {',
     '::selection {',
-    '@media (prefers-color-scheme: dark)',
+    'color-scheme: light dark;',
     '--color-paper:',
     '--color-surface:',
     '--color-ink:',
@@ -481,11 +508,15 @@ test('the document and counter use utilities from the starter theme', () => {
     '--color-brand-ink:',
     '--color-brand-soft:',
     '--color-ok:',
-    'my-counter:not(:defined) button {',
+    'my-counter button {',
     'live-timer:defined ~ .timer-note {',
     '@media (scripting: none)',
+    'button:disabled',
+    'GrayText',
   ])
     expect(tokens).toContain(entry);
+  expect(tokens).not.toContain('my-counter:not(:defined)');
+  expect(tokens).not.toContain('@media (prefers-color-scheme: dark)');
   expect(readTemplate('vite.config.ts')).not.toContain('headFragments');
 
   const markup = [
@@ -627,6 +658,14 @@ test.skipIf(!buildSmokeAvailable)(
       expect(homeHtml).not.toContain('shadowrootmode');
       expect(homeHtml).toMatch(/<output[^>]*><!--oe:t:0-->0<!--oe:\/t:0--><\/output>/);
       expect(homeHtml).toMatch(/aria-label="Reset count"[^>]*disabled=""/);
+      expect(homeHtml).toMatch(/<main[^>]*id="content"[^>]*tabindex="-1"/);
+      expect(homeHtml).toContain('focus:not-sr-only focus:fixed');
+      expect(homeHtml).toContain('role="group"');
+      expect(homeHtml).toContain('aria-labelledby="counter-label"');
+      expect(homeHtml).toMatch(/<span id="counter-label"[^>]*>\s*Count\s*<\/span>/);
+      expect(homeHtml).toContain('aria-label="Decrease count"');
+      expect(homeHtml).toContain('aria-label="Increase count"');
+      expect(homeHtml).toContain('−');
       expect(homeHtml).toContain('<live-timer data-island-activate="only"></live-timer>');
       expect(homeHtml).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
       expect(homeHtml).not.toContain('seconds on this page');

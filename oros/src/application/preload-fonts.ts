@@ -38,6 +38,7 @@ export async function preloadFonts(
         `<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="${href}">`,
     )
     .join('');
+  const stylesheetReads = new Map<string, Promise<string>>();
   const pages: Array<{ path: string; html: string }> = [];
   for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
@@ -69,7 +70,12 @@ export async function preloadFonts(
           const path = resolve(dist, `.${href}`);
           if (!path.startsWith(`${dist}${sep}`))
             throw new Error(`Invalid stylesheet path: ${href}`);
-          return readFile(path, 'utf8');
+          let pending = stylesheetReads.get(path);
+          if (!pending) {
+            pending = readFile(path, 'utf8');
+            stylesheetReads.set(path, pending);
+          }
+          return pending;
         }),
     );
     for (const href of hrefs) {

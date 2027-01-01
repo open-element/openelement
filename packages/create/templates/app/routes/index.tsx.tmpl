@@ -32,8 +32,14 @@ export default function HomePage() {
             <p class="mt-2 text-ink-soft">
               HTML sets the initial count. Try the buttons once JavaScript loads.
             </p>
-            <div class="mt-4 flex flex-wrap items-center gap-2 sm:gap-4">
-              <span class="font-mono text-sm">Count</span>
+            <div
+              role="group"
+              aria-labelledby="counter-label"
+              class="mt-4 flex flex-wrap items-center gap-2 sm:gap-4"
+            >
+              <span id="counter-label" class="font-mono text-sm">
+                Count
+              </span>
               <MyCounter />
             </div>
           </div>

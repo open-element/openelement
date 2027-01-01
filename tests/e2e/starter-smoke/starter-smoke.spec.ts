@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import process from 'node:process';
 import { starterSmokeAppDir } from './paths.ts';
 
 test('the scaffolded starter uses Beta 4 authoring with no sidecar, globalThis or querySelector', async () => {
@@ -31,12 +30,21 @@ test('the scaffolded starter uses Beta 4 authoring with no sidecar, globalThis o
   expect(counter).toContain('ref={incBtn}');
   expect(counter).toContain('disabled={count.value === 0}');
   expect(counter).toContain('incBtn.current?.focus()');
+  expect(counter).toContain('aria-label="Decrease count"');
+  expect(counter).toContain('aria-label="Increase count"');
+  expect(counter).toContain('−');
 
   const timer = sources.get('app/components/live-timer.tsx')!;
   expect(timer).toContain('effect(() => {');
   expect(timer).toContain('const id = setInterval(() => {');
   expect(timer).toContain('performance.now()');
   expect(timer).toContain('return () => clearInterval(id);');
+  expect(timer).toContain('prefers-reduced-motion: reduce');
+  expect(timer).toContain('document.hidden');
+  expect(timer).toContain('visibilitychange');
+  expect(timer).toContain('aria-label="Time elapsed on this page"');
+  expect(timer).toContain('aria-live="off"');
+  expect(timer).toContain('paused.value ? "Resume" : "Pause"');
 
   const home = sources.get('app/routes/index.tsx')!;
   expect(home).toContain('import MyCounter from "../components/my-counter";');
@@ -44,7 +52,16 @@ test('the scaffolded starter uses Beta 4 authoring with no sidecar, globalThis o
   expect(home).toContain('<MyCounter />');
   expect(home).toContain('<LiveTimer hydrate="only" />');
   expect(home).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
+  expect(home).toContain('id="counter-label"');
+  expect(home).toContain('aria-labelledby="counter-label"');
+  expect(home).toContain('role="group"');
   expect(home).not.toMatch(/<(?:my-counter|live-timer)[\s>]/);
+
+  const shell = sources.get('app/components/site-shell.tsx')!;
+  expect(shell).toContain('tabindex="-1"');
+  expect(shell).toContain('focus:fixed');
+  expect(shell).toContain('focus:bg-brand');
+  expect(shell).toContain('focus:text-brand-ink');
 });
 
 test('production server serves the showcase and ping route', async ({ request }) => {
@@ -117,15 +134,18 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   await page.goto('/');
   const counter = page.locator('my-counter');
   await expect(counter).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Count' })).toBeVisible();
   await page.evaluate(() => customElements.whenDefined('my-counter'));
   expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
-  const plus = counter.getByRole('button', { name: '+' });
-  const minus = counter.getByRole('button', { name: '-' });
+  const plus = counter.getByRole('button', { name: 'Increase count' });
+  const minus = counter.getByRole('button', { name: 'Decrease count' });
   const reset = counter.getByRole('button', { name: 'Reset count' });
   await expect(reset).toHaveCSS('height', '44px');
   await expect(reset).toBeDisabled();
   await expect(reset).toHaveJSProperty('disabled', true);
-  await expect(plus).toHaveAccessibleName('Increase count (+)');
+  await expect(plus).toHaveAccessibleName('Increase count');
+  await expect(minus).toHaveAccessibleName('Decrease count');
+  await expect(minus).toHaveText('−');
   await expect(plus).toHaveCSS('width', '44px');
   await expect(plus).toHaveCSS('height', '44px');
   const count = counter.locator('output');
@@ -159,6 +179,14 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   await expect(plus).toBeFocused();
 });
 
+test('skip link moves keyboard focus to the main content', async ({ page }) => {
+  await page.goto('/');
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await skip.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main#content')).toBeFocused();
+});
+
 test.describe('mobile without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
   test('the no-JS HTML stays readable with an inert counter and timer fallback', async ({
@@ -181,7 +209,9 @@ test.describe('mobile without JavaScript', () => {
   });
 });
 
-test('blocked scripts leave a static count and one timer notice', async ({ page, browserName }) => {
+test('blocked scripts leave a static count, inert controls and one timer notice', async ({
+  page,
+}) => {
   await page.route('**/*', (route) =>
     route.request().resourceType() === 'script' ? route.abort() : route.continue(),
   );
@@ -190,29 +220,17 @@ test('blocked scripts leave a static count and one timer notice', async ({ page,
   await expect(counter.locator('output')).toHaveText('0');
   const buttons = counter.locator('button');
   await expect(buttons).toHaveCount(3);
-  await expect(counter.getByRole('button')).toHaveCount(0);
+  await expect(counter.getByRole('button')).toHaveCount(3);
+  await expect(counter.getByRole('button', { name: 'Increase count' })).toBeVisible();
+  await expect(counter.getByRole('button', { name: 'Decrease count' })).toBeVisible();
+  await counter.getByRole('button', { name: 'Increase count' }).click();
+  await expect(counter.locator('output')).toHaveText('0');
+  await expect(counter.getByRole('button', { name: 'Reset count' })).toBeDisabled();
   await expect(page.locator('live-timer [role="timer"]')).toHaveCount(0);
   await expect(page.locator('live-timer + noscript')).toBeHidden();
   await expect(page.locator('.timer-note')).toBeVisible();
   const guide = page.getByRole('link', { name: /Build your first route/ });
-  await guide.focus();
-  for (const button of await buttons.all()) {
-    await expect(button).toBeHidden();
-    await button.focus();
-    await expect(guide).toBeFocused();
-  }
-  // Windows WebKit skips links with both Tab and Alt+Tab. Place a text
-  // field at the same boundary to detect any intervening focusable control.
-  const footerLink = page.locator('footer a').first();
-  if (browserName === 'webkit' && process.platform === 'win32') {
-    await footerLink.evaluate((link) => link.before(document.createElement('input')));
-    await page.keyboard.press('Tab');
-    await expect(page.locator('footer input')).toBeFocused();
-    return;
-  }
-  const macWebKit = browserName === 'webkit' && process.platform === 'darwin';
-  await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab');
-  await expect(footerLink).toBeFocused();
+  await expect(guide).toBeVisible();
 });
 
 test('cold About loads no JavaScript and plain navigation reaches both Home islands', async ({
@@ -244,11 +262,16 @@ test('cold About loads no JavaScript and plain navigation reaches both Home isla
   await expect(counter.locator('output')).toHaveText('0');
   await page.evaluate(() => customElements.whenDefined('my-counter'));
   expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
-  await counter.getByRole('button', { name: '+' }).click();
+  await counter.getByRole('button', { name: 'Increase count' }).click();
   await expect(counter.locator('output')).toHaveText('1');
-  await counter.getByRole('button', { name: '-' }).click();
+  await counter.getByRole('button', { name: 'Decrease count' }).click();
   await expect(counter.locator('output')).toHaveText('0');
   const timer = page.locator('live-timer [role="timer"]');
+  await expect(page.locator('live-timer [role="timer"]')).toHaveAttribute(
+    'aria-label',
+    'Time elapsed on this page',
+  );
+  await expect(page.locator('live-timer [role="timer"]')).toHaveAttribute('aria-live', 'off');
   const first = await timer.innerText();
   await expect(timer).not.toHaveText(first, { timeout: 5_000 });
   expect(await page.locator('live-timer').evaluate((el) => el.shadowRoot)).toBeNull();
