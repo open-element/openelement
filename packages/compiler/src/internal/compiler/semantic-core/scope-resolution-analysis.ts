@@ -1,6 +1,7 @@
 /** Resolve reads, captures, dependencies and provable TDZ diagnostics. */
 import ts from 'typescript';
-import { inEventBody, isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
+import { BROWSER_DOM_GLOBALS } from './builtin-globals.ts';
+import { isBindingWrite, isValueIdentifier } from './expression-refusals.ts';
 import {
   bindingKey,
   CONTEXT_REFUSAL_FACTS,
@@ -8,6 +9,7 @@ import {
   isScopeFunctionNode,
   REACTIVE_KINDS,
   TRACKED_MODES,
+  unwrapExpression,
   type BindingOrigin,
   type BindingId,
   type EvaluationMode,
@@ -23,6 +25,51 @@ import {
   type UnresolvedRead,
 } from './scope-resolution-contract.ts';
 import type { ScopeResolver } from './scope-resolution-core.ts';
+
+const BROWSER_GLOBAL_SSR_CODE = 'OEIR_BROWSER_GLOBAL_IN_SSR';
+const CLIENT_EXPRESSION_INTRINSICS: ReadonlySet<string> = new Set([
+  'effect',
+  'onConnect',
+  'onDispose',
+  'onError',
+  'onPropertyChange',
+  'provideContext',
+]);
+
+function browserGlobalSsrReason(name: string): string {
+  return (
+    `browser/DOM global '${name}' is client-only and cannot be read during SSR setup, ` +
+    'computed(), or render expressions'
+  );
+}
+
+function browserGlobalSsrFix(name: string): string {
+  return (
+    `move the ${name} access into effect(), onConnect(), onDispose(), ref(...), ` +
+    'or a JSX event handler'
+  );
+}
+
+function browserGlobalSsrDiagnostic(name: string, span: SourceSpan): ScopeDiagnostic {
+  const reason = browserGlobalSsrReason(name);
+  const fix = browserGlobalSsrFix(name);
+  return {
+    severity: 'error',
+    code: BROWSER_GLOBAL_SSR_CODE,
+    message: `${reason}; fix: ${fix}`,
+    reason,
+    fix,
+    span,
+    origin: 'source',
+  };
+}
+
+function isDescendantOf(node: ts.Node, ancestor: ts.Node): boolean {
+  for (let current: ts.Node | undefined = node; current !== undefined; current = current.parent) {
+    if (current === ancestor) return true;
+  }
+  return false;
+}
 
 function describeOrigin(origin: BindingOrigin): string {
   if (origin.form === 'import') {
@@ -139,6 +186,43 @@ export const analysisMethods = {
       });
     };
     visit(component);
+    // Top-level setup expression statements outside the admitted client-hook
+    // intrinsics are refused by the component grammar anyway; when they touch
+    // a Tier 2 global, report the same actionable client-only diagnostic
+    // instead of only the generic statement refusal. Nested functions are
+    // skipped (their own lowering owns their evaluation boundary).
+    const body = component.body;
+    if (body === undefined || !ts.isBlock(body) || this.clientOnlyModule) return;
+    const isAdmittedClientHook = (statement: ts.ExpressionStatement): boolean => {
+      const expression = unwrapExpression(statement.expression);
+      if (!ts.isCallExpression(expression)) return false;
+      const callee = unwrapExpression(expression.expression);
+      if (!ts.isIdentifier(callee)) return false;
+      const binding = this.lookupAuthored(callee);
+      return (
+        binding !== undefined &&
+        binding.origin.form === 'import' &&
+        binding.origin.specifier === '@openelement/element' &&
+        binding.origin.importedName !== null &&
+        CLIENT_EXPRESSION_INTRINSICS.has(binding.origin.importedName)
+      );
+    };
+    const scan = (node: ts.Node): void => {
+      if (ts.isFunctionLike(node) || ts.isClassLike(node) || ts.isPartOfTypeNode(node)) return;
+      if (
+        ts.isIdentifier(node) &&
+        this.isValueReference(node) &&
+        this.lookupAuthored(node) === undefined &&
+        BROWSER_DOM_GLOBALS.has(node.text)
+      ) {
+        this.diagnostics.push(browserGlobalSsrDiagnostic(node.text, this.spanOfNode(node)));
+      }
+      ts.forEachChild(node, scan);
+    };
+    for (const statement of body.statements) {
+      if (!ts.isExpressionStatement(statement) || isAdmittedClientHook(statement)) continue;
+      scan(statement.expression);
+    }
   },
 
   // ── Identifier reads, captures, dependencies (§5) ────────────────────────
@@ -272,6 +356,48 @@ export const analysisMethods = {
 
   // ── §5 expression resolution ─────────────────────────────────────────────
 
+  /**
+   * A top-level `effect(...)` statement is lowered by the function frontend as
+   * a connection-scoped hook: the whole expression (callback included) runs
+   * only on the client. Recognition is binding provenance, like the lifecycle
+   * intrinsics themselves, never a callee spelling.
+   */
+  isCanonicalEffectCall(this: ScopeResolver, root: ts.Node): boolean {
+    if (!ts.isCallExpression(root)) return false;
+    const callee = unwrapExpression(root.expression);
+    if (!ts.isIdentifier(callee)) return false;
+    const binding = this.lookupAuthored(callee);
+    return (
+      binding !== undefined &&
+      binding.origin.form === 'import' &&
+      binding.origin.specifier === '@openelement/element' &&
+      binding.origin.importedName === 'effect'
+    );
+  },
+
+  /**
+   * Tier 2 browser/DOM globals are admitted only in client-only scopes:
+   * - inside a client-only component module (`ssr: false` / `hydrate: 'only'`);
+   * - inside a JSX event handler / event-helper function (the whole callback
+   *   is deferred to the browser);
+   * - inside a lifecycle, ref or effect callback expression lowered in
+   *   `handler` mode (the whole callback is deferred to the browser).
+   */
+  isClientOnlyGlobalRead(
+    this: ScopeResolver,
+    identifier: ts.Identifier,
+    node: ts.Node,
+    mode: EvaluationMode,
+    eventRoot: ts.FunctionLikeDeclaration | undefined,
+  ): boolean {
+    if (this.clientOnlyModule) return true;
+    if (eventRoot !== undefined) return isDescendantOf(identifier, eventRoot);
+    if (mode !== 'handler') return false;
+    const root = unwrapExpression(node);
+    if (isScopeFunctionNode(root)) return true;
+    return this.isCanonicalEffectCall(root);
+  },
+
   resolveExpression(
     this: ScopeResolver,
     node: ts.Node,
@@ -292,13 +418,21 @@ export const analysisMethods = {
       if (ts.isIdentifier(current) && this.isValueReference(current)) {
         const start = current.getStart(this.sf);
         const readScope = this.scopeAt(start);
-        const binding =
-          this.lookupAuthored(current, readScope) ??
-          this.builtinBinding(
-            current.text,
-            (current.text === 'fetch' || current.text === 'CustomEvent') &&
-              inEventBody(current, eventRoot),
-          );
+        let binding = this.lookupAuthored(current, readScope);
+        if (binding === undefined) {
+          if (this.declaredGlobals.has(current.text)) {
+            binding = this.builtinBinding(current.text);
+          } else if (BROWSER_DOM_GLOBALS.has(current.text)) {
+            if (this.isClientOnlyGlobalRead(current, node, mode, eventRoot)) {
+              binding = this.builtinBinding(current.text, true);
+            } else {
+              const span = this.spanOfNode(current);
+              unresolvedReads.push({ name: current.text, span });
+              diagnostics.push(browserGlobalSsrDiagnostic(current.text, span));
+              return;
+            }
+          }
+        }
         if (binding === undefined) {
           const span = this.spanOfNode(current);
           unresolvedReads.push({ name: current.text, span });

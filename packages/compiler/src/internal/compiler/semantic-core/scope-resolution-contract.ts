@@ -176,6 +176,10 @@ export interface ScopeDiagnostic {
   readonly severity: 'error' | 'warning';
   readonly code: string;
   readonly message: string;
+  /** The why behind the diagnostic, when a producer separates it from the fix. */
+  readonly reason?: string;
+  /** The actionable fix, when the producer can name one. */
+  readonly fix?: string;
   readonly span: SourceSpan;
   readonly origin: ScopeDiagnosticOrigin;
 }
@@ -264,8 +268,17 @@ export interface ResolveModuleOptions {
   readonly components?: readonly ComponentFunction[];
   /** Host classifier for imported symbols (§6). */
   readonly importClassifier?: ImportClassifier;
-  /** Additionally-resolvable global names (the default list is ECMAScript-only). */
+  /**
+   * Additionally-resolvable Tier 1 global names (the default list is the
+   * universal ECMAScript + WinterCG allowlist in `builtin-globals.ts`).
+   */
   readonly globals?: readonly string[];
+  /**
+   * Override the module's client-only phase fact. Omitted: derived from the
+   * island sidecar (`ssr: false` / `hydrate: 'only'`), where Tier 2 browser DOM
+   * globals are admitted in every scope.
+   */
+  readonly clientOnly?: boolean;
 }
 
 /** A resolved module: bindings, scopes, diagnostics, and the resolution API. */

@@ -1,6 +1,7 @@
 /** Resolve lexical scopes and bindings across the declaration and analysis passes. */
 import ts from 'typescript';
 import { BUILTIN_GLOBALS } from './builtin-globals.ts';
+import { isClientOnlyModule } from './module-analysis.ts';
 import {
   emptySpan,
   sourceRange,
@@ -63,6 +64,8 @@ export class ScopeResolver {
   declare tdzDiagnostic: AnalysisMethods['tdzDiagnostic'];
   declare resolveExpression: AnalysisMethods['resolveExpression'];
   declare resolveIdentifier: AnalysisMethods['resolveIdentifier'];
+  declare isCanonicalEffectCall: AnalysisMethods['isCanonicalEffectCall'];
+  declare isClientOnlyGlobalRead: AnalysisMethods['isClientOnlyGlobalRead'];
   declare facade: AnalysisMethods['facade'];
 
   readonly sf: ts.SourceFile;
@@ -79,6 +82,7 @@ export class ScopeResolver {
   readonly declarationBinding: Map<ts.Node, MutableBinding> = new Map<ts.Node, MutableBinding>();
   readonly propsParameters: Set<ts.ParameterDeclaration> = new Set<ts.ParameterDeclaration>();
   readonly declaredGlobals: ReadonlySet<string>;
+  readonly clientOnlyModule: boolean;
   readonly globalScope: ScopeNode;
   readonly moduleScope: ScopeNode;
 
@@ -88,6 +92,7 @@ export class ScopeResolver {
     this.file = sf.fileName;
     this.options = options;
     this.declaredGlobals = new Set([...BUILTIN_GLOBALS, ...(options.globals ?? [])]);
+    this.clientOnlyModule = options.clientOnly ?? isClientOnlyModule(sf);
     for (const component of options.components ?? []) {
       const props = component.parameters[0];
       if (props !== undefined) this.propsParameters.add(props);
@@ -368,8 +373,8 @@ export class ScopeResolver {
     return undefined;
   }
 
-  builtinBinding(name: string, eventGlobal = false): MutableBinding | undefined {
-    if (!eventGlobal && !this.declaredGlobals.has(name)) return undefined;
+  builtinBinding(name: string, browserGlobal = false): MutableBinding | undefined {
+    if (!browserGlobal && !this.declaredGlobals.has(name)) return undefined;
     const existing = this.builtins.get(name);
     if (existing !== undefined) return existing;
     const span = emptySpan(this.file);
