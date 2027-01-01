@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
-import { runCli } from './commands.ts';
+import { nodeFloorProblem } from './node-version.ts';
 
 function isMainModule(): boolean {
   const entry = process.argv[1];
@@ -12,7 +12,17 @@ function isMainModule(): boolean {
   }
 }
 
+async function main(argv: readonly string[]): Promise<number> {
+  const problem = nodeFloorProblem(process.versions.node);
+  if (problem) {
+    process.stderr.write(`${problem}\n`);
+    return 1;
+  }
+  const { runCli } = await import('./commands.ts');
+  return runCli(argv);
+}
+
 if (isMainModule()) {
-  const code = await runCli(process.argv.slice(2));
+  const code = await main(process.argv.slice(2));
   if (code !== 0) process.exitCode = code;
 }

@@ -104,23 +104,33 @@ const evaluate = (node: ReactiveNode): void => {
   }
 };
 
-const makeSignalBox = <T>(read: () => T, write?: (value: T) => void): WritableSignal<T> => ({
-  get value(): T {
-    return read();
-  },
-  set value(value: T) {
-    write?.(value);
-  },
-  peek(): T {
-    return untrack(read);
-  },
-  subscribe(fn: (value: T) => void): Unsubscribe {
-    return effect(() => {
+const makeSignalBox = <T>(read: () => T, write?: (value: T) => void): WritableSignal<T> => {
+  const peek = (): T => untrack(read);
+  const subscribe = (fn: (value: T) => void): Unsubscribe =>
+    effect(() => {
       const val = read();
       untrack(() => fn(val));
     });
-  },
-});
+  if (!write) {
+    return {
+      get value(): T {
+        return read();
+      },
+      peek,
+      subscribe,
+    } as ReadonlySignal<T> as WritableSignal<T>;
+  }
+  return {
+    get value(): T {
+      return read();
+    },
+    set value(value: T) {
+      write(value);
+    },
+    peek,
+    subscribe,
+  };
+};
 
 /** Create a writable signal. */
 export const signal = <T>(initial: T): WritableSignal<T> => {

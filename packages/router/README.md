@@ -737,53 +737,42 @@ The installed `./agent-docs.json` index links to this task for the exact package
 ## Offline task — Stream HTML from an HTTP page
 
 - Environment: `Fetch`
-- Entry: `@openelement/router/internal/document`
-- Symbols: `createPageHandler`, `ReadableStream`
+- Entry: `@openelement/router/http`
+- Symbols: `createRouteMiddleware`, `ReadableStream`
 
-Run this module with Node.js 22.12+ and Router installed. It needs no Vite
-plugin, Hono app or Native renderer: the page handler is framework-neutral and
-the optional thin WinterCG route middleware hosts it.
+Run this module with Node.js 22.12+ and Router installed. It uses the public
+WinterCG route middleware and returns a streaming HTML response with no Vite
+plugin or host framework.
 
 ```js
-import { attachPageDescriptor } from '@openelement/router/internal/page';
-import { createPageHandler } from '@openelement/router/internal/document';
 import { createRouteMiddleware } from '@openelement/router/http';
-const page = attachPageDescriptor(() => '<main><h1>Quotes</h1>');
-const get = createPageHandler(page, {
-  render(first) {
-    const bytes = new TextEncoder();
-    return new ReadableStream({
-      start(controller) { controller.enqueue(bytes.encode(first)); },
-      pull(controller) {
-        controller.enqueue(bytes.encode('<p>Ready</p></main>'));
-        controller.close();
-      },
-    });
+const encoder = new TextEncoder();
+const routes = createRouteMiddleware([
+  {
+    path: '/quotes',
+    handlers: {
+      GET: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode('<main><h1>Quotes</h1>'));
+              controller.enqueue(encoder.encode('<p>Ready</p></main>'));
+              controller.close();
+            },
+          }),
+          { headers: { 'content-type': 'text/html; charset=utf-8' } },
+        ),
+    },
   },
-});
-const routes = createRouteMiddleware([{ path: '/quotes', handlers: { GET: get } }]);
-const response = await routes(new Request('https://example.org/quotes'), () =>
-  Promise.resolve(new Response(null, { status: 404 })));
-const reader = response.body.getReader();
-const text = new TextDecoder();
-console.log(text.decode((await reader.read()).value));
-console.log(text.decode((await reader.read()).value));
+]);
+const response = await routes(new Request('https://example.org/quotes'));
+console.log(response.status, await response.text());
 ```
 
-Expect the heading first and the paragraph second at this reader. A proxy
-can buffer the response. Decide redirects and status before streaming.
-Use trusted HTML or escape data in your renderer. Forward request cancellation
-to suppliers and release them in the stream's cancel callback.
-
-For streaming islands, finish the host and its shadow template before loading
-its external module. A registered tag can upgrade later hosts while parsing.
-Keep a useful HTML link or form while the module loads. Test with scripts
-disabled and with an edit before the second section arrives.
-
-Incremental static regeneration (ISR) belongs to the application. Cache
-only complete, successful, anonymous public representations. Bypass
-personalized requests. Keep the last good snapshot if a later section fails.
-The build's `prerender` list alone does not schedule regeneration.
+Expect `200` and `<main><h1>Quotes</h1><p>Ready</p></main>`. A proxy can
+buffer the stream; decide redirects and status before streaming. Use trusted
+HTML or escape data in your renderer, and forward request cancellation to
+suppliers with a `cancel()` callback on the stream.
 
 ## Offline task — Keep a form error in its own island
 

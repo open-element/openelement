@@ -127,8 +127,6 @@ class ClientGenerator {
     const sections: string[] = [];
     const imports = this.buildImports();
     if (imports.length > 0) sections.push(imports.join('\n'));
-    if (this.useLocalBindRef)
-      sections.push('const bindRef = (handle, el) => { handle.current = el; };');
     if (this.templateLines.length > 0) sections.push(this.templateLines.join('\n'));
     sections.push(
       [
@@ -138,7 +136,6 @@ class ClientGenerator {
         ...mount,
         '  },',
         '});',
-        `export const __oeTag = ${q(this.component.tag)};`,
       ].join('\n'),
     );
     return `${sections.join('\n\n')}\n`;
@@ -319,8 +316,13 @@ class ClientGenerator {
           `${indent}on(${nodeExpr}, ${q(attr.event)}, ${this.expr(attr.expr, rewrites)});`,
         );
       } else if (attr.kind === 'ref') {
-        if (!this.useLocalBindRef) this.runtimeImports.add('bindRef');
-        lines.push(`${indent}bindRef(${this.expr(attr.expr, rewrites)}, ${nodeExpr});`);
+        const refExpr = this.expr(attr.expr, rewrites);
+        if (this.useLocalBindRef && /^[A-Za-z_$][\w$]*$/.test(refExpr)) {
+          lines.push(`${indent}${refExpr}.current = ${nodeExpr};`);
+        } else {
+          this.runtimeImports.add('bindRef');
+          lines.push(`${indent}bindRef(${refExpr}, ${nodeExpr});`);
+        }
       } else if (attr.kind === 'dynamic') {
         this.runtimeImports.add('at');
         lines.push(

@@ -15,10 +15,12 @@ export type {
   PageProps,
 } from './authoring.ts';
 
+export type { HydrateStrategy } from '@openelement/protocol/island';
 export { Form } from './form.ts';
 export type { FormProps } from './form.ts';
 export { errorCodes } from './error-catalog.ts';
 export type {
+  HeadAlternate,
   HeadEntry,
   HeadLink,
   HeadMeta,
@@ -27,6 +29,7 @@ export type {
   SiteHeadOptions,
   SpeculationRulesConfig,
   SpeculationRulesOption,
+  StructuredDataEntry,
 } from './types.ts';
 
 export { createOpenElementHandler } from './runtime/server.ts';

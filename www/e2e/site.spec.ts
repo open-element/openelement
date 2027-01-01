@@ -303,11 +303,13 @@ test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit',
   page.on('request', (request) => requests.push(request.url()));
   await page.goto('/');
   await page.waitForLoadState('networkidle');
-  expect(
-    requests.some((url) => /\/lit-[^/]+\.js|\/lit-hydrate-|island-oe-lit-quote/.test(url)),
-  ).toBe(false);
+  expect(requests.some((url) => /\/lit-[^/]+\.js|\/lit-hydrate-|oe-lit-quote-/.test(url))).toBe(
+    false,
+  );
   expect(requests.some((url) => /basecoat/i.test(url))).toBe(false);
-  expect(requests.some((url) => /\/client\/islands\/island-[^/]+\.js$/.test(url))).toBe(true);
+  expect(requests.some((url) => /\/client\/assets\/oe-hero-island-[^/]+\.js$/.test(url))).toBe(
+    true,
+  );
 
   await page.locator('#lanes').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => Boolean(customElements.get('oe-lit-quote')));
@@ -319,10 +321,7 @@ test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit',
   requests.length = 0;
   await page.goto('/core/components');
   await page.waitForLoadState('networkidle');
-  expect(
-    requests.some((url) => /\/client\/islands\/(island-|lit-|lit-hydrate-|activate-)/.test(url)),
-  ).toBe(false);
-  expect(requests.some((url) => /\/client\/islands\//.test(url))).toBe(false);
+  expect(requests.some((url) => /\/client\/assets\//.test(url))).toBe(false);
   expect(requests.some((url) => /\/lit[^/]*\.js/.test(url))).toBe(false);
   expect(requests.some((url) => /basecoat/i.test(url))).toBe(false);
   const html = await page.content();
@@ -578,7 +577,7 @@ test('reference filter narrows the symbol list and the mobile menu exposes the s
   await expect(page.locator('.oe-menu-panel a[href="/blog/"]')).toBeVisible();
 
   await page.goto('/reference/router/');
-  for (const symbol of ['openelementoptions', 'errorboundaryprops', 'pagehead']) {
+  for (const symbol of ['openelementoptions', 'errorboundaryprops', 'routehead']) {
     await expect(page.locator(`.oe-ref-item[data-symbol="${symbol}"]`)).toHaveCount(1);
   }
 });

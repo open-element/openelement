@@ -1,4 +1,5 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -39,6 +40,7 @@ export interface ClientBuildAssets {
 interface RenderReport {
   readonly path: string;
   readonly islands: readonly string[];
+  readonly islandDetails?: readonly { readonly tag: string; readonly activate: string }[];
   readonly formEnhanced: boolean;
   readonly scripts: readonly string[];
   readonly stylesheets: readonly string[];
@@ -79,9 +81,20 @@ export async function readClientBuildAssets(
       ...(styles.length > 1 ? { styles } : {}),
     };
   }
+  for (const [tag, external] of Object.entries(options.externalIslands)) {
+    const found = findEntryByName(manifest, tag);
+    if (!found) continue;
+    const styles = (found.entry.css ?? []).map((file) => publicClientUrl(options.base, file));
+    islandAssets[tag] = {
+      script: publicClientUrl(options.base, found.entry.file),
+      ...(styles.length === 1 ? { css: styles[0] } : {}),
+      ...(styles.length > 1 ? { styles } : {}),
+    };
+    void external;
+  }
   const loader = findEntryByName(manifest, 'oe-island-loader');
   const formEnhance = findEntryByName(manifest, 'oe-form-enhance');
-  const theme = findEntryByName(manifest, 'oe-theme');
+  const theme = findEntryByName(manifest, 'client-theme');
   const themeStyles = (theme?.entry.css ?? []).map((file) => publicClientUrl(options.base, file));
   return {
     islandAssets,
@@ -161,6 +174,11 @@ export function generateServerEntry(
     `speculationRules: ${JSON.stringify(options.speculationRules ?? false)}`,
     `viewTransitions: ${String(options.viewTransitions)}`,
     `islandAssets: ${JSON.stringify(assets.islandAssets)}`,
+    `islandStrategies: ${JSON.stringify(
+      Object.fromEntries(
+        Object.entries(options.externalIslands).map(([tag, external]) => [tag, external.activate]),
+      ),
+    )}`,
     `islandLoaderScript: ${JSON.stringify(assets.islandLoaderScript)}`,
     `formEnhanceScript: ${JSON.stringify(assets.formEnhanceScript)}`,
     `globalStylesheets: ${JSON.stringify(assets.globalStylesheets)}`,
@@ -375,6 +393,21 @@ export async function finalizeBuild(input: {
   } catch {
     // no client assets emitted
   }
+  try {
+    await cp(path.join(distClient, 'assets'), path.join(distPublic, 'assets'), {
+      recursive: true,
+    });
+  } catch {
+    // no client assets emitted
+  }
+  try {
+    for (const entry of await readdir(distClient, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      await cp(path.join(distClient, entry.name), path.join(distPublic, entry.name));
+    }
+  } catch {
+    // no root client outputs emitted
+  }
   if (options.viewTransitions) {
     const target = path.join(distPublic, VIEW_TRANSITION_FILE);
     await mkdir(path.dirname(target), { recursive: true });
@@ -415,6 +448,12 @@ export async function finalizeBuild(input: {
   };
 
   const ledgerPages: BuildLedgerPage[] = [];
+  const islandManifestRecords: Array<{
+    route: string;
+    islands: Array<{ tagName: string; chunkUrl: string; strategy: string }>;
+  }> = [];
+  const knownIslandTags = Object.keys(assets.islandAssets);
+  const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   try {
     const targets: Array<{
       path: string;
@@ -461,6 +500,26 @@ export async function finalizeBuild(input: {
       const report = capturedReport as RenderReport | null;
       const scripts = report ? [...report.scripts] : extractScriptSources(html);
       const measured = await measureScripts(scripts, assets, distPublic, options.base);
+      const details = new Map(
+        (report?.islandDetails ?? []).map((detail) => [detail.tag, detail.activate]),
+      );
+      const presentTags = knownIslandTags
+        .filter((tag) => new RegExp(`<${escapeRegExp(tag)}(?=[\\s/>])`).test(html))
+        .toSorted();
+      islandManifestRecords.push({
+        route: target.path.length > 1 ? target.path.replace(/\/+$/, '') : '/',
+        islands: presentTags.flatMap((tag) => {
+          const asset = assets.islandAssets[tag];
+          if (!asset?.script) return [];
+          return [
+            {
+              tagName: tag,
+              chunkUrl: asset.script,
+              strategy: details.get(tag) ?? options.externalIslands[tag]?.activate ?? 'load',
+            },
+          ];
+        }),
+      });
       ledgerPages.push({
         path: target.path,
         htmlFile,
@@ -477,12 +536,100 @@ export async function finalizeBuild(input: {
 
   ledgerPages.sort((a, b) => a.path.localeCompare(b.path));
   const ledger: BuildLedger = { pages: ledgerPages };
-  for (const adapter of options.adapters) {
-    if (typeof adapter.onBuildComplete === 'function') {
-      await adapter.onBuildComplete(ledger, distPublic);
-    }
+  const manifestDir = path.join(distPublic, 'island-manifests');
+  await mkdir(manifestDir, { recursive: true });
+  for (const record of islandManifestRecords) {
+    const hash = createHash('sha256').update(record.route).digest('hex');
+    await writeFile(
+      path.join(manifestDir, `page-${hash}.json`),
+      `${JSON.stringify(
+        {
+          route: record.route,
+          islands: record.islands,
+          builtAt: '1970-01-01T00:00:00.000Z',
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    );
   }
+  const publicViteManifestDir = path.join(distPublic, 'client', '.vite');
+  await mkdir(publicViteManifestDir, { recursive: true });
+  await copyFileIfPresent(
+    path.join(distClient, '.vite', 'manifest.json'),
+    path.join(publicViteManifestDir, 'manifest.json'),
+  );
+  try {
+    for (const adapter of options.adapters) {
+      if (typeof adapter.onBuildComplete === 'function') {
+        await adapter.onBuildComplete(ledger, distPublic);
+      }
+    }
+  } finally {
+    await rm(publicViteManifestDir, { recursive: true, force: true });
+  }
+  await writePublishManifest(distPublic, path.join(root, 'dist'), options);
   return ledger;
+}
+
+async function listPublicFiles(dir: string, prefix = ''): Promise<string[]> {
+  const out: string[] = [];
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const relative = prefix ? prefix + '/' + entry.name : entry.name;
+    if (entry.isDirectory())
+      out.push(...(await listPublicFiles(path.join(dir, entry.name), relative)));
+    else if (entry.isFile()) out.push(relative);
+  }
+  return out.sort();
+}
+
+async function writePublishManifest(
+  distPublic: string,
+  distRoot: string,
+  options: ResolvedOpenElementOptions,
+): Promise<void> {
+  const files: Array<{
+    path: string;
+    size: number;
+    sha256: string;
+    cacheControl: string;
+  }> = [];
+  for (const relative of await listPublicFiles(distPublic)) {
+    const bytes = await readFile(path.join(distPublic, relative));
+    const immutable = /^(?:client\/)?assets\/.*-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(relative);
+    files.push({
+      path: relative,
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      cacheControl: immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+  }
+  const base = options.base && options.base !== '/' ? options.base.replace(/\/+$/, '') : undefined;
+  await writeFile(
+    path.join(distRoot, 'publish-manifest.json'),
+    `${JSON.stringify(
+      {
+        version: 3,
+        complete: true,
+        owner: createHash('sha256').update('openElement').digest('hex'),
+        ...(base ? { base } : {}),
+        files,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  );
+}
+
+async function copyFileIfPresent(source: string, target: string): Promise<void> {
+  try {
+    await writeFile(target, await readFile(source));
+  } catch {
+    // No Vite manifest emitted for this build.
+  }
 }
 
 /** Extract scripts helper used by dev/build tests. */

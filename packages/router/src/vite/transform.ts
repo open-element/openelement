@@ -132,6 +132,7 @@ export async function prepareResolveImport(code: string, filePath: string): Prom
   const targets = new Map<string, ResolvedComponentTarget>();
   for (const binding of analysis.componentImports) {
     if (targets.has(binding.source)) continue;
+    if (binding.source.includes('?')) continue;
     const source = binding.source.split('?', 1)[0] ?? binding.source;
     if (source.endsWith('.css')) continue;
     const resolved = await resolveImportFile(binding.source, filePath);
@@ -207,6 +208,18 @@ export async function compileClientFile(
   filePath: string,
   options: { base?: string; dev?: boolean } = {},
 ): Promise<{ code: string; tag: string; liveness: 'live' | 'static' }> {
+  const analysis = analyzeModule(code, filePath);
+  const hasComponent =
+    analysis.defaultComponent !== null ||
+    analysis.components.length > 0 ||
+    analysis.localComponents.length > 0;
+  if (!hasComponent) {
+    return {
+      code: await transformTypeScript(code, filePath),
+      tag: deriveComponentTag(filePath),
+      liveness: 'static',
+    };
+  }
   const result = compileComponent(code, {
     filePath,
     resolveStyleUrl: (specifier, importer) =>

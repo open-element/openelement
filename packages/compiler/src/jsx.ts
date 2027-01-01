@@ -336,6 +336,7 @@ class Lowerer {
         attrs.push({ kind: 'ref', expr, node: attr });
         continue;
       }
+      if (rawName === 'trustedHtml') continue;
       if (rawName === 'key') continue;
       const name = rawName === 'className' ? 'class' : rawName === 'htmlFor' ? 'for' : rawName;
       const parsed = this.readAttrValue(attr);
@@ -526,6 +527,7 @@ class Lowerer {
     if (expr.type === 'JSXFragment') {
       return this.lowerChildren(nodeField<readonly AstNode[]>(expr, 'children') ?? []);
     }
+    if (containsJsx(expr)) return this.lowerExpression(expr);
     const text = staticTextOf(expr);
     if (text !== null) return text.length > 0 ? [{ kind: 'text', value: text }] : [];
     return [{ kind: 'text-expr', expr, node: expr }];
@@ -583,6 +585,17 @@ export function lowerComponentJsx(
     return lowerer.lowerChildren(nodeField<readonly AstNode[]>(unwrapped, 'children') ?? []);
   }
   return lowerer.lowerExpression(unwrapped);
+}
+
+/** Lower one arbitrary JSX expression (used by server codegen for statements). */
+export function lowerJsxExpression(
+  expression: AstNode,
+  source: string,
+  filePath: string,
+): readonly IrNode[] {
+  const ctx: LoweringContext = { source, filePath };
+  const lowerer = new Lowerer(ctx);
+  return lowerer.lowerExpression(expression);
 }
 
 export function renderTemplateHtml(nodes: readonly IrNode[]): string {

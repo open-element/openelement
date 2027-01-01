@@ -277,6 +277,223 @@ function sanitizeInlineScript(code: string): string {
   return code.replace(/<\/script/gi, '<\\/script');
 }
 
+function hasNonWhitespaceControl(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return true;
+    if (code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function assertJsonValue(value: unknown, path: string, ancestors: Set<object>): void {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw unsafeHead(
+        `Structured data ${path} is not a finite number.`,
+        'Only JSON values are allowed.',
+      );
+    }
+    return;
+  }
+  if (typeof value !== 'object') {
+    throw unsafeHead(`Structured data ${path} is not JSON data.`, 'Only JSON values are allowed.');
+  }
+  if (ancestors.has(value)) {
+    throw unsafeHead(
+      `Structured data ${path} is circular.`,
+      'Structured data must be a JSON tree.',
+    );
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) assertJsonValue(value[i], `${path}[${i}]`, ancestors);
+      return;
+    }
+    if (!isPlainJsonObject(value)) {
+      throw unsafeHead(
+        `Structured data ${path} is not a plain object.`,
+        'Structured data must contain only plain JSON data.',
+      );
+    }
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) {
+        throw unsafeHead(
+          `Structured data ${path}.${key} is undefined.`,
+          'Structured data must be plain JSON data.',
+        );
+      }
+      assertJsonValue(item, `${path}.${key}`, ancestors);
+    }
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function renderStructuredData(entries: readonly unknown[] | undefined): string[] {
+  const tags: string[] = [];
+  for (const entry of entries ?? []) {
+    if (!isPlainJsonObject(entry)) {
+      throw unsafeHead(
+        'Each structuredData entry must be a plain JSON-LD object.',
+        'Structured data entries must be plain objects.',
+      );
+    }
+    const ancestors = new Set<object>();
+    ancestors.add(entry);
+    for (const [key, value] of Object.entries(entry)) {
+      if (value === undefined) {
+        throw unsafeHead(
+          `StructuredData.${key} is undefined.`,
+          'Structured data must be plain JSON data.',
+        );
+      }
+      assertJsonValue(value, key, ancestors);
+    }
+    const json = JSON.stringify(entry)
+      .replaceAll('<', '\\u003c')
+      .replaceAll('\u2028', '\\u2028')
+      .replaceAll('\u2029', '\\u2029');
+    tags.push(`<script type="application/ld+json">${json}</script>`);
+  }
+  return tags;
+}
+
+function validateHeadTagAttributes(tagName: string, attrText: string): void {
+  const invalid = (): OpenElementError =>
+    unsafeHead(
+      `Unsafe head fragment for <${tagName}>.`,
+      'Head fragments may only contain safe meta, link and style elements.',
+    );
+  let index = 0;
+  while (index < attrText.length) {
+    while (index < attrText.length && /\s/.test(attrText[index]!)) index++;
+    if (index >= attrText.length) break;
+    if (attrText[index] === '/') {
+      index++;
+      if (index < attrText.length && !/\s/.test(attrText[index]!)) throw invalid();
+      continue;
+    }
+    const nameMatch = /^[^\s=/>]+/.exec(attrText.slice(index));
+    if (!nameMatch) throw invalid();
+    const name = nameMatch[0]!;
+    index += name.length;
+    while (index < attrText.length && /\s/.test(attrText[index]!)) index++;
+    let value: string | undefined;
+    if (attrText[index] === '=') {
+      index++;
+      while (index < attrText.length && /\s/.test(attrText[index]!)) index++;
+      const quote = attrText[index];
+      if (quote === '"' || quote === "'") {
+        index++;
+        const end = attrText.indexOf(quote, index);
+        if (end === -1) throw invalid();
+        value = attrText.slice(index, end);
+        index = end + 1;
+      } else {
+        const valueMatch = /^[^\s"'=<>`]+/.exec(attrText.slice(index));
+        if (!valueMatch) throw invalid();
+        value = valueMatch[0]!;
+        index += value.length;
+      }
+    }
+    const lower = name.toLowerCase();
+    if (lower.startsWith('on') || !isSafeAttributeName(name)) throw invalid();
+    if (value !== undefined) {
+      if (hasNonWhitespaceControl(value)) throw invalid();
+      if (/(?:^|[\s(])javascript:/i.test(value)) throw invalid();
+      if (
+        ['href', 'src', 'action', 'formaction', 'poster', 'cite', 'data', 'xlink:href'].includes(
+          lower,
+        ) &&
+        (isUnsafeUrlValue(value) || /^\s*(?:data|vbscript):/i.test(value))
+      ) {
+        throw invalid();
+      }
+      if (
+        tagName === 'meta' &&
+        lower === 'http-equiv' &&
+        value.trim().toLowerCase() === 'refresh'
+      ) {
+        throw invalid();
+      }
+    }
+  }
+}
+
+function validateHeadFragment(fragment: string): string {
+  if (typeof fragment !== 'string') {
+    throw unsafeHead('dangerouslyHeadFragments entries must be strings.', 'Invalid head fragment.');
+  }
+  if (hasNonWhitespaceControl(fragment)) {
+    throw unsafeHead('Head fragment contains control characters.', 'Markup injection is refused.');
+  }
+  let index = 0;
+  while (index < fragment.length) {
+    if (/\s/.test(fragment[index]!)) {
+      index++;
+      continue;
+    }
+    if (fragment[index] !== '<') {
+      throw unsafeHead(
+        'Head fragment contains text outside an allowed element.',
+        'Only top-level meta, link and style elements are accepted.',
+      );
+    }
+    const tagMatch = /^<(meta|link|style)(?=\s|\/?>)/i.exec(fragment.slice(index));
+    if (!tagMatch) {
+      throw unsafeHead(
+        'Head fragment contains a disallowed element.',
+        'Only top-level meta, link and style elements are accepted.',
+      );
+    }
+    const tagName = tagMatch[1]!.toLowerCase();
+    let cursor = index + tagMatch[0].length;
+    let quote: string | null = null;
+    for (; cursor < fragment.length; cursor++) {
+      const char = fragment[cursor]!;
+      if (quote) {
+        if (char === quote) quote = null;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        quote = char;
+        continue;
+      }
+      if (char === '>') break;
+    }
+    if (cursor >= fragment.length || quote)
+      throw unsafeHead('Unterminated head fragment.', 'Invalid head fragment.');
+    const attrText = fragment.slice(index + tagMatch[0].length, cursor);
+    validateHeadTagAttributes(tagName, attrText);
+    index = cursor + 1;
+    if (tagName === 'style') {
+      const closeMatch = /^([\s\S]*?)<\/style\s*>/i.exec(fragment.slice(index));
+      if (!closeMatch)
+        throw unsafeHead('Unterminated head style fragment.', 'Invalid head fragment.');
+      const css = closeMatch[1]!;
+      if (css.trim().length === 0)
+        throw unsafeHead('Empty head style fragment.', 'Invalid head fragment.');
+      if (/@import|javascript:|expression\(|behavior\s*:|-moz-binding/i.test(css)) {
+        throw unsafeHead(
+          'Unsafe CSS in head style fragment.',
+          'Imports, script-bearing URLs and legacy behaviors are refused.',
+        );
+      }
+      index += closeMatch[0]!.length;
+    }
+  }
+  return fragment;
+}
+
 function renderScript(script: HeadScript, nonce?: string): string {
   const src = script.src;
   const inline = script.inline ?? script.code;
@@ -284,6 +501,14 @@ function renderScript(script: HeadScript, nonce?: string): string {
     throw unsafeHead('Head script requires src or inline code.', 'Empty scripts are refused.');
   }
   let out = '<script';
+  if (script.classic === true) {
+    if (script.defer === true) out += ' defer';
+    if (script.async === true) out += ' async';
+    if (src !== undefined) out += ` src="${escapeAttr(requireSafeUrl(src, 'script src'))}"`;
+    out += '>';
+    if (inline !== undefined) out += sanitizeInlineScript(inline);
+    return `${out}</script>`;
+  }
   if (src !== undefined) out += ` src="${escapeAttr(requireSafeUrl(src, 'script src'))}"`;
   if (script.type !== undefined) {
     if (!/^[a-zA-Z0-9/+_.-]+$/.test(script.type)) {
@@ -375,7 +600,7 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
   const addMeta = (meta: NormalizedMeta): void => {
     metaMap.set(metaKey(meta), meta);
   };
-  addMeta({ charset: 'utf-8' });
+  addMeta({ charset: 'UTF-8' });
   addMeta({ name: 'viewport', content: 'width=device-width, initial-scale=1' });
   if (description !== undefined) addMeta({ name: 'description', content: description });
   if (title !== undefined) addMeta({ property: 'og:title', content: title });
@@ -383,6 +608,7 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
   const ogImage = routeHead?.ogImage ?? routeHead?.og?.image ?? options.ogImage;
   if (ogImage !== undefined) {
     addMeta({ property: 'og:image', content: requireSafeUrl(ogImage, 'og:image') });
+    addMeta({ name: 'twitter:card', content: 'summary_large_image' });
   }
   for (const entry of appEntries) {
     for (const meta of flattenArray(entry.meta)) addMeta(normalizeMeta(meta));
@@ -424,6 +650,34 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
     for (const link of flattenArray(entry.link)) links.push(normalizeLink(link));
   }
   for (const link of routeHead?.links ?? []) links.push(normalizeLink(link));
+  for (const alternate of routeHead?.alternates ?? []) {
+    if (typeof alternate !== 'object' || alternate === null || typeof alternate.href !== 'string') {
+      throw unsafeHead(
+        'Each head alternate requires an href string.',
+        'Alternates are structured links.',
+      );
+    }
+    if (alternate.hreflang !== undefined) {
+      if (
+        typeof alternate.hreflang !== 'string' ||
+        !/^(?:x-default|[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*)$/.test(alternate.hreflang)
+      ) {
+        throw unsafeHead('Invalid alternate hreflang.', 'hreflang must be a language tag.');
+      }
+    }
+    links.push(
+      normalizeLink({
+        rel: 'alternate',
+        href: alternate.href,
+        ...(alternate.hreflang === undefined ? {} : { hreflang: alternate.hreflang }),
+      }),
+    );
+  }
+
+  const structuredData = renderStructuredData(
+    routeHead?.structuredData as readonly unknown[] | undefined,
+  );
+  const headFragments = (routeHead?.dangerouslyHeadFragments ?? []).map(validateHeadFragment);
 
   const stylesheetSet = new Set<string>();
   const stylesheetLinks: string[] = [];
@@ -486,6 +740,8 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
   if (viewTransitionHref !== null) {
     head += `<link rel="stylesheet" href="${escapeAttr(viewTransitionHref)}">`;
   }
+  for (const fragment of headFragments) head += fragment;
+  for (const tag of structuredData) head += tag;
   for (const script of scripts) head += script;
   head += '</head><body';
   for (const [name, value] of Object.entries(options.bodyAttrs ?? {})) {

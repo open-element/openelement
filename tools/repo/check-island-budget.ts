@@ -1,19 +1,13 @@
 /**
  * check-island-budget.ts — frozen production island closure measurement and
- * gzip-9 budget gate (B4-05).
+ * gzip-9 budget gate.
  *
- * The harness compiles four canonical fixtures through the released
- * generated-element emitter, bundles each one with Vite/Rolldown using the
- * production client settings (`minify: 'oxc'`, production runtime-message /
- * probe defines, `OE_DOCUMENT_CLIENT_BUILD` transform define, ESM output) and
- * measures the static closure (entry chunk plus its static imports; lazy
- * chunks are reported separately). Per-chunk `gzip -9` bytes are summed the
- * same way the Router build ledger measures an island closure; merged gzip of
- * the concatenated closure is reported alongside for context.
- *
- * Chunk splitting mirrors the Router client build's element groups so a
- * single-island fixture keeps the same shared runtime / bootstrap / contract
- * chunk shape as a real app build.
+ * Compiles four canonical Beta 4 TSX fixtures through the clean-slate
+ * `@openelement/compiler`, bundles each one with Vite/Rolldown in production
+ * mode (`minify: 'oxc'`), and measures the static closure (entry chunk plus
+ * static imports) with per-chunk `gzip -9` bytes summed the same way the
+ * Router build ledger measures an island closure. Merged gzip of the
+ * concatenated closure is reported alongside for context.
  *
  * Usage:
  *   node tools/repo/check-island-budget.ts             # gate, one summary line
@@ -22,17 +16,12 @@
  *   node tools/repo/check-island-budget.ts --report out.json
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
-import { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
-import {
-  ELEMENT_RUNTIME_EXCLUDED_PATTERNS,
-  clientRuntimeDefines,
-} from '../../packages/router/src/cli/build-client-config.ts';
+import { compileComponent } from '@openelement/compiler';
 import { emitSummary, reportPathArg } from './checker-io.ts';
 import { isMainModule } from '../lib/is-main-module.ts';
 
@@ -44,45 +33,29 @@ export interface IslandFixture {
   readonly root: 'light' | 'shadow';
   readonly file: string;
   readonly source: string;
-  /** Expected production shell factory import in the compiled module. */
-  readonly factory: string;
-  /** Modules that must contribute bytes to the static closure. */
+  /** Runtime modules that must contribute to the static closure. */
   readonly requiredModules: readonly string[];
-  /** Capability modules that must not enter the static closure. */
+  /** Feature modules that must not enter the static closure. */
   readonly forbiddenModules: readonly string[];
 }
 
-const RUNTIME_DIR = 'packages/element/src/internal/compiled';
+const RUNTIME_DIR = 'packages/element/src/runtime';
+const COMMON_FORBIDDEN = [
+  `${RUNTIME_DIR}/context.ts`,
+  `${RUNTIME_DIR}/form.ts`,
+  'packages/element/src/define-element.ts',
+];
 
-/**
- * The four canonical island shapes. Keep them self-contained and deterministic:
- * the ceiling compares the same source on every run.
- */
+/** The four canonical clean-slate island shapes. Keep them deterministic. */
 export const ISLAND_FIXTURES: readonly IslandFixture[] = [
   {
     name: 'light-counter',
     tag: 'oe-light-counter',
     root: 'light',
     file: 'app/components/light-counter.tsx',
-    factory: 'createDirectLightClient',
-    requiredModules: [`${RUNTIME_DIR}/generated-element/direct-leaf-driver.ts`],
-    forbiddenModules: [
-      `${RUNTIME_DIR}/runtime/each-reconcile.ts`,
-      `${RUNTIME_DIR}/runtime/context.ts`,
-      `${RUNTIME_DIR}/generated-element/context.ts`,
-      `${RUNTIME_DIR}/generated-element/form.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-internals.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-class.ts`,
-      `${RUNTIME_DIR}/generated-element/direct-styles.ts`,
-      'packages/element/src/open-element-theme.ts',
-      'packages/element/src/open-element-styles.ts',
-    ],
+    requiredModules: [`${RUNTIME_DIR}/host.ts`, `${RUNTIME_DIR}/dom.ts`],
+    forbiddenModules: [...COMMON_FORBIDDEN, `${RUNTIME_DIR}/control.ts`],
     source: `import { ref, signal } from '@openelement/element';
-
-export const openElement = {
-  hydrate: 'visible',
-  root: 'light',
-};
 
 export default function LightCounter() {
   const count = signal(0);
@@ -110,39 +83,28 @@ export default function LightCounter() {
     tag: 'oe-shadow-dsd-scaffolder',
     root: 'shadow',
     file: 'app/components/shadow-dsd-scaffolder.tsx',
-    factory: 'createDirectShadowClientLean',
-    requiredModules: [`${RUNTIME_DIR}/generated-element/direct-leaf-driver.ts`],
-    forbiddenModules: [
-      `${RUNTIME_DIR}/runtime/each-reconcile.ts`,
-      `${RUNTIME_DIR}/runtime/context.ts`,
-      `${RUNTIME_DIR}/generated-element/context.ts`,
-      `${RUNTIME_DIR}/generated-element/form.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-internals.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-class.ts`,
-      `${RUNTIME_DIR}/generated-element/direct-styles.ts`,
-      'packages/element/src/open-element-theme.ts',
-      'packages/element/src/open-element-styles.ts',
-      `${RUNTIME_DIR}/style-link-tags.ts`,
+    requiredModules: [
+      `${RUNTIME_DIR}/host.ts`,
+      `${RUNTIME_DIR}/dom.ts`,
+      `${RUNTIME_DIR}/control.ts`,
     ],
+    forbiddenModules: [...COMMON_FORBIDDEN],
     source: `import { computed, signal } from '@openelement/element';
-
-export const openElement = {
-  hydrate: 'load',
-  root: 'shadow',
-};
 
 export default function ShadowDsdScaffolder() {
   const name = signal('my-app');
   const valid = computed(() => /^[a-z0-9][a-z0-9._-]{0,39}$/.test(name.value));
   return (
-    <div>
-      <input
-        onInput={(event) => {
-          name.value = (event.target as HTMLInputElement).value;
-        }}
-      />
-      {valid.value ? null : <p role="alert">Invalid name</p>}
-    </div>
+    <template shadowrootmode="open">
+      <div>
+        <input
+          onInput={(event) => {
+            name.value = (event.target as HTMLInputElement).value;
+          }}
+        />
+        {valid.value ? null : <p role="alert">Invalid name</p>}
+      </div>
+    </template>
   );
 }
 `,
@@ -152,39 +114,33 @@ export default function ShadowDsdScaffolder() {
     tag: 'oe-form-control',
     root: 'shadow',
     file: 'app/components/form-control.tsx',
-    factory: 'createGeneratedElementClassWithFeatures',
-    requiredModules: [
-      `${RUNTIME_DIR}/generated-element/form.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-internals.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-scalar-properties.ts`,
-    ],
+    requiredModules: [`${RUNTIME_DIR}/host.ts`, `${RUNTIME_DIR}/form.ts`],
     forbiddenModules: [
-      `${RUNTIME_DIR}/runtime/each-reconcile.ts`,
-      `${RUNTIME_DIR}/runtime/context.ts`,
-      `${RUNTIME_DIR}/generated-element/context.ts`,
-      `${RUNTIME_DIR}/generated-element/direct-styles.ts`,
-      'packages/element/src/open-element-theme.ts',
+      'packages/element/src/define-element.ts',
+      `${RUNTIME_DIR}/context.ts`,
+      `${RUNTIME_DIR}/control.ts`,
     ],
-    source: `import { signal } from '@openelement/element';
-
-export const openElement = {
-  hydrate: 'load',
-  root: 'shadow',
-  formAssociated: true,
-  properties: {
-    value: { default: '' },
-    label: { default: 'Quantity' },
-  },
-};
+    source: `import { signal, useFormInternals } from '@openelement/element';
 
 export default function FormControl(props: { value: string; label: string }) {
   const step = signal(1);
+  const internals = useFormInternals();
   return (
-    <section class="control">
-      <label>{props.label}</label>
-      <output>{props.value}</output>
-      <button type="button" onClick={() => { step.value += 1; }}>Step {step.value}</button>
-    </section>
+    <template shadowrootmode="open">
+      <section class="control">
+        <label>{props.label}</label>
+        <output>{props.value}</output>
+        <button
+          type="button"
+          onClick={() => {
+            step.value += 1;
+            internals.setFormValue(String(step.value));
+          }}
+        >
+          Step {step.value}
+        </button>
+      </section>
+    </template>
   );
 }
 `,
@@ -194,24 +150,9 @@ export default function FormControl(props: { value: string; label: string }) {
     tag: 'oe-list-todo',
     root: 'light',
     file: 'app/components/list-todo.tsx',
-    factory: 'createDirectLightClient',
-    requiredModules: [`${RUNTIME_DIR}/runtime/each-reconcile.ts`],
-    forbiddenModules: [
-      `${RUNTIME_DIR}/runtime/context.ts`,
-      `${RUNTIME_DIR}/generated-element/context.ts`,
-      `${RUNTIME_DIR}/generated-element/form.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-internals.ts`,
-      `${RUNTIME_DIR}/generated-element/shell-class.ts`,
-      `${RUNTIME_DIR}/generated-element/direct-styles.ts`,
-      'packages/element/src/open-element-theme.ts',
-      'packages/element/src/open-element-styles.ts',
-    ],
+    requiredModules: [`${RUNTIME_DIR}/host.ts`, `${RUNTIME_DIR}/control.ts`],
+    forbiddenModules: [...COMMON_FORBIDDEN],
     source: `import { signal } from '@openelement/element';
-
-export const openElement = {
-  hydrate: 'load',
-  root: 'light',
-};
 
 interface Todo {
   id: number;
@@ -249,33 +190,22 @@ export default function ListTodo() {
 
 /**
  * Explicit per-fixture closure ceilings (gzip -9 bytes summed over the static
- * closure files). A regression fails the gate. Ceilings track the current
- * production chunk-splitting groups, including the canonical element-runtime
- * exclusions shared with `build-client-config.ts`.
+ * closure files). A regression fails the gate.
  */
 export const BUDGET_CEILINGS: Readonly<Record<FixtureName, number>> = {
-  'light-counter': 5900,
-  'shadow-dsd-scaffolder': 6000,
-  'form-control': 14100,
-  'list-todo': 9100,
+  'light-counter': 2750,
+  'shadow-dsd-scaffolder': 3350,
+  'form-control': 3500,
+  'list-todo': 3750,
 };
-
-/** The one lazy chunk production islands load only after a recoverable mismatch. */
-const CLAIM_RECOVERY_MODULE = `${RUNTIME_DIR}/generated-element/claim-recovery.ts`;
 
 interface ChunkOutput {
   readonly fileName: string;
   readonly code: string;
-  readonly map: SourceMapObject | null;
   readonly imports: readonly string[];
   readonly dynamicImports: readonly string[];
   readonly isEntry: boolean;
   readonly modules: Readonly<Record<string, { readonly renderedLength?: number }>>;
-}
-
-interface SourceMapObject {
-  readonly sources: readonly (string | null)[];
-  readonly mappings: string;
 }
 
 interface ChunkMeasurement {
@@ -289,7 +219,7 @@ interface ChunkMeasurement {
 interface ModuleContribution {
   readonly module: string;
   readonly rawBytes: number;
-  /** Standalone gzip of this module's attributed slice (not additive). */
+  /** Standalone gzip of the authored source (diagnostic, not additive). */
   readonly sliceGzipBytes: number;
   readonly share: number;
 }
@@ -297,7 +227,7 @@ interface ModuleContribution {
 export interface FixtureMeasurement {
   readonly name: FixtureName;
   readonly tag: string;
-  readonly factory: string;
+  readonly root: 'light' | 'shadow';
   readonly closureRawBytes: number;
   readonly closureGzipBytes: number;
   readonly mergedGzipBytes: number;
@@ -310,133 +240,10 @@ export interface FixtureMeasurement {
   readonly ceilingBytes: number;
 }
 
-function codeSplittingGroups(root: string) {
-  return [
-    {
-      // Mirrors the Router client build's small bootstrap group.
-      name(id: string) {
-        if (
-          id.includes('vite/preload-helper') ||
-          id.includes('/runtime/pre-upgrade-replay-hook.')
-        ) {
-          return 'element-bootstrap';
-        }
-        return null;
-      },
-      priority: 110,
-    },
-    {
-      name(id: string) {
-        return id.includes('/runtime/claim-pass.') ? 'element-claim-pass' : null;
-      },
-      priority: 42,
-    },
-    {
-      // Mirrors the Router build's shared element-runtime group, including its
-      // deliberate per-feature exclusions (those modules stay with the island
-      // or in their own dynamic chunk).
-      name(id: string) {
-        if (id.startsWith(root)) return null;
-        if (ELEMENT_RUNTIME_EXCLUDED_PATTERNS.some((part) => id.includes(part))) return null;
-        return id.includes('/packages/element/src/') ? 'element-runtime' : null;
-      },
-      priority: 41,
-    },
-    {
-      name(id: string) {
-        if (id.startsWith(root)) return null;
-        return /\/(?:packages|@openelement)\/protocol\/src\/(?:errors|forbidden-sinks|framework|island|part-program)\./.test(
-          id,
-        )
-          ? 'shared-contracts'
-          : null;
-      },
-      priority: 40,
-    },
-  ];
-}
-
-const { decode: decodeSourceMap } = createRequire(
-  new URL('../../packages/compiler/package.json', import.meta.url),
-)('@jridgewell/sourcemap-codec') as { decode(mappings: string): number[][][] };
-
-function normalizeModuleId(id: string, root: string, repoRoot: string): string {
+function normalizeModuleId(id: string, repoRoot: string): string {
   if (id.startsWith('\0')) return id.slice(1);
-  const absolute = id.startsWith('/') ? id : resolve(root, id);
-  const relativeToRepo = relative(repoRoot, absolute).split('\\').join('/');
-  return relativeToRepo;
-}
-
-function moduleLabel(id: string): string {
-  if (id.includes('/node_modules/')) {
-    return `node_modules/${id.split('/node_modules/').pop()!.split('/').slice(0, 2).join('/')}`;
-  }
-  return id;
-}
-
-/**
- * Attribute minified bytes to original modules using the emitted source map.
- * The method follows the standard "a mapped segment owns generated text until
- * the next segment" rule; injected unmapped text is reported as `(unmapped)`.
- * Chunk totals are always exact from the emitted chunk text — the attribution
- * is for diagnosis, not the gate total.
- */
-function attributeChunk(
-  chunk: ChunkOutput,
-  root: string,
-  repoRoot: string,
-): Map<string, { raw: number; text: string }> {
-  const result = new Map<string, { raw: number; text: string }>();
-  const add = (module: string, text: string): void => {
-    if (text.length === 0) return;
-    let entry = result.get(module);
-    if (entry === undefined) {
-      entry = { raw: 0, text: '' };
-      result.set(module, entry);
-    }
-    entry.raw += text.length;
-    entry.text += text;
-  };
-  if (chunk.map === null) {
-    add('(unmapped)', chunk.code);
-    return result;
-  }
-  const lines = chunk.code.split('\n');
-  const mapLines = decodeSourceMap(chunk.map.mappings);
-  const chunkPath = join(root, chunk.fileName);
-  for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
-    const line = lines[lineNumber] ?? '';
-    const segments = mapLines[lineNumber] ?? [];
-    const spans: Array<{ column: number; source: number | null }> = [];
-    for (const segment of segments) {
-      if (segment.length === 0) continue;
-      if (segment.length >= 4) {
-        spans.push({ column: segment[0]!, source: segment[1]! });
-      } else {
-        spans.push({ column: segment[0]!, source: null });
-      }
-    }
-    if (spans.length === 0) {
-      add('(unmapped)', line);
-      continue;
-    }
-    if (spans[0]!.column > 0) add('(unmapped)', line.slice(0, spans[0]!.column));
-    for (let index = 0; index < spans.length; index += 1) {
-      const start = spans[index]!.column;
-      const end = index + 1 < spans.length ? spans[index + 1]!.column : line.length;
-      if (end <= start) continue;
-      const source = spans[index]!.source;
-      const sourceName = source === null ? null : chunk.map.sources[source];
-      if (sourceName === null || sourceName === undefined) {
-        add('(unmapped)', line.slice(start, end));
-        continue;
-      }
-      const absolute = resolve(dirname(chunkPath), sourceName);
-      const moduleId = relative(repoRoot, absolute).split('\\').join('/');
-      add(moduleLabel(moduleId), line.slice(start, end));
-    }
-  }
-  return result;
+  const absolute = id.startsWith('/') ? id : resolve(repoRoot, id);
+  return relative(repoRoot, absolute).split('\\').join('/');
 }
 
 /** Measure one fixture from its source string. */
@@ -445,41 +252,35 @@ export async function measureFixture(
   repoRoot: string,
   temporaryRoot: string,
 ): Promise<FixtureMeasurement> {
-  const compiled = compileGeneratedElementCrossModuleIfAdmitted(fixture.source, fixture.file, {
-    site: { tag: fixture.tag, root: fixture.root },
-    componentModules: null,
-    clientBundle: true,
-  });
-  if (compiled === null) {
-    throw new Error(`island budget: fixture ${fixture.name} was not admitted`);
+  const compiled = compileComponent(fixture.source, { filePath: fixture.file });
+  if (compiled.liveness !== 'live') {
+    throw new Error(`island budget: fixture ${fixture.name} was not compiled as live`);
   }
-  if (!compiled.code.includes(fixture.factory)) {
+  if (compiled.rootMode !== fixture.root) {
     throw new Error(
-      `island budget: fixture ${fixture.name} expected factory ${fixture.factory} in compiled module`,
+      `island budget: fixture ${fixture.name} root mode ${compiled.rootMode} != ${fixture.root}`,
     );
   }
   const root = join(temporaryRoot, fixture.name);
   mkdirSync(join(root, 'app/components'), { recursive: true });
   const islandFile = join(root, fixture.file.replace(/\.tsx$/, '.js'));
-  writeFileSync(islandFile, compiled.code);
+  writeFileSync(islandFile, compiled.clientCode);
 
   const result = await build({
     configFile: false,
     root,
     logLevel: 'silent',
-    define: { ...clientRuntimeDefines },
     build: {
       write: false,
       minify: 'oxc',
-      sourcemap: 'hidden',
+      target: 'es2022',
+      sourcemap: false,
       rollupOptions: {
-        transform: { define: { OE_DOCUMENT_CLIENT_BUILD: 'true' } },
         input: { [fixture.name]: islandFile },
         output: {
           format: 'esm',
           entryFileNames: 'islands/[name]-[hash].js',
           chunkFileNames: 'islands/[name]-[hash].js',
-          codeSplitting: { groups: codeSplittingGroups(root) },
         },
       },
     },
@@ -497,7 +298,6 @@ export async function measureFixture(
       type?: string;
       fileName?: string;
       code?: string;
-      map?: SourceMapObject | null;
       imports?: readonly string[];
       dynamicImports?: readonly string[];
       isEntry?: boolean;
@@ -509,7 +309,6 @@ export async function measureFixture(
     chunks.push({
       fileName: raw.fileName,
       code: raw.code,
-      map: raw.map ?? null,
       imports: raw.imports ?? [],
       dynamicImports: raw.dynamicImports ?? [],
       isEntry: raw.isEntry === true,
@@ -532,7 +331,7 @@ export async function measureFixture(
   const closureChunks = [...staticFiles]
     .sort()
     .map((fileName) => byFile.get(fileName)!)
-    .filter((chunk) => chunk !== undefined);
+    .filter((chunk): chunk is ChunkOutput => chunk !== undefined);
   const dynamicChunks = chunks.filter((chunk) => !staticFiles.has(chunk.fileName));
 
   const measureChunk = (chunk: ChunkOutput): ChunkMeasurement => ({
@@ -541,7 +340,7 @@ export async function measureFixture(
     gzipBytes: gzipSync(chunk.code, { level: 9 }).length,
     isEntry: chunk.isEntry,
     modules: Object.keys(chunk.modules)
-      .map((id) => normalizeModuleId(id, root, repoRoot))
+      .map((id) => normalizeModuleId(id, repoRoot))
       .sort(),
   });
   const measuredChunks: ChunkMeasurement[] = closureChunks.map(measureChunk);
@@ -552,24 +351,29 @@ export async function measureFixture(
   }).length;
   const dynamicMeasured: ChunkMeasurement[] = dynamicChunks.map(measureChunk);
 
-  const attribution = new Map<string, { raw: number; text: string }>();
+  const moduleMap = new Map<string, number>();
   for (const chunk of closureChunks) {
-    for (const [module, contribution] of attributeChunk(chunk, root, repoRoot)) {
-      const entryValue = attribution.get(module);
-      if (entryValue === undefined) attribution.set(module, { ...contribution });
-      else {
-        entryValue.raw += contribution.raw;
-        entryValue.text += contribution.text;
-      }
+    for (const [id, info] of Object.entries(chunk.modules)) {
+      const module = normalizeModuleId(id, repoRoot);
+      moduleMap.set(module, (moduleMap.get(module) ?? 0) + (info.renderedLength ?? 0));
     }
   }
-  const modules: ModuleContribution[] = [...attribution.entries()]
-    .map(([module, contribution]) => ({
-      module,
-      rawBytes: contribution.raw,
-      sliceGzipBytes: gzipSync(contribution.text, { level: 9 }).length,
-      share: closureRawBytes === 0 ? 0 : contribution.raw / closureRawBytes,
-    }))
+  const modules: ModuleContribution[] = [...moduleMap.entries()]
+    .map(([module, rawBytes]) => {
+      let sliceGzipBytes = 0;
+      try {
+        const absolute = module.startsWith('/') ? module : join(repoRoot, module);
+        sliceGzipBytes = gzipSync(readFileSync(absolute), { level: 9 }).length;
+      } catch {
+        // module label (node_modules package) or virtual module
+      }
+      return {
+        module,
+        rawBytes,
+        sliceGzipBytes,
+        share: closureRawBytes === 0 ? 0 : rawBytes / closureRawBytes,
+      };
+    })
     .sort(
       (left, right) => right.rawBytes - left.rawBytes || left.module.localeCompare(right.module),
     );
@@ -586,15 +390,6 @@ export async function measureFixture(
       violations.push(`${fixture.name}: forbidden module entered the static closure: ${forbidden}`);
     }
   }
-  if (staticModules.includes(CLAIM_RECOVERY_MODULE)) {
-    violations.push(
-      `${fixture.name}: claim-recovery must stay in its lazy chunk, not the static closure`,
-    );
-  }
-  const dynamicModules = new Set(dynamicMeasured.flatMap((chunk) => chunk.modules));
-  if (!dynamicModules.has(CLAIM_RECOVERY_MODULE)) {
-    violations.push(`${fixture.name}: claim-recovery lazy chunk was not emitted`);
-  }
   const ceilingBytes = BUDGET_CEILINGS[fixture.name];
   const withinBudget = closureGzipBytes <= ceilingBytes;
   if (!withinBudget) {
@@ -607,7 +402,7 @@ export async function measureFixture(
   return {
     name: fixture.name,
     tag: fixture.tag,
-    factory: fixture.factory,
+    root: fixture.root,
     closureRawBytes,
     closureGzipBytes,
     mergedGzipBytes,
@@ -627,8 +422,6 @@ export interface IslandBudgetReport {
   readonly protocol: {
     readonly bundler: string;
     readonly minify: 'oxc';
-    readonly defines: Readonly<Record<string, string>>;
-    readonly transformDefines: Readonly<Record<string, string>>;
     readonly closureMetric: 'sum of per-file gzip -9 over entry + static imports';
   };
   readonly fixtures: readonly FixtureMeasurement[];
@@ -652,8 +445,6 @@ export async function measureIslandBudgets(repoRoot = process.cwd()): Promise<Is
       protocol: {
         bundler: `vite@${viteVersion} (rolldown)`,
         minify: 'oxc',
-        defines: { ...clientRuntimeDefines },
-        transformDefines: { OE_DOCUMENT_CLIENT_BUILD: 'true' },
         closureMetric: 'sum of per-file gzip -9 over entry + static imports',
       },
       fixtures,

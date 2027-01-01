@@ -7,9 +7,12 @@ export const CONTEXT_PROVIDER_EVENT = 'context-provider';
 
 /** Typed context token shared by providers and consumers. */
 export interface Context<T> {
-  readonly key: string | symbol;
+  readonly key: symbol;
   readonly defaultValue: T;
 }
+
+/** The value a context carries, unwrapped when it is a signal. */
+export type UnwrapSignal<T> = T extends ReadonlySignal<infer V> ? V : T;
 
 type ContextCallback<T> = (value: T, unsubscribe?: () => void) => void;
 
@@ -22,7 +25,7 @@ type MutableRequest<T> = Event & {
 
 /** WCCG context-request event shape. */
 export interface ContextRequestEvent<T = unknown> extends Event {
-  readonly context: string | symbol;
+  readonly context: symbol;
   readonly contextTarget: Element;
   readonly callback: ContextCallback<T>;
   readonly subscribe: boolean;
@@ -30,21 +33,30 @@ export interface ContextRequestEvent<T = unknown> extends Event {
 
 /** Create a typed context token. */
 export function createContext<T>(key: string | symbol, defaultValue?: T): Context<T> {
-  return Object.freeze({ key, defaultValue: defaultValue as T });
+  return Object.freeze({
+    key: typeof key === 'symbol' ? key : Symbol.for(key),
+    defaultValue: defaultValue as T,
+  });
 }
 
-function isSignalLike<T>(value: T | ReadonlySignal<T>): value is ReadonlySignal<T> {
+interface SignalLike {
+  readonly value: unknown;
+  peek?(): unknown;
+  subscribe(fn: (value: never) => void): () => void;
+}
+
+function isSignalLike(value: unknown): value is SignalLike {
   return (
     typeof value === 'object' &&
     value !== null &&
     'value' in value &&
-    typeof (value as ReadonlySignal<T>).subscribe === 'function'
+    typeof (value as { subscribe?: unknown }).subscribe === 'function'
   );
 }
 
-function readSignal<T>(value: ReadonlySignal<T>): T {
-  if (typeof value.peek === 'function') return value.peek();
-  return untrack(() => value.value);
+function readSignal<T>(value: ReadonlySignal<T> | SignalLike): T {
+  if (typeof value.peek === 'function') return value.peek() as T;
+  return untrack(() => value.value) as T;
 }
 
 function dispatchAnnouncement(target: EventTarget, context: Context<unknown>): void {
@@ -64,10 +76,7 @@ export function attachContextProvider<T>(
   context: Context<T>,
   value: T | ReadonlySignal<T>,
 ): () => void {
-  const source = isSignalLike(value) ? value : null;
   let disposed = false;
-  const active = new Set<() => void>();
-
   const listener = (event: Event): void => {
     const request = event as Event & Partial<ContextRequestEvent<T>>;
     if (request.context !== context.key && (request.context as unknown) !== (context as unknown)) {
@@ -75,32 +84,10 @@ export function attachContextProvider<T>(
     }
     if (typeof request.callback !== 'function') return;
     event.stopImmediatePropagation();
-    if (request.subscribe !== true) {
-      request.callback(source ? readSignal(source) : (value as T));
-      return;
-    }
-    if (!source) {
-      request.callback(value as T, () => {});
-      return;
-    }
-    let delivered = false;
-    let cancelled = false;
-    let stop: () => void = () => {};
-    const unsubscribe = (): void => {
-      cancelled = true;
-      active.delete(unsubscribe);
-      stop();
-    };
-    active.add(unsubscribe);
-    stop = source.subscribe((next) => {
-      delivered = true;
-      request.callback!(next, unsubscribe);
-    });
-    if (cancelled) stop();
-    else if (!delivered) {
-      delivered = true;
-      request.callback(readSignal(source), unsubscribe);
-    }
+    // Deliver the provided value itself. A signal value is published as the
+    // context value (its holder owns reactivity); consumers that want a
+    // reactive projection subscribe to it on their side.
+    request.callback(value as T, () => {});
   };
 
   target.addEventListener(CONTEXT_REQUEST_EVENT, listener);
@@ -110,8 +97,6 @@ export function attachContextProvider<T>(
     if (disposed) return;
     disposed = true;
     target.removeEventListener(CONTEXT_REQUEST_EVENT, listener);
-    for (const unsubscribe of [...active]) unsubscribe();
-    active.clear();
   };
 }
 
@@ -139,7 +124,7 @@ function requestFromHost<T>(
   host.dispatchEvent(event);
 }
 
-function providerMatches(event: Event, key: string | symbol): boolean {
+function providerMatches(event: Event, key: symbol): boolean {
   const custom = event as CustomEvent<{ context?: unknown } | undefined>;
   const value = custom.detail?.context ?? (event as Event & { context?: unknown }).context;
   return value === undefined || value === key;
@@ -155,11 +140,27 @@ export function useContext<T>(context: Context<T>): ReadonlySignal<T> {
     providerUnsubscribe = undefined;
     unsubscribe?.();
   };
+  let signalCleanup: (() => void) | undefined;
+  const releaseSignal = (): void => {
+    const cleanup = signalCleanup;
+    signalCleanup = undefined;
+    cleanup?.();
+  };
   const request = (): void => {
     release();
+    releaseSignal();
     requestFromHost(host, context, (value: T, unsubscribe?: () => void) => {
       if (typeof unsubscribe === 'function') providerUnsubscribe = unsubscribe;
-      local.value = value;
+      releaseSignal();
+      if (isSignalLike(value)) {
+        const source = value as unknown as ReadonlySignal<T>;
+        local.value = readSignal<T>(source);
+        signalCleanup = source.subscribe((next: T) => {
+          local.value = next;
+        });
+      } else {
+        local.value = value;
+      }
     });
   };
   const onProvider = (event: Event): void => {
@@ -172,6 +173,7 @@ export function useContext<T>(context: Context<T>): ReadonlySignal<T> {
   onCleanup(() => {
     doc?.removeEventListener(CONTEXT_PROVIDER_EVENT, onProvider);
     release();
+    releaseSignal();
   });
   return local;
 }
@@ -187,47 +189,136 @@ export interface LitReactiveHost extends EventTarget {
 export class LitContextController<T> {
   readonly host: LitReactiveHost;
   readonly context: Context<T>;
-  value: T;
-  private readonly callback?: (value: T) => void;
-  private unsubscribe?: () => void;
+  private readonly fallback?: () => UnwrapSignal<T>;
+  private readonly callback?: (value: UnwrapSignal<T>) => void;
+  private providerCleanup?: () => void;
+  private signalCleanup?: () => void;
+  private signal?: ReadonlySignal<UnwrapSignal<T>>;
+  private rawValue?: T;
+  private hasValue = false;
+  private connected = false;
   private readonly onProvider: (event: Event) => void;
 
-  constructor(host: LitReactiveHost, context: Context<T>, callback?: (value: T) => void) {
+  constructor(
+    host: LitReactiveHost,
+    context: Context<T>,
+    options?:
+      | {
+          fallback?: UnwrapSignal<T> | (() => UnwrapSignal<T>);
+          callback?: (value: UnwrapSignal<T>) => void;
+        }
+      | ((value: UnwrapSignal<T>) => void),
+  ) {
     this.host = host;
     this.context = context;
+    const callback = typeof options === 'function' ? options : options?.callback;
     this.callback = callback;
-    this.value = context.defaultValue;
+    if (typeof options === 'function') {
+      this.fallback = undefined;
+    } else if (typeof options?.fallback === 'function') {
+      this.fallback = options.fallback as () => UnwrapSignal<T>;
+    } else if (options?.fallback !== undefined) {
+      const fallback = options.fallback;
+      this.fallback = () => fallback;
+    }
     this.onProvider = (event: Event): void => {
       if (providerMatches(event, context.key)) this.connect();
     };
     host.addController?.(this);
   }
 
+  /** Current context value (unwrapped when the provided value is a signal). */
+  get value(): UnwrapSignal<T> | undefined {
+    if (this.hasValue) {
+      if (this.signal) return readSignal<UnwrapSignal<T>>(this.signal);
+      return this.rawValue as unknown as UnwrapSignal<T>;
+    }
+    return this.fallback?.();
+  }
+
+  /** Write a new value to a provided writable signal, when one is resolved. */
+  set(next: UnwrapSignal<T>): boolean {
+    const signal = this.signal as unknown as { value: UnwrapSignal<T> } | undefined;
+    if (!signal) return false;
+    try {
+      signal.value = next;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   hostConnected(): void {
+    if (this.connected) return;
+    this.connected = true;
     const doc = this.host.ownerDocument ?? globalThis.document;
     doc?.addEventListener(CONTEXT_PROVIDER_EVENT, this.onProvider);
     this.connect();
   }
 
   hostDisconnected(): void {
+    if (!this.connected) return;
+    this.connected = false;
     const doc = this.host.ownerDocument ?? globalThis.document;
     doc?.removeEventListener(CONTEXT_PROVIDER_EVENT, this.onProvider);
     this.release();
   }
 
   private release(): void {
-    const unsubscribe = this.unsubscribe;
-    this.unsubscribe = undefined;
-    unsubscribe?.();
+    const signalCleanup = this.signalCleanup;
+    const providerCleanup = this.providerCleanup;
+    this.signalCleanup = undefined;
+    this.providerCleanup = undefined;
+    this.signal = undefined;
+    this.rawValue = undefined;
+    this.hasValue = false;
+    try {
+      signalCleanup?.();
+    } finally {
+      providerCleanup?.();
+    }
+  }
+
+  private apply(value: T): void {
+    const previous = this.value;
+    this.signalCleanup?.();
+    this.signalCleanup = undefined;
+    this.signal = undefined;
+    if (isSignalLike(value)) {
+      const source = value as unknown as ReadonlySignal<UnwrapSignal<T>>;
+      this.signal = source;
+      this.hasValue = true;
+      let subscribing = true;
+      let initial: UnwrapSignal<T> | undefined;
+      this.signalCleanup = source.subscribe((next) => {
+        if (subscribing) {
+          initial = next;
+          this.callback?.(next);
+          return;
+        }
+        this.callback?.(next);
+        this.host.requestUpdate?.();
+      });
+      subscribing = false;
+      const current = this.signal ? readSignal<UnwrapSignal<T>>(this.signal) : initial;
+      if (!Object.is(previous, current)) this.host.requestUpdate?.();
+      return;
+    }
+    this.rawValue = value;
+    this.hasValue = true;
+    this.callback?.(value as unknown as UnwrapSignal<T>);
+    if (!Object.is(previous, value as unknown as UnwrapSignal<T>)) this.host.requestUpdate?.();
   }
 
   private connect(): void {
     this.release();
     requestFromHost(this.host as unknown as HTMLElement, this.context, (value, unsubscribe) => {
-      if (typeof unsubscribe === 'function') this.unsubscribe = unsubscribe;
-      this.value = value;
-      this.callback?.(value);
-      this.host.requestUpdate?.();
+      if (!this.connected) {
+        unsubscribe?.();
+        return;
+      }
+      if (typeof unsubscribe === 'function') this.providerCleanup = unsubscribe;
+      this.apply(value);
     });
   }
 }

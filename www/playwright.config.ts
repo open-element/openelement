@@ -1,6 +1,9 @@
 import { defineConfig } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
+// Restricted macOS runners can deny Firefox's nested content sandbox.
+process.env.MOZ_DISABLE_CONTENT_SANDBOX ??= '1';
+
 const port = Number(process.env.openElement_E2E_PORT ?? 4174);
 export default defineConfig({
   testDir: './e2e',

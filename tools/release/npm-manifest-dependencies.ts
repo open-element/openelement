@@ -233,7 +233,7 @@ export function deriveDependencies(
   // published outside the workspace, so the external resolution set owns its minimum.
   // Beta 3 closure (ADR-0205): compiler/protocol inline into Element, so
   // they never become packed dependencies. Element additionally scans the
-  // private sources: their external imports (postcss, typescript, …) ship
+  // private sources: their external imports (for example vite) ship
   // inside Element's tarball and must materialize as Element dependencies.
   const scanDirs = [pkg.dir];
   if (pkg.name === '@openelement/element') {
@@ -267,17 +267,6 @@ export function deriveDependencies(
     if (
       (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') &&
       specifier === 'vite'
-    ) {
-      continue;
-    }
-    // TypeScript and PostCSS are optional peers of Element's build-time
-    // compiler capability (ADR-0207 B4-12): pure runtime consumers install
-    // neither, while build/dev consumers supply them in the host project.
-    // Their peer ranges live in Element's source manifest
-    // (peerDependenciesMeta.optional), not in the materialized hard set.
-    if (
-      pkg.name === '@openelement/element' &&
-      (specifier === 'typescript' || specifier === 'postcss')
     ) {
       continue;
     }
@@ -327,9 +316,6 @@ function dependencyKey(key: string, spec: { name: string }): string {
 }
 
 function dependencyRange(key: string, spec: { name: string; version: string }): string {
-  // The JS compiler API no longer ships in typescript@7. Microsoft's
-  // compatibility package provides it alongside an application's own tsc.
-  if (spec.name === 'typescript') return 'npm:@typescript/typescript6@>=6.0.2';
   const range = `>=${spec.version}`;
   return !key.includes(':') && key !== spec.name ? `npm:${spec.name}@${range}` : range;
 }

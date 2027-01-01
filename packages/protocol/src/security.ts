@@ -45,9 +45,21 @@ export function isEventHandlerAttrName(name: string): boolean {
   return name.length > 2 && (name.charCodeAt(0) | 32) === 111 && (name.charCodeAt(1) | 32) === 110;
 }
 
+const FORBIDDEN_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
+  'srcdoc',
+  'innerhtml',
+  'outerhtml',
+]);
+
 /** Rejects names that could break out of raw SSR attribute serialization. */
 export function isSafeAttributeName(name: string): boolean {
-  if (name.length === 0 || isEventHandlerAttrName(name)) return false;
+  if (
+    name.length === 0 ||
+    isEventHandlerAttrName(name) ||
+    FORBIDDEN_ATTRIBUTE_NAMES.has(name.toLowerCase())
+  ) {
+    return false;
+  }
   for (let i = 0; i < name.length; i++) {
     const code = name.charCodeAt(i);
     if (code <= 0x20 || code === 0x7f) return false;

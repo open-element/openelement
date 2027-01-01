@@ -372,6 +372,22 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
       case 'start': {
         const port = numberFlag(parsed, 'port') ?? 3000;
         const host = stringFlag(parsed, 'host') ?? '127.0.0.1';
+        const distDir = path.join(cwd, 'dist');
+        const distPublic = path.join(cwd, 'dist-public');
+        const hasBuild = await Promise.all([
+          stat(distDir).then(
+            (info) => info.isDirectory(),
+            () => false,
+          ),
+          stat(distPublic).then(
+            (info) => info.isDirectory(),
+            () => false,
+          ),
+        ]);
+        if (!hasBuild[0] || !hasBuild[1]) {
+          stderr('openElement start: no build output found. Run `oe build` first.\n');
+          return 1;
+        }
         const running = await startStaticServer({ root: cwd, port, host });
         stdout(`openElement server listening on ${running.url}\n`);
         return 0;

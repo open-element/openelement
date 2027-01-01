@@ -1,4 +1,5 @@
 import type { HydrateStrategy, RootMode } from '@openelement/protocol/island';
+import type { Plugin } from 'vite';
 
 /** One structured `<meta>` entry accepted by the document head. */
 export interface HeadMeta {
@@ -9,6 +10,15 @@ export interface HeadMeta {
   httpEquiv?: string;
   media?: string;
 }
+
+/** One localized alternate link declared by a route head. */
+export interface HeadAlternate {
+  href: string;
+  hreflang?: string;
+}
+
+/** One JSON-LD structured-data document declared by a route head. */
+export type StructuredDataEntry = Readonly<Record<string, unknown>>;
 
 /** One structured `<link>` entry accepted by the document head. */
 export interface HeadLink {
@@ -33,6 +43,8 @@ export interface HeadScript {
   type?: string;
   defer?: boolean;
   async?: boolean;
+  /** Emit a classic script tag (no implicit `type="module"`). */
+  classic?: boolean;
   inline?: string;
   code?: string;
   crossorigin?: string;
@@ -62,6 +74,9 @@ export interface RouteHead {
   ogImage?: string;
   meta?: readonly HeadMeta[] | Readonly<Record<string, string>>;
   links?: readonly HeadLink[];
+  alternates?: readonly HeadAlternate[];
+  structuredData?: readonly StructuredDataEntry[];
+  dangerouslyHeadFragments?: readonly string[];
   stylesheets?: readonly string[];
   scripts?: readonly HeadScript[];
 }
@@ -137,11 +152,20 @@ export interface VirtualRouteDecl {
 /** Consumer adapter contract for virtual routes, head transforms, and build ledgers. */
 export interface OpenElementAdapter {
   readonly name: string;
+  vitePlugins?(): readonly Plugin[];
   virtualRoutes?(
     ctx: VirtualRouteContext,
   ): Promise<readonly VirtualRouteDecl[]> | readonly VirtualRouteDecl[];
   onBuildComplete?(ledger: BuildLedger, outDir: string): void | Promise<void>;
 }
+
+/** One third-party client island registered explicitly by the application. */
+export type ExternalIslandOption =
+  | string
+  | {
+      readonly entry: string;
+      readonly activate?: HydrateStrategy;
+    };
 
 /** Middleware options configured in `openElement({ middleware })`. */
 export interface OpenElementMiddlewareOptions {
@@ -163,6 +187,7 @@ export interface OpenElementOptions {
   speculationRules?: SpeculationRulesOption;
   viewTransitions?: boolean;
   adapters?: readonly OpenElementAdapter[];
+  externalIslands?: Readonly<Record<string, ExternalIslandOption>>;
   base?: string;
   middleware?: OpenElementMiddlewareOptions;
 }

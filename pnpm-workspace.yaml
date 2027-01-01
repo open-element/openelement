@@ -12,6 +12,10 @@ packages:
 # pnpm 12 enables an install cooldown unless the workspace opts out.
 minimumReleaseAge: 0
 
+# Element and Compiler each list the other as a workspace devDependency for
+# their type/test graph; allow recursive typecheck to run this deliberate cycle.
+ignoreWorkspaceCycles: true
+
 # Postinstall allowlist (pnpm blocks build scripts by default). pagefind
 # downloads the search binary.
 allowBuilds:

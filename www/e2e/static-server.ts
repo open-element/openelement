@@ -21,12 +21,9 @@
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import process from 'node:process';
-import {
-  tryErrorDocument,
-  tryStatic,
-} from '../../packages/router/src/vite/internal/static-serve.ts';
+import { contentTypeFor, resolveStaticFile } from '../../packages/router/src/cli/static-serve.ts';
 import { findPort } from '../../tools/lib/static-server.ts';
 
 const args: Record<string, string> = {};
@@ -102,14 +99,38 @@ function applyHeaders(pathname: string, headers: Headers): void {
   }
 }
 
-function errorDocument(pathname: string): Response {
-  return (
-    tryErrorDocument(ROOT, pathname) ??
-    new Response('Not found', {
-      status: 404,
+async function staticResponse(pathname: string): Promise<Response | null> {
+  const lookup = await resolveStaticFile(ROOT, pathname);
+  if (lookup.kind === 'error') {
+    return new Response(lookup.status === 400 ? 'Bad Request' : 'Forbidden', {
+      status: lookup.status,
       headers: { 'content-type': 'text/plain; charset=UTF-8' },
-    })
-  );
+    });
+  }
+  if (lookup.kind === 'missing') return null;
+  const body = await readFile(lookup.file);
+  return new Response(new Uint8Array(body.buffer, body.byteOffset, body.byteLength), {
+    status: basename(lookup.file) === '404.html' ? 404 : 200,
+    headers: {
+      'content-type': contentTypeFor(lookup.file),
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+    },
+  });
+}
+
+async function errorDocument(pathname: string): Promise<Response> {
+  const first = pathname.split('/').filter(Boolean)[0];
+  const candidates = first ? [`/${first}/404.html`, '/404.html'] : ['/404.html'];
+  for (const candidate of candidates) {
+    const response = await staticResponse(candidate);
+    if (response?.status === 404) return response;
+  }
+  return new Response('Not found', {
+    status: 404,
+    headers: { 'content-type': 'text/plain; charset=UTF-8' },
+  });
 }
 
 const port = await findPort(PORT);
@@ -126,8 +147,8 @@ const server = createServer(async (request, response) => {
       response.end();
       return;
     }
-    let result = tryStatic(ROOT, url.pathname);
-    if (!result) result = errorDocument(url.pathname);
+    let result = await staticResponse(url.pathname);
+    if (!result) result = await errorDocument(url.pathname);
     const headers = new Headers(result.headers);
     applyHeaders(url.pathname, headers);
     response.writeHead(result.status, Object.fromEntries(headers.entries()));

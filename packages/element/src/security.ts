@@ -1,3 +1,12 @@
+import { URL_SINK_ATTRIBUTES, isUnsafeUrlValue } from '@openelement/protocol/security';
+
+export { isSafeAttributeName } from '@openelement/protocol/security';
+
+/** Whether a URL-carrying attribute value uses a script-bearing scheme. */
+export function unsafeUrlSchemeAttribute(name: string, value: string): boolean {
+  return URL_SINK_ATTRIBUTES.has(name.toLowerCase()) && isUnsafeUrlValue(value);
+}
+
 const TRUSTED_HTML: unique symbol = Symbol('openElement.trustedHtml');
 
 /** Opaque capability marking caller-vetted HTML. */

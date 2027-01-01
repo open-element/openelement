@@ -22,7 +22,7 @@ export {
   onPropertyChange,
   useHost,
 } from './host.ts';
-export type { EmitOptions, IslandDefinition, IslandMountContext } from './host.ts';
+export type { EmitOptions, IslandDefinition, IslandMountContext, LifecycleEnv } from './host.ts';
 
 export { blk, each } from './control.ts';
 

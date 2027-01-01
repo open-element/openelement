@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { trustedHtml } from '@openelement/element/html';
+import type { HydrateStrategy } from '@openelement/protocol/island';
 import { URLPattern as PolyfillURLPattern } from 'urlpattern-polyfill/urlpattern';
 import {
   isActionFailure,
@@ -156,6 +157,7 @@ export interface OpenElementManifest {
   dev?: boolean;
   devScripts?: readonly HeadScript[];
   islandAssets?: Readonly<Record<string, IslandAsset>>;
+  islandStrategies?: Readonly<Record<string, HydrateStrategy>>;
   islandLoaderScript?: string | null;
   formEnhanceScript?: string | null;
   globalStylesheets?: readonly string[];
@@ -190,6 +192,7 @@ const ALS_KEY: symbol = Symbol.for('openelement.tracker-als.v1');
 interface RenderReport {
   readonly path: string;
   readonly islands: readonly string[];
+  readonly islandDetails?: readonly { readonly tag: string; readonly activate: string }[];
   readonly formEnhanced: boolean;
   readonly scripts: readonly string[];
   readonly stylesheets: readonly string[];
@@ -584,6 +587,33 @@ export function createOpenElementHandler(
         return content;
       });
 
+      let body: unknown = rendered;
+      if (typeof rendered === 'string' && manifest.islandAssets) {
+        let html = rendered;
+        const tracked = new Set(tracker.islands.map((usage) => usage.tag));
+        for (const [tag, asset] of Object.entries(manifest.islandAssets)) {
+          const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (!new RegExp(`<${escapedTag}(?=[\\s/>])`).test(html)) continue;
+          const activate = manifest.islandStrategies?.[tag] ?? 'load';
+          if (!tracked.has(tag)) {
+            tracker.trackIsland({
+              tag,
+              moduleId: asset.script ?? tag,
+              activate,
+            });
+          }
+          if (manifest.islandStrategies?.[tag] !== undefined) {
+            html = html.replace(
+              new RegExp(`<${escapedTag}(?=[\\s/>])([^>]*)>`, 'g'),
+              (full: string, attrs: string) =>
+                /\sdata-oe-activate\s*=/.test(attrs)
+                  ? full
+                  : `<${tag} data-oe-activate="${activate}"${attrs}>`,
+            );
+          }
+        }
+        body = html;
+      }
       const assets = resolvePageAssets(manifest, tracker.islands, tracker.formEnhanced);
       const appHeadEntries =
         manifest.appHead !== undefined
@@ -616,20 +646,24 @@ export function createOpenElementHandler(
           : {}),
         ...(manifest.base ? { base: manifest.base } : {}),
         ...(assets.islandLoader ? { islandLoader: assets.islandLoader } : {}),
-        body: rendered as DocumentOptions['body'],
+        body: body as DocumentOptions['body'],
       };
       const isAsyncBody =
         route.stream === true ||
         module.stream === true ||
-        (rendered !== null &&
-          typeof rendered === 'object' &&
-          (typeof (rendered as { then?: unknown }).then === 'function' ||
-            typeof (rendered as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] ===
+        (body !== null &&
+          typeof body === 'object' &&
+          (typeof (body as { then?: unknown }).then === 'function' ||
+            typeof (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] ===
               'function'));
       const scriptSrcs = collectScriptSrcs(manifest, assets, resolvedHead?.scripts ?? []);
       reportRender({
         path: route.path,
         islands: tracker.islands.map((usage) => usage.tag),
+        islandDetails: tracker.islands.map((usage) => ({
+          tag: usage.tag,
+          activate: usage.activate,
+        })),
         formEnhanced: tracker.formEnhanced,
         scripts: scriptSrcs,
         stylesheets: [...new Set([...stylesheets, ...(resolvedHead?.stylesheets ?? [])])],

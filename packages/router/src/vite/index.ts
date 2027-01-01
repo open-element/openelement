@@ -25,6 +25,8 @@ import { tailwindEntryFile, tailwindPlugins } from './tailwind.ts';
 export type {
   BuildLedger,
   BuildLedgerPage,
+  ExternalIslandOption,
+  HeadAlternate,
   HeadEntry,
   HeadLink,
   HeadMeta,
@@ -35,6 +37,7 @@ export type {
   SiteHeadOptions,
   SpeculationRulesConfig,
   SpeculationRulesOption,
+  StructuredDataEntry,
   VirtualRouteContext,
   VirtualRouteDecl,
 } from '../types.ts';
@@ -51,6 +54,8 @@ interface PluginState {
   readonly islandEntryFiles: Map<string, string>;
   command: 'serve' | 'build';
   server: ViteDevServer | null;
+  inBuildApp: boolean;
+  fallbackRunning: boolean;
 }
 
 const ROUTER_ROOT_DIR = ROUTER_PACKAGE_ROOT;
@@ -122,9 +127,20 @@ function inputRecord(input: unknown): Record<string, string> {
   const record: Record<string, string> = {};
   if (typeof input === 'string') record.main = input;
   else if (Array.isArray(input)) {
-    input.forEach((entry, index) => {
-      if (typeof entry === 'string') record[`entry${index}`] = entry;
-    });
+    const used = new Set<string>();
+    for (const entry of input) {
+      if (typeof entry !== 'string') continue;
+      const base =
+        path
+          .basename(entry.split(/[?#]/, 1)[0] ?? entry)
+          .replace(/\.[^.]+$/, '')
+          .replace(/[^a-zA-Z0-9_-]/g, '_') || 'entry';
+      let key = base;
+      let suffix = 2;
+      while (used.has(key)) key = `${base}${suffix++}`;
+      used.add(key);
+      record[key] = entry;
+    }
   } else if (input && typeof input === 'object') {
     for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
       if (typeof value === 'string') record[key] = value;
@@ -151,6 +167,7 @@ function createMainPlugin(state: PluginState): Plugin {
       }
       return {
         appType: 'custom',
+        builder: { sharedPlugins: true },
         server: {
           fs: {
             allow: [root, realRoot, path.resolve(ROUTER_ROOT_DIR, '..')],
@@ -164,11 +181,39 @@ function createMainPlugin(state: PluginState): Plugin {
               copyPublicDir: false,
               manifest: true,
               rollupOptions: {
-                input: { oePlaceholder: `${VIRTUAL_PREFIX}placeholder` },
                 output: {
                   entryFileNames: 'assets/[name]-[hash].js',
                   chunkFileNames: 'assets/[name]-[hash].js',
-                  assetFileNames: 'assets/[name]-[hash][extname]',
+                  codeSplitting: {
+                    groups: [
+                      {
+                        name(id: string) {
+                          if (
+                            id.includes('/@lit-labs/ssr-client/') ||
+                            id.includes('/router/src/lit-hydrate.')
+                          ) {
+                            return 'lit-hydrate';
+                          }
+                          return null;
+                        },
+                        priority: 55,
+                      },
+                      {
+                        name(id: string) {
+                          if (
+                            id.includes('/lit/') ||
+                            id.includes('/@lit/') ||
+                            id.includes('/lit-html/') ||
+                            id.includes('/lit-element/')
+                          ) {
+                            return 'lit';
+                          }
+                          return null;
+                        },
+                        priority: 50,
+                      },
+                    ],
+                  },
                 },
               },
             },
@@ -180,7 +225,7 @@ function createMainPlugin(state: PluginState): Plugin {
               copyPublicDir: false,
               ssr: true,
               rollupOptions: {
-                input: { entry: `${VIRTUAL_PREFIX}server-entry` },
+                input: `${VIRTUAL_PREFIX}server-entry`,
                 output: {
                   entryFileNames: 'entry.js',
                   chunkFileNames: 'chunks/[name]-[hash].js',
@@ -213,9 +258,7 @@ function createMainPlugin(state: PluginState): Plugin {
         const discovery = await ensureDiscovery(state, 'build');
         assertBuildClean(discovery);
         if (!state.clientAssets) {
-          throw new Error(
-            '[openElement] client build assets are required before building the server entry.',
-          );
+          state.clientAssets = await readClientBuildAssets(state.root, discovery, state.options);
         }
         return generateServerEntry(discovery, state.clientAssets, state.options);
       }
@@ -271,6 +314,10 @@ function createMainPlugin(state: PluginState): Plugin {
         assertBuildClean(discovery);
         state.islandEntryFiles.clear();
         const merged = inputRecord(inputOptions.input);
+        const defaultIndex = path.join(state.root, 'index.html');
+        for (const [key, value] of Object.entries(merged)) {
+          if (path.resolve(state.root, value) === defaultIndex) delete merged[key];
+        }
         for (const component of discovery.components) {
           if (component.liveness !== 'live') continue;
           state.islandEntryFiles.set(component.tag, component.file);
@@ -279,15 +326,16 @@ function createMainPlugin(state: PluginState): Plugin {
         merged['oe-island-loader'] = `${VIRTUAL_PREFIX}island-loader`;
         merged['oe-form-enhance'] = `${VIRTUAL_PREFIX}form-enhance`;
         if (state.options.tailwind !== false) {
-          merged['oe-theme'] = `${VIRTUAL_PREFIX}theme-entry`;
+          merged['client-theme'] = `${VIRTUAL_PREFIX}theme-entry`;
+        }
+        for (const [tag, external] of Object.entries(state.options.externalIslands)) {
+          state.islandEntryFiles.set(tag, path.resolve(state.root, external.entry));
+          merged[tag] = `${VIRTUAL_PREFIX}island:${tag}`;
         }
         return { ...inputOptions, input: merged };
       }
       if (envName === 'ssr') {
-        const merged = inputRecord(inputOptions.input);
-        merged.entry = `${VIRTUAL_PREFIX}server-entry`;
-        delete merged.oePlaceholder;
-        return { ...inputOptions, input: merged };
+        return { ...inputOptions, input: { entry: `${VIRTUAL_PREFIX}server-entry` } };
       }
       return { ...inputOptions };
     },
@@ -295,18 +343,60 @@ function createMainPlugin(state: PluginState): Plugin {
     async buildApp(builder): Promise<void> {
       const discovery = await ensureDiscovery(state, 'build');
       assertBuildClean(discovery);
-      state.clientAssets = null;
-      const client = builder.environments.client;
-      const ssr = builder.environments.ssr;
-      if (client) await builder.build(client);
-      state.clientAssets = await readClientBuildAssets(state.root, discovery, state.options);
-      if (ssr) await builder.build(ssr);
-      await finalizeBuild({
-        root: state.root,
-        discovery,
-        options: state.options,
-        assets: state.clientAssets,
-      });
+      state.inBuildApp = true;
+      try {
+        state.clientAssets = null;
+        const client = builder.environments.client;
+        const ssr = builder.environments.ssr;
+        if (client) await builder.build(client);
+        state.clientAssets = await readClientBuildAssets(state.root, discovery, state.options);
+        if (ssr) await builder.build(ssr);
+        await finalizeBuild({
+          root: state.root,
+          discovery,
+          options: state.options,
+          assets: state.clientAssets,
+        });
+      } finally {
+        state.inBuildApp = false;
+      }
+    },
+
+    async closeBundle(error?: Error): Promise<void> {
+      if (error || state.command !== 'build' || state.inBuildApp || state.fallbackRunning) return;
+      // Fallback for callers that invoke legacy `vite.build()` directly: the
+      // client build has finished, so build the SSR entry and prerender here.
+      state.fallbackRunning = true;
+      try {
+        const discovery = await ensureDiscovery(state, 'build');
+        assertBuildClean(discovery);
+        state.clientAssets = await readClientBuildAssets(state.root, discovery, state.options);
+        const { build: viteBuild } = await import('vite');
+        await viteBuild({
+          root: state.root,
+          configFile: false,
+          logLevel: 'silent',
+          plugins: [
+            createMainPlugin(state),
+            ...(state.options.tailwind !== false ? tailwindPlugins(state.options.tailwind) : []),
+          ],
+          build: {
+            ssr: true,
+            outDir: 'dist/server',
+            emptyOutDir: true,
+            copyPublicDir: false,
+            rollupOptions: { input: `${VIRTUAL_PREFIX}server-entry` },
+          },
+        });
+        await finalizeBuild({
+          root: state.root,
+          discovery,
+          options: state.options,
+          assets: state.clientAssets,
+        });
+      } finally {
+        state.fallbackRunning = false;
+      }
     },
 
     configureServer(server: ViteDevServer): () => void {
@@ -366,10 +456,17 @@ export function openElement(options: OpenElementOptions = {}): Plugin[] {
     islandEntryFiles: new Map(),
     command: 'build',
     server: null,
+    inBuildApp: false,
+    fallbackRunning: false,
   };
   const plugins: Plugin[] = [createMainPlugin(state)];
   if (resolved.tailwind !== false) {
     plugins.push(...tailwindPlugins(resolved.tailwind));
+  }
+  for (const adapter of resolved.adapters) {
+    if (typeof adapter.vitePlugins === 'function') {
+      plugins.push(...adapter.vitePlugins());
+    }
   }
   return plugins;
 }

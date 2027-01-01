@@ -1,8 +1,16 @@
 /**
- * Node 22 (the supported floor) has no native URLPattern; the router's
- * server boundary installs the polyfill in production, and the test
- * process needs the same global before suites construct URLPatternRouter
- * or a bare URLPattern directly. Browsers and Node 24 keep the native
- * implementation — the initializer never overwrites it.
+ * Node versions without a native URLPattern need the router's polyfill before
+ * suites construct URL patterns directly. Browsers and newer Node keep the
+ * native implementation.
  */
-import '../packages/router/src/internal/router/url-pattern-init.ts';
+import { createRequire } from 'node:module';
+
+if (typeof globalThis.URLPattern !== 'function') {
+  const require = createRequire(new URL('../packages/router/package.json', import.meta.url));
+  const polyfill = require('urlpattern-polyfill/urlpattern') as { URLPattern: unknown };
+  Object.defineProperty(globalThis, 'URLPattern', {
+    value: polyfill.URLPattern,
+    configurable: true,
+    writable: true,
+  });
+}

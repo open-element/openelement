@@ -112,15 +112,14 @@ const finalizeHtml = async () => {
     const original = await readFile(path, 'utf8');
     let html = original.replaceAll('href="/assets/oe-hero-island.css"', `href="${HERO_CSS_URL}"`);
     if (siteCssUrl) {
-      const oldTag = '<link rel="stylesheet" href="/site.css" />';
-      if (html.includes(oldTag)) {
-        const cssTag = `<link rel="stylesheet" href="${siteCssUrl}" />`;
+      const oldTag = /<link rel="stylesheet" href="\/site\.css"\s*\/?>/;
+      if (oldTag.test(html)) {
+        const cssTag = `<link rel="stylesheet" href="${siteCssUrl}">`;
         html = html.replace(oldTag, cssTag);
-        const cssLine = `  ${cssTag}\n`;
         const prefMatch = /<script src="\/assets\/preference\.[a-f0-9]+\.js"><\/script>/.exec(html);
-        if (prefMatch && html.indexOf(cssLine) < prefMatch.index) {
-          html = html.replace(cssLine, '');
-          html = html.replace(prefMatch[0], `${prefMatch[0]}\n  ${cssTag}`);
+        if (prefMatch && html.indexOf(cssTag) < prefMatch.index) {
+          html = html.replace(cssTag, '');
+          html = html.replace(prefMatch[0], `${prefMatch[0]}${cssTag}`);
         }
       }
     }

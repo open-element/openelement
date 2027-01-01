@@ -138,6 +138,9 @@ export default defineConfig({
     openElement({
       routesDir: 'routes',
       islandsDir: 'components',
+      externalIslands: {
+        'oe-lit-quote': { entry: 'components/oe-lit-quote.ts', activate: 'visible' },
+      },
       layout: false,
       tailwind: false,
       // Font preloads live in app/head.tsx (the structured head convention)
@@ -151,9 +154,9 @@ export default defineConfig({
         scripts: [
           // Static chrome: they never insert island hosts, so zero-island
           // documents keep the zero-JS client contract.
-          { src: scriptUrl('preference'), injectsIslands: false },
-          { src: scriptUrl('controls'), defer: true, injectsIslands: false },
-          { src: scriptUrl('search'), defer: true, injectsIslands: false },
+          { src: scriptUrl('preference'), injectsIslands: false, classic: true },
+          { src: scriptUrl('controls'), defer: true, injectsIslands: false, classic: true },
+          { src: scriptUrl('search'), defer: true, injectsIslands: false, classic: true },
         ],
         favicon: '/favicon.svg',
       },

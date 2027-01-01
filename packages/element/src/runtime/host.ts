@@ -35,9 +35,14 @@ export interface EmitOptions {
   cancelable?: boolean;
 }
 
+/** Environment passed to `onConnect()` callbacks. */
+export interface LifecycleEnv {
+  readonly host: HTMLElement;
+}
+
 type PropHook = (value: unknown) => void;
 type ErrHook = (error: unknown) => void;
-type CleanupHook = () => void | (() => void);
+type CleanupHook = (env: LifecycleEnv) => void | (() => void);
 
 interface HostState extends RuntimeEnv {
   scope: Scope | null;
@@ -270,7 +275,7 @@ export function useHost(): HTMLElement {
 export function onConnect(fn: CleanupHook): void {
   const st = currentState();
   if (!st) return;
-  const cleanup = runInEnv(st, fn);
+  const cleanup = runInEnv(st, () => fn({ host: st.h }));
   if (typeof cleanup === 'function') onCleanup(cleanup);
 }
 

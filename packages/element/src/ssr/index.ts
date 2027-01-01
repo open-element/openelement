@@ -4,6 +4,7 @@ import {
   MEDIA_ATTR,
   PROP_SEED_ATTR,
   SSR_LIGHT_ATTR,
+  camelToKebab,
   type HydrateStrategy,
   type RootMode,
 } from '@openelement/protocol/island';
@@ -82,6 +83,39 @@ export interface DocumentWrapOptions {
   speculationRules?: unknown;
   body?: SsrNode;
   bodyAttrs?: Record<string, unknown>;
+}
+
+/** Legacy descriptor accepted by the body-first `wrapInDocument(body, options)` form. */
+export interface DocumentBodyScript {
+  readonly src?: string;
+  readonly type?: string;
+  readonly code?: string;
+  readonly inline?: string;
+  readonly defer?: boolean;
+  readonly islandTags?: readonly string[];
+}
+
+/** Body-first document options consumed by Oros and other server renderers. */
+export interface DocumentBodyWrapOptions {
+  readonly title?: string;
+  readonly lang?: string;
+  readonly meta?: {
+    readonly description?: string;
+    readonly tags?: readonly Readonly<Record<string, string | number | boolean>>[];
+  };
+  readonly links?: readonly {
+    readonly rel: string;
+    readonly href: string;
+    readonly hreflang?: string;
+  }[];
+  readonly headExtras?: string;
+  readonly allowHeadExtrasScripts?: boolean;
+  readonly scripts?: readonly (string | DocumentBodyScript)[];
+  readonly structuredData?: readonly Readonly<Record<string, unknown>>[];
+  readonly styleLinks?: readonly string[];
+  readonly entryPreloads?: readonly string[];
+  readonly dangerouslyHeadFragments?: readonly string[];
+  readonly cspNonce?: string;
 }
 
 function safeTag(tag: string): boolean {
@@ -217,7 +251,31 @@ export function renderIslandHost(opts: SsrIslandHostOptions): SsrChunk {
   let open = `<${opts.tag} ${SSR_LIGHT_ATTR}=""`;
   open += ` ${ACTIVATE_ATTR}="${escapeAttr(opts.hydrate ?? 'load')}"`;
   if (opts.media !== undefined) open += ` ${MEDIA_ATTR}="${escapeAttr(opts.media)}"`;
+  const attrs = opts.attrs ?? opts.attributes ?? {};
+  const explicitAttrNames = new Set(
+    Object.keys(attrs).map((name) => {
+      const kebab = camelToKebab(name);
+      return kebab;
+    }),
+  );
   if (opts.props !== undefined) {
+    for (const [propName, value] of Object.entries(opts.props)) {
+      if (propName === 'children' || propName === 'innerHTML') continue;
+      if (value === null || value === undefined || value === false) continue;
+      const type = typeof value;
+      if (type === 'object' || type === 'function' || type === 'symbol') continue;
+      const name = camelToKebab(propName);
+      if (!isSafeAttributeName(name) || explicitAttrNames.has(name)) continue;
+      if (
+        name === SSR_LIGHT_ATTR ||
+        name === ACTIVATE_ATTR ||
+        name === PROP_SEED_ATTR ||
+        name === MEDIA_ATTR
+      ) {
+        continue;
+      }
+      open += renderAttr(name, value);
+    }
     let json = '{}';
     try {
       const value = JSON.stringify(opts.props);
@@ -227,7 +285,6 @@ export function renderIslandHost(opts: SsrIslandHostOptions): SsrChunk {
     }
     open += ` ${PROP_SEED_ATTR}="${escapeAttr(json)}"`;
   }
-  const attrs = opts.attrs ?? opts.attributes ?? {};
   for (const name of Object.keys(attrs)) {
     if (
       name === SSR_LIGHT_ATTR ||
@@ -386,7 +443,129 @@ export function documentStreamParts(opts: DocumentWrapOptions): {
 }
 
 /** Wrap rendered body markup in a complete HTML document. */
-export function wrapInDocument(opts: DocumentWrapOptions): string {
+export function wrapInDocument(opts: DocumentWrapOptions): string;
+export function wrapInDocument(body: SsrNode, options?: DocumentBodyWrapOptions): string;
+export function wrapInDocument(
+  first: DocumentWrapOptions | SsrNode,
+  second?: DocumentBodyWrapOptions,
+): string {
+  if (typeof first === 'string' || second !== undefined) {
+    return wrapBodyDocument(first as SsrNode, second ?? {});
+  }
+  const opts = first as DocumentWrapOptions;
   const parts = documentStreamParts(opts);
   return `${parts.head}${serializeSync(opts.body ?? '')}${parts.tail}`;
+}
+
+function sanitizeBodyHeadExtras(headExtras: string, allowScripts: boolean): string {
+  if (allowScripts || !headExtras) return headExtras;
+  const scriptBlock = /<script[\s>/][\s\S]*?<\/script(?=[\s/>])[^>]*>/gi;
+  const scriptOpenToEof = /<script[\s>/][\s\S]*$/gi;
+  let out = headExtras;
+  for (;;) {
+    const stripped = out.replace(scriptBlock, '');
+    if (stripped === out) break;
+    out = stripped;
+  }
+  out = out.replace(scriptOpenToEof, '');
+  if (/(?:[\s/]+)on[a-z]+\s*=/i.test(out)) {
+    const eventAttr = /(?:[\s/]+)on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+    for (;;) {
+      const stripped = out.replace(eventAttr, '');
+      if (stripped === out) break;
+      out = stripped;
+    }
+  }
+  return out;
+}
+
+function serializeBodyScript(entry: string | DocumentBodyScript): string {
+  const script: DocumentBodyScript = typeof entry === 'string' ? { src: entry } : entry;
+  const attrs: string[] = [];
+  if (script.defer === true) attrs.push('defer');
+  if (script.type !== undefined) attrs.push(`type="${escapeAttr(script.type)}"`);
+  if (script.src !== undefined) attrs.push(`src="${escapeAttr(script.src)}"`);
+  if (script.src !== undefined && script.islandTags && script.islandTags.length > 0) {
+    attrs.push(`data-oe-islands="${escapeAttr(script.islandTags.join(' '))}"`);
+  }
+  const body = script.src
+    ? ''
+    : (script.code ?? script.inline ?? '').replace(/<\/script/gi, '<\\/script');
+  return attrs.length > 0
+    ? `<script ${attrs.join(' ')}>${body}</script>`
+    : `<script>${body}</script>`;
+}
+
+function wrapBodyDocument(body: SsrNode, options: DocumentBodyWrapOptions): string {
+  const title = options.title ?? 'openElement';
+  const lang = options.lang ?? 'en';
+  const metaTags: string[] = [];
+  if (options.meta?.description) {
+    metaTags.push(`  <meta name="description" content="${escapeAttr(options.meta.description)}">`);
+  }
+  for (const tag of options.meta?.tags ?? []) {
+    const attrs: string[] = [];
+    for (const [key, value] of Object.entries(tag)) {
+      if (!isSafeAttributeName(key)) {
+        throw new OpenElementError(
+          'OE_UNSAFE_ATTR_NAME',
+          `wrapInDocument: unsafe meta attribute name: ${JSON.stringify(key)}`,
+          { reason: 'Meta attribute names must be safe HTML attribute names.' },
+        );
+      }
+      attrs.push(`${key}="${escapeAttr(String(value))}"`);
+    }
+    if (attrs.length > 0) metaTags.push(`  <meta ${attrs.join(' ')}>`);
+  }
+  const linkTags: string[] = [];
+  for (const link of options.links ?? []) {
+    if (!link.rel || !link.href) continue;
+    const attrs = [`rel="${escapeAttr(link.rel)}"`, `href="${escapeAttr(link.href)}"`];
+    if (link.hreflang) attrs.push(`hreflang="${escapeAttr(link.hreflang)}"`);
+    linkTags.push(`  <link ${attrs.join(' ')}>`);
+  }
+  const scriptTags = (options.scripts ?? []).map(serializeBodyScript).join('\n  ');
+  const structuredDataTags: string[] = [];
+  for (const entry of options.structuredData ?? []) {
+    const json = JSON.stringify(entry);
+    if (typeof json === 'string') {
+      structuredDataTags.push(
+        `  <script type="application/ld+json">${json.replace(/</g, '\\u003C')}</script>`,
+      );
+    }
+  }
+  const styleLinks = (options.styleLinks ?? [])
+    .filter((href) => typeof href === 'string' && href.length > 0)
+    .map((href) => `  ${formatMarkedStyleLinkTag(href)}`);
+  const entryPreloads = (options.entryPreloads ?? []).map(
+    (href) =>
+      `  <link rel="modulepreload" href="${escapeAttr(href)}" media="(scripting: enabled)">`,
+  );
+  const dangerousHead = (options.dangerouslyHeadFragments ?? []).map((fragment) => `  ${fragment}`);
+  const headExtras = sanitizeBodyHeadExtras(
+    options.headExtras ?? '',
+    options.allowHeadExtrasScripts === true,
+  );
+  const metaBlock = metaTags.length > 0 ? `\n${metaTags.join('\n')}\n` : '';
+  const linkBlock = linkTags.length > 0 ? `\n${linkTags.join('\n')}` : '';
+  const structuredBlock =
+    structuredDataTags.length > 0 ? `\n${structuredDataTags.join('\n')}\n` : '';
+  const styleLinkBlock = styleLinks.length > 0 ? `\n${styleLinks.join('\n')}` : '';
+  const fragmentBlock = dangerousHead.length > 0 ? `\n${dangerousHead.join('\n')}` : '';
+  const preloadBlock = entryPreloads.length > 0 ? `\n${entryPreloads.join('\n')}` : '';
+  const head = `<!DOCTYPE html>
+<html lang="${escapeAttr(lang)}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>${metaBlock}${linkBlock}${structuredBlock}
+  ${headExtras}${styleLinkBlock}${fragmentBlock}${preloadBlock}
+</head>
+<body>
+  `;
+  const scriptBlock = scriptTags.length > 0 ? `\n  ${scriptTags}` : '';
+  const tail = `${scriptBlock}
+</body>
+</html>`;
+  return `${head}${serializeSync(body)}${tail}`;
 }

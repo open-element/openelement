@@ -58,8 +58,17 @@ test('library exports keep main/types and bin targets join the compile entries',
   expect(manifest.exports).not.toHaveProperty('./router');
   expect(manifest.exports).not.toHaveProperty('./router/client');
   expect(manifest.exports).toMatchObject({
-    './http': { types: './src/http.d.ts', import: './src/http.js' },
-    './client': { types: './src/router-client.d.ts', import: './src/router-client.js' },
+    './http': { types: './src/http.d.ts', import: './src/http.js', default: './src/http.js' },
+    './client': {
+      types: './src/client/router.d.ts',
+      import: './src/client/router.js',
+      default: './src/client/router.js',
+    },
+    './vite': {
+      types: './src/vite/index.d.ts',
+      import: './src/vite/index.js',
+      default: './src/vite/index.js',
+    },
   });
 });
 

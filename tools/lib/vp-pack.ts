@@ -245,6 +245,10 @@ export async function buildVpPackageDist(
     pkg.name,
     ...Object.keys(dependencies),
     ...Object.keys(peerDependencies),
+    // Workspace-private packages are emitted as external imports here and
+    // rewritten/inlined by embedPrivatePackages + rewritePrivateSpecifiers.
+    '@openelement/compiler',
+    '@openelement/protocol',
   ]);
   const externalImports = new Set<string>();
   const unexpectedWarnings: string[] = [];

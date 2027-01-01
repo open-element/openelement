@@ -2,7 +2,7 @@ import { OpenElementError } from '@openelement/protocol/errors';
 import type { CompilerDiagnostic } from '@openelement/protocol/errors';
 import { HYDRATE_STRATEGIES, type HydrateStrategy } from '@openelement/protocol/island';
 import { VOID_TAGS, escapeHtml } from '@openelement/protocol/security';
-import { nodeField, offsetToLocation } from './parse.ts';
+import { collectPatternNames, isAstNode, nodeField, offsetToLocation } from './parse.ts';
 import type {
   AstNode,
   ExportDefaultDeclarationNode,
@@ -12,8 +12,15 @@ import type {
   VariableDeclarationNode,
 } from './parse.ts';
 import type { AnalyzedComponent, ModuleAnalysis } from './liveness.ts';
-import { lowerComponentJsx, type IrAttr, type IrElement, type IrList, type IrNode } from './jsx.ts';
-import { stripTypes } from './ts-strip.ts';
+import {
+  lowerComponentJsx,
+  lowerJsxExpression,
+  type IrAttr,
+  type IrElement,
+  type IrList,
+  type IrNode,
+} from './jsx.ts';
+import { stripTypes, stripTypesWithReplacements, type SourceReplacement } from './ts-strip.ts';
 export interface ResolvedComponentTarget {
   readonly kind: 'live' | 'static';
   readonly tag?: string;
@@ -88,6 +95,7 @@ class SsrGenerator {
   private readonly handledElementLocals = new Set<string>();
   private readonly usedLocals = new Set<string>();
   private readonly loweredRoots = new Map<AnalyzedComponent, readonly IrNode[]>();
+  private hydrationMarkers = true;
   constructor(analysis: ModuleAnalysis, options: SsrCodegenOptions) {
     this.analysis = analysis;
     this.options = options;
@@ -161,22 +169,37 @@ class SsrGenerator {
       }
       const target = resolver(binding.source, this.analysis.filePath);
       if (!target) continue;
-      this.resolvedByLocal.set(binding.localName, target);
+      const effective: ResolvedComponentTarget =
+        target.kind === 'static' && binding.kind === 'named' && binding.importedName !== 'default'
+          ? { ...target, ssrExport: binding.importedName }
+          : target;
+      this.resolvedByLocal.set(binding.localName, effective);
       this.replacedLocals.add(binding.localName);
       const existing = this.componentImports.find(
-        (entry) => entry.source === target.moduleId && entry.imported === target.ssrExport,
+        (entry) => entry.source === effective.moduleId && entry.imported === effective.ssrExport,
       );
-      if (existing && target.kind === 'live') continue;
+      if (existing) {
+        if (effective.kind === 'live') continue;
+        this.resolvedByLocal.set(binding.localName, {
+          ...effective,
+          ssrExport: effective.ssrExport,
+        });
+        continue;
+      }
       let local: string;
-      if (target.kind === 'static') {
+      if (effective.kind === 'static') {
         local =
-          target.ssrExport === binding.localName
+          effective.ssrExport === binding.localName
             ? binding.localName
             : this.uniqueLocal(binding.localName);
       } else {
-        local = this.uniqueLocal(target.ssrExport);
+        local = this.uniqueLocal(effective.ssrExport);
       }
-      this.componentImports.push({ source: target.moduleId, imported: target.ssrExport, local });
+      this.componentImports.push({
+        source: effective.moduleId,
+        imported: effective.ssrExport,
+        local,
+      });
     }
   }
   private uniqueLocal(preferred: string): string {
@@ -300,7 +323,6 @@ class SsrGenerator {
     componentNames: ReadonlySet<string>,
   ): string[] {
     const out: string[] = [];
-    const source = this.analysis.source;
     const keepDeclarators = (variable: VariableDeclarationNode, exported: boolean): void => {
       const kept: string[] = [];
       for (const declarator of variable.declarations) {
@@ -308,7 +330,7 @@ class SsrGenerator {
         const name = id.type === 'Identifier' ? nodeField<string>(id, 'name') : undefined;
         if (name === 'openElement' || (name && componentNames.has(name))) continue;
         if (this.handledInit(declarator.init, componentFunctions)) continue;
-        const text = stripTypes(declarator, source).trim();
+        const text = this.emitWithJsx(declarator);
         if (text) kept.push(text);
       }
       if (kept.length > 0)
@@ -334,7 +356,7 @@ class SsrGenerator {
         if (inner.type === 'CallExpression' && this.handledInit(inner, componentFunctions)) {
           continue;
         }
-        const text = stripTypes(statement, source).trim();
+        const text = this.emitWithJsx(statement);
         if (text) out.push(text);
         continue;
       }
@@ -343,14 +365,14 @@ class SsrGenerator {
         if (declaration.exportKind === 'type') continue;
         const inner = declaration.declaration;
         if (!inner) {
-          const text = stripTypes(statement, source).trim();
+          const text = this.emitWithJsx(statement);
           if (text) out.push(text);
           continue;
         }
         if (inner.type.startsWith('TS')) continue;
         if (inner.type === 'FunctionDeclaration') {
           if (componentFunctions.has(inner as FunctionNode)) continue;
-          const text = stripTypes(inner, source).trim();
+          const text = this.emitWithJsx(inner);
           if (text) out.push(`export ${text}`);
           continue;
         }
@@ -358,7 +380,7 @@ class SsrGenerator {
           keepDeclarators(inner as VariableDeclarationNode, true);
           continue;
         }
-        const text = stripTypes(statement, source).trim();
+        const text = this.emitWithJsx(statement);
         if (text) out.push(text);
         continue;
       }
@@ -368,11 +390,11 @@ class SsrGenerator {
       }
       if (statement.type === 'FunctionDeclaration') {
         if (componentFunctions.has(statement as FunctionNode)) continue;
-        const text = stripTypes(statement, source).trim();
+        const text = this.emitWithJsx(statement);
         if (text) out.push(text);
         continue;
       }
-      const text = stripTypes(statement, source).trim();
+      const text = this.emitWithJsx(statement);
       if (text) out.push(text);
     }
     return out;
@@ -385,6 +407,57 @@ class SsrGenerator {
     }
     return root;
   }
+  private declaredSetupNames(component: AnalyzedComponent): Set<string> {
+    const names = new Set<string>();
+    for (const statement of component.setupStatements) {
+      if (statement.type === 'VariableDeclaration') {
+        for (const declarator of nodeField<readonly AstNode[]>(statement, 'declarations') ?? []) {
+          collectPatternNames(nodeField<AstNode>(declarator, 'id'), names);
+        }
+      } else if (
+        statement.type === 'FunctionDeclaration' ||
+        statement.type === 'ClassDeclaration'
+      ) {
+        const id = nodeField<AstNode | null>(statement, 'id');
+        if (id?.type === 'Identifier') {
+          const name = nodeField<string>(id, 'name');
+          if (name) names.add(name);
+        }
+      }
+    }
+    return names;
+  }
+  private jsxReplacements(node: AstNode): SourceReplacement[] {
+    const found: AstNode[] = [];
+    const visit = (current: AstNode): void => {
+      if (current.type === 'JSXElement' || current.type === 'JSXFragment') {
+        found.push(current);
+        return;
+      }
+      for (const [key, value] of Object.entries(current as unknown as Record<string, unknown>)) {
+        if (key === 'type' || key === 'start' || key === 'end' || key === 'raw') continue;
+        if (Array.isArray(value)) {
+          for (const item of value) if (isAstNode(item)) visit(item);
+        } else if (isAstNode(value)) {
+          visit(value);
+        }
+      }
+    };
+    visit(node);
+    return found.map((jsx) => ({
+      start: jsx.start,
+      end: jsx.end,
+      text: this.emitNodes(lowerJsxExpression(jsx, this.analysis.source, this.analysis.filePath)),
+    }));
+  }
+  private emitWithJsx(node: AstNode): string {
+    const replacements = this.jsxReplacements(node);
+    if (replacements.length === 0) return stripTypes(node, this.analysis.source).trim();
+    return stripTypesWithReplacements(node, this.analysis.source, replacements).trim();
+  }
+  private emitExprWithJsx(node: AstNode): string {
+    return this.emitWithJsx(node);
+  }
   private paramBinding(component: AnalyzedComponent, propsName: string, indent: string): string[] {
     const param = component.functionNode.params[0];
     if (!param) return [];
@@ -395,7 +468,7 @@ class SsrGenerator {
       const left = nodeField<AstNode>(pattern, 'left');
       const right = nodeField<AstNode>(pattern, 'right');
       if (left) pattern = left;
-      if (right) fallback = stripTypes(right, source).trim();
+      if (right) fallback = this.emitWithJsx(right);
     }
     const value = fallback ? `${propsName} ?? (${fallback})` : propsName;
     if (pattern.type === 'Identifier') {
@@ -408,31 +481,46 @@ class SsrGenerator {
   private setupLines(component: AnalyzedComponent, indent: string): string[] {
     const lines: string[] = [];
     for (const statement of component.setupStatements) {
-      const text = stripTypes(statement, this.analysis.source).trim();
+      const text = this.emitWithJsx(statement);
       if (text) lines.push(`${indent}${text.replace(/\n/g, `\n${indent}`)}`);
     }
     return lines;
   }
   private emitStatic(component: AnalyzedComponent): string {
     const exported = this.analysis.components.includes(component);
+    const declared = this.declaredSetupNames(component);
+    const propsParam = declared.has('props') ? '__props' : 'props';
+    const previousMarkers = this.hydrationMarkers;
+    this.hydrationMarkers = false;
+    let setup: string[];
+    let body: string;
+    try {
+      setup = this.setupLines(component, '  ');
+      body = this.emitNodes(this.rootOf(component));
+    } finally {
+      this.hydrationMarkers = previousMarkers;
+    }
     const lines = [
-      `${exported ? 'export ' : ''}function ${component.name}(props = {}) {`,
-      ...this.paramBinding(component, 'props', '  '),
-      ...this.setupLines(component, '  '),
-      `  return ${this.emitNodes(this.rootOf(component))};`,
+      `${exported ? 'export ' : ''}function ${component.name}(${propsParam} = {}) {`,
+      ...this.paramBinding(component, propsParam, '  '),
+      ...setup,
+      `  return ${body};`,
       '}',
     ];
     if (component.exportName === 'default') lines.push(`export default ${component.name};`);
     return lines.join('\n');
   }
   private emitLive(component: AnalyzedComponent): string {
-    const lines = [`export function ${component.name}__ssr(props, opts = {}) {`];
+    const declared = this.declaredSetupNames(component);
+    const propsParam = declared.has('props') ? '__props' : 'props';
+    const optsParam = declared.has('opts') ? '__opts' : 'opts';
+    const lines = [`export function ${component.name}__ssr(${propsParam}, ${optsParam} = {}) {`];
     const context = this.neededHelpers.has('__ssrContextStack');
     const indent = context ? '    ' : '  ';
     if (context)
       lines.push('  const __frame = [];', '  __ssrContextStack.push(__frame);', '  try {');
     lines.push(
-      ...this.paramBinding(component, 'props', indent),
+      ...this.paramBinding(component, propsParam, indent),
       ...this.setupLines(component, indent),
     );
     const inner = this.emitNodes(this.rootOf(component));
@@ -440,14 +528,14 @@ class SsrGenerator {
     const options = [
       `tag: ${q(component.tag)}`,
       `root: ${q(component.rootMode)}`,
-      'hydrate: opts.activate',
-      'media: opts.media',
-      'props: props',
+      `hydrate: ${optsParam}.activate`,
+      `media: ${optsParam}.media`,
+      `props: ${propsParam}`,
     ];
     if (component.rootMode === 'light') {
       options.push(`children: ${inner}`);
     } else {
-      options.push(`shadow: ${inner}`, 'children: opts.children');
+      options.push(`shadow: ${inner}`, `children: ${optsParam}.children`);
       if (component.shadowDelegatesFocus) options.push('shadowDelegatesFocus: true');
       const styles = this.stylesFor(component);
       if (styles.length > 0) options.push(`styles: [${styles.map(q).join(', ')}]`);
@@ -469,33 +557,37 @@ class SsrGenerator {
     return combine(nodes.map((node) => this.emitNode(node)));
   }
   private emitNode(node: IrNode): string {
-    const source = this.analysis.source;
     if (node.kind === 'text') return q(escapeHtml(node.value));
-    if (node.kind === 'sep') return '"<!---->"';
+    if (node.kind === 'sep') return this.hydrationMarkers ? '"<!---->"' : '""';
     if (node.kind === 'text-expr') {
       this.addHtmlImport('__t', '__t');
-      return `(__t(${stripTypes(node.expr, source).trim()}) || " ")`;
+      return `(__t(${this.emitExprWithJsx(node.expr)}) || " ")`;
     }
     if (node.kind === 'cond') {
-      const test = stripTypes(node.test, source).trim();
-      return `(${q('<!--oe:b:start-->')} + ((${test}) ? ${this.emitNodes(node.consequent)} : ${this.emitNodes(node.alternate)}) + ${q('<!--oe:b:end-->')})`;
+      const test = this.emitExprWithJsx(node.test);
+      const branches = `((${test}) ? ${this.emitNodes(node.consequent)} : ${this.emitNodes(node.alternate)})`;
+      return this.hydrationMarkers
+        ? `(${q('<!--oe:b:start-->')} + ${branches} + ${q('<!--oe:b:end-->')})`
+        : branches;
     }
     if (node.kind === 'list') return this.emitList(node);
     return node.isComponent ? this.emitComponentCall(node) : this.emitIntrinsic(node);
   }
   private emitList(node: IrList): string {
-    const source = this.analysis.source;
-    const collection = stripTypes(node.collectionExpr, source).trim();
+    const collection = this.emitExprWithJsx(node.collectionExpr);
     const params = node.indexName ? `${node.itemName}, ${node.indexName}` : node.itemName;
     const body = this.emitNodes(node.body);
     const setup = node.setupStatements
-      .map((statement) => stripTypes(statement, source).trim())
+      .map((statement) => this.emitWithJsx(statement))
       .filter(Boolean);
     const callback =
       setup.length === 0
         ? `(${params}) => (${body})`
         : `(${params}) => { ${setup.join(' ')} return ${body}; }`;
-    return `(${q('<!--oe:l:start-->')} + (${collection}).map(${callback}).join('') + ${q('<!--oe:l:end-->')})`;
+    const list = `(${collection}).map(${callback}).join('')`;
+    return this.hydrationMarkers
+      ? `(${q('<!--oe:l:start-->')} + ${list} + ${q('<!--oe:l:end-->')})`
+      : list;
   }
   private emitIntrinsic(element: IrElement): string {
     const entries: string[] = [];
@@ -509,23 +601,21 @@ class SsrGenerator {
       : `__h(${q(element.tag)}, ${attrs})`;
   }
   private emitIntrinsicAttr(attr: IrAttr): string[] {
-    const source = this.analysis.source;
     if (attr.kind === 'static') {
       if (attr.value === false && !attr.name.toLowerCase().startsWith('aria-')) return [];
       return [
         `${q(attr.name)}: ${typeof attr.value === 'string' ? q(attr.value) : String(attr.value)}`,
       ];
     }
-    if (attr.kind === 'dynamic')
-      return [`${q(attr.name)}: (${stripTypes(attr.expr, source).trim()})`];
+    if (attr.kind === 'dynamic') return [`${q(attr.name)}: (${this.emitExprWithJsx(attr.expr)})`];
     if (attr.kind === 'innerHTML') {
       if (attr.staticValue !== null) {
         this.addHtmlImport('trustedHtml', 'trustedHtml');
         return [`innerHTML: trustedHtml(${q(attr.staticValue)})`];
       }
-      return attr.expr ? [`innerHTML: (${stripTypes(attr.expr, source).trim()})`] : [];
+      return attr.expr ? [`innerHTML: (${this.emitExprWithJsx(attr.expr)})`] : [];
     }
-    if (attr.kind === 'spread') return [`...(${stripTypes(attr.expr, source).trim()})`];
+    if (attr.kind === 'spread') return [`...(${this.emitExprWithJsx(attr.expr)})`];
     return [];
   }
   private importLocal(target: ResolvedComponentTarget, localName: string): string {
@@ -542,7 +632,6 @@ class SsrGenerator {
     );
   }
   private emitComponentCall(element: IrElement): string {
-    const source = this.analysis.source;
     const binding = this.analysis.componentImports.find((entry) => entry.localName === element.tag);
     const target = binding ? (this.resolvedByLocal.get(binding.localName) ?? null) : null;
     const localName = target ? this.importLocal(target, element.tag) : element.tag;
@@ -564,14 +653,14 @@ class SsrGenerator {
             `${q(attr.name)}: ${typeof attr.value === 'string' ? q(attr.value) : String(attr.value)}`,
           );
         } else {
-          props.push(`${q(attr.name)}: (${stripTypes(attr.expr, source).trim()})`);
+          props.push(`${q(attr.name)}: (${this.emitExprWithJsx(attr.expr)})`);
         }
       } else if (attr.kind === 'event') {
-        props.push(`${q(attr.name)}: (${stripTypes(attr.expr, source).trim()})`);
+        props.push(`${q(attr.name)}: (${this.emitExprWithJsx(attr.expr)})`);
       } else if (attr.kind === 'spread') {
-        props.push(`...(${stripTypes(attr.expr, source).trim()})`);
+        props.push(`...(${this.emitExprWithJsx(attr.expr)})`);
       } else if (attr.kind === 'innerHTML' && attr.expr) {
-        props.push(`innerHTML: (${stripTypes(attr.expr, source).trim()})`);
+        props.push(`innerHTML: (${this.emitExprWithJsx(attr.expr)})`);
       }
     }
     const hasChildren = element.children.length > 0;
@@ -622,7 +711,7 @@ class SsrGenerator {
   private readMedia(attr: IrAttr | null): string | null {
     if (!attr) return null;
     if (attr.kind === 'static') return typeof attr.value === 'string' ? q(attr.value) : null;
-    if (attr.kind === 'dynamic') return `(${stripTypes(attr.expr, this.analysis.source).trim()})`;
+    if (attr.kind === 'dynamic') return `(${this.emitExprWithJsx(attr.expr)})`;
     return null;
   }
 }

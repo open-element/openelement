@@ -6,6 +6,12 @@ interface TextEdit {
   readonly end: number;
   readonly text: string;
 }
+/** One source span replacement applied together with type stripping. */
+export interface SourceReplacement {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
 const RUNTIME_TS_WRAPPERS: ReadonlySet<string> = new Set([
   'TSAsExpression',
   'TSSatisfiesExpression',
@@ -105,10 +111,21 @@ function emitStripped(
   source: string,
   rewrites?: ReadonlyMap<string, string>,
   inlineRefCalls?: ReadonlySet<string>,
+  replacements?: readonly SourceReplacement[],
 ): string {
   if (!node) return '';
   const edits: TextEdit[] = [];
   collectTypeEdits(node, source, edits);
+  if (replacements && replacements.length > 0) {
+    const kept = edits.filter(
+      (edit) =>
+        !replacements.some(
+          (replacement) => edit.start >= replacement.start && edit.end <= replacement.end,
+        ),
+    );
+    edits.length = 0;
+    edits.push(...kept, ...replacements);
+  }
   if (rewrites && rewrites.size > 0) {
     walkScoped(node, {
       onIdentifier: (id, context) => {
@@ -155,4 +172,12 @@ export function stripTypesWithClientRefs(
   refLocalNames: ReadonlySet<string>,
 ): string {
   return emitStripped(node, source, undefined, refLocalNames);
+}
+
+export function stripTypesWithReplacements(
+  node: AstNode | null | undefined,
+  source: string,
+  replacements: readonly SourceReplacement[],
+): string {
+  return emitStripped(node, source, undefined, undefined, replacements);
 }
