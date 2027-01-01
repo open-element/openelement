@@ -8,6 +8,7 @@ const zh = () => root.lang.startsWith('zh');
 const t = (en, cn) => (zh() ? cn : en);
 let searchInstances = 0;
 const controllers = new WeakMap();
+const parser = new DOMParser();
 
 function createController(host) {
   const instance = ++searchInstances;
@@ -53,7 +54,6 @@ function createController(host) {
   close.type = 'button';
   close.className = 'oe-search-close';
   close.textContent = t('Close', '关闭');
-  close.setAttribute('aria-label', t('Close', '关闭'));
   head.append(icon, input, close);
   const status = document.createElement('p');
   status.className = 'oe-search-status';
@@ -70,6 +70,9 @@ function createController(host) {
   host.append(dialog);
   let engine;
   let sequence = 0;
+  let settledQuery = '';
+  let debounceTimer = 0;
+  let composing = false;
   const loadEngine = () => (engine ??= import('/pagefind/pagefind.js').catch(() => null));
   const open = () => {
     if (dialog.open) return;
@@ -131,6 +134,7 @@ function createController(host) {
   // over ::backdrop to the page. Block that gesture without touching the
   // root scrollbar; gestures inside the dialog still reach its content.
   const blockBackdropScroll = (event) => {
+    if (panel.contains(event.target)) return;
     const point = event.touches?.[0] ?? event;
     if (typeof point.clientX !== 'number' || typeof point.clientY !== 'number') return;
     if (outside(point)) event.preventDefault();
@@ -158,7 +162,14 @@ function createController(host) {
         const li = document.createElement('li');
         li.className = 'oe-search-result';
         const link = document.createElement('a');
-        link.href = item.url;
+        let href = '#';
+        try {
+          const resolved = new URL(String(item.url ?? ''), location.href);
+          if (resolved.protocol === 'http:' || resolved.protocol === 'https:') href = resolved.href;
+        } catch {
+          // Malformed URLs fall back to the inert '#' placeholder.
+        }
+        link.href = href;
         const title = document.createElement('span');
         title.className = 'oe-search-result-title';
         title.textContent = item.meta?.title || item.url;
@@ -168,7 +179,7 @@ function createController(host) {
           excerpt.className = 'oe-search-result-excerpt';
           // Parse inertly and rebuild only text + <mark>; never assign the
           // Pagefind excerpt to a live innerHTML sink.
-          const parsed = new DOMParser().parseFromString(String(item.excerpt), 'text/html');
+          const parsed = parser.parseFromString(String(item.excerpt), 'text/html');
           const appendSafe = (node, parent) => {
             if (node.nodeType === 3) {
               parent.append(document.createTextNode(node.textContent || ''));
@@ -205,14 +216,7 @@ function createController(host) {
       );
     }
   };
-  input.addEventListener('input', async () => {
-    const current = ++sequence;
-    const query = input.value.trim();
-    if (!query) {
-      results.replaceChildren();
-      setStatus(t('Type a keyword to search the docs.', '输入关键词开始搜索。'));
-      return;
-    }
+  const runSearch = async (query, current) => {
     setStatus(t('Searching…', '正在搜索…'));
     let data;
     try {
@@ -234,12 +238,41 @@ function createController(host) {
     } catch {
       if (current === sequence) {
         results.replaceChildren();
+        settledQuery = '';
         setStatus(t('Search is unavailable right now.', '搜索暂不可用。'));
       }
       return;
     }
     if (current !== sequence) return;
+    settledQuery = query;
     render(data, query);
+  };
+  const updateQuery = () => {
+    const query = input.value.trim();
+    const current = ++sequence;
+    clearTimeout(debounceTimer);
+    debounceTimer = 0;
+    if (!query) {
+      results.replaceChildren();
+      settledQuery = '';
+      setStatus(t('Type a keyword to search the docs.', '输入关键词开始搜索。'));
+      return;
+    }
+    debounceTimer = setTimeout(() => {
+      debounceTimer = 0;
+      void runSearch(query, current);
+    }, 120);
+  };
+  input.addEventListener('input', (event) => {
+    if (event.isComposing || composing) return;
+    updateQuery();
+  });
+  input.addEventListener('compositionstart', () => {
+    composing = true;
+  });
+  input.addEventListener('compositionend', () => {
+    composing = false;
+    updateQuery();
   });
   input.addEventListener('keydown', (event) => {
     // IME-confirming Enter/Arrow presses (CJK input) must reach the
@@ -258,13 +291,13 @@ function createController(host) {
       return;
     }
     if (event.key === 'ArrowDown') {
-      const first = results.querySelector('a');
+      const first = input.value.trim() === settledQuery ? results.querySelector('a') : null;
       if (first) {
         event.preventDefault();
         first.focus();
       }
     } else if (event.key === 'Enter') {
-      const first = results.querySelector('a');
+      const first = input.value.trim() === settledQuery ? results.querySelector('a') : null;
       if (first) {
         event.preventDefault();
         first.click();

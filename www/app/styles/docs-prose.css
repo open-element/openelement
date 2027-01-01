@@ -229,12 +229,6 @@
     tab-size: 2;
   }
 
-  /* Reserve a strip for the JS-added copy button so it never covers the first
-   * line; without JavaScript the block keeps its compact padding. */
-  .docs-prose pre:not(.sample pre):has(> .oe-code-copy) {
-    padding-top: 2.6rem;
-  }
-
   .docs-prose pre code {
     font-family: var(--font-mono);
     font-size: inherit;
@@ -254,13 +248,22 @@
   }
 
   .docs-prose :is(table) {
-    display: block;
+    display: table;
     width: 100%;
     margin-block: 1.2em;
-    overflow-x: auto;
     border-collapse: collapse;
     font-size: 0.875rem;
     line-height: 1.55;
+  }
+
+  .docs-prose .oe-table-wrap {
+    max-width: 100%;
+    margin-block: 1.2em;
+    overflow-x: auto;
+  }
+
+  .docs-prose .oe-table-wrap > table {
+    margin-block: 0;
   }
 
   .docs-prose :is(th, td) {

@@ -59,7 +59,7 @@ export function ChangelogPage(props: {
   const h2Class = H2 + ' mb-3';
   const changelogHref = REPO + '/blob/main/CHANGELOG.md';
   const orosHref = REPO + '/blob/main/oros/CHANGELOG.md';
-  const linkClass = LINK;
+  const actionLink = LINK + ' inline-flex min-h-6 items-center py-1';
   const orosLabel = 'Oros ' + OROS_RELEASE;
   return (
     <section id={versionId}>
@@ -81,12 +81,11 @@ export function ChangelogPage(props: {
           ))}
         </ul>
       </section>
-      <p class='mt-6 text-sm'>
-        <a class={linkClass} href={changelogHref}>
+      <p class='mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm'>
+        <a class={actionLink} href={changelogHref}>
           {zh ? '完整 CHANGELOG（GitHub）' : 'Full CHANGELOG on GitHub'}
-        </a>{' '}
-        ·{' '}
-        <a class={linkClass} href={orosHref}>
+        </a>
+        <a class={actionLink} href={orosHref}>
           {orosLabel}
         </a>
       </p>
@@ -122,7 +121,10 @@ export function ContributingPage(props: { lang: string }) {
             </span>
           )}
         </p>
-        <pre class='my-3 overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed text-[var(--site-code-foreground)]'>
+        <pre
+          class='my-3 overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed text-[var(--site-code-foreground)]'
+          tabindex='0'
+        >
           <code>
             {
               'pnpm install --frozen-lockfile\npnpm exec vitest run "--project=!element-browser*" tools/repo/gate.test.ts'
@@ -221,7 +223,7 @@ export function RoadmapPage(props: { lang: string }) {
   const h2Class = H2 + ' mb-3';
   const releasesHref = REPO + '/releases';
   const changelogHref = REPO + '/blob/main/CHANGELOG.md';
-  const linkClass = LINK;
+  const actionLink = LINK + ' inline-flex min-h-6 items-center py-1';
   return (
     <div class='contents'>
       <section id='today'>
@@ -278,12 +280,11 @@ export function RoadmapPage(props: { lang: string }) {
               : 'Heavy client-side SPAs (canvas editors, dense real-time dashboards) or teams tightly coupled to React UI ecosystems.'}
           </li>
         </ul>
-        <p class='mt-6 text-sm'>
-          <a class={linkClass} href={releasesHref}>
+        <p class='mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm'>
+          <a class={actionLink} href={releasesHref}>
             {zh ? 'GitHub 发布说明' : 'GitHub releases'}
-          </a>{' '}
-          ·{' '}
-          <a class={linkClass} href={changelogHref}>
+          </a>
+          <a class={actionLink} href={changelogHref}>
             {zh ? '完整 CHANGELOG' : 'Full CHANGELOG'}
           </a>
         </p>

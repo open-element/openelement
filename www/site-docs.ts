@@ -66,6 +66,16 @@ function knownSiteRoutes(): Set<string> {
   return routes;
 }
 
+/** Wrap each rendered Markdown table in a keyboard-scrollable group wrapper. */
+function wrapArticleTables(html: string, lang: string): string {
+  const label = isZhLang(lang) ? '可横向滚动的表格' : 'Scrollable table';
+  return html.replace(
+    /<table\b[\s\S]*?<\/table>/gi,
+    (table) =>
+      `<div class="oe-table-wrap" tabindex="0" role="group" aria-label="${label}">${table}</div>`,
+  );
+}
+
 /**
  * Resolve Markdown links on the Oros AST, before HTML serialization. The site
  * owns only this locale/IA policy; the generic AST pass (and code-sample
@@ -276,7 +286,7 @@ export function siteDocs(): OpenElementAdapter {
             ...(pager.prev ? { prevHref: pager.prev.href, prevLabel: pager.prev.label } : {}),
             ...(pager.next ? { nextHref: pager.next.href, nextLabel: pager.next.label } : {}),
           },
-          { body: article.html },
+          { body: wrapArticleTables(article.html, article.lang) },
         );
         await writeServerPageModule(moduleId, {
           componentName: 'DocumentPage',

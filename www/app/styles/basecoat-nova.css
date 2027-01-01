@@ -1,238 +1,224 @@
 /*
- * Basecoat Nova v1.5.2 visual layer for the components used by www:
- * button, tabs, input, badge, card, kbd.
+ * Pruned Basecoat (Nova) component styles for the components www renders.
  *
- * Extracted from basecoat-css/dist/styles/nova.css (MIT) because the package
- * exposes the whole theme as one file; structural rules are imported separately
- * from basecoat-css/base/base.css and basecoat-css/components/*.css. Keep these
- * blocks in sync when upgrading the pinned basecoat-css version.
+ * The site ships only the selectors used by its pages: buttons (outline /
+ * ghost / primary; sm / lg / icon sizes), badges (outline / secondary /
+ * default), cards, kbd keys, the reference-filter search input and the X-Ray
+ * tabs container. Structural, theme and variant rules for unused Basecoat
+ * components, sizes and chart/sidebar tokens are intentionally omitted.
  */
 @layer components {
   /* Button */
   .btn {
-    @apply rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    user-select: none;
+    outline-style: none;
+    transition-property: all;
+    transition-timing-function: var(--default-transition-timing-function);
+    transition-duration: var(--default-transition-duration);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background-clip: padding-box;
+    font-size: 0.875rem;
+    line-height: calc(1.25 / 0.875);
+    font-weight: 500;
   }
 
-  .btn:not([data-size]),
-  .btn[data-size='default'] {
-    @apply h-8 gap-1.5 px-2.5 has-[[data-icon='inline-end']]:pe-2 has-[[data-icon='inline-start']]:ps-2;
+  .btn:disabled {
+    pointer-events: none;
+    opacity: 0.5;
   }
 
-  .btn[data-size='xs'] {
-    @apply h-6 gap-1 px-2 text-xs rounded-[min(var(--radius-md),10px)] [&_svg:not([class*='size-'])]:size-3 has-[[data-icon='inline-end']]:pe-1.5 has-[[data-icon='inline-start']]:ps-1.5;
+  .btn svg {
+    pointer-events: none;
+    flex-shrink: 0;
+  }
+
+  .btn:focus-visible {
+    border-color: var(--ring);
+  }
+
+  .btn:active:not([aria-haspopup]) {
+    transform: translateY(1px);
   }
 
   .btn[data-size='sm'] {
-    @apply h-7 gap-1 px-2.5 text-[0.8rem] rounded-[min(var(--radius-md),12px)] [&_svg:not([class*='size-'])]:size-3.5 has-[[data-icon='inline-end']]:pe-1.5 has-[[data-icon='inline-start']]:ps-1.5;
+    height: 1.75rem;
+    gap: 0.25rem;
+    padding-inline: 0.625rem;
+    border-radius: min(calc(var(--radius) - 2px), 12px);
+    font-size: 0.8rem;
   }
 
   .btn[data-size='lg'] {
-    @apply h-9 gap-1.5 px-2.5 has-[[data-icon='inline-end']]:pe-2 has-[[data-icon='inline-start']]:ps-2;
+    height: 2.25rem;
+    gap: 0.375rem;
+    padding-inline: 0.625rem;
   }
 
   .btn[data-size='icon'] {
-    @apply size-8;
+    width: 2rem;
+    height: 2rem;
   }
 
-  .btn[data-size='icon-xs'] {
-    @apply size-6 rounded-[min(var(--radius-md),10px)] [&_svg:not([class*='size-'])]:size-3;
-  }
-
-  .btn[data-size='icon-sm'] {
-    @apply size-7 rounded-[min(var(--radius-md),12px)];
-  }
-
-  .btn[data-size='icon-lg'] {
-    @apply size-9;
-  }
-
-  .btn:not([data-variant]),
   .btn[data-variant='primary'] {
-    @apply bg-primary text-primary-foreground hover:bg-primary/80;
+    background-color: var(--primary);
+    color: var(--primary-foreground);
   }
 
-  .btn[data-variant='secondary'] {
-    @apply bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground;
+  .btn[data-variant='primary']:hover {
+    background-color: color-mix(in oklab, var(--primary) 80%, transparent);
   }
 
   .btn[data-variant='outline'] {
-    @apply border-border bg-background hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground;
+    border-color: var(--border);
+    background-color: var(--background);
   }
 
-  .btn[data-variant='ghost'] {
-    @apply hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground;
+  .btn[data-variant='outline']:hover,
+  .btn[data-variant='outline'][aria-expanded='true'] {
+    background-color: var(--muted);
+    color: var(--foreground);
   }
 
-  .btn[data-variant='link'] {
-    @apply text-primary underline-offset-4 hover:underline;
+  .btn[data-variant='outline']:is(html.dark *) {
+    border-color: var(--input);
+    background-color: rgb(125 125 125 / 0.3);
   }
 
-  .btn[data-variant='destructive'] {
-    @apply bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40;
+  .btn[data-variant='outline']:is(html.dark *):hover {
+    background-color: rgb(125 125 125 / 0.5);
   }
 
-  .btn:has(> input:checked) {
-    @apply bg-muted text-foreground hover:bg-muted dark:bg-muted dark:hover:bg-muted;
-  }
-  .btn:has(> input:focus-visible) {
-    @apply border-ring ring-ring/50 ring-[3px] dark:border-ring;
-  }
-
-  /* Tabs */
-  .tabs:has([role='tablist']) {
-    @apply gap-2;
+  .btn[data-variant='ghost']:hover,
+  .btn[data-variant='ghost'][aria-expanded='true'] {
+    background-color: var(--muted);
+    color: var(--foreground);
   }
 
-  .tabs > [role='tablist'],
-  nav.tabs {
-    @apply rounded-lg p-[3px] h-8;
-  }
-
-  .tabs > [role='tablist']:not([data-variant='line']),
-  nav.tabs:not([data-variant='line']) {
-    @apply bg-muted;
-  }
-
-  .tabs > [role='tablist'][data-variant='line'],
-  nav.tabs[data-variant='line'] {
-    @apply gap-1 rounded-none bg-transparent;
-  }
-
-  .tabs > [role='tablist'][aria-orientation='vertical'] {
-    @apply h-fit ;
-  }
-
-  .tabs > [role='tablist'] > [role='tab'],
-  nav.tabs > a {
-    @apply text-foreground/60 hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring dark:text-muted-foreground dark:hover:text-foreground gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium [&_svg:not([class*='size-'])]:size-4 focus-visible:ring-[3px] focus-visible:outline-1;
-    @apply after:absolute after:bg-foreground after:opacity-0 after:transition-opacity;
-  }
-
-  .tabs > [role='tablist'][aria-orientation='vertical'] > [role='tab'] {
-    @apply w-full justify-start ;
-  }
-
-  .tabs > [role='tablist'][data-variant='line'][aria-orientation='horizontal'] > [role='tab'],
-  nav.tabs[data-variant='line'] > a {
-    @apply bg-transparent shadow-none after:inset-x-0 after:bottom-[-5px] after:h-0.5;
-  }
-
-  .tabs > [role='tablist'][data-variant='line'][aria-orientation='vertical'] > [role='tab'] {
-    @apply bg-transparent shadow-none after:inset-y-0 after:end-[-4px] after:w-0.5;
-  }
-
-  .tabs > [role='tablist']:not([data-variant='line']) > [role='tab'][aria-selected='true'],
-  nav.tabs:not([data-variant='line']) > a[aria-current]:not([aria-current=''], [aria-current='false' i]) {
-    @apply bg-background text-foreground dark:border-input dark:bg-input/30 dark:text-foreground shadow-sm;
-  }
-
-  .tabs > [role='tablist'][data-variant='line'] > [role='tab'][aria-selected='true'],
-  nav.tabs[data-variant='line'] > a[aria-current]:not([aria-current=''], [aria-current='false' i]) {
-    @apply bg-transparent text-foreground shadow-none dark:border-transparent dark:bg-transparent dark:text-foreground after:opacity-100;
-  }
-
-  .tabs > [role='tablist'] > [role='tab']:has(> svg:first-child),
-  nav.tabs > a:has(> svg:first-child) {
-    @apply ps-1;
-  }
-
-  .tabs > [role='tablist'] > [role='tab']:has(> svg:last-child),
-  nav.tabs > a:has(> svg:last-child) {
-    @apply pe-1;
-  }
-
-  .tabs > [role='tabpanel'] {
-    @apply text-sm;
-  }
-
-  /* Input */
-  .field > input:is([type='text'], [type='search']):not(:is(.command > header input, .dialog > * > header input)),
-  .field > input:is([type='email'], [type='password'], [type='number'], [type='file'], [type='tel'], [type='url'], [type='date'], [type='datetime-local'], [type='month'], [type='week'], [type='time'], :not([type])),
-  .input:is([type='text'], [type='email'], [type='password'], [type='number'], [type='file'], [type='tel'], [type='url'], [type='search'], [type='date'], [type='datetime-local'], [type='month'], [type='week'], [type='time'], :not([type])) {
-    @apply dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 h-8 rounded-lg border bg-transparent px-2.5 py-1 text-base transition-colors file:h-6 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 md:text-sm;
+  .btn[data-variant='ghost']:is(html.dark *):hover {
+    background-color: rgb(35 35 35 / 0.5);
   }
 
   /* Badge */
   .badge {
-    @apply h-5 gap-1 rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium transition-all has-[[data-icon='inline-start']]:ps-1.5 has-[[data-icon='inline-end']]:pe-1.5 [&>svg]:size-3!;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    height: 1.25rem;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    border-radius: 2rem;
+    font-size: 0.75rem;
+    line-height: calc(1 / 0.75);
+    font-weight: 500;
+    transition-property: all;
+    transition-timing-function: var(--default-transition-timing-function);
+    transition-duration: var(--default-transition-duration);
   }
 
-  .badge:not([data-variant]),
-  .badge[data-variant='primary'] {
-    @apply bg-primary text-primary-foreground [a]:hover:bg-primary/80;
+  .badge:not([data-variant]) {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
   }
 
   .badge[data-variant='secondary'] {
-    @apply bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80;
+    background-color: var(--secondary);
+    color: var(--secondary-foreground);
   }
 
   .badge[data-variant='outline'] {
-    @apply border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground;
+    border-color: var(--border);
+    color: var(--foreground);
   }
 
-  .badge[data-variant='destructive'] {
-    @apply bg-destructive/10 [a]:hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive dark:bg-destructive/20;
-  }
-
-  .badge[data-variant='ghost'] {
-    @apply hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50;
-  }
-
-  .badge[data-variant='link'] {
-    @apply text-primary underline-offset-4 hover:underline;
+  a.badge[data-variant='outline']:hover {
+    background-color: var(--muted);
+    color: var(--muted-foreground);
   }
 
   /* Card */
   .card {
-    @apply ring-foreground/10 bg-card text-card-foreground overflow-hidden rounded-xl text-sm ring-1 has-[>footer]:pb-0 has-[>img:first-child]:pt-0 [&>img:first-child]:rounded-t-xl [&>img:last-child]:rounded-b-xl;
-  }
-
-  .card {
-    @apply gap-4 py-4;
-  }
-
-  .card[data-size='sm'] {
-    @apply gap-3 py-3;
-  }
-
-  .card > header {
-    @apply gap-1 rounded-t-xl px-4 [.border-b]:pb-4;
-  }
-
-  .card[data-size='sm'] > header {
-    @apply px-3 [.border-b]:pb-3;
-  }
-
-  .card > header > :is(h2, h3, [data-title], .card-title) {
-    @apply text-base leading-snug font-medium;
-  }
-
-  .card[data-size='sm'] > header > :is(h2, h3, [data-title], .card-title) {
-    @apply text-sm;
-  }
-
-  .card > header > :is(p, [data-description], .card-description) {
-    @apply text-muted-foreground text-sm;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    overflow: hidden;
+    padding-block: 1rem;
+    border-radius: min(calc(var(--radius) * 100), calc(var(--radius) + 4px));
+    background-color: var(--card);
+    color: var(--card-foreground);
+    font-size: 0.875rem;
+    line-height: calc(1.25 / 0.875);
   }
 
   .card > :where(section, div) {
-    @apply px-4;
-  }
-
-  .card:where([data-size='sm']) > :where(section, div) {
-    @apply px-3;
-  }
-
-  .card > footer {
-    @apply bg-muted/50 rounded-b-xl border-t p-4;
-  }
-
-  .card[data-size='sm'] > footer {
-    @apply p-3;
+    padding-inline: 1rem;
   }
 
   /* Kbd */
   .kbd {
-    @apply bg-muted text-muted-foreground h-5 w-fit min-w-5 gap-1 rounded-sm px-1 font-sans text-xs font-medium [&_svg:not([class*='size-'])]:size-3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+    border-radius: calc(var(--radius) - 4px);
+    background-color: var(--muted);
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: calc(1 / 0.75);
+    font-weight: 500;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  /* Search input (the only `.input` rendered by www) */
+  .input:is([type='search']) {
+    width: 100%;
+    min-width: 0;
+    height: 2rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background-color: transparent;
+    font-size: 1rem;
+    line-height: 1.5;
+    transition-property:
+      color, background-color, border-color, outline-color, text-decoration-color, fill, stroke;
+    transition-timing-function: var(--default-transition-timing-function);
+    transition-duration: var(--default-transition-duration);
+  }
+
+  .input:is([type='search'])::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  :is(html.dark *) .input:is([type='search']) {
+    background-color: rgb(125 125 125 / 0.3);
+  }
+
+  @media (min-width: 48rem) {
+    .input:is([type='search']) {
+      font-size: 0.875rem;
+    }
+  }
+
+  /* Tabs container (the X-Ray controls are native radios, not ARIA tabs) */
+  .tabs {
+    display: flex;
+    flex-direction: column;
   }
 }

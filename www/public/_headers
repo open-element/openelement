@@ -14,14 +14,8 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-/assets/oe-hero-island.css
-  Cache-Control: public, max-age=0, must-revalidate
-
 /brand/*
   Cache-Control: public, max-age=604800
-
-/site.css
-  Cache-Control: public, max-age=0, must-revalidate
 
 /pagefind/*
   Cache-Control: public, max-age=0, must-revalidate

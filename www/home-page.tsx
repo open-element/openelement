@@ -259,6 +259,8 @@ export function HomeHero(props: HomePageProps) {
                         data-variant='outline'
                         data-size='sm'
                         data-source-toggle='hero-source-view'
+                        aria-expanded='false'
+                        aria-controls='hero-source-view'
                         data-view-label={zh ? '展开' : 'Expand'}
                         data-hide-label={zh ? '收起' : 'Collapse'}
                       >
@@ -399,7 +401,7 @@ export function HomeEvidence(props: HomePageProps) {
               <span class='oe-evidence-link-label flex items-center justify-between gap-4 text-base font-semibold tracking-[-0.01em]'>
                 {zh ? 'API 参考' : 'API reference'}
                 <span
-                  class='oe-evidence-arrow inline-block transition-transform group-hover:translate-x-0.5'
+                  class='oe-evidence-arrow inline-block motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5'
                   aria-hidden='true'
                 >
                   →
@@ -587,7 +589,7 @@ export function HomeLanes(props: HomePageProps) {
             <div innerHTML={props.laneCostHtml} trustedHtml />
             <p class='mt-3 text-xs leading-relaxed'>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={blogHref}
               >
                 {zh ? '阅读完整拆解与架构说明 →' : 'Read the full breakdown →'}
@@ -636,16 +638,15 @@ export function HomeWhy(props: HomePageProps) {
                 ? '普通 TSX 页面在构建时或请求时输出完整 HTML。禁用 JavaScript，内容、链接和导航依然完整可用。'
                 : 'Ordinary TSX pages render to complete HTML at build time or on request. With JavaScript disabled, content, links and navigation still work.'}
             </p>
-            <p class='oe-bento-links text-xs leading-relaxed break-words'>
+            <p class='oe-bento-links flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed break-words'>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={docsHref}
               >
                 {zh ? '组件模型' : 'Component model'}
-              </a>{' '}
-              ·{' '}
+              </a>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={startHref}
               >
                 {zh ? '快速开始' : 'Getting started'}
@@ -661,16 +662,15 @@ export function HomeWhy(props: HomePageProps) {
                 ? '交互组件编译为标准标签，支持声明式 Shadow DOM、signals 与按需水合，也能与 Lit 组件直接互操作。'
                 : 'Interactive components compile to standard tags with Declarative Shadow DOM, signals and on-demand hydration — and interoperate directly with Lit.'}
             </p>
-            <p class='oe-bento-links text-xs leading-relaxed break-words'>
+            <p class='oe-bento-links flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed break-words'>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={docsHref}
               >
                 {zh ? '组件文档' : 'Components'}
-              </a>{' '}
-              ·{' '}
+              </a>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={zh ? '/zh/guides/styling/' : '/guides/styling/'}
               >
                 {zh ? '样式与 DSD' : 'Styling and DSD'}
@@ -686,16 +686,15 @@ export function HomeWhy(props: HomePageProps) {
                 ? '原生表单无 JS 可提交；Form、Action、校验与 CSRF 渐进增强，loader、API 路由和 WinterCG 处理器部署到任意平台。'
                 : 'Native forms submit without JavaScript; Form, actions, validation and CSRF enhance them, while loaders, API routes and WinterCG handlers deploy anywhere.'}
             </p>
-            <p class='oe-bento-links text-xs leading-relaxed break-words'>
+            <p class='oe-bento-links flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed break-words'>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={formsHref}
               >
                 {zh ? '表单与 Action' : 'Forms and actions'}
-              </a>{' '}
-              ·{' '}
+              </a>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={routingHref}
               >
                 {zh ? '路由与数据' : 'Routing and data'}
@@ -711,16 +710,15 @@ export function HomeWhy(props: HomePageProps) {
                 ? 'Custom Element 可以独立放进 Vite 页面，也可以留在 Router 应用里，或与 Lit 及其他 Web Components 库混用。'
                 : 'A Custom Element can live standalone in a Vite page, inside a Router app, or alongside Lit and other web-component libraries.'}
             </p>
-            <p class='oe-bento-links text-xs leading-relaxed break-words'>
+            <p class='oe-bento-links flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed break-words'>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={interopHref}
               >
                 {zh ? 'Lit 与独立互操作' : 'Lit and standalone interop'}
-              </a>{' '}
-              ·{' '}
+              </a>
               <a
-                class='oe-bento-link text-foreground underline underline-offset-4 hover:decoration-2'
+                class='oe-bento-link inline-flex min-h-6 items-center py-1 text-foreground underline underline-offset-4 hover:decoration-2'
                 href={elementApiHref}
               >
                 Element API
@@ -761,7 +759,7 @@ export function HomeNext(props: HomePageProps) {
         <ul class='oe-next-links m-0 list-none border-t border-border p-0' role='list'>
           <li class='border-b border-border'>
             <a
-              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline motion-safe:transition-transform motion-safe:hover:translate-x-1'
               href={startHref}
             >
               {zh ? '快速开始' : 'Getting started'}
@@ -770,7 +768,7 @@ export function HomeNext(props: HomePageProps) {
           </li>
           <li class='border-b border-border'>
             <a
-              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline motion-safe:transition-transform motion-safe:hover:translate-x-1'
               href={tutorialHref}
             >
               {zh ? '教程' : 'Tutorial'}
@@ -779,7 +777,7 @@ export function HomeNext(props: HomePageProps) {
           </li>
           <li class='border-b border-border'>
             <a
-              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline motion-safe:transition-transform motion-safe:hover:translate-x-1'
               href={referenceHref}
             >
               {zh ? 'API 参考' : 'API reference'}
@@ -788,7 +786,7 @@ export function HomeNext(props: HomePageProps) {
           </li>
           <li class='border-b border-border'>
             <a
-              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline transition-[padding] hover:pr-1 hover:pl-1'
+              class='flex items-center justify-between gap-4 py-4 text-[15px] font-medium text-foreground no-underline motion-safe:transition-transform motion-safe:hover:translate-x-1'
               href={zh ? '/zh/changelog/' : '/changelog/'}
             >
               {zh ? '更新日志' : 'Changelog'}

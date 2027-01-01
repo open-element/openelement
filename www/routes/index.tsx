@@ -7,6 +7,7 @@ import heroSource from '../components/oe-hero-island.tsx?raw';
 import { siteMetrics } from '../.openElement/site-ledger.ts';
 import { renderLitQuote } from '../lit/quote-widget-ssr.ts';
 import { pageHead, SITE_ORIGIN } from '../head.ts';
+import { HERO_CSS_URL } from '../hero-css-url.ts';
 import { headerNavItems } from '../navigation.ts';
 import { SITE_RELEASE } from '../releases.ts';
 import { SiteFooter, SiteHeader } from '../site-html.tsx';
@@ -34,6 +35,7 @@ export const head = pageHead({
   description:
     'Write ordinary TSX for zero-JS static pages, native Custom Elements islands, HTML-first forms and WinterCG full-stack routes — portable across frameworks.',
   path: '/',
+  preloadStyles: [HERO_CSS_URL],
   structuredData: [
     {
       '@context': 'https://schema.org',

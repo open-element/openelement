@@ -2,7 +2,12 @@ import { expect, test, type Locator } from '@playwright/test';
 
 test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane sync', async ({
   page,
+  context,
+  browserName,
 }) => {
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  }
   const issues: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error' || /hydration|mismatch/i.test(message.text())) {
@@ -55,11 +60,11 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
   await pmNpm.click();
   await expect(command).toHaveText('npm create @openelement@latest my-app -- --template http');
 
-  // Validation: invalid name exposes role=alert, aria-describedby and '—' output.
+  // Validation: invalid name exposes an error description, aria-describedby and '—' output.
   await project.fill('Invalid Name!');
   await expect(project).toHaveAttribute('aria-invalid', 'true');
   await expect(project).toHaveAttribute('aria-describedby', 'hero-project-error');
-  const alert = hero.locator('[role="alert"]');
+  const alert = hero.locator('#hero-project-error');
   await expect(alert).toBeVisible();
   await expect(alert).toHaveAttribute('id', 'hero-project-error');
   await expect(alert).toContainText('1–40');
@@ -107,7 +112,7 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
     const after = getComputedStyle(element, '::after');
     return {
       fontWeight: getComputedStyle(element).fontWeight,
-      underlineHeight: after.height,
+      underlineHeight: after.borderBottomWidth,
     };
   });
   expect(activeTabStyle.fontWeight).toBe('600');
@@ -612,7 +617,7 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
       'doc-search',
       '[data-theme-toggle]',
       '[data-theme-system]',
-      'a[aria-label="GitHub repository"]',
+      'a[aria-label^="GitHub repository"]',
       '.oe-site-menu',
     ];
     const all = [...element.querySelectorAll('*')];
@@ -840,4 +845,35 @@ test('the homepage Theme Sync proof has a local toggle that flips the same prefe
   await expect(page.locator('html')).toHaveClass(/dark/);
   await demo.click();
   await expect(page.locator('html')).not.toHaveClass(/dark/);
+});
+
+test('search results reject javascript: URLs and never create clickable unsafe links', async ({
+  page,
+}) => {
+  await page.route('**/pagefind/pagefind.js', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/javascript; charset=utf-8',
+      body: `export async function search() {
+        return {
+          results: [
+            {
+              data: async () => ({
+                url: 'javascript:alert(1)',
+                meta: { title: 'Unsafe result' },
+                excerpt: '<mark>Unsafe</mark> result',
+              }),
+            },
+          ],
+        };
+      }`,
+    }),
+  );
+  await page.goto('/core/components/');
+  await page.getByRole('button', { name: /^Search docs/ }).click();
+  await page.getByRole('searchbox').fill('routing');
+  const link = page.locator('dialog .oe-search-result a').first();
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  await expect(link).toHaveAttribute('href', '#');
+  expect(await link.getAttribute('href')).not.toMatch(/^javascript:/i);
 });

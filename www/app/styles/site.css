@@ -13,17 +13,12 @@
  * and the small code-copy control.
  */
 @import "tailwindcss";
-@import "basecoat-css/base/base.css";
-@import "basecoat-css/components/button.css";
-@import "basecoat-css/components/badge.css";
-@import "basecoat-css/components/card.css";
-@import "basecoat-css/components/kbd.css";
-@import "basecoat-css/components/input.css";
-@import "basecoat-css/components/tabs.css";
 @import "./basecoat-nova.css";
 @import "./docs-prose.css";
 @import "./oe-tokens.css";
-@import "@openelement/oros/highlight.css";
+@import "./highlight.css";
+
+@custom-variant dark (&:is(html.dark *));
 
 /* Self-hosted Inter + JetBrains Mono (both preloaded in <head>).
  * `font-display: optional` avoids a late swap/reflow when the preloaded face
@@ -68,12 +63,23 @@
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
-    text-rendering: optimizeLegibility;
     background: var(--site-ground);
     scroll-behavior: smooth;
     scrollbar-color: color-mix(in srgb, var(--site-muted) 45%, transparent) transparent;
+  }
+
+  h1,
+  h2 {
+    text-rendering: optimizeLegibility;
   }
 
   /* Anchor targets clear the sticky header with their own scroll-margin.
@@ -91,6 +97,7 @@
     background: var(--site-ground);
     color: var(--site-ink);
     line-height: 1.7;
+    overscroll-behavior: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     caret-color: var(--site-ink);
@@ -131,6 +138,18 @@
 }
 
 @layer components {
+  .btn:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .oe-why-section,
+  .oe-next,
+  .oe-ref-entry {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+  }
+
   /* Single responsive docs sidebar: a native <details open> disclosure that
    * is always expanded on desktop (summary hidden, body forced visible) and
    * collapsible on narrow screens without JavaScript. */
@@ -177,10 +196,14 @@
   }
 
   /* Code-block copy button added by the deferred site script (no-JS keeps the plain block). */
+  .oe-code-wrap {
+    position: relative;
+  }
+
   .oe-code-copy {
     position: absolute;
     top: 0.55rem;
-    right: 0.55rem;
+    inset-inline-end: 0.55rem;
     z-index: 1;
     display: inline-flex;
     align-items: center;
@@ -405,6 +428,20 @@
     html {
       scroll-behavior: auto;
     }
+
+    [class*='transition-'],
+    .btn,
+    .badge,
+    .oe-code-copy,
+    .oe-search-close,
+    .xray-tab-label {
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+
+    .btn:active:not([aria-haspopup]) {
+      transform: none !important;
+    }
   }
 }
 
@@ -517,11 +554,14 @@
   position: absolute;
   inset-inline: 0;
   bottom: 0;
-  height: 2px;
-  background: var(--foreground);
+  border-block-end: 2px solid currentColor;
 }
 
-.xray-tab-input:focus-visible + .xray-tab-label,
+.xray-tab-input:focus-visible + .xray-tab-label {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .xray-snapshot-input:focus-visible + .xray-snapshot-toggle {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -580,9 +620,33 @@ html:not([data-js]) [data-theme-demo],
 html:not([data-js]) [data-ref-filter],
 html:not([data-js]) [data-copy-target],
 html:not([data-js]) [data-source-toggle],
-oe-quote-lane:not(:defined) .oe-lane-controls {
+html:not([data-js]) oe-quote-lane .oe-lane-controls {
   display: none !important;
 }
+
+@media (scripting: none) {
+  oe-quote-lane .oe-lane-controls {
+    display: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn:focus-visible,
+  .input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .skip-link {
+    border: 2px solid CanvasText;
+  }
+
+  .xray-snapshot-input:checked + .xray-snapshot-toggle,
+  .oe-system-button[aria-pressed='true'] {
+    border: 2px solid Highlight;
+  }
+}
+
 .oe-copy-fallback {
   position: fixed;
   inset: 0 auto auto 0;

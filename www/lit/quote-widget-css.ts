@@ -62,8 +62,12 @@ export const LIT_QUOTE_CSS = `
       gap: 0.5rem;
       margin-top: 0.95rem;
     }
-    :host(:not(:defined)) .lit-actions,
-    :host([defer-hydration]) .lit-actions {
+    @media (scripting: none) {
+      .lit-actions {
+        display: none;
+      }
+    }
+    :host-context(html:not([data-js])) .lit-actions {
       display: none;
     }
     button {
@@ -82,6 +86,10 @@ export const LIT_QUOTE_CSS = `
     button:hover {
       background: var(--muted, #f3f4f8);
     }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
     button:focus-visible {
       outline: 2px solid var(--ring, #3845cf);
       outline-offset: 2px;
@@ -92,6 +100,10 @@ export const LIT_QUOTE_CSS = `
       height: 2.75rem;
       accent-color: var(--foreground, #151515);
       cursor: pointer;
+    }
+    .lit-range:focus-visible {
+      outline: 2px solid var(--ring, #3845cf);
+      outline-offset: 2px;
     }
     .lit-qty {
       margin-inline-start: auto;

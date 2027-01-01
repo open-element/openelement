@@ -26,9 +26,13 @@ test('the deployment root is the finalized public tree without raw build artifac
   expect(existsSync(publicRoot)).toBe(true);
   expect(existsSync(legacyRoot)).toBe(true);
   const publicHtml = read('index.html');
-  expect(publicHtml).toContain('<link rel="stylesheet" href="/assets/oe-hero-island.css">');
+  const heroCss = /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[a-f0-9]+\.css)">/.exec(
+    publicHtml,
+  )?.[1];
+  expect(heroCss).toBeTruthy();
+  expect(publicHtml).not.toContain('href="/assets/oe-hero-island.css"');
   expect(publicHtml).not.toContain('<style');
-  expect(existsSync(join(publicRoot, 'assets/oe-hero-island.css'))).toBe(true);
+  expect(existsSync(join(publicRoot, heroCss!.slice(1)))).toBe(true);
   const files = walk(publicRoot);
   expect(files, 'public private artifacts').not.toContain('publish-manifest.json');
   expect(files.some((file) => file.startsWith('client/.vite/'))).toBe(false);

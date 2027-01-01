@@ -9,6 +9,8 @@ export const heroCopy = {
     showcase: 'Full-stack',
     http: 'HTTP API',
     oros: 'Oros Docs',
+    templateGroup: 'Template',
+    packageManager: 'Package manager',
     project: 'Project name',
     error: '1–40 of a–z, 0–9, . _ -; start alphanumeric.',
     copy: 'Copy',
@@ -19,6 +21,8 @@ export const heroCopy = {
     showcase: '全栈应用',
     http: 'HTTP API',
     oros: 'Oros 文档',
+    templateGroup: '模板',
+    packageManager: '包管理器',
     project: '项目名称',
     error: '1–40 位小写字母、数字、._-，字母数字开头。',
     copy: '复制',
@@ -34,9 +38,15 @@ export function commandFor(template: string, pm: string, project: string): strin
   return `${pm} create ${spec} ${project}${suffix}`;
 }
 
-/** Copy the command and flip the copied signal briefly for inline feedback. */
+/** Copy the command and flip the copied signal only after the browser confirms the write. */
 export function flashCopy(text: string, copied: { value: boolean }): void {
-  navigator.clipboard?.writeText(text).catch(() => {});
-  copied.value = true;
-  setTimeout(() => (copied.value = false), 1600);
+  navigator.clipboard?.writeText(text).then(
+    () => {
+      copied.value = true;
+      setTimeout(() => (copied.value = false), 1600);
+    },
+    () => {
+      copied.value = false;
+    },
+  );
 }

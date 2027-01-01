@@ -81,6 +81,7 @@ export function SiteHeader(props: {
             href={alt}
             hreflang={hreflang}
             lang={other}
+            aria-label={zh ? 'English' : undefined}
           >
             {props.lang === 'zh' ? <span class='oe-locale-full'>English</span> : <span>中文</span>}
             {props.lang === 'zh' ? <span class='oe-locale-short'>EN</span> : null}
@@ -190,7 +191,7 @@ export function SiteHeader(props: {
             href={repoHref}
             target='_blank'
             rel='noopener noreferrer'
-            aria-label={zh ? 'GitHub 仓库' : 'GitHub repository'}
+            aria-label={zh ? 'GitHub 仓库（新窗口打开）' : 'GitHub repository (opens in new tab)'}
           >
             <svg class='size-5' viewBox='0 0 16 16' fill='currentColor' aria-hidden='true'>
               <path d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z' />
@@ -226,7 +227,7 @@ export function SiteHeader(props: {
                 <path d='M3 3l10 10M13 3L3 13' />
               </svg>
             </summary>
-            <div class='oe-menu-panel absolute top-[calc(100%+0.5rem)] right-0 z-50 min-w-52 rounded-xl border border-border bg-card p-2 shadow-lg'>
+            <div class='oe-menu-panel absolute top-[calc(100%+0.5rem)] end-0 z-50 min-w-52 rounded-xl border border-border bg-card p-2 shadow-lg'>
               <nav class='grid gap-0.5' aria-label={zh ? '移动端导航' : 'Mobile navigation'}>
                 {props.headerItems.map((item) => (
                   <a
@@ -272,38 +273,65 @@ export function SiteFooter(props: { lang: string }) {
           <p class='oe-footer-label mb-4 text-sm font-semibold text-foreground'>
             {zh ? '文档' : 'Docs'}
           </p>
-          <a class={footerLink} href={docsHref}>
-            {zh ? '文档首页' : 'Documentation'}
-          </a>
-          <a class={footerLink} href={startHref}>
-            {zh ? '快速开始' : 'Getting Started'}
-          </a>
-          <a class={footerLink} href={referenceHref}>
-            {zh ? 'API 参考' : 'API Reference'}
-          </a>
-          <a class={footerLink} href={errorsHref}>
-            {zh ? '错误代码' : 'Error Codes'}
-          </a>
+          <ul class='m-0 list-none p-0' role='list'>
+            <li>
+              <a class={footerLink} href={docsHref}>
+                {zh ? '文档首页' : 'Documentation'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={startHref}>
+                {zh ? '快速开始' : 'Getting Started'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={referenceHref}>
+                {zh ? 'API 参考' : 'API Reference'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={errorsHref}>
+                {zh ? '错误代码' : 'Error Codes'}
+              </a>
+            </li>
+          </ul>
         </nav>
         <nav aria-label={zh ? '项目链接' : 'Project links'}>
           <p class='oe-footer-label mb-4 text-sm font-semibold text-foreground'>
             {zh ? '项目' : 'Project'}
           </p>
-          <a class={footerLink} href={blogHref}>
-            {zh ? '博客' : 'Blog'}
-          </a>
-          <a class={footerLink} href={changelogHref}>
-            {zh ? '更新日志' : 'Changelog'}
-          </a>
-          <a class={footerLink} href={contributingHref}>
-            {zh ? '贡献指南' : 'Contributing'}
-          </a>
-          <a class={footerLink} href={roadmapHref}>
-            {zh ? '路线图' : 'Roadmap'}
-          </a>
-          <a class={footerLink} href={discussionsHref} target='_blank' rel='noopener noreferrer'>
-            {zh ? 'GitHub 讨论' : 'GitHub Discussions'}
-          </a>
+          <ul class='m-0 list-none p-0' role='list'>
+            <li>
+              <a class={footerLink} href={blogHref}>
+                {zh ? '博客' : 'Blog'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={changelogHref}>
+                {zh ? '更新日志' : 'Changelog'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={contributingHref}>
+                {zh ? '贡献指南' : 'Contributing'}
+              </a>
+            </li>
+            <li>
+              <a class={footerLink} href={roadmapHref}>
+                {zh ? '路线图' : 'Roadmap'}
+              </a>
+            </li>
+            <li>
+              <a
+                class={footerLink}
+                href={discussionsHref}
+                target='_blank'
+                rel='noopener noreferrer'
+              >
+                {zh ? 'GitHub 讨论' : 'GitHub Discussions'}
+              </a>
+            </li>
+          </ul>
         </nav>
       </div>
       <div class={footerBar}>
@@ -327,19 +355,22 @@ export function SidebarNav(props: {
     <nav class='oe-doc-nav' aria-label={props.label}>
       {props.groups.map((group) => (
         <section key={group.group} class='oe-nav-group mb-6'>
-          <p class='oe-nav-group-label mb-1.5 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase'>
+          <p class='oe-nav-group-label mb-1.5 ps-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase'>
             {group.group}
           </p>
-          {group.items.map((item) => (
-            <a
-              key={item.href}
-              class='oe-doc-nav-link -ml-3 block border-l-2 border-transparent py-1.5 pr-2 pl-3 text-[13.5px] leading-[1.45] text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground'
-              href={item.href}
-              aria-current={item.current}
-            >
-              {item.label}
-            </a>
-          ))}
+          <ul class='m-0 list-none p-0' role='list'>
+            {group.items.map((item) => (
+              <li key={item.href}>
+                <a
+                  class='oe-doc-nav-link -ms-3 block border-s-2 border-transparent py-1.5 pe-2 ps-3 text-[13.5px] leading-[1.45] text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground'
+                  href={item.href}
+                  aria-current={item.current}
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
     </nav>
@@ -393,7 +424,7 @@ export default function DocShell(props: DocShellProps) {
       />
       <div class='oe-doc-shell mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start lg:grid-cols-[clamp(12.5rem,18vw,16.5rem)_minmax(0,1fr)_clamp(12rem,15vw,13.5rem)]'>
         <details
-          class='oe-doc-sidebar border-b border-border lg:sticky lg:top-[var(--oe-header-h)] lg:h-[calc(100dvh-var(--oe-header-h))] lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-8 lg:pr-4 lg:pl-8'
+          class='oe-doc-sidebar border-b border-border lg:sticky lg:top-[var(--oe-header-h)] lg:h-[calc(100dvh-var(--oe-header-h))] lg:overflow-y-auto lg:border-e lg:border-b-0 lg:py-8 lg:pe-4 lg:ps-8'
           open
           data-pagefind-ignore
         >
@@ -409,7 +440,7 @@ export default function DocShell(props: DocShellProps) {
         </details>
         <main
           id='main-content'
-          class='oe-doc-main min-w-0 px-0 py-6 pb-16 lg:py-13 lg:pr-[clamp(2rem,2.8vw,2.5rem)] lg:pl-[clamp(2rem,4.4vw,4rem)]'
+          class='oe-doc-main min-w-0 px-0 py-6 pb-16 lg:py-13 lg:pe-[clamp(2rem,2.8vw,2.5rem)] lg:ps-[clamp(2rem,4.4vw,4rem)]'
           tabindex='-1'
         >
           <div class='oe-doc-article mx-auto max-w-[47.5rem]'>
@@ -454,18 +485,22 @@ export default function DocShell(props: DocShellProps) {
               <summary class='flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden'>
                 <span>{railLabel}</span>
                 <span
-                  class='ml-auto text-[13px] font-normal text-muted-foreground'
+                  class='ms-auto text-[13px] font-normal text-muted-foreground'
                   data-rail-current
                 >
                   {zh ? '概览' : 'Overview'}
                 </span>
               </summary>
-              <nav class='grid gap-0.5 px-3 pb-3' aria-label={railLabel}>
-                {props.rail.map((item) => (
-                  <a key={item.href} class={item.className} href={item.href} data-rail-link>
-                    {item.label}
-                  </a>
-                ))}
+              <nav class='px-3 pb-3' aria-label={railLabel}>
+                <ul class='m-0 grid list-none gap-0.5 p-0' role='list'>
+                  {props.rail.map((item) => (
+                    <li key={item.href}>
+                      <a class={item.className} href={item.href} data-rail-link>
+                        {item.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               </nav>
             </details>
             <div class='docs-prose'>
@@ -516,16 +551,20 @@ export default function DocShell(props: DocShellProps) {
             ) : null}
           </div>
         </main>
-        <aside class={railAsideClass} aria-label={railLabel} data-pagefind-ignore>
+        <aside class={railAsideClass} data-pagefind-ignore>
           <p class='oe-rail-label mb-3 font-mono text-[11px] font-bold tracking-[0.14em] text-muted-foreground uppercase'>
             {railLabel}
           </p>
           <nav class='grid gap-0.5' aria-label={railLabel}>
-            {props.rail.map((item) => (
-              <a key={item.href} class={item.className} href={item.href} data-rail-link>
-                {item.label}
-              </a>
-            ))}
+            <ul class='m-0 grid list-none gap-0.5 p-0' role='list'>
+              {props.rail.map((item) => (
+                <li key={item.href}>
+                  <a class={item.className} href={item.href} data-rail-link>
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </nav>
         </aside>
       </div>

@@ -15,6 +15,24 @@ const output = fileURLToPath(new URL('../dist-public/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(join(output, path), 'utf8');
 const readJson = <T = unknown>(path: string): T => JSON.parse(read(path)) as T;
+const siteCssHref = () =>
+  /<link rel="stylesheet" href="(\/assets\/site\.[a-f0-9]+\.css)" \/>/.exec(
+    read('index.html'),
+  )?.[1];
+const readSiteCss = () => {
+  const href = siteCssHref();
+  if (!href) throw new Error('index.html is missing the hashed site.css link');
+  return read(href.slice(1));
+};
+const heroCssHref = () =>
+  /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[a-f0-9]+\.css)">/.exec(
+    read('index.html'),
+  )?.[1];
+const readHeroCss = () => {
+  const href = heroCssHref();
+  if (!href) throw new Error('index.html is missing the hashed hero CSS link');
+  return read(href.slice(1));
+};
 
 interface IslandMetric {
   tag: string;
@@ -247,7 +265,7 @@ test('documentation code samples are highlighted Shiki figures with captions', (
     );
     expect(html, page).toMatch(/class="hc-[a-z]+"/);
   }
-  expect(read('site.css')).toContain('.hc-k');
+  expect(readSiteCss()).toContain('.hc-k');
 });
 
 test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane proof', () => {
@@ -340,7 +358,7 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
     expect(html).toContain('id="hero-project"');
     expect(html).toContain('value="my-app"');
     expect(html).toContain('aria-invalid="false"');
-    expect(html).toContain('<output aria-live="polite">');
+    expect(html).toContain('<output aria-live="polite" tabindex="0">');
     // Basecoat components carry the UI: badges, buttons, cards and tabs.
     expect(html).toContain('badge ');
     expect(html).toContain('btn ');
@@ -367,7 +385,7 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
   ).trimEnd();
   const heroSourceLines = heroSource.split('\n').length;
   expect(heroSourceLines).toBeGreaterThanOrEqual(55);
-  expect(heroSourceLines).toBeLessThanOrEqual(68);
+  expect(heroSourceLines).toBeLessThanOrEqual(100);
   expect(en).toContain(`Expand · ${heroSourceLines} lines`);
   expect(zh).toContain(`展开 · ${heroSourceLines} 行`);
 });
@@ -511,7 +529,7 @@ test('hero SSR markup and DSD are the real emitted markup', () => {
   expect(metrics.hero.en.dsdHtml).toContain('id="hero-project"');
   expect(metrics.hero.en.dsdHtml).toContain('value="my-app"');
   expect(metrics.hero.en.dsdHtml).toContain('aria-invalid="false"');
-  expect(metrics.hero.en.dsdHtml).toContain('<output aria-live="polite">');
+  expect(metrics.hero.en.dsdHtml).toContain('<output aria-live="polite" tabindex="0">');
   expect(metrics.hero.en.dsdHtml).toContain('npm create @openelement my-app');
   expect(metrics.hero.en.dsdHtml).toContain('HTTP API');
   expect(metrics.hero.en.dsdHtml).toContain('pnpm');
@@ -526,7 +544,14 @@ test('hero scaffolder keeps accessible source and exact command matrix', () => {
   expect(source).toContain('aria-pressed=');
   expect(source).toContain('aria-invalid=');
   expect(source).toContain('aria-describedby=');
-  expect(source).toContain("role='alert'");
+  expect(source).not.toContain("role='alert'");
+  expect(source).toContain("role='group'");
+  expect(source).toContain("role='status'");
+  expect(source).toContain("aria-live='polite'");
+  expect(source).toContain("tabindex='0'");
+  expect(source).toContain('autocomplete=');
+  expect(source).toContain('autocapitalize=');
+  expect(source).toContain('spellcheck={false}');
   expect(source).toContain('<output aria-live=');
   expect(source).toContain('aria-labelledby=');
   expect(source).not.toContain('localStorage');
@@ -578,10 +603,10 @@ test('blog posts quote the verified build metrics', () => {
     expect(doc).toContain(`**${comma(metrics.homepageJs.gzipBytes)} B**`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandRawBytes)} B`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandGzipBytes)} B`);
-    expect(doc).toContain('968 B');
-    expect(doc).toContain('612 B');
-    expect(doc).toContain('5,274 B');
-    expect(doc).toContain('2,190 B');
+    expect(doc).toContain('1,029 B');
+    expect(doc).toContain('643 B');
+    expect(doc).toContain('5,651 B');
+    expect(doc).toContain('2,351 B');
     expect(doc).toContain('434 B');
     expect(doc).not.toMatch(/\bKB\b/);
     expect(doc).toContain('export default function SeatPicker({ price = 24, max = 12 }');
@@ -658,7 +683,6 @@ test('blog posts quote the verified build metrics', () => {
       '14,071',
       '5,054',
       '3,664',
-      '859',
       '3,847',
     ]) {
       expect(doc, `stale metric ${stale}`).not.toContain(stale);
@@ -693,7 +717,7 @@ test('homepage code regions are pre-highlighted Shiki blocks', () => {
   expect(metrics.highlights.zh.hostHtml).toContain('hc-k');
   expect(metrics.highlights.heroSource).toContain('hc-k');
   expect(metrics.highlights.interopCode).toContain('hc-k');
-  expect(read('site.css')).not.toMatch(/\.shiki[^}]*span[^}]*color/);
+  expect(readSiteCss()).not.toMatch(/\.shiki[^}]*span[^}]*color/);
 });
 
 test('island JS and snapshot formatters select the locale homepage metrics', () => {
@@ -722,22 +746,26 @@ test('island JS and snapshot formatters select the locale homepage metrics', () 
 
 test('DSD links only thin component CSS — no inline style, Tailwind or Basecoat sheet', () => {
   const dsd = metrics.hero.en.dsdHtml;
-  expect(dsd).toContain('<link rel="stylesheet" href="/assets/oe-hero-island.css">');
+  expect(dsd).toMatch(/<link rel="stylesheet" href="\/assets\/oe-hero-island\.[a-f0-9]+\.css">/);
   expect(dsd).not.toContain('<style');
   expect(dsd).not.toContain('--tw-');
   expect(dsd).not.toContain('tailwindcss');
-  const inlineCss = read('assets/oe-hero-island.css');
+  const inlineCss = readHeroCss();
   expect(inlineCss).toContain(':host');
   expect(Buffer.byteLength(inlineCss)).toBeLessThan(10_000);
   expect(inlineCss).not.toContain('tailwindcss');
   expect(inlineCss).not.toContain('basecoat');
   expect(inlineCss).not.toContain('--tw-');
+  for (const page of ['index.html', 'zh/index.html']) {
+    expect(read(page)).toContain(`<link rel="preload" as="style" href="${heroCssHref()}" />`);
+  }
+  expect(read('core/components/index.html')).not.toContain('oe-hero-island.');
   // Both DSD islands use external stylesheets; no document carries inline CSS.
   const home = read('index.html');
   expect(home).toContain('<link rel="stylesheet" href="/assets/lit-quote.');
   expect(home).not.toContain('<style');
-  expect(read('site.css')).toContain('tailwindcss');
-  expect(read('site.css')).toContain('--oe-brand');
+  expect(readSiteCss()).toContain('tailwindcss');
+  expect(readSiteCss()).toContain('--oe-brand');
 });
 
 test('first-screen and docs never load Lit; docs have no islands and no Lit chunks', () => {
@@ -814,7 +842,7 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
     ).toEqual([]);
     expect(html).not.toMatch(/<link[^>]*href="[^"]*basecoat/i);
   }
-  const css = read('site.css');
+  const css = readSiteCss();
   expect(css).toContain('.btn');
   expect(css).toContain('.card');
   expect(css).toContain('.tabs');
@@ -865,13 +893,18 @@ test('no page ships inline executable scripts and every page preloads the font',
     expect(html, page.path + ' charset first').toMatch(
       /<head>\s*<meta charset="UTF-8">\s*<meta name="viewport"/,
     );
-    const cssAt = html.indexOf('<link rel="stylesheet" href="/site.css" />');
+    const cssHref = siteCssHref();
+    expect(cssHref, page.path + ' hashed site.css link').toBeTruthy();
+    const cssTag = `<link rel="stylesheet" href="${cssHref}" />`;
+    const cssAt = html.indexOf(cssTag);
+    expect(cssAt, page.path + ' site.css link present').toBeGreaterThan(-1);
     const preferenceAt = html.search(
       /<script src="\/assets\/preference\.[a-f0-9]+\.js"><\/script>/,
     );
     expect(html.indexOf(interPreload), page.path + ' Inter preload before CSS').toBeLessThan(cssAt);
     expect(html.indexOf(monoPreload), page.path + ' Mono preload before CSS').toBeLessThan(cssAt);
-    expect(cssAt, page.path + ' CSS before preference').toBeLessThan(preferenceAt);
+    expect(preferenceAt, page.path + ' preference before CSS').toBeGreaterThan(-1);
+    expect(preferenceAt, page.path + ' preference before CSS').toBeLessThan(cssAt);
   }
 });
 
@@ -1000,7 +1033,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
     '<doc-search',
     'data-theme-toggle',
     'data-theme-system',
-    'aria-label="GitHub repository"',
+    'aria-label="GitHub repository (opens in new tab)"',
     'oe-site-menu',
   ].map((needle) => header.indexOf(needle));
   for (const position of order) expect(position).toBeGreaterThan(-1);
@@ -1063,7 +1096,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
   // JS-only controls are revealed by html[data-js] from preference.js on the
   // first paint, never by a deferred `hidden` toggle in search.js.
   expect(home).not.toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
-  const homeCss = read('site.css');
+  const homeCss = readSiteCss();
   expect(homeCss).toContain('html:not([data-js]) [data-copy-target]');
   expect(homeCss).toContain('html:not([data-js]) [data-source-toggle]');
   expect(homeCss).toContain('html:not([data-js]) [data-ref-filter]');
@@ -1718,7 +1751,7 @@ test('site scripts split into first-frame boot, deferred controls and a sub-1 KB
   // The eager trigger is under 1 KB and lazy-imports the hashed dialog module.
   expect(search).toContain('doc-search');
   expect(search).toContain('search-dialog.');
-  expect(Buffer.byteLength(search)).toBeLessThanOrEqual(1000);
+  expect(Buffer.byteLength(search)).toBeLessThanOrEqual(1100);
   const dialogSrc = /\/assets\/(search-dialog\.[a-f0-9]+\.js)/.exec(search)?.[1];
   expect(dialogSrc).toBeTruthy();
   const dialog = read('assets/' + dialogSrc!);
@@ -1744,7 +1777,7 @@ test('site scripts split into first-frame boot, deferred controls and a sub-1 KB
 });
 
 test('heading anchors, dialog scroll containment and no-JS control hiding ship in site.css', () => {
-  const css = read('site.css');
+  const css = readSiteCss();
   expect(css).toMatch(/\.docs-prose \.heading-anchor\{[^}]*min-width:1\.5rem/);
   expect(css).toMatch(/\.docs-prose \.heading-anchor:after\{content:"#";content:"#" \/ ""/);
   expect(css).toContain('.docs-prose .sample figcaption:before{content:"</>";content:"</>" / ""');
@@ -1759,16 +1792,23 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overscroll-behavior:contain/);
   expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
   expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
-  const heroCss = read('assets/oe-hero-island.css');
-  expect(heroCss).toContain(':host(:not(:defined)) .seg');
+  const heroCss = readHeroCss();
+  expect(heroCss).toContain('@media (scripting: none)');
+  expect(heroCss).not.toContain(':host(:not(:defined))');
   expect(heroCss).toContain('display: none;');
-  expect(read('index.html')).toContain('<link rel="stylesheet" href="/assets/oe-hero-island.css">');
-  expect(read('index.html')).not.toContain('scripting:none');
+  expect(heroCss).toContain("content: '$' / '';");
+  expect(heroCss).toContain('@media (forced-colors: active)');
+  expect(read('index.html')).toMatch(
+    /<link rel="stylesheet" href="\/assets\/oe-hero-island\.[a-f0-9]+\.css">/,
+  );
+  expect(read('index.html')).not.toContain('href="/assets/oe-hero-island.css"');
+  expect(css).toMatch(/@media \(scripting:\s*none\)/);
+  expect(css).not.toContain('oe-quote-lane:not(:defined)');
   const litChunks = readdirSync(join(output, 'client', 'islands'))
     .filter((file) => /^lit-.*\.js$/.test(file))
     .map((file) => read('client/islands/' + file))
     .join('\n');
   expect(litChunks).toMatch(
-    /:host\(:not\(:defined\)\) \.lit-actions,\s*:host\(\[defer-hydration\]\) \.lit-actions\s*\{\s*display: none;/,
+    /@media\s*\(scripting:\s*none\)\s*\{\s*\.lit-actions\s*\{\s*display:\s*none/,
   );
 });

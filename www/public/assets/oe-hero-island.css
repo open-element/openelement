@@ -89,11 +89,26 @@ input:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+output:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .error {
   margin: 0.4rem 0 0;
   color: var(--destructive);
   font-size: 0.75rem;
   font-weight: 500;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-width: 0;
 }
 .bar {
   display: flex;
@@ -107,6 +122,7 @@ input:focus-visible {
 }
 .bar::before {
   content: '$';
+  content: '$' / '';
   color: var(--muted-foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.78rem;
@@ -136,13 +152,37 @@ output {
 .bar button:hover {
   background: var(--accent);
 }
+.bar button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
 
-/* The DSD island is readable before upgrade or without JavaScript; hide
- * controls only the defined element can operate so no dead inputs are exposed. */
-:host(:not(:defined)) .seg,
-:host(:not(:defined)) label,
-:host(:not(:defined)) input,
-:host(:not(:defined)) .error,
-:host(:not(:defined)) .bar button {
+/* The DSD island is readable without JavaScript; hide controls that only
+ * JavaScript can operate so no dead inputs are exposed. When scripting is
+ * enabled the controls keep their final geometry from first paint, avoiding
+ * hydration layout shift. */
+@media (scripting: none) {
+  .seg,
+  label,
+  input,
+  .error,
+  .bar button {
+    display: none;
+  }
+}
+:host-context(html:not([data-js])) .seg,
+:host-context(html:not([data-js])) label,
+:host-context(html:not([data-js])) input,
+:host-context(html:not([data-js])) .error,
+:host-context(html:not([data-js])) .bar button {
   display: none;
+}
+
+@media (forced-colors: active) {
+  .seg button[aria-pressed='true'] {
+    border: 2px solid Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
 }

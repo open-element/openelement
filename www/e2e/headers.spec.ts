@@ -86,8 +86,22 @@ test('Pagefind search works under the shipped CSP and cache rules are per asset 
   const home = await request.get('/');
   expect(home.headers()['cache-control'] ?? '').not.toContain('immutable');
   const homeHtml = await home.text();
-  const css = await request.get('/site.css');
-  expect(css.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
+  const cssSrc = /<link rel="stylesheet" href="(\/assets\/site\.[^"]+\.css)" \/>/.exec(
+    homeHtml,
+  )?.[1];
+  expect(cssSrc).toBeTruthy();
+  const css = await request.get(cssSrc!);
+  expect(css.status()).toBe(200);
+  expect(css.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect((await request.get('/site.css')).status()).toBe(404);
+  const heroCssSrc = /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[^"]+\.css)">/.exec(
+    homeHtml,
+  )?.[1];
+  expect(heroCssSrc).toBeTruthy();
+  const heroCss = await request.get(heroCssSrc!);
+  expect(heroCss.status()).toBe(200);
+  expect(heroCss.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect((await request.get('/assets/oe-hero-island.css')).status()).toBe(404);
   const searchSrc = /<script[^>]+src="(\/assets\/search\.[^"]+\.js)"/.exec(homeHtml)?.[1];
   expect(searchSrc).toBeTruthy();
   const script = await request.get(searchSrc!);

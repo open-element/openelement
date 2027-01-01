@@ -14,6 +14,7 @@ import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
 import { publicPath, SITE_ORIGIN } from './head.ts';
 import { buildSiteScripts, type SiteScriptAsset } from './site-scripts.ts';
 import { LIT_QUOTE_CSS, LIT_QUOTE_CSS_URL } from './lit/lit-quote-css-asset.ts';
+import { HERO_CSS, HERO_CSS_URL } from './hero-css-asset.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const siteScripts = buildSiteScripts();
@@ -72,6 +73,30 @@ function litQuoteStyleDev(): Plugin {
     },
   };
 }
+
+/** Serve the content-hashed hero shadow stylesheet in dev and point the island at it. */
+function heroCssAsset(): Plugin {
+  return {
+    name: 'hero-css-asset',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.includes('?raw')) return null;
+      const file = id.split('?')[0];
+      if (!file.endsWith('/components/oe-hero-island.tsx') && !file.endsWith('/hero-css-url.ts')) {
+        return null;
+      }
+      const next = code.replaceAll("'/assets/oe-hero-island.css'", `'${HERO_CSS_URL}'`);
+      return next === code ? null : { code: next, map: null };
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split('?')[0] !== HERO_CSS_URL) return next();
+        response.setHeader('Content-Type', 'text/css; charset=utf-8');
+        response.end(HERO_CSS);
+      });
+    },
+  };
+}
 mkdirSync(join(root, '.openElement'), { recursive: true });
 const ledgerPath = join(root, '.openElement/site-ledger.ts');
 const ledgerTmp = `${ledgerPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
@@ -105,6 +130,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    heroCssAsset(),
     siteScriptsPlugin(siteScripts),
     siteCssDev(),
     litQuoteStyleDev(),

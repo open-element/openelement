@@ -660,7 +660,7 @@ function referenceHtml(
             escapeHtml(symbol.name) +
             '</h3><code class="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] break-all text-muted-foreground">' +
             escapeHtml(entry) +
-            '</code></div><pre class="my-1.5 max-w-[70ch] overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--site-code-foreground)]" tabindex="0" role="region" aria-label="' +
+            '</code></div><pre class="my-1.5 max-w-[70ch] overflow-x-auto rounded-lg border border-border bg-[var(--site-code)] px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--site-code-foreground)]" tabindex="0" aria-label="' +
             escapeHtml(entry + ' — ' + symbol.name + ' (' + (index + 1) + ')') +
             '"><code>' +
             escapeHtml(symbol.signature) +
@@ -688,7 +688,7 @@ function referenceHtml(
         .join(' · ');
       const title = pickText(topic.title, zh);
       return (
-        '<section class="oe-ref-topic mt-12 scroll-mt-24' +
+        '<section class="oe-ref-topic oe-ref-entry mt-12 scroll-mt-24' +
         (topicIndex === 0 ? ' first:mt-0' : '') +
         '" id="' +
         packageId +

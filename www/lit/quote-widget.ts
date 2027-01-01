@@ -75,6 +75,7 @@ export class LitQuoteWidget extends LitElement {
           <button
             type="button"
             data-lit-step="-1"
+            ?disabled=${quantity <= 1}
             aria-label=${zh ? '减少数量' : 'Decrease quantity'}
             @click=${() => this.choose(quantity - 1)}
           >
@@ -89,6 +90,7 @@ export class LitQuoteWidget extends LitElement {
             .value=${String(quantity)}
             value=${String(quantity)}
             data-lit-range
+            aria-valuetext=${zh ? `${quantity} / 12` : `${quantity} of 12`}
             aria-label=${zh ? '数量' : 'Quantity'}
             @input=${(event: Event) =>
               this.choose(Number((event.currentTarget as HTMLInputElement).value))}
@@ -96,6 +98,7 @@ export class LitQuoteWidget extends LitElement {
           <button
             type="button"
             data-lit-step="1"
+            ?disabled=${quantity >= 12}
             aria-label=${zh ? '增加数量' : 'Increase quantity'}
             @click=${() => this.choose(quantity + 1)}
           >
@@ -105,7 +108,7 @@ export class LitQuoteWidget extends LitElement {
         </div>
         <div class="lit-total">
           <span>${zh ? `单价 $${this.price} · 合计` : `$${this.price} each · total`}</span>
-          <output data-lit-total aria-live="polite">$${quantity * this.price}</output>
+          <output data-lit-total>$${quantity * this.price}</output>
         </div>
         <p class="lit-note">
           ${

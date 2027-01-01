@@ -103,7 +103,7 @@
     }
   };
 
-  const announce = (message) => {
+  const statusRegion = () => {
     let region = document.querySelector('[data-site-status]');
     if (!region) {
       region = document.createElement('div');
@@ -113,6 +113,11 @@
       region.dataset.siteStatus = '';
       document.body.append(region);
     }
+    return region;
+  };
+
+  const announce = (message) => {
+    const region = statusRegion();
     region.textContent = '';
     requestAnimationFrame(() => {
       region.textContent = message;
@@ -196,6 +201,7 @@
     document.addEventListener('keydown', (event) => {
       if (!menu.open) return;
       if (event.key !== 'Escape' && event.code !== 'Escape') return;
+      if (document.querySelector('dialog[open]')) return;
       menu.open = false;
       summary?.focus();
     });
@@ -237,8 +243,14 @@
       });
       const figure = pre.closest('figure.sample');
       const caption = figure?.querySelector(':scope > figcaption');
-      if (caption) caption.append(button);
-      else pre.append(button);
+      if (caption) {
+        caption.append(button);
+      } else {
+        const wrap = document.createElement('div');
+        wrap.className = 'oe-code-wrap';
+        pre.replaceWith(wrap);
+        wrap.append(pre, button);
+      }
     }
   };
 
@@ -256,20 +268,8 @@
       .filter((item) => item.target);
     if (ordered.length === 0) return;
     const current = document.querySelector('[data-rail-current]');
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const offset =
-        (document.querySelector('.oe-header')?.getBoundingClientRect().height || 0) + 128;
-      let active = ordered[0];
-      for (const item of ordered) {
-        if (item.target.getBoundingClientRect().top <= offset) active = item;
-      }
-      // A short final section can never reach the offset; at the bottom of
-      // the document the last heading is the current one.
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
-        active = ordered[ordered.length - 1];
-      }
+    const header = document.querySelector('.oe-header');
+    const setActive = (active) => {
       for (const link of links) {
         if (link.getAttribute('href') === '#' + active.id)
           link.setAttribute('aria-current', 'location');
@@ -280,13 +280,48 @@
         if (label) current.textContent = label;
       }
     };
+    let tops = [];
+    let headerOffset = 0;
+    let docHeight = 0;
+    let viewportHeight = 0;
+    let measured = false;
+    let frame = 0;
+    const measure = () => {
+      headerOffset = (header?.getBoundingClientRect().height || 0) + 128;
+      const scrollY = window.scrollY;
+      tops = ordered.map((item) => item.target.getBoundingClientRect().top + scrollY);
+      docHeight = document.documentElement.scrollHeight;
+      viewportHeight = window.innerHeight;
+      measured = true;
+    };
+    const update = () => {
+      frame = 0;
+      if (!measured) measure();
+      let activeIndex = 0;
+      const line = window.scrollY + headerOffset;
+      for (let i = 0; i < tops.length; i++) {
+        if (tops[i] <= line) activeIndex = i;
+      }
+      // A short final section can never reach the offset; at the bottom of
+      // the document the last heading is the current one.
+      if (window.scrollY + viewportHeight >= docHeight - 2) {
+        activeIndex = ordered.length - 1;
+      }
+      setActive(ordered[activeIndex]);
+    };
     const schedule = () => {
       if (frame) return;
       frame = requestAnimationFrame(update);
     };
+    const remeasure = () => {
+      measured = false;
+      schedule();
+    };
     window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    update();
+    window.addEventListener('resize', remeasure);
+    window.addEventListener('load', remeasure, { once: true });
+    setActive(ordered[0]);
+    schedule();
     for (const link of links) {
       link.addEventListener('click', () => {
         const details = link.closest('details');
@@ -303,20 +338,25 @@
     const items = [...document.querySelectorAll('.oe-ref-item')];
     const entries = [...document.querySelectorAll('[data-ref-entry]')];
     if (!input || items.length === 0) return;
+    const itemData = items.map((item) => ({
+      item,
+      symbol: (item.dataset.symbol || '').toLowerCase(),
+      text: (item.textContent || '').toLowerCase(),
+    }));
+    const entryGroups = entries.map((entry) => ({
+      entry,
+      items: itemData.filter(({ item }) => entry.contains(item)),
+    }));
     const update = () => {
       const query = input.value.trim().toLowerCase();
       let visible = 0;
-      for (const item of items) {
-        const match =
-          !query ||
-          (item.dataset.symbol || '').includes(query) ||
-          item.textContent.toLowerCase().includes(query);
+      for (const { item, symbol, text } of itemData) {
+        const match = !query || symbol.includes(query) || text.includes(query);
         item.hidden = !match;
         if (match) visible += 1;
       }
-      for (const entry of entries) {
-        const any = [...entry.querySelectorAll('.oe-ref-item')].some((item) => !item.hidden);
-        entry.hidden = !any;
+      for (const { entry, items: group } of entryGroups) {
+        entry.hidden = !group.some(({ item }) => !item.hidden);
       }
       if (status) {
         status.textContent = query
@@ -327,10 +367,11 @@
       }
     };
     input.addEventListener('input', update);
-    update();
+    if (input.value !== '') update();
   };
 
   const init = () => {
+    statusRegion();
     wireTheme();
     wireCopyButtons();
     wireSourceToggles();

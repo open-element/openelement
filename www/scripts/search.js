@@ -20,8 +20,8 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = link.className || 'oe-search-trigger';
-    button.ariaHasPopup = 'dialog';
-    button.ariaLabel = label;
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-label', label);
     button.title = label;
     for (const key of ['variant', 'size']) {
       const value = link.dataset[key];
@@ -38,11 +38,12 @@
       !(event.metaKey || event.ctrlKey) ||
       event.altKey ||
       event.shiftKey ||
+      event.isComposing ||
       event.key.toLowerCase() !== 'k'
     ) {
       return;
     }
-    if (event.target.closest?.('input,textarea,[contenteditable]')) return;
+    if (event.composedPath()[0]?.closest?.('input,textarea,[contenteditable]')) return;
     event.preventDefault();
     if (!document.querySelector('.oe-search-dialog[open]')) open(hosts[0]);
   });

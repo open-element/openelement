@@ -78,6 +78,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           data-variant='outline'
           data-size='icon'
           data-quote-step='-1'
+          disabled={quantity.value <= 1}
           aria-label={props.lang === 'zh' ? '减少数量' : 'Decrease quantity'}
           onClick={() => setQuantity(quantity.value - 1)}
         >
@@ -91,6 +92,9 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           step='1'
           value={quantity.value}
           data-quote-range
+          aria-valuetext={
+            props.lang === 'zh' ? `${quantity.value} / 12` : `${quantity.value} of 12`
+          }
           aria-label={props.lang === 'zh' ? '数量' : 'Quantity'}
           onInput={(event: Event) =>
             setQuantity(Number((event.currentTarget as HTMLInputElement).value))
@@ -102,6 +106,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           data-variant='outline'
           data-size='icon'
           data-quote-step='1'
+          disabled={quantity.value >= 12}
           aria-label={props.lang === 'zh' ? '增加数量' : 'Increase quantity'}
           onClick={() => setQuantity(quantity.value + 1)}
         >

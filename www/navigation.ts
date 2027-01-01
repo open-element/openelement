@@ -151,7 +151,7 @@ export function headerNavItems(lang: string, path?: string): HeaderNavItem[] {
 }
 
 const RAIL_LINK_BASE =
-  'block border-l-2 border-transparent py-1.5 pl-3 text-[13px] leading-[1.45] break-words text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=location]:border-foreground aria-[current=location]:font-semibold aria-[current=location]:text-foreground';
+  'block border-s-2 border-transparent py-1.5 ps-3 text-[13px] leading-[1.45] break-words text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=location]:border-foreground aria-[current=location]:font-semibold aria-[current=location]:text-foreground';
 
 /** Rail links as data for the server-rendered documentation shell. */
 export function railItems(outline: readonly OutlineItem[], lang: string): RailItem[] {
@@ -161,7 +161,7 @@ export function railItems(outline: readonly OutlineItem[], lang: string): RailIt
     ...outline.map((item) => ({
       href: '#' + item.id,
       label: item.label,
-      className: RAIL_LINK_BASE + (item.level === 3 ? ' pl-6 text-xs' : ''),
+      className: RAIL_LINK_BASE + (item.level === 3 ? ' ps-6 text-xs' : ''),
     })),
   ];
 }

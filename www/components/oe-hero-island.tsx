@@ -19,7 +19,12 @@ export default function HeroIsland(props: { lang: string }) {
       <link rel='stylesheet' href='/assets/oe-hero-island.css' />
       <section class='island' aria-labelledby='hero-island-title'>
         <h2 id='hero-island-title'>{t.value.title}</h2>
-        <div class='seg' onClick={(event: Event) => select('template', event)}>
+        <div
+          class='seg'
+          role='group'
+          aria-label={t.value.templateGroup}
+          onClick={(event: Event) => select('template', event)}
+        >
           <button type='button' value='showcase' aria-pressed={tpl.value === 'showcase'}>
             {t.value.showcase}
           </button>
@@ -30,7 +35,12 @@ export default function HeroIsland(props: { lang: string }) {
             {t.value.oros}
           </button>
         </div>
-        <div class='seg' onClick={(event: Event) => select('pm', event)}>
+        <div
+          class='seg'
+          role='group'
+          aria-label={t.value.packageManager}
+          onClick={(event: Event) => select('pm', event)}
+        >
           <button type='button' value='npm' aria-pressed={pm.value === 'npm'}>
             npm
           </button>
@@ -45,6 +55,9 @@ export default function HeroIsland(props: { lang: string }) {
         <input
           id='hero-project'
           value={name.value}
+          autocomplete='off'
+          autocapitalize='none'
+          spellcheck={false}
           aria-invalid={!valid.value}
           aria-describedby={valid.value ? undefined : 'hero-project-error'}
           onInput={(event: Event) => {
@@ -52,15 +65,24 @@ export default function HeroIsland(props: { lang: string }) {
           }}
         />
         {valid.value ? null : (
-          <p class='error' id='hero-project-error' role='alert'>
+          <p class='error' id='hero-project-error'>
             {t.value.error}
           </p>
         )}
         <div class='bar'>
-          <output aria-live='polite'>{cmd.value}</output>
-          <button type='button' onClick={() => flashCopy(cmd.value, copied)}>
+          <output aria-live='polite' tabindex='0'>
+            {cmd.value}
+          </output>
+          <button
+            type='button'
+            disabled={!valid.value}
+            onClick={() => flashCopy(cmd.value, copied)}
+          >
             {copied.value ? t.value.copied : t.value.copy}
           </button>
+          <span class='sr-only' role='status' aria-live='polite'>
+            {copied.value ? t.value.copied : ''}
+          </span>
         </div>
       </section>
     </template>

@@ -8,6 +8,8 @@
  * declares an `og:` property owns it (the Router suppresses the site default),
  * so each page carries exactly one `og:title`, `og:description` and `og:url`.
  */
+import { escapeHtml } from './escape-html.ts';
+
 export const SITE_ORIGIN = 'https://openelement.org';
 export const SITE_NAME = 'openElement';
 export const OG_IMAGE = SITE_ORIGIN + '/brand/og-default.png';
@@ -27,6 +29,8 @@ export interface PageHeadInput {
   structuredData?: readonly Record<string, unknown>[];
   /** Error documents keep social fields and robots=noindex, never canonical/hreflang. */
   error?: boolean;
+  /** Root-relative stylesheet URLs to preload without blocking first paint. */
+  preloadStyles?: readonly string[];
 }
 
 export interface SitePageHead {
@@ -37,6 +41,7 @@ export interface SitePageHead {
   canonical?: string;
   alternates?: { href: string; hreflang: string }[];
   structuredData?: readonly Record<string, unknown>[];
+  dangerouslyHeadFragments?: string[];
 }
 
 /** Branded document title; the brand suffix keeps the site name in every title. */
@@ -111,6 +116,9 @@ export function pageHead(input: PageHeadInput): SitePageHead {
     return { title, lang: input.lang, description: input.description, meta };
   }
   const { canonical: canonicalUrl, alternates } = localeLinks(input.path);
+  const preloadFragments = (input.preloadStyles ?? []).map(
+    (href) => `<link rel="preload" as="style" href="${escapeHtml(href)}" />`,
+  );
   return {
     title,
     lang: input.lang,
@@ -119,5 +127,6 @@ export function pageHead(input: PageHeadInput): SitePageHead {
     canonical: canonicalUrl,
     alternates,
     ...(input.structuredData === undefined ? {} : { structuredData: input.structuredData }),
+    ...(preloadFragments.length === 0 ? {} : { dangerouslyHeadFragments: preloadFragments }),
   };
 }

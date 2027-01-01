@@ -95,12 +95,12 @@ test('homepage hero scaffolder and inspector states have zero axe violations', a
   expect(await violations(page), 'hero initial').toEqual([]);
   const hero = page.locator('oe-hero-island');
   await hero.locator('#hero-project').fill('Invalid Name!');
-  await expect(hero.locator('[role="alert"]')).toBeVisible();
+  await expect(hero.locator('#hero-project-error')).toBeVisible();
   expect(await violations(page), 'hero invalid name').toEqual([]);
   await hero.locator('button[value="http"]').click();
   await hero.locator('button[value="pnpm"]').click();
   await hero.locator('#hero-project').fill('docs-site');
-  await expect(hero.locator('[role="alert"]')).toHaveCount(0);
+  await expect(hero.locator('#hero-project-error')).toHaveCount(0);
   expect(await violations(page), 'hero valid http pnpm').toEqual([]);
   await expect(page.getByRole('group', { name: 'Rendering layers' })).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(4);
@@ -118,7 +118,7 @@ test('homepage hero scaffolder and inspector states have zero axe violations', a
   await page.goto('/zh/');
   expect(await violations(page), 'zh hero').toEqual([]);
   await page.locator('oe-hero-island #hero-project').fill('INVALID');
-  await expect(page.locator('oe-hero-island [role="alert"]')).toBeVisible();
+  await expect(page.locator('oe-hero-island #hero-project-error')).toBeVisible();
   expect(await violations(page), 'zh hero invalid name').toEqual([]);
 });
 
