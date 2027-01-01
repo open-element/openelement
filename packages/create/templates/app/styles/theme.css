@@ -94,11 +94,9 @@ live-timer:defined ~ .timer-note {
 
 @media (scripting: none) {
   my-counter button {
-    display: none;
+    display: none !important;
   }
-}
 
-@media (scripting: none) {
   .timer-note {
     display: none;
   }

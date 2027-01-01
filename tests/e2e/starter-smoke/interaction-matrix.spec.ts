@@ -12,7 +12,7 @@ test('client-only timer ticks in Light DOM with document utility styles', async 
   const elapsed = timer.locator('.tabular-nums');
   await expect(elapsed).not.toHaveText(await elapsed.innerText(), { timeout: 5000 });
   await expect(timer.getByRole('timer')).toHaveText(/\d+\.\d\s+seconds on this page/);
-  await expect(timerRoot).toHaveCSS('display', 'inline-block');
+  await expect(timer.locator('> div')).toHaveCSS('display', 'inline-flex');
   await expect(elapsed).toHaveCSS('font-variant-numeric', 'tabular-nums');
   await expect(page.locator('.timer-note')).toBeHidden();
   const button = page.locator('my-counter button').first();
