@@ -41,6 +41,9 @@ function compile(
 test('only client-only light hosts without author channels use the direct recipe driver', () => {
   const basic = '() { return <p>ok</p>; }';
   expect(compile(basic, 'ssr: false')).toContain(direct);
+  expect(
+    compile('() { return <p ref={(el) => { if (el) el.tabIndex = 0; }}>hi</p>; }', 'ssr: false'),
+  ).toContain(direct);
   expect(compile(basic, "root: 'light'")).toContain(full);
   expect(compile(basic, undefined, false)).toContain('createGeneratedElementClassWithFeatures as');
   expect(compile(basic, 'ssr: false, formAssociated: true')).toContain(full);
@@ -59,7 +62,6 @@ test('only client-only light hosts without author channels use the direct recipe
     '() { const host = useHost(); return <p>ok</p>; }',
     '() { provideContext("theme", () => "dark"); return <p>ok</p>; }',
     '() { return <slot />; }',
-    '() { return <p ref={(el) => { if (el) el.tabIndex = 0; }}>hi</p>; }',
     '() { const list = [1]; return <div>{list.map(n => <oe-child key={n} />)}</div>; }',
   ])
     expect(compile(body), body).toContain(full);

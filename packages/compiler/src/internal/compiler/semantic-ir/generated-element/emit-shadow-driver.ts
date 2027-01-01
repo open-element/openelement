@@ -69,6 +69,10 @@ export function directElementFactory(
         property.parameterDefault !== true,
     );
   const allowShadowSlot = shadow && production;
+  // B4-17: JSX `ref` attributes and setup `ref()` handles share the generated
+  // leaf's ref channel (install/cleanup on the projection scope), so they stay
+  // on the direct lane; only the `html` channel remains outside it. Top-level
+  // `effect()` is a zero-argument connect hook and is admitted below.
   function isDirectNode(node: FunctionModelNode): boolean {
     switch (node.kind) {
       case 'text':
@@ -88,9 +92,7 @@ export function directElementFactory(
           !node.tag.includes('-') &&
           (allowShadowSlot || node.tag !== 'slot') &&
           node.attributes.every(
-            (attribute) =>
-              attribute.kind === 'static' ||
-              (attribute.channel !== 'ref' && attribute.channel !== 'html'),
+            (attribute) => attribute.kind === 'static' || attribute.channel !== 'html',
           ) &&
           node.children.every(isDirectNode)
         );
@@ -104,7 +106,7 @@ export function directElementFactory(
     component.recipes.length !== 0 ||
     component.contextProviders.length !== 0 ||
     component.resources.some(
-      ({ kind }) => kind !== 'signal' && kind !== 'computed' && kind !== 'local',
+      ({ kind }) => kind !== 'signal' && kind !== 'computed' && kind !== 'local' && kind !== 'ref',
     ) ||
     component.lifecycle.some(
       (hook) => hook.kind !== 'connect' || (hook.receivesEnv && (!production || hook.usesStates)),
