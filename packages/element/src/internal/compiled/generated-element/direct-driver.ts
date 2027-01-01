@@ -34,7 +34,6 @@ export type {
   DirectInstanceHost,
   DirectLeafHost,
   DirectProjectOptions,
-  DirectPropertySupport,
   DirectRecipeOptions,
   DirectRoot,
   DirectShadowProjectionOptions,
@@ -61,7 +60,6 @@ export function buildDirectClass<R extends HTMLElement | ShadowRoot>(
   project: Project<R>,
 ): GeneratedElementConstructor {
   assertGeneratedElementTag(options.tag);
-  const propertySupport = options.propertySupport;
   const styleSupport = options.styleSupport;
   const themeSupport = options.themeSupport;
 
@@ -80,14 +78,12 @@ export function buildDirectClass<R extends HTMLElement | ShadowRoot>(
 
     constructor() {
       super();
-      propertySupport?.attach(this);
     }
 
     connectedCallback(): void {
       const state = this.#state;
       if (state.projection !== null || state.connecting) return;
       if (typeof this.hasAttribute === 'function') isExpandedLightRootHost(this);
-      propertySupport?.reconcile(this);
       themeSupport?.connect(this);
       state.connecting = true;
       const hadInstance = state.instance !== null;
@@ -136,12 +132,8 @@ export function buildDirectClass<R extends HTMLElement | ShadowRoot>(
           );
         }
         observeGeneratedRegion(state, root, !created);
-        const channels = propertySupport?.channels(this);
         const instanceHost: DirectInstanceHost = {
-          props: channels?.props ?? emptyProps,
-          ...(channels === undefined
-            ? {}
-            : { propsChanged: channels.version, propDepsFor: channels.propDepsFor }),
+          props: emptyProps,
           __oe_hostElement: this,
           __oe_states: undefined,
         };
@@ -199,14 +191,6 @@ export function buildDirectClass<R extends HTMLElement | ShadowRoot>(
       }
     }
 
-    attributeChangedCallback(
-      name: string,
-      _oldValue: string | null,
-      newValue: string | null,
-    ): void {
-      propertySupport?.applyAttribute(this, name, newValue);
-    }
-
     disconnectedCallback(): void {
       themeSupport?.disconnect(this);
       const state = this.#state;
@@ -247,9 +231,8 @@ export function buildDirectClass<R extends HTMLElement | ShadowRoot>(
 
   Object.defineProperty(DirectElement, 'observedAttributes', {
     configurable: true,
-    value: Object.freeze(propertySupport?.attributes ?? []),
+    value: Object.freeze([]),
   });
   Object.defineProperty(DirectElement, '__oeTag', { value: options.tag });
-  propertySupport?.install(DirectElement);
   return DirectElement;
 }

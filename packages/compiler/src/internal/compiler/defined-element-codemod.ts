@@ -125,17 +125,39 @@ function isShadowed(resolved: ResolvedModule, identifier: ts.Identifier): boolea
   return binding !== undefined && binding.origin.form !== 'builtin';
 }
 
+const ASSIGNMENT_OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusEqualsToken,
+  ts.SyntaxKind.MinusEqualsToken,
+  ts.SyntaxKind.AsteriskEqualsToken,
+  ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+  ts.SyntaxKind.SlashEqualsToken,
+  ts.SyntaxKind.PercentEqualsToken,
+  ts.SyntaxKind.LessThanLessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.AmpersandEqualsToken,
+  ts.SyntaxKind.CaretEqualsToken,
+  ts.SyntaxKind.BarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+]);
+
 function isAssignmentTarget(node: ts.PropertyAccessExpression): boolean {
   const parent = node.parent;
   if (parent === undefined) return false;
-  if (
-    (ts.isBinaryExpression(parent) && parent.left === node) ||
-    ts.isPrefixUnaryExpression(parent) ||
-    ts.isPostfixUnaryExpression(parent) ||
-    ts.isDeleteExpression(parent)
-  ) {
-    return true;
+  if (ts.isBinaryExpression(parent)) {
+    return parent.left === node && ASSIGNMENT_OPERATORS.has(parent.operatorToken.kind);
   }
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return (
+      parent.operand === node &&
+      (parent.operator === ts.SyntaxKind.PlusPlusToken ||
+        parent.operator === ts.SyntaxKind.MinusMinusToken)
+    );
+  }
+  if (ts.isDeleteExpression(parent)) return parent.expression === node;
   return false;
 }
 

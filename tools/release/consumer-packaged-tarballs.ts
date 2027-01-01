@@ -37,6 +37,7 @@ async function readHeadCommit(): Promise<HeadCommit> {
     throw new Error(
       `cannot read HEAD commit time (git is unavailable): ${(cause as Error).message} — ` +
         'the packed-consumer freshness guard needs a git checkout to compare against',
+      { cause },
     );
   }
   const stdout = result.stdout.trim();
@@ -80,6 +81,7 @@ export async function assertPackedTarballsFresh(tarballs: readonly string[]): Pr
       throw new Error(
         `Missing packed release artifact: ${path} (run \`pnpm --dir tools/release run pack:dry-run\` in this checkout first)` +
           `\n  ${(cause as Error).message}`,
+        { cause },
       );
     }
     if (mtimeMs < head.committedAtMs) stale.push({ path, mtimeMs });

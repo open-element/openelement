@@ -50,6 +50,17 @@ function scrollToTarget(target: HTMLElement, behavior: ScrollBehavior): void {
   target.setAttribute('data-open-target', '');
   currentTarget = target;
   target.scrollIntoView({ behavior, block: 'start' });
+  if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+    target.setAttribute('tabindex', '-1');
+    target.addEventListener(
+      'blur',
+      () => {
+        target.removeAttribute('tabindex');
+      },
+      { once: true },
+    );
+  }
+  target.focus({ preventScroll: true });
 }
 
 interface DeepFragmentOptions {

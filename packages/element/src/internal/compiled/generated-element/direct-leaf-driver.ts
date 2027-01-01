@@ -18,12 +18,6 @@ import type { GeneratedElement, GeneratedElementConstructor } from './shell.ts';
 
 type Bindings = Readonly<Record<string, unknown>>;
 
-export interface LeafChannel {
-  readonly props: Bindings;
-  readonly propDeps: readonly import('@openelement/protocol/signal').SignalLike<unknown>[];
-  readonly version?: import('@openelement/protocol/signal').WritableSignal<number>;
-}
-
 export type DirectRecover = (
   root: HTMLElement | ShadowRoot,
   cause: unknown,
@@ -44,7 +38,7 @@ export interface LeafDriverOptions
 /** Options shared by the property-free production direct clients. */
 export type DirectLeafClientOptions = Omit<
   DirectShadowProjectionOptions,
-  'styleSupport' | 'themeSupport' | 'propertySupport'
+  'styleSupport' | 'themeSupport'
 >;
 
 interface LeafState<R> {
@@ -268,7 +262,7 @@ export function rootFail(code: string, cause?: Error): never {
   throw frameworkError(code, code, { phase: 'csr', cause });
 }
 
-const lightRoot: ResolveRoot<HTMLElement> = (host, state) => {
+export const lightRoot: ResolveRoot<HTMLElement | ShadowRoot> = (host, state) => {
   if (state.root === null) {
     isExpandedLightRootHost(host);
     if (host.shadowRoot !== null) {

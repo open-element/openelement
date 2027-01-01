@@ -21,37 +21,40 @@
 import ts from 'typescript';
 import type { RootMode } from '@openelement/protocol/part-program';
 import { isComponentTag } from './attribute-classification.ts';
-import { diagnosticAt, type CompilerDiagnostic } from './diagnostics/index.ts';
-import { islandPolicyObjectLiteral } from './island-policy-statement.ts';
+import { locatedDiagnostic, locationOf, type CompilerDiagnostic } from './diagnostics/index.ts';
+import { findIslandPolicyStatement } from './island-policy-statement.ts';
 import { unwrapExpression } from './scope-resolution-contract.ts';
 import {
   analyzeComponentPropsContract,
+  COMPONENT_JSX_DIAGNOSTIC,
   reservedHydratePropDiagnostic,
   type ComponentPropsContractFact,
 } from './component-jsx.ts';
+import {
+  collectImportBindings,
+  isSideEffectOnlyImport,
+  type ImportBinding,
+} from './ast-imports.ts';
 import { deriveDeterministicTag } from './component-tag.ts';
+import { isStyleSideEffectSpecifier } from './style-specifier.ts';
 
 /** Stable codes owned by the liveness classifier. */
-export const COMPONENT_LIVENESS_DIAGNOSTIC = {
+export const COMPONENT_LIVENESS_DIAGNOSTIC: {
+  /** Liveness cannot be proven statically (unknown spread / dynamic tag). */
+  readonly UNPROVABLE: 'OEC9050';
+  /** The legacy `openElement` sidecar is deprecated in Beta 4. */
+  readonly SIDECAR_DEPRECATED: 'OEC9051';
+  /** A root `<template shadowrootmode>` declaration cannot be read statically. */
+  readonly DSD_ROOT_INVALID: 'OEC9052';
+} & typeof COMPONENT_JSX_DIAGNOSTIC = {
   /** Liveness cannot be proven statically (unknown spread / dynamic tag). */
   UNPROVABLE: 'OEC9050',
   /** The legacy `openElement` sidecar is deprecated in Beta 4. */
   SIDECAR_DEPRECATED: 'OEC9051',
   /** A root `<template shadowrootmode>` declaration cannot be read statically. */
   DSD_ROOT_INVALID: 'OEC9052',
-  /** A live component declares a user prop named `hydrate`. */
-  RESERVED_HYDRATE_PROP: 'OEC9053',
-  /** A call-site `hydrate` value is not one of load/idle/visible/only. */
-  HYDRATE_INVALID: 'OEC9054',
-  /** A prop crossing the server → live island boundary is not serializable. */
-  NON_SERIALIZABLE_PROP: 'OEC9055',
-  /** Two files derive the same deterministic short tag. */
-  TAG_COLLISION: 'OEC9056',
-  /** A live component import could not be resolved to metadata. */
-  COMPONENT_IMPORT_UNRESOLVED: 'OEC9057',
-  /** A hand-written lowercase island tag is deprecated in Beta 4. */
-  LEGACY_TAG_DEPRECATED: 'OEC9058',
-} as const;
+  ...COMPONENT_JSX_DIAGNOSTIC,
+};
 
 export type ComponentLiveness = 'live' | 'static';
 export type LivenessRootMode = RootMode;
@@ -140,13 +143,6 @@ const LIFECYCLE_INTRINSICS: ReadonlySet<string> = new Set([
   'useContext',
 ]);
 
-interface ImportBinding {
-  readonly specifier: string;
-  readonly imported: string;
-  readonly form: 'named' | 'default' | 'namespace';
-  readonly typeOnly: boolean;
-}
-
 interface ExportedComponent {
   readonly name: string;
   readonly exportName: string;
@@ -156,7 +152,6 @@ interface ExportedComponent {
 interface ComponentInfo {
   readonly name: string;
   readonly node: ts.FunctionLikeDeclaration;
-  readonly exports: string[];
   readonly propsParameter: string | null;
   readonly dsd: NativeDsdRootFacts | null;
   readonly triggers: Array<{
@@ -169,31 +164,6 @@ interface ComponentInfo {
   formAssociated: boolean;
 }
 
-function locationOf(file: string, sourceFile: ts.SourceFile, node: ts.Node): ComponentLocation {
-  const start = node.getStart(sourceFile);
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return { file, line: position.line + 1, column: position.character + 1 };
-}
-
-function locatedDiagnostic(
-  sourceFile: ts.SourceFile,
-  file: string,
-  node: ts.Node,
-  code: string,
-  reason: string,
-  fix: string,
-  severity: 'error' | 'warning' = 'error',
-): CompilerDiagnostic {
-  const base = diagnosticAt(sourceFile, node, code, `${reason}; fix: ${fix}`);
-  return {
-    ...base,
-    severity,
-    reason,
-    fix,
-    loc: { file, line: base.line, column: base.character },
-  };
-}
-
 function isJsxLikeExpression(expression: ts.Expression): boolean {
   const value = unwrapExpression(expression);
   if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value)) {
@@ -202,7 +172,6 @@ function isJsxLikeExpression(expression: ts.Expression): boolean {
   if (ts.isConditionalExpression(value)) {
     return isJsxLikeExpression(value.whenTrue) || isJsxLikeExpression(value.whenFalse);
   }
-  if (ts.isParenthesizedExpression(value)) return isJsxLikeExpression(value.expression);
   return false;
 }
 
@@ -238,46 +207,6 @@ function componentNameOf(node: ts.FunctionLikeDeclaration, fallback: string): st
   if (ts.isFunctionDeclaration(node) && node.name !== undefined) return node.name.text;
   if (ts.isFunctionExpression(node) && node.name !== undefined) return node.name.text;
   return fallback;
-}
-
-function collectImports(sourceFile: ts.SourceFile): Map<string, ImportBinding> {
-  const imports = new Map<string, ImportBinding>();
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
-      continue;
-    }
-    const specifier = statement.moduleSpecifier.text;
-    const clause = statement.importClause;
-    if (clause === undefined) continue;
-    const clauseTypeOnly = clause.isTypeOnly === true;
-    if (clause.name !== undefined) {
-      imports.set(clause.name.text, {
-        specifier,
-        imported: 'default',
-        form: 'default',
-        typeOnly: clauseTypeOnly,
-      });
-    }
-    const bindings = clause.namedBindings;
-    if (bindings !== undefined && ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
-        imports.set(element.name.text, {
-          specifier,
-          imported: element.propertyName?.text ?? element.name.text,
-          form: 'named',
-          typeOnly: clauseTypeOnly || element.isTypeOnly === true,
-        });
-      }
-    } else if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
-      imports.set(bindings.name.text, {
-        specifier,
-        imported: '*',
-        form: 'namespace',
-        typeOnly: clauseTypeOnly,
-      });
-    }
-  }
-  return imports;
 }
 
 function localComponents(sourceFile: ts.SourceFile): Map<string, ts.FunctionLikeDeclaration> {
@@ -398,19 +327,11 @@ function staticAttribute(
 
 interface RootReturnFacts {
   readonly jsx: Array<ts.JsxElement | ts.JsxSelfClosingElement>;
-  readonly unreadable: boolean;
 }
 
 function collectReturnJsx(sourceFile: ts.SourceFile, node: ts.Node, out: RootReturnFacts): void {
-  if (
-    node !== undefined &&
-    ts.isFunctionLike(node) &&
-    !ts.isFunctionDeclaration(node) &&
-    !ts.isMethodDeclaration(node)
-  ) {
-    // Nested callbacks are not the component's root return.
-    return;
-  }
+  // Nested functions are not the component's root return.
+  if (ts.isFunctionLike(node)) return;
   if (ts.isReturnStatement(node)) {
     if (node.expression === undefined) return;
     const expression = unwrapExpression(node.expression);
@@ -424,9 +345,6 @@ function collectReturnJsx(sourceFile: ts.SourceFile, node: ts.Node, out: RootRet
         }
       }
     }
-    return;
-  }
-  if (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
     return;
   }
   ts.forEachChild(node, (child) => collectReturnJsx(sourceFile, child, out));
@@ -455,7 +373,7 @@ function rootJsxElements(
     }
     return [];
   }
-  const facts: RootReturnFacts = { jsx: [], unreadable: false };
+  const facts: RootReturnFacts = { jsx: [] };
   for (const statement of body.statements) {
     collectReturnJsx(sourceFile, statement, facts);
   }
@@ -586,11 +504,11 @@ export function collectSideEffectCssImports(sourceFile: ts.SourceFile): string[]
   const seen = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
-    if (statement.importClause !== undefined) continue;
+    if (!isSideEffectOnlyImport(statement)) continue;
     if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const specifier = statement.moduleSpecifier.text;
     if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
-    if (!specifier.toLowerCase().endsWith('.css')) continue;
+    if (!isStyleSideEffectSpecifier(specifier)) continue;
     if (seen.has(specifier)) continue;
     seen.add(specifier);
     specifiers.push(specifier);
@@ -605,8 +523,8 @@ function sidecarFacts(sourceFile: ts.SourceFile): {
   readonly formAssociated: boolean;
   readonly node: ts.Node | undefined;
 } {
-  const object = islandPolicyObjectLiteral(sourceFile);
-  if (object === null) {
+  const policy = findIslandPolicyStatement(sourceFile);
+  if (policy === null) {
     return {
       present: false,
       root: undefined,
@@ -618,7 +536,7 @@ function sidecarFacts(sourceFile: ts.SourceFile): {
   let root: 'light' | 'shadow' | 'closed' | undefined;
   let hydrate: string | undefined;
   let formAssociated = false;
-  for (const property of object.properties) {
+  for (const property of policy.object.properties) {
     if (!ts.isPropertyAssignment(property)) continue;
     const name = ts.isIdentifier(property.name)
       ? property.name.text
@@ -641,22 +559,13 @@ function sidecarFacts(sourceFile: ts.SourceFile): {
       formAssociated = value.kind === ts.SyntaxKind.TrueKeyword;
     }
   }
-  let node: ts.Node | undefined;
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name) && declaration.name.text === 'openElement') {
-        node = declaration.name;
-      }
-    }
-  }
-  return { present: true, root, hydrate, formAssociated, node };
+  return { present: true, root, hydrate, formAssociated, node: policy.declaration.name };
 }
 
 function sidecarDeprecation(sourceFile: ts.SourceFile, file: string): CompilerDiagnostic | null {
   const facts = sidecarFacts(sourceFile);
   if (!facts.present) return null;
-  const node = facts.node ?? islandPolicyObjectLiteral(sourceFile)!;
+  const node = facts.node!;
   return locatedDiagnostic(
     sourceFile,
     file,
@@ -997,7 +906,6 @@ function analyzeComponent(
   return {
     name,
     node,
-    exports: [],
     propsParameter,
     dsd,
     triggers,
@@ -1028,7 +936,7 @@ function earliestTrigger(
   info: ComponentInfo,
 ): ComponentInfo['triggers'][number] | null {
   if (info.triggers.length === 0) return null;
-  return [...info.triggers].sort(
+  return info.triggers.toSorted(
     (left, right) => left.node.getStart(sourceFile) - right.node.getStart(sourceFile),
   )[0]!;
 }
@@ -1069,7 +977,7 @@ export function analyzeSourceFileLiveness(
   const context: ComponentAnalysisContext = {
     sourceFile,
     file,
-    imports: collectImports(sourceFile),
+    imports: collectImportBindings(sourceFile),
     localComponents: local,
     isImportedComponentLive: options.isImportedComponentLive,
   };
@@ -1080,15 +988,6 @@ export function analyzeSourceFileLiveness(
   }
   for (const [name, node] of allNodes) {
     infos.set(name, analyzeComponent(context, node, name));
-  }
-  for (const exported of exports) {
-    const info = infos.get(exported.name);
-    if (
-      info !== undefined &&
-      !(info as { exports?: string[] }).exports?.includes(exported.exportName)
-    ) {
-      (info as { exports: string[] }).exports.push(exported.exportName);
-    }
   }
   // Transitive local composition: a component that renders a live local
   // component is itself live. Fixed point over module-local edges.
@@ -1188,7 +1087,7 @@ export function analyzeSourceFileLiveness(
   return { components, diagnostics, warnings };
 }
 
-/** True when the module carries the legacy `openElement` sidecar. */
+/** True when a module-local component returns a native `<template shadowrootmode>` root. */
 export function moduleHasNativeDsdRoot(sourceFile: ts.SourceFile): boolean {
   const local = localComponents(sourceFile);
   for (const node of local.values()) {

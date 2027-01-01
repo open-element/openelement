@@ -11,13 +11,13 @@
  */
 
 import ts from 'typescript';
+import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { CompiledElementError } from './compiler-diagnostics.ts';
 import {
   checkSerializablePropExpression,
   COMPONENT_JSX_DIAGNOSTIC,
   ISLAND_HYDRATE_ATTRIBUTE,
-  locatedDiagnostic,
   parseHydrateAttribute,
   type ComponentCallSiteFact,
   type ComponentCallSitePropFact,
@@ -25,11 +25,13 @@ import {
 import type { LiveComponentBinding } from './lower-program-support.ts';
 import {
   conditionalClassReadsProp,
+  isSafeAttributeName,
   literalValue,
+  unsafeAttributeNameRefusal,
   unwrapServerExpression,
 } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
-import { diagnosticAt } from './diagnostics/index.ts';
+import { diagnosticAt, locatedDiagnostic } from './diagnostics/index.ts';
 import {
   pureServerExpressionAnchor,
   serverAwaitRefusal,
@@ -96,6 +98,55 @@ export const componentMethods = {
       }
       if (!ts.isJsxAttribute(prop)) continue;
       const name = this.normalizeAttributeName(prop.name.getText(sourceFile));
+      if (/^on[A-Z]/.test(name)) {
+        const init = prop.initializer;
+        if (init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined) {
+          const expr = unwrapServerExpression(init.expression);
+          const result = checkSerializablePropExpression(expr, { sourceFile, parameters });
+          if (!result.serializable) {
+            return failLocated(
+              prop,
+              COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+              `prop "${name}" on <${componentName}> is not statically serializable across the server page/static parent → live island boundary: ${result.reason ?? 'non-serializable expression'}`,
+              'pass only primitives or plain JSON objects/arrays across the server → island boundary; callbacks belong inside a live component composing a live child in-memory',
+            );
+          }
+        }
+        return failLocated(
+          prop,
+          'OEC9031',
+          serverEventHandlerRefusal(name),
+          'remove the event handler from the server component call site or move it into a live component',
+        );
+      }
+      if (name === 'innerHTML') {
+        return failLocated(
+          prop,
+          'OEC9011',
+          'attribute name "innerHTML" is unsafe as a static attribute — innerHTML opens only ' +
+            'through the trusted-HTML sink: bind an Object-typed trustedHtml(...) property and ' +
+            'carry the literal trustedHtml marker',
+          'remove innerHTML from the server component call site',
+        );
+      }
+      if (!isSafeAttributeName(name)) {
+        return failLocated(
+          prop,
+          'OEC9011',
+          unsafeAttributeNameRefusal(name),
+          'rename the attribute or remove it from the call site',
+        );
+      }
+      const propSinkReason = forbiddenSinkReason('prop', name);
+      if (propSinkReason !== null) {
+        return failLocated(
+          prop,
+          'OEC9011',
+          `property sink name "${name}" is unsafe — prototype-pollution primitives are on the ` +
+            'shared deny list on every boundary; rename the attribute',
+          'rename the prop to a domain-specific name',
+        );
+      }
       if (name === 'hydrate') {
         const read = parseHydrateAttribute(sourceFile, prop);
         if (read.kind !== 'valid') {

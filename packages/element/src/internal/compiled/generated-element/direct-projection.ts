@@ -80,16 +80,11 @@ export function rawProjection(
   const { source, mount, claim } = options;
   return (state, owner, root, projection) => {
     const host = () => {
-      const channels = options.propertySupport?.channels(projection.element);
-      const props = channels?.props ?? emptyProps;
       return {
         retained: state.ownedNodes,
         bindings: state.bindings!,
-        props,
-        propDeps: channels === undefined ? [] : [channels.version],
-        ...(channels === undefined
-          ? {}
-          : { propsChanged: channels.version, propDepsFor: channels.propDepsFor }),
+        props: emptyProps,
+        propDeps: [],
         __oe_hostElement: projection.element,
         __oe_states: undefined,
       } satisfies DirectLeafHost;

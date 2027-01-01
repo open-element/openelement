@@ -13,6 +13,15 @@ import type { GeneratedLeafModule, LeafModulePreamble } from '../generated-leaf/
 import type { ExternalComponentTarget } from '../generated-leaf/emission-context.ts';
 import type { GeneratedElementPlatformProperty } from './contract.ts';
 
+/** One structured descriptor `properties` row, without re-scraping the tail. */
+export interface EmittedDescriptorProperty {
+  readonly name: string;
+  readonly attribute?: string | false;
+  readonly reflect?: boolean;
+  readonly type?: string;
+  readonly defaultText?: string;
+}
+
 /** The emitter's result: the leaf contract plus the exact appended tail. */
 export interface GeneratedElementModule extends GeneratedLeafModule {
   /** The untouched leaf text the tail was appended to, or null when refused. */
@@ -34,6 +43,10 @@ export interface GeneratedElementModule extends GeneratedLeafModule {
   readonly ssrHostExport: string | null;
   /** Whether the generated constructor gets the light-root SSR producer. */
   readonly lightSsr: boolean;
+  /** The shell factory the emitted descriptor is constructed with. */
+  readonly driverFactory?: string;
+  /** The emitted descriptor's property rows, in authored order. */
+  readonly descriptorProperties?: readonly EmittedDescriptorProperty[];
 }
 
 /**

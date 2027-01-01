@@ -717,6 +717,8 @@ export function generateElementModule(
     // when no wrapper exists. The emitted bytes never carry this field.
     ssrHostExport: hostWrapper === null ? null : hostWrapper.name,
     lightSsr,
+    driverFactory: shellFactory,
+    descriptorProperties: propertyEmission.properties,
   };
 }
 

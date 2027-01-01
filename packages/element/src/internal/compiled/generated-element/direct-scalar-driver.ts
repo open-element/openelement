@@ -1,6 +1,4 @@
 /** Scalar-property production direct driver layered over the leaf driver. */
-import { frameworkError, RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
-import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import {
   createScalarPropertySupport,
   type DirectScalarLightOptions,
@@ -10,36 +8,19 @@ import {
   buildLeafDirectClass,
   createDirectLightClient,
   createDirectShadowClientLean,
+  lightRoot,
   resolveOpenRootScalar,
 } from './direct-leaf-driver.ts';
 import type { GeneratedElementConstructor } from './shell.ts';
-import type { DirectRoot } from './direct-common.ts';
-
-export interface ScalarDriverOptions {
-  readonly tag: string;
-  readonly createInstance?: (owner: never, host?: never) => Readonly<Record<string, unknown>>;
-}
+import type { ResolveRoot } from './direct-common.ts';
 
 function buildScalar(
   options: DirectScalarLightOptions | DirectScalarShadowOptions,
-  resolveRoot: (
-    host: HTMLElement,
-    state: { root: DirectRoot<HTMLElement | ShadowRoot> | null },
-  ) => DirectRoot<HTMLElement | ShadowRoot>,
+  resolveRoot: ResolveRoot<HTMLElement | ShadowRoot>,
 ): GeneratedElementConstructor {
   const { properties, ...rest } = options;
-  const ps = createScalarPropertySupport(properties) as unknown as {
-    a: readonly string[];
-    i(ctor: { prototype: HTMLElement }): void;
-    f(el: HTMLElement, name: string, value: string | null): void;
-    r(el: HTMLElement): void;
-    c(el: HTMLElement): {
-      p: Readonly<Record<string, unknown>>;
-      v: import('@openelement/protocol/signal').WritableSignal<number>;
-    };
-    b(el: HTMLElement): void;
-  };
-  const Base = buildLeafDirectClass(rest, resolveRoot as never);
+  const ps = createScalarPropertySupport(properties);
+  const Base = buildLeafDirectClass(rest, resolveRoot);
   class ScalarElement extends Base {
     static readonly observedAttributes = Object.freeze(ps.a);
     constructor() {
@@ -74,22 +55,7 @@ function buildScalar(
 export function createDirectScalarLightElementClass(
   options: DirectScalarLightOptions,
 ): GeneratedElementConstructor {
-  return buildScalar(options, (host, state) => {
-    if (state.root === null) {
-      isExpandedLightRootHost(host);
-      if (host.shadowRoot !== null) {
-        throw frameworkError(
-          'OEIR_SHELL_ROOT_MODE_MISMATCH',
-          RUNTIME_MESSAGES_ENABLED
-            ? '[generated-element] light root found a shadow root'
-            : 'OEIR_SHELL_ROOT_MODE_MISMATCH',
-          { phase: 'csr' },
-        );
-      }
-      state.root = { root: host, created: false };
-    }
-    return state.root;
-  });
+  return buildScalar(options, lightRoot);
 }
 
 /** Shadow/DSD scalar-property island driver. */

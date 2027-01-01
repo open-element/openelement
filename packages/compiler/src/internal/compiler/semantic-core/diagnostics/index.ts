@@ -89,6 +89,37 @@ export function diagnosticAt(
   };
 }
 
+/** The authored 1-based line/column location of one node. */
+export function locationOf(
+  file: string,
+  sourceFile: ts.SourceFile,
+  node: ts.Node,
+): { readonly file: string; readonly line: number; readonly column: number } {
+  const start = node.getStart(sourceFile);
+  const position = sourceFile.getLineAndCharacterOfPosition(start);
+  return { file, line: position.line + 1, column: position.character + 1 };
+}
+
+/** Build one fully located `{ code, loc, reason, fix }` diagnostic record. */
+export function locatedDiagnostic(
+  sourceFile: ts.SourceFile,
+  file: string,
+  node: ts.Node,
+  code: string,
+  reason: string,
+  fix: string,
+  severity: 'error' | 'warning' = 'error',
+): CompilerDiagnostic {
+  const base = diagnosticAt(sourceFile, node, code, `${reason}; fix: ${fix}`);
+  return {
+    ...base,
+    severity,
+    reason,
+    fix,
+    loc: { file, line: base.line, column: base.character },
+  };
+}
+
 /**
  * The ONE authored diagnostic code that a build host outside this package
  * gates on: the conservative "JSX tag this single-module compile cannot

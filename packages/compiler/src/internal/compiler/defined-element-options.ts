@@ -5,7 +5,8 @@
  */
 import ts from 'typescript';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
-import { diagnosticAt } from './semantic-core/diagnostics/index.ts';
+import { diagnosticAt, locatedDiagnostic } from './semantic-core/diagnostics/index.ts';
+import { unwrapExpression } from './semantic-core/scope-resolution-contract.ts';
 
 /** Compiler diagnostics for the public `defineElement` adapter. */
 export const DEFINED_ELEMENT_DIAGNOSTIC = {
@@ -109,15 +110,7 @@ export function failLocated(
   reason: string,
   fix: string,
 ): never {
-  const base = diagnosticAt(file, node, code, `${reason}; fix: ${fix}`);
-  throw new CompiledElementError([
-    {
-      ...base,
-      reason,
-      fix,
-      loc: { file: base.file, line: base.line, column: base.character },
-    },
-  ]);
+  throw new CompiledElementError([locatedDiagnostic(file, file.fileName, node, code, reason, fix)]);
 }
 
 export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
@@ -129,7 +122,7 @@ function propertyName(node: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node))
     return node.text;
   if (ts.isComputedPropertyName(node)) {
-    const expression = unwrapDefinedElementExpression(node.expression);
+    const expression = unwrapExpression(node.expression);
     if (ts.isStringLiteralLike(expression) || ts.isNumericLiteral(expression))
       return expression.text;
   }
@@ -185,7 +178,7 @@ export function failStylesUnsupported(file: ts.SourceFile, node: ts.Node, reason
  * `OPTIONS_INVALID` diagnostic.
  */
 export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record<string, unknown> {
-  const options = unwrapDefinedElementExpression(node);
+  const options = unwrapExpression(node);
   if (!ts.isObjectLiteralExpression(options)) {
     failAt(
       file,
@@ -258,7 +251,7 @@ export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record
 }
 
 function literal(node: ts.Expression, file: ts.SourceFile): unknown {
-  node = unwrapDefinedElementExpression(node);
+  node = unwrapExpression(node);
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -535,7 +528,7 @@ export interface TextEdit {
 }
 
 export function applyEdits(text: string, edits: readonly TextEdit[]): string {
-  const sorted = [...edits].sort((left, right) => right.start - left.start || right.end - left.end);
+  const sorted = edits.toSorted((left, right) => right.start - left.start || right.end - left.end);
   let output = text;
   for (const edit of sorted) {
     output = output.slice(0, edit.start) + edit.value + output.slice(edit.end);
@@ -547,18 +540,4 @@ export function uniquePlaceholder(source: string): string {
   let placeholder = '__oe_defined_element';
   while (source.includes(placeholder)) placeholder += '_';
   return placeholder;
-}
-
-export function unwrapDefinedElementExpression(node: ts.Expression): ts.Expression {
-  let current = node;
-  while (
-    ts.isParenthesizedExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isSatisfiesExpression(current) ||
-    ts.isNonNullExpression(current) ||
-    ts.isTypeAssertionExpression(current)
-  ) {
-    current = current.expression;
-  }
-  return current;
 }

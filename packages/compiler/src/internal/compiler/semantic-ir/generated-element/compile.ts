@@ -93,6 +93,16 @@ export interface CompiledGeneratedElement {
   readonly liveness?: ComponentLivenessFact;
   /** Structured Beta 4 deprecation warnings (legacy sidecar). */
   readonly deprecationWarnings?: readonly ElementCompilerDiagnostic[];
+  /** The shell factory the emitted descriptor is constructed with. */
+  readonly driverFactory?: string;
+  /** Structured descriptor property rows for build-time consumers. */
+  readonly descriptorProperties?: readonly {
+    readonly name: string;
+    readonly attribute?: string | false;
+    readonly reflect?: boolean;
+    readonly type?: string;
+    readonly defaultText?: string;
+  }[];
 }
 
 /**
@@ -626,6 +636,23 @@ function compileGeneratedElement(
       enumerable: false,
       configurable: true,
       value: deprecationWarnings,
+    });
+  }
+  // Structured build metadata for hosts that previously scraped the emitted
+  // descriptor text. Non-enumerable like `liveness` so the pinned result key
+  // set and JSON projection stay unchanged.
+  if (emitted.driverFactory !== undefined) {
+    Object.defineProperty(result, 'driverFactory', {
+      enumerable: false,
+      configurable: true,
+      value: emitted.driverFactory,
+    });
+  }
+  if (emitted.descriptorProperties !== undefined) {
+    Object.defineProperty(result, 'descriptorProperties', {
+      enumerable: false,
+      configurable: true,
+      value: emitted.descriptorProperties,
     });
   }
   return result;

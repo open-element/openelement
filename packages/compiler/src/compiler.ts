@@ -35,6 +35,13 @@ export {
   type MigratableGlobalThisOptions,
 } from './internal/compiler/defined-element-codemod.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
+// Shared semantic-core helpers consumed by the Router build/CLI analysis so a
+// single rule cannot drift across the package seam.
+export { unwrapExpression } from './internal/compiler/semantic-core/scope-resolution-contract.ts';
+export {
+  findIslandPolicyStatement,
+  type IslandPolicyStatement,
+} from './internal/compiler/semantic-core/island-policy-statement.ts';
 export {
   COMPONENT_LIVENESS_DIAGNOSTIC,
   analyzeModuleLiveness,

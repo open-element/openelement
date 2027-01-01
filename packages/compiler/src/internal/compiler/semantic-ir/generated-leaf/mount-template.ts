@@ -21,7 +21,7 @@ import {
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
 } from './attribute-channels.ts';
-import type { EmitState } from './emission-state.ts';
+import { createBinderState, type EmitState } from './emission-state.ts';
 import type { SpanLike } from './emission-text.ts';
 import {
   ATTRIBUTE_PATTERN,
@@ -94,22 +94,11 @@ interface TemplateFlags {
   readonly inButton: boolean;
 }
 
-const SAFE_TAGS: ReadonlySet<string> = new Set([
-  'a',
-  'abbr',
+const BLOCK_SAFE_TAGS: ReadonlySet<string> = new Set([
   'article',
   'aside',
-  'b',
   'blockquote',
-  'br',
-  'button',
-  'cite',
-  'code',
-  'data',
-  'del',
-  'dfn',
   'div',
-  'em',
   'figcaption',
   'figure',
   'footer',
@@ -121,30 +110,10 @@ const SAFE_TAGS: ReadonlySet<string> = new Set([
   'h6',
   'header',
   'hr',
-  'i',
-  'img',
-  'input',
-  'ins',
-  'kbd',
-  'label',
   'main',
-  'mark',
   'nav',
-  'output',
   'p',
-  'q',
-  's',
-  'samp',
   'section',
-  'slot',
-  'small',
-  'span',
-  'strong',
-  'sub',
-  'sup',
-  'time',
-  'u',
-  'var',
 ]);
 
 const PHRASING_TAGS: ReadonlySet<string> = new Set([
@@ -181,9 +150,20 @@ const PHRASING_TAGS: ReadonlySet<string> = new Set([
   'var',
 ]);
 
+const SAFE_TAGS: ReadonlySet<string> = new Set([...PHRASING_TAGS, ...BLOCK_SAFE_TAGS]);
+
 const HEADING_TAGS: ReadonlySet<string> = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 const NO_FLAGS: TemplateFlags = { inP: false, inHeading: false, inA: false, inButton: false };
+
+function nextTemplateFlags(flags: TemplateFlags, tag: string): TemplateFlags {
+  return {
+    inP: flags.inP || tag === 'p',
+    inHeading: flags.inHeading || HEADING_TAGS.has(tag),
+    inA: flags.inA || tag === 'a',
+    inButton: flags.inButton || tag === 'button',
+  };
+}
 
 function hasUnsafeTemplateChars(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -311,12 +291,7 @@ function nodesEligible(
     if (VOID_TAGS.has(tag) && node.children.length > 0) return false;
     if (!attributesEligible(node.attributes)) return false;
     if (state.emitDirectoryMarkers && staticChildDirectory(node) !== null) return false;
-    const nextFlags: TemplateFlags = {
-      inP: flags.inP || tag === 'p',
-      inHeading: flags.inHeading || HEADING_TAGS.has(tag),
-      inA: flags.inA || tag === 'a',
-      inButton: flags.inButton || tag === 'button',
-    };
+    const nextFlags = nextTemplateFlags(flags, tag);
     if (!nodesEligible(state, node.children, 'html', nextFlags, depth + 1)) return false;
   }
   return true;
@@ -403,12 +378,7 @@ function serializeNodes(
     appendStatic(parts, '>');
     if (dynamicAttributes) operations.push({ kind: 'element', index, node });
     if (VOID_TAGS.has(node.tag)) continue;
-    const nextFlags: TemplateFlags = {
-      inP: flags.inP || node.tag === 'p',
-      inHeading: flags.inHeading || HEADING_TAGS.has(node.tag),
-      inA: flags.inA || node.tag === 'a',
-      inButton: flags.inButton || node.tag === 'button',
-    };
+    const nextFlags = nextTemplateFlags(flags, node.tag);
     serializeNodes(
       state,
       node.children,
@@ -546,7 +516,6 @@ function emitTemplateTextOperation(
 
 function emitInlineOperations(
   state: EmitState,
-  roots: readonly FunctionModelNode[],
   built: TemplateBuild,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
@@ -594,56 +563,7 @@ function emitTemplateMountBody(
 ): void {
   const built = buildTemplate(state, roots);
   emitMountTemplateHeader(state, built, anchor);
-  emitInlineOperations(state, roots, built, records);
-}
-
-function createBinderState(state: EmitState): EmitState {
-  return {
-    ...state,
-    usesPropSelector: false,
-    lines: [],
-    physicalLine: 0,
-    indent: 1,
-    diagnostics: [],
-    requiredBindings: new Set(),
-    requiredProps: new Set(),
-    hostBindings: new Set(),
-    localResources: new Set(state.localResources),
-    counter: { value: 0 },
-    requiresPropsChanged: false,
-    segments: [],
-    placements: [],
-    segmentKeys: new Set(),
-    scopeVar: MOUNT_SCOPE,
-    hostVar: MOUNT_HOST,
-    recipeVars: new Map(),
-    refreshStack: [],
-    listDepth: 0,
-    recipeDepth: 0,
-    childrenRecipeVar: null,
-    ssrRecipeVars: new Map(),
-    ssrChildrenRenderVar: null,
-    claimCursorShared: false,
-    claimStyleLinkPrefix: false,
-    claimAdoptedVar: null,
-    claimActivationVar: null,
-    emitDirectoryMarkers: false,
-    emitTextBoundaries: state.emitTextBoundaries,
-    textOrdinals: new Map(),
-    claimEntry: null,
-    retention: null,
-    retainBody: false,
-    leafBody: false,
-    retainsChildren: false,
-    claimTimeRecipeDepth: 0,
-    crossModuleChildren: false,
-    projectionOwnState: false,
-    sharedBindSetup: false,
-    sharedBindPlan: null,
-    moduleLines: [],
-    moduleRequiredBindings: new Set(),
-    moduleRequiredProps: new Set(),
-  };
+  emitInlineOperations(state, built, records);
 }
 
 function emitBinderDynamicAttribute(
@@ -961,7 +881,7 @@ export function emitTemplateMount(
     return true;
   }
   emitMountTemplateHeader(state, built);
-  emitInlineOperations(state, roots, built, records);
+  emitInlineOperations(state, built, records);
   return true;
 }
 

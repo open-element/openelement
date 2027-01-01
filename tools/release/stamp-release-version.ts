@@ -86,7 +86,9 @@ function parseObject(text: string, path: string): Record<string, unknown> {
     }
     throw new Error(`${path}: must be a JSON object`);
   } catch (error) {
-    if (error instanceof SyntaxError) throw new Error(`${path}: invalid JSON (${error.message})`);
+    if (error instanceof SyntaxError) {
+      throw new Error(`${path}: invalid JSON (${error.message})`, { cause: error });
+    }
     throw error;
   }
 }
@@ -195,6 +197,7 @@ export async function stampReleaseVersion(
           const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
           throw new Error(
             `${path}: ${missing ? 'missing required file' : (error as Error).message}`,
+            { cause: error },
           );
         }
       }),

@@ -27,9 +27,9 @@ import {
   checkSerializablePropExpression,
   COMPONENT_JSX_DIAGNOSTIC,
   ISLAND_HYDRATE_ATTRIBUTE,
-  locatedDiagnostic,
   parseHydrateAttribute,
 } from './component-jsx.ts';
+import { locatedDiagnostic } from './diagnostics/index.ts';
 import {
   isCustomElementTag,
   isIntrinsicElementTag,

@@ -433,6 +433,8 @@ export function emptySpan(file: string): SourceSpan {
   return { file, start: 0, end: 0, line: 1, column: 1 };
 }
 
+export function unwrapExpression(node: ts.Expression): ts.Expression;
+export function unwrapExpression(node: ts.Node): ts.Node;
 export function unwrapExpression(node: ts.Node): ts.Node {
   let current = node;
   for (;;) {

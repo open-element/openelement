@@ -271,7 +271,7 @@ export function releasePublishOrder(packages: PackageInfo[]): PackageInfo[] {
   // source packages (e.g. compiler/protocol/ui) are inlined, never published.
   const publishable = packages.filter((pkg) => rank.has(pkg.name));
   const topological = sortPackages(publishable);
-  const ordered = [...topological].sort(
+  const ordered = topological.toSorted(
     (a, b) =>
       (rank.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.name) ?? Number.MAX_SAFE_INTEGER),
   );

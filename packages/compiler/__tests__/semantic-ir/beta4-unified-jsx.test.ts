@@ -3,15 +3,19 @@
  * tags, call-site hydrate control and tiered props serializability.
  */
 import { describe, expect, test } from 'vitest';
+import ts from 'typescript';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import {
   analyzeModuleLiveness,
   COMPONENT_LIVENESS_DIAGNOSTIC,
 } from '../../src/internal/compiler/semantic-core/component-liveness.ts';
 import {
+  analyzeComponentPropsContract,
   analyzeComponentJsxCallSites,
   COMPONENT_JSX_DIAGNOSTIC,
+  findReservedHydratePropDeclaration,
   ISLAND_HYDRATE_ATTRIBUTE,
+  reservedHydratePropDiagnostic,
 } from '../../src/internal/compiler/semantic-core/component-jsx.ts';
 import {
   deriveComponentTag,
@@ -165,6 +169,116 @@ describe('unified JSX import in server pages', () => {
     const result = compilePage(source)!;
     expect(result.code).toContain('__ssr("oe-counter"');
     expect(result.code).toContain('label: "a"');
+  });
+
+  test.each([
+    ['__proto__', '<Counter __proto__={props.x} />', 'OEC9011'],
+    ['constructor', '<Counter constructor={props.x} />', 'OEC9011'],
+    ['prototype', '<Counter prototype={props.x} />', 'OEC9011'],
+    ['srcdoc', '<Counter srcdoc={props.x} />', 'OEC9011'],
+    ['innerHTML', '<Counter innerHTML={props.x} />', 'OEC9011'],
+    ['onClick', '<Counter onClick={props.x} />', 'OEC9031'],
+  ])('forbidden call-site prop %s fails closed at the prop', (_name, jsx, code) => {
+    const source = `
+import Counter from '../components/counter';
+export default function HomePage(props: { x: string }) {
+  return ${jsx};
+}
+`;
+    let error: unknown;
+    try {
+      compilePage(source);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(CompiledElementError);
+    const diagnostic = (error as CompiledElementError).diagnostics[0]!;
+    expect(diagnostic.code).toBe(code);
+    expect(diagnostic.reason).toBeTruthy();
+    expect(diagnostic.fix).toBeTruthy();
+    expect(diagnostic.loc).toMatchObject({ file: '/proj/app/routes/index.tsx', line: 4 });
+  });
+
+  test('destructured props contract reads the parameter type instead of unknown', () => {
+    const source = `
+export default function Counter({ count, onClick }: { count: number; onClick: () => void }) {
+  return <button onClick={onClick}>{count}</button>;
+}
+`;
+    const sourceFile = ts.createSourceFile(
+      '/proj/app/components/counter.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const fn = sourceFile.statements.find(ts.isFunctionDeclaration)!;
+    const contract = analyzeComponentPropsContract(sourceFile, fn);
+    expect(contract).toEqual({
+      boundary: 'server-to-island',
+      serializable: false,
+      props: [
+        { name: 'count', type: 'number', serializable: true, kind: 'primitive' },
+        { name: 'onClick', type: '() => void', serializable: false, kind: 'function' },
+      ],
+    });
+  });
+
+  test('destructured props contract merges untyped binding elements after the parameter type', () => {
+    const source = `
+export default function Counter({ count, extra }: { count: number }) {
+  return <p>{count}{extra}</p>;
+}
+`;
+    const sourceFile = ts.createSourceFile(
+      '/proj/app/components/counter.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const fn = sourceFile.statements.find(ts.isFunctionDeclaration)!;
+    const contract = analyzeComponentPropsContract(sourceFile, fn);
+    expect(contract?.props).toEqual([
+      { name: 'count', type: 'number', serializable: true, kind: 'primitive' },
+      { name: 'extra', type: 'unknown', serializable: true, kind: 'expression' },
+    ]);
+  });
+
+  test('reserved hydrate prop is found through a destructured parameter type', () => {
+    const source = `
+export default function Counter({ a, ...rest }: { a: number; hydrate: string }) {
+  return <p>{a}{rest.hydrate}</p>;
+}
+`;
+    const sourceFile = ts.createSourceFile(
+      '/proj/app/components/counter.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const fn = sourceFile.statements.find(ts.isFunctionDeclaration)!;
+    expect(findReservedHydratePropDeclaration(sourceFile, fn)).not.toBeNull();
+    expect(
+      reservedHydratePropDiagnostic(sourceFile, '/proj/app/components/counter.tsx', fn)?.code,
+    ).toBe(COMPONENT_JSX_DIAGNOSTIC.RESERVED_HYDRATE_PROP);
+  });
+
+  test('reserved hydrate prop is reported for destructured binding with a typed rest prop', () => {
+    const source = `
+import { signal } from '@openelement/element';
+export default function Bad({ a, ...rest }: { a: number; hydrate: string }) {
+  const n = signal(0);
+  return <button onClick={() => n.value++}>{a}{rest.hydrate}{n.value}</button>;
+}
+`;
+    const liveness = analyzeModuleLiveness(source, COUNTER_FILE);
+    expect(
+      liveness.diagnostics.some(
+        (diagnostic) => diagnostic.code === COMPONENT_JSX_DIAGNOSTIC.RESERVED_HYDRATE_PROP,
+      ),
+    ).toBe(true);
   });
 
   test('reserved hydrate prop declaration on a live component fails closed', () => {

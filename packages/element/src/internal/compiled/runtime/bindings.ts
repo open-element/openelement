@@ -16,6 +16,9 @@ import { runUntracked } from '../../signal/preact-engine.ts';
 import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
 import { recordSubscriptionOpened, recordSubscriptionClosed } from './observability.ts';
 
+// Production client builds replace this identifier; Node, dev and tests retain probes.
+declare const OE_RUNTIME_PROBE: boolean | undefined;
+
 /**
  * Subscribe to FUTURE writes only, on a scope's lifetime.
  *
@@ -47,10 +50,14 @@ export function bindSignalWrites(
     );
   }
   recordSubscriptionOpened();
-  scope.add(() => {
-    recordSubscriptionClosed();
-    unsub();
-  });
+  if (typeof OE_RUNTIME_PROBE === 'undefined' || OE_RUNTIME_PROBE) {
+    scope.add(() => {
+      recordSubscriptionClosed();
+      unsub();
+    });
+  } else {
+    scope.add(unsub);
+  }
 }
 
 /**

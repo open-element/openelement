@@ -6,8 +6,10 @@ import { describe, expect, test } from 'vitest';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import {
   analyzeModuleLiveness,
+  collectSideEffectCssImports,
   COMPONENT_LIVENESS_DIAGNOSTIC,
 } from '../../src/internal/compiler/semantic-core/component-liveness.ts';
+import { parseTsxSourceFile } from '../../src/internal/compiler/semantic-core/parse-module.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { GeneratedElementSite } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 
@@ -236,6 +238,26 @@ export default function HeroIsland() {
     expect(compiled!.code).toContain('inlineStyles: [__oeInlineStyle0]');
     expect(compiled!.liveness?.rootMode).toBe('shadow-open');
     expect(compiled!.code).toContain('root: "open",');
+  });
+
+  test('collectSideEffectCssImports admits empty-clause and queried CSS imports only', () => {
+    const sourceFile = parseTsxSourceFile(
+      `
+import './plain.css';
+import {} from './empty.css';
+import './queried.css?theme=dark';
+import './raw.css?raw';
+import './script.js';
+import value from './module.css';
+export default function Card() { return <p>{value}</p>; }
+`,
+      '/proj/app/components/card.tsx',
+    );
+    expect(collectSideEffectCssImports(sourceFile)).toEqual([
+      './plain.css',
+      './empty.css',
+      './queried.css?theme=dark',
+    ]);
   });
 
   test('an invalid root shadowrootmode fails closed with code, loc, reason and fix', () => {

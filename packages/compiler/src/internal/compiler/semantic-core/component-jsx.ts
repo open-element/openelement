@@ -16,10 +16,11 @@
  *   values are admitted.
  */
 import ts from 'typescript';
-import { diagnosticAt, type CompilerDiagnostic } from './diagnostics/index.ts';
+import { locatedDiagnostic, locationOf, type CompilerDiagnostic } from './diagnostics/index.ts';
 import { islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { isComponentTag } from './attribute-classification.ts';
 import { unwrapExpression } from './scope-resolution-contract.ts';
+import { collectImportBindings, type ImportBinding } from './ast-imports.ts';
 
 /** Supported call-site hydration strategies (ADR-0207 §4). */
 export const ISLAND_HYDRATE_STRATEGIES = ['load', 'idle', 'visible', 'only'] as const;
@@ -142,78 +143,6 @@ export interface ComponentJsxSourceAnalysis {
   readonly callSites: readonly ComponentCallSiteFact[];
   readonly propsContract: ComponentPropsContractFact | null;
   readonly reservedHydrate: CompilerDiagnostic | null;
-}
-
-function locationOf(file: string, sourceFile: ts.SourceFile, node: ts.Node) {
-  const start = node.getStart(sourceFile);
-  const pos = sourceFile.getLineAndCharacterOfPosition(start);
-  return { file, line: pos.line + 1, column: pos.character + 1, start };
-}
-
-export function locatedDiagnostic(
-  sourceFile: ts.SourceFile,
-  file: string,
-  node: ts.Node,
-  code: string,
-  reason: string,
-  fix: string,
-  severity: 'error' | 'warning' = 'error',
-): CompilerDiagnostic {
-  const base = diagnosticAt(sourceFile, node, code, `${reason}; fix: ${fix}`);
-  return {
-    ...base,
-    severity,
-    reason,
-    fix,
-    loc: { file, line: base.line, column: base.character },
-  };
-}
-
-interface ImportBinding {
-  readonly specifier: string;
-  readonly imported: string;
-  readonly form: 'named' | 'default' | 'namespace';
-  readonly typeOnly: boolean;
-}
-
-function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBinding> {
-  const imports = new Map<string, ImportBinding>();
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
-      continue;
-    }
-    const specifier = statement.moduleSpecifier.text;
-    const clause = statement.importClause;
-    if (clause === undefined) continue;
-    const clauseTypeOnly = clause.isTypeOnly === true;
-    if (clause.name !== undefined) {
-      imports.set(clause.name.text, {
-        specifier,
-        imported: 'default',
-        form: 'default',
-        typeOnly: clauseTypeOnly,
-      });
-    }
-    const bindings = clause.namedBindings;
-    if (bindings !== undefined && ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
-        imports.set(element.name.text, {
-          specifier,
-          imported: element.propertyName?.text ?? element.name.text,
-          form: 'named',
-          typeOnly: clauseTypeOnly || element.isTypeOnly === true,
-        });
-      }
-    } else if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
-      imports.set(bindings.name.text, {
-        specifier,
-        imported: '*',
-        form: 'namespace',
-        typeOnly: clauseTypeOnly,
-      });
-    }
-  }
-  return imports;
 }
 
 const RAW_TEXT_OR_JSX = new Set([
@@ -646,9 +575,6 @@ function checkSerializable(
         'JSX elements are not serializable prop values; pass JSX as children or inside an island',
     };
   }
-  if (ts.isSatisfiesExpression(value) || ts.isAsExpression(value)) {
-    return checkSerializable(value.expression, scope, sourceFile, seen);
-  }
   return {
     serializable: false,
     kind: 'unknown',
@@ -744,10 +670,9 @@ export function findReservedHydratePropDeclaration(
         if (ts.isIdentifier(key) && key.text === 'hydrate') return element;
       }
     }
-    return null;
   }
-  const declarations = collectDeclarations(sourceFile);
   if (parameter.type !== undefined) {
+    const declarations = collectDeclarations(sourceFile);
     const found = findPropertyInType(parameter.type, 'hydrate', declarations);
     if (found !== null) return found;
   }
@@ -813,49 +738,48 @@ export function analyzeComponentPropsContract(
   if (parameter === undefined) return null;
   const members: Array<{ name: string; type: string; serializable: boolean; kind: string }> = [];
   const declarations = collectDeclarations(sourceFile);
+  const collect = (typeNode: ts.TypeNode, visited = new Set<string>()): void => {
+    if (ts.isParenthesizedTypeNode(typeNode)) return collect(typeNode.type, visited);
+    if (ts.isIntersectionTypeNode(typeNode)) {
+      for (const part of typeNode.types) collect(part, visited);
+      return;
+    }
+    if (ts.isTypeLiteralNode(typeNode)) {
+      for (const member of typeNode.members) {
+        if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
+        const type = member.type?.getText(sourceFile) ?? 'unknown';
+        members.push({ name: member.name.text, type, ...describePropsMemberType(type) });
+      }
+      return;
+    }
+    if (ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName)) {
+      const decl = declarations.get(typeNode.typeName.text);
+      if (decl === undefined || visited.has(typeNode.typeName.text)) return;
+      visited.add(typeNode.typeName.text);
+      if (ts.isInterfaceDeclaration(decl)) {
+        for (const clause of decl.heritageClauses ?? []) {
+          for (const type of clause.types) collect(type, visited);
+        }
+        for (const member of decl.members) {
+          if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
+          const type = member.type?.getText(sourceFile) ?? 'unknown';
+          members.push({ name: member.name.text, type, ...describePropsMemberType(type) });
+        }
+      } else if (ts.isTypeAliasDeclaration(decl)) {
+        collect(decl.type, visited);
+      }
+    }
+  };
+  if (parameter.type !== undefined) collect(parameter.type);
   if (ts.isObjectBindingPattern(parameter.name)) {
     for (const element of parameter.name.elements) {
       if (!ts.isBindingElement(element)) continue;
       const key = element.propertyName ?? element.name;
       if (!ts.isIdentifier(key)) continue;
-      const type =
-        (element as { readonly type?: ts.TypeNode }).type?.getText(sourceFile) ?? 'unknown';
+      if (members.some((member) => member.name === key.text)) continue;
+      const type = 'unknown';
       members.push({ name: key.text, type, ...describePropsMemberType(type) });
     }
-  } else if (parameter.type !== undefined) {
-    const collect = (typeNode: ts.TypeNode, visited = new Set<string>()): void => {
-      if (ts.isParenthesizedTypeNode(typeNode)) return collect(typeNode.type, visited);
-      if (ts.isIntersectionTypeNode(typeNode)) {
-        for (const part of typeNode.types) collect(part, visited);
-        return;
-      }
-      if (ts.isTypeLiteralNode(typeNode)) {
-        for (const member of typeNode.members) {
-          if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
-          const type = member.type?.getText(sourceFile) ?? 'unknown';
-          members.push({ name: member.name.text, type, ...describePropsMemberType(type) });
-        }
-        return;
-      }
-      if (ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName)) {
-        const decl = declarations.get(typeNode.typeName.text);
-        if (decl === undefined || visited.has(typeNode.typeName.text)) return;
-        visited.add(typeNode.typeName.text);
-        if (ts.isInterfaceDeclaration(decl)) {
-          for (const clause of decl.heritageClauses ?? []) {
-            for (const type of clause.types) collect(type, visited);
-          }
-          for (const member of decl.members) {
-            if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
-            const type = member.type?.getText(sourceFile) ?? 'unknown';
-            members.push({ name: member.name.text, type, ...describePropsMemberType(type) });
-          }
-        } else if (ts.isTypeAliasDeclaration(decl)) {
-          collect(decl.type, visited);
-        }
-      }
-    };
-    collect(parameter.type);
   }
   if (members.length === 0) return null;
   return {
@@ -897,16 +821,8 @@ export function analyzeComponentJsxSource(
   for (const [, fn] of local) {
     const contract = analyzeComponentPropsContract(sourceFile, fn);
     if (contract !== null && propsContract === null) propsContract = contract;
-    const node = findReservedHydratePropDeclaration(sourceFile, fn);
-    if (node !== null && reservedHydrate === null) {
-      reservedHydrate = locatedDiagnostic(
-        sourceFile,
-        file,
-        node,
-        COMPONENT_JSX_DIAGNOSTIC.RESERVED_HYDRATE_PROP,
-        'the prop "hydrate" is reserved on live island call sites by ADR-0207 §4 and cannot be declared by a live component',
-        'rename the user prop to a domain-specific name such as hydrateMode or initialHydrate, and pass the hydration strategy at the call site (`hydrate="visible"`)',
-      );
+    if (reservedHydrate === null) {
+      reservedHydrate = reservedHydratePropDiagnostic(sourceFile, file, fn);
     }
   }
   return { callSites: [], propsContract, reservedHydrate };
@@ -1139,10 +1055,6 @@ export function analyzeComponentJsxCallSites(
                   'write a static literal (`hydrate="load" | "idle" | "visible" | "only"`) or remove the attribute to use the island default',
                 );
               }
-              if (read.kind === 'valid' && boundary === 'live-to-live') {
-                hydrate = read.value;
-                hydrateExplicit = true;
-              }
               continue;
             }
             if (name === 'key') continue;
@@ -1190,7 +1102,7 @@ export function analyzeComponentJsxCallSites(
             file,
             line: loc.line,
             column: loc.column,
-            start: loc.start,
+            start: opening.getStart(sourceFile),
             end: opening.getEnd(),
             component: localName,
             tag: target.tag,

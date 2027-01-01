@@ -20,7 +20,6 @@ import {
   optionsLiteral,
   propsType,
   uniquePlaceholder,
-  unwrapDefinedElementExpression,
   validateDefinedElementOptions,
   type DefinedElementMerge,
   type DefinedElementSource,
@@ -30,7 +29,6 @@ import {
   collectSideEffectImports,
   defineElementCall,
   failForeignDefineElementCall,
-  findForeignDefineElementCalls,
   isNodeModulesModuleId,
   scanDefineElementImports,
   walkDefineElementCalls,
@@ -47,6 +45,7 @@ import {
 } from './semantic-core/component-liveness.ts';
 import { deriveDeterministicTag } from './semantic-core/component-tag.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { unwrapExpression } from './semantic-core/scope-resolution-contract.ts';
 
 export { DEFINED_ELEMENT_DIAGNOSTIC, isNodeModulesModuleId, mergeDefinedElementModule };
 export type {
@@ -73,7 +72,7 @@ function isElementDefaultStatement(
   bindingName: string | null,
 ): boolean {
   if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-    const expression = unwrapDefinedElementExpression(statement.expression);
+    const expression = unwrapExpression(statement.expression);
     return (
       ts.isIdentifier(expression) &&
       (expression.text === componentName || expression.text === bindingName)
@@ -106,8 +105,8 @@ export function normalizeDefinedElement(
   const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const importScan = scanDefineElementImports(file);
   const bindings = importScan.bindings;
-  const foreignCalls = findForeignDefineElementCalls(file, importScan);
-  if (foreignCalls.length > 0) failForeignDefineElementCall(file, foreignCalls);
+  const walkedCalls = walkDefineElementCalls(file, importScan);
+  if (walkedCalls.foreign.length > 0) failForeignDefineElementCall(file, walkedCalls.foreign);
   if (bindings.named.size === 0 && bindings.namespaces.size === 0) return null;
 
   interface DefineElementDeclaration {
@@ -148,7 +147,7 @@ export function normalizeDefinedElement(
     }
   }
 
-  const allAliasCalls = walkDefineElementCalls(file, importScan).direct;
+  const allAliasCalls = walkedCalls.direct;
   if (declarations.length === 0) {
     if (allAliasCalls.length === 0) return null;
     failAt(
@@ -178,10 +177,8 @@ export function normalizeDefinedElement(
   }
   const { statement, call, declarator, bindingName, directDefault } = found;
   const [componentNode, rawOptionsNode] = call.arguments;
-  const component =
-    componentNode === undefined ? undefined : unwrapDefinedElementExpression(componentNode);
-  const optionsNode =
-    rawOptionsNode === undefined ? undefined : unwrapDefinedElementExpression(rawOptionsNode);
+  const component = componentNode === undefined ? undefined : unwrapExpression(componentNode);
+  const optionsNode = rawOptionsNode === undefined ? undefined : unwrapExpression(rawOptionsNode);
   if (!component || !ts.isIdentifier(component) || !optionsNode) {
     failAt(
       file,
