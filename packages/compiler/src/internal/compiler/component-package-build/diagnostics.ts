@@ -47,6 +47,13 @@ export const COMPONENT_PACKAGE_BUILD_DIAGNOSTIC = {
   STAGING_INVALID: 'OE_COMPONENT_PACKAGE_BUILD_STAGING_INVALID',
   /** The staging directory could not be published atomically (its rename into place failed). */
   OUTPUT_EXISTS: 'OE_COMPONENT_PACKAGE_BUILD_OUTPUT_EXISTS',
+  /**
+   * A live component module published by a component package omitted the
+   * explicit public `tag` in its Layer-2 `defineElement(Component, { tag })`
+   * declaration. Package tags are the external Web Component contract and
+   * must be authored rather than derived from a module path.
+   */
+  TAG_REQUIRED: 'OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED',
 } as const;
 
 /** One token of {@link COMPONENT_PACKAGE_BUILD_DIAGNOSTIC}. */
@@ -59,11 +66,42 @@ export class ComponentPackageBuildError extends Error {
   readonly code: ComponentPackageBuildDiagnosticCode;
   /** The package-relative file the failure names, when one exists. */
   readonly file: string | undefined;
+  /** Structured source location for authored failures, when one exists. */
+  readonly loc:
+    | { readonly file: string; readonly line: number; readonly column: number }
+    | undefined;
+  /** The why behind an authored failure, when separated from the fix. */
+  readonly reason: string | undefined;
+  /** The actionable fix for an authored failure, when one exists. */
+  readonly fix: string | undefined;
+  /** The structured `openelement.diagnostics/1` entry for machine consumers. */
+  readonly diagnostics: readonly {
+    readonly code: string;
+    readonly severity: 'error';
+    readonly message: string;
+    readonly loc: { readonly file: string; readonly line: number; readonly column: number };
+    readonly reason: string;
+    readonly fix: string;
+  }[];
 
   constructor(
     code: ComponentPackageBuildDiagnosticCode,
     message: string,
-    options: { readonly file?: string; readonly cause?: unknown } = {},
+    options: {
+      readonly file?: string;
+      readonly cause?: unknown;
+      readonly loc?: { readonly file: string; readonly line: number; readonly column: number };
+      readonly reason?: string;
+      readonly fix?: string;
+      readonly diagnostics?: readonly {
+        readonly code: string;
+        readonly severity: 'error';
+        readonly message: string;
+        readonly loc: { readonly file: string; readonly line: number; readonly column: number };
+        readonly reason: string;
+        readonly fix: string;
+      }[];
+    } = {},
   ) {
     super(options.file === undefined ? message : `${options.file}: ${message}`, {
       cause: options.cause,
@@ -71,6 +109,10 @@ export class ComponentPackageBuildError extends Error {
     this.name = 'ComponentPackageBuildError';
     this.code = code;
     this.file = options.file;
+    this.loc = options.loc;
+    this.reason = options.reason;
+    this.fix = options.fix;
+    this.diagnostics = options.diagnostics ?? [];
   }
 }
 
@@ -78,7 +120,7 @@ export class ComponentPackageBuildError extends Error {
 export function buildFail(
   code: ComponentPackageBuildDiagnosticCode,
   message: string,
-  options: { readonly file?: string; readonly cause?: unknown } = {},
+  options: ConstructorParameters<typeof ComponentPackageBuildError>[2] = {},
 ): never {
   throw new ComponentPackageBuildError(code, message, options);
 }

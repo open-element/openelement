@@ -21,12 +21,19 @@ export {
   definedElementSite,
   finalizeDefinedElementModule,
   isNodeModulesModuleId,
+  normalizeZeroConfigStandaloneComponent,
   normalizeDefinedElement,
   resolveDefinedElementBaseSource,
   type DefinedElementMerge,
   type DefinedElementSource,
   type FinalizedDefinedElementModule,
+  type NormalizeDefinedElementOptions,
 } from './internal/compiler/defined-element.ts';
+export {
+  migratableGlobalThisAccesses,
+  type MigratableGlobalThisAccess,
+  type MigratableGlobalThisOptions,
+} from './internal/compiler/defined-element-codemod.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
 export {
   COMPONENT_LIVENESS_DIAGNOSTIC,

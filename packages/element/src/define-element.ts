@@ -9,16 +9,30 @@ export interface ElementPropertyOption {
   reflect?: boolean;
 }
 /**
- * Options for the `defineElement` escape hatch (tag, root, form association,
- * island, props). Standalone `defineElement` does not accept a `styles` field
- * (not even an empty array): declare `styles` on the Router `openElement`
- * sidecar, import CSS explicitly, or use platform CSS (`::part()`, custom
+ * Options for the Layer-2 `defineElement` escape hatch. In Beta 4 the wrapper
+ * is scoped to external Web Component contract metadata: the public tag, the
+ * default hydration strategy, attribute/reflection mappings and an explicit
+ * liveness island marker. Standalone `defineElement` does not accept a
+ * `styles` field (not even an empty array): import CSS explicitly
+ * (`import './counter.css'`) or use platform CSS (`::part()`, custom
  * properties).
  */
 export interface DefineElementOptions<P extends Record<string, unknown> = Record<string, unknown>> {
+  /** Public custom-element tag. Required for published component packages. */
   tag?: string;
-  /** Root rendering mode; defaults to `'light'`. */
+  /** Default hydration strategy when the caller does not pass `hydrate`. */
+  hydrate?: 'load' | 'idle' | 'visible' | 'only';
+  /**
+   * @deprecated Declare Shadow DOM with a native root
+   * `<template shadowrootmode="open">` (or `"closed"`) as the component's root
+   * JSX instead. Accepted during the Beta 4 compatibility window.
+   */
   root?: RootMode;
+  /**
+   * @deprecated Call `useFormInternals()` inside the component instead; the
+   * compiler emits `static formAssociated = true` automatically. Accepted
+   * during the Beta 4 compatibility window.
+   */
   formAssociated?: boolean;
   /** Explicit liveness marker; a standalone `defineElement` module is already a live custom element. */
   island?: boolean;

@@ -31,6 +31,12 @@ export const DEFINED_ELEMENT_DIAGNOSTIC = {
    * placeholder at execution time.
    */
   IMPORT_INVALID: 'OEIR_DEFINED_ELEMENT_IMPORT_INVALID',
+  /**
+   * A published component-package module omitted the explicit public `tag`.
+   * Component-package tags are the external Web Component contract and must
+   * never drift with module paths or upgrades, so the producer fails closed.
+   */
+  TAG_REQUIRED: 'OEIR_DEFINED_ELEMENT_TAG_REQUIRED',
 } as const;
 
 export interface DefinedElementMerge {
@@ -55,6 +61,7 @@ export interface DefinedElementSource {
   readonly source: string;
   readonly tag: string;
   readonly root: 'light' | 'shadow' | 'closed';
+  readonly hydrate?: 'load' | 'idle' | 'visible' | 'only';
   readonly named?: string;
   /** Present when the module also carries a default export or extra exports. */
   readonly merge?: DefinedElementMerge;
@@ -94,6 +101,25 @@ export function failAt(file: ts.SourceFile, node: ts.Node, code: string, message
   throw new CompiledElementError([diagnosticAt(file, node, code, message)]);
 }
 
+/** Fail closed with the complete `{ code, loc, reason, fix }` diagnostic record. */
+export function failLocated(
+  file: ts.SourceFile,
+  node: ts.Node,
+  code: string,
+  reason: string,
+  fix: string,
+): never {
+  const base = diagnosticAt(file, node, code, `${reason}; fix: ${fix}`);
+  throw new CompiledElementError([
+    {
+      ...base,
+      reason,
+      fix,
+      loc: { file: base.file, line: base.line, column: base.character },
+    },
+  ]);
+}
+
 export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   if (!ts.canHaveModifiers(node)) return false;
   return ts.getModifiers(node)?.some((modifier) => modifier.kind === kind) === true;
@@ -125,6 +151,7 @@ const STYLES_UNSUPPORTED_MESSAGE =
 
 const DEFINE_ELEMENT_OPTION_KEYS: ReadonlySet<string> = new Set([
   'tag',
+  'hydrate',
   'root',
   'formAssociated',
   'island',
@@ -198,7 +225,7 @@ export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record
           file,
           property.name,
           DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
-          `defineElement option "${name}" is not supported; use one of tag, root, formAssociated, island or props`,
+          `defineElement option "${name}" is not supported; use one of tag, hydrate, root, formAssociated, island or props`,
         );
       }
       result[name] = literal(property.initializer, file);
@@ -270,6 +297,7 @@ function literal(node: ts.Expression, file: ts.SourceFile): unknown {
 
 export interface ValidatedDefineElementOptions {
   readonly root: 'light' | 'shadow' | 'closed';
+  readonly hydrate: 'load' | 'idle' | 'visible' | 'only' | undefined;
   readonly delegatesFocus: boolean;
   readonly formAssociated: boolean;
 }
@@ -291,6 +319,18 @@ export function validateDefinedElementOptions(
   const has = (key: string): boolean => Object.hasOwn(options, key);
   if (has('tag') && typeof options.tag !== 'string') {
     invalidOptions(file, node, 'defineElement tag must be a string literal');
+  }
+  let hydrate: 'load' | 'idle' | 'visible' | 'only' | undefined;
+  if (has('hydrate')) {
+    const value = options.hydrate;
+    if (value !== 'load' && value !== 'idle' && value !== 'visible' && value !== 'only') {
+      invalidOptions(
+        file,
+        node,
+        'defineElement hydrate must be "load", "idle", "visible" or "only"',
+      );
+    }
+    hydrate = value;
   }
   if (has('formAssociated') && typeof options.formAssociated !== 'boolean') {
     invalidOptions(file, node, 'defineElement formAssociated must be a boolean literal');
@@ -347,6 +387,7 @@ export function validateDefinedElementOptions(
   }
   return {
     root,
+    hydrate,
     delegatesFocus: false,
     formAssociated: options.formAssociated === true,
   };

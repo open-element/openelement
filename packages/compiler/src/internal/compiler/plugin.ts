@@ -22,6 +22,7 @@ import {
   finalizeDefinedElementModule,
   isNodeModulesModuleId,
   normalizeDefinedElement,
+  normalizeZeroConfigStandaloneComponent,
   resolveDefinedElementBaseSource,
 } from './defined-element.ts';
 import { stableModuleId } from './vite-module-path.ts';
@@ -424,6 +425,13 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         ));
       try {
         definition = isNodeModulesModuleId(id) ? null : normalizeDefinedElement(code, moduleId);
+        // Standalone zero-config components (`element()` with no host site
+        // resolver): infer liveness through the same B4-03 classifier and
+        // derive the same deterministic tag Router uses, then emit the
+        // self-registering generated element module.
+        if (definition === null && options.generatedElementSite === undefined) {
+          definition = normalizeZeroConfigStandaloneComponent(code, moduleId);
+        }
         if (definition) code = definition.source;
         const clientBundle = options.clientBundle === true;
         // Host-resolved islands are generated components; recipe modules run before

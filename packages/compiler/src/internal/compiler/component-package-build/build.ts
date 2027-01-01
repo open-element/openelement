@@ -318,6 +318,9 @@ export function buildComponentPackage(
       relToSrc: sheet.relToSrc,
       published: sheet.published,
     })),
+    sideEffectModules: compiled
+      .filter((module) => module.live === true)
+      .map((module) => module.discovered.distModulePath),
     runtimeVersion: runtime.version,
     dependencies: source.dependencies,
   });

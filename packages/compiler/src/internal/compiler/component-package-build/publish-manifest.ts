@@ -183,6 +183,8 @@ export function assemblePublishedPackageJson(input: {
   readonly source: SourcePackageFacts;
   readonly modules: readonly PublishedModule[];
   readonly sheets: readonly PublishedSheet[];
+  /** Staged JS modules that self-register a custom element on import. */
+  readonly sideEffectModules?: readonly string[];
   readonly runtimeVersion: string;
   readonly dependencies: Readonly<Record<string, string>>;
 }): Record<string, unknown> {
@@ -227,7 +229,10 @@ export function assemblePublishedPackageJson(input: {
   }
   pkg['exports'] = exports;
   pkg['files'] = input.sheets.length === 0 ? ['dist'] : ['dist', 'styles'];
-  pkg['sideEffects'] = ['**/*.css'];
+  pkg['sideEffects'] = [
+    '**/*.css',
+    ...(input.sideEffectModules ?? []).map((modulePath) => `./${modulePath}`),
+  ];
   pkg['peerDependencies'] = managedPeerDependencies({
     '@openelement/element': input.runtimeVersion,
   });

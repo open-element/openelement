@@ -14,11 +14,21 @@
  */
 
 import type { ComponentManifestComponent } from '@openelement/protocol/manifest';
+import { dirname, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { CompiledElementError } from '../semantic-core/compiler-diagnostics.ts';
 import { compileParsedFunctionModule } from '../semantic-core/function-frontend.ts';
 import { typescriptParser, type ParsedModule } from '../semantic-core/parse-module.ts';
 import type { PrecomputedProjectFrontend } from '../project-module-cache.ts';
+import {
+  DEFINED_ELEMENT_DIAGNOSTIC,
+  definedElementSite,
+  finalizeDefinedElementModule,
+  normalizeDefinedElement,
+  normalizeZeroConfigStandaloneComponent,
+  type DefinedElementSource,
+} from '../defined-element.ts';
+import { compileGeneratedElementForVite } from '../semantic-ir/generated-element/compile.ts';
 import { analyzePackagedComponentModule } from '../semantic-ir/generated-element/component-modules.ts';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../semantic-ir/generated-element/contract.ts';
 import {
@@ -37,6 +47,200 @@ export interface CompiledModule {
   readonly moduleText: string;
   readonly rows: readonly ComponentManifestComponent[];
   readonly sheets: readonly ModuleSheet[];
+  /** True when this module self-registers a generated custom element. */
+  readonly live?: true;
+}
+
+/** The public component export name a live package module publishes. */
+function liveExportName(definition: DefinedElementSource, component: string): string {
+  return definition.named ?? component;
+}
+
+function packageRelativeFromDist(modulePath: string, published: string): string {
+  const target = published.startsWith('./') ? published.slice(2) : published;
+  const rel = relative(dirname(modulePath), target).split(sep).join('/');
+  return rel.startsWith('.') ? rel : `./${rel}`;
+}
+
+/**
+ * Rewrite authored `import './x.css'` specifiers in the compiled view to the
+ * published `styles/...` location relative to the staged dist module. The
+ * authored declaration/type source is untouched.
+ */
+function rewriteLiveCssSpecifiers(input: {
+  readonly root: string;
+  readonly discovered: DiscoveredModule;
+  readonly definition: DefinedElementSource;
+  readonly sheets: readonly ModuleSheet[];
+}): { readonly source: string; readonly styles: readonly string[] } {
+  const { root, discovered, definition, sheets } = input;
+  if (sheets.length === 0) return { source: definition.source, styles: [] };
+  const sourceFile = ts.createSourceFile(
+    discovered.sourceFile,
+    definition.source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const edits: Array<{ start: number; end: number; value: string }> = [];
+  const styles: string[] = [];
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !statement.moduleSpecifier.text.endsWith('.css')
+    ) {
+      continue;
+    }
+    const authored = statement.moduleSpecifier.text;
+    const absolute = resolve(root, dirname(discovered.sourceFile), authored);
+    const sheet = sheets.find((candidate) => candidate.absolute === absolute);
+    if (sheet === undefined) continue;
+    const rewritten = packageRelativeFromDist(discovered.distModulePath, sheet.published);
+    styles.push(rewritten);
+    edits.push({
+      start: statement.moduleSpecifier.getStart(sourceFile),
+      end: statement.moduleSpecifier.getEnd(),
+      value: JSON.stringify(rewritten),
+    });
+  }
+  let source = definition.source;
+  for (const edit of edits.sort((left, right) => right.start - left.start)) {
+    source = source.slice(0, edit.start) + edit.value + source.slice(edit.end);
+  }
+  return { source, styles };
+}
+
+/**
+ * Compile one live component package module through the generated-element
+ * lane and emit the frozen ABI v1 entry alongside the self-registering custom
+ * element. The entry reuses the generated leaf's own phase functions so the
+ * package remains consumable by the existing ABI v1 consumer.
+ */
+function compileLiveElementModule(input: {
+  readonly root: string;
+  readonly discovered: DiscoveredModule;
+  readonly definition: DefinedElementSource;
+  readonly styles: ReturnType<typeof scanModuleStyles>;
+}): CompiledModule {
+  const { discovered, definition } = input;
+  if (definition.merge !== undefined) {
+    buildFail(
+      COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.MODULE_REFUSED,
+      `the live component module ${discovered.sourceFile} uses defineElement alongside other ` +
+        'exports; a published live component module must default-export defineElement(Comp, { tag }) ' +
+        'as its only public component contract',
+      { file: discovered.sourceFile },
+    );
+  }
+  const css = rewriteLiveCssSpecifiers({
+    root: input.root,
+    discovered,
+    definition,
+    sheets: input.styles.sheets,
+  });
+  const packageDefinition =
+    definition.sideEffectImports === undefined || css.styles.length === 0
+      ? definition
+      : {
+          ...definition,
+          sideEffectImports: {
+            ...definition.sideEffectImports,
+            styles: css.styles,
+          },
+        };
+  const compiled = compileGeneratedElementForVite(
+    css.source,
+    discovered.sourceFile,
+    { site: definedElementSite(packageDefinition), componentModules: null },
+    () => undefined,
+    true,
+  );
+  if (compiled === null) {
+    buildFail(
+      COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.MODULE_REFUSED,
+      `the live component module ${discovered.sourceFile} was not admitted by the generated-element lane`,
+      { file: discovered.sourceFile },
+    );
+  }
+  const finalized = finalizeDefinedElementModule({
+    definition,
+    generatedCode: compiled.code,
+  });
+  const component = compiled.component;
+  const exportName = liveExportName(definition, component);
+  const entryName = `__oe_component_${exportName}`;
+  const sourceLabel = `${discovered.sourceFile}#${component}`;
+  const existingAlias = new RegExp('\\bas\\s+' + exportName + '\\s*}').test(finalized.code);
+  const alias =
+    existingAlias || exportName === finalized.elementLocal
+      ? ''
+      : `export { ${finalized.elementLocal} as ${exportName} };\n`;
+  const entry =
+    `export const ${entryName} = Object.freeze({\n` +
+    `  mount: ${component}__mount,\n` +
+    `  claim: ${component}__claim,\n` +
+    `  ssr: ${component}__ssr,\n` +
+    `  source: ${JSON.stringify(sourceLabel)},\n` +
+    `});\n`;
+  const moduleText = `${alias}${finalized.code}\n${entry}`;
+  const row = {
+    module: discovered.moduleSpecifier,
+    export: exportName,
+    entry: entryName,
+    phases: [...COMPONENT_PACKAGE_PHASES],
+    source: sourceLabel,
+    styles: [...input.styles.styles],
+    classCandidates: [...compiled.classCandidates],
+    tag: definition.tag,
+    ...(definition.hydrate === undefined ? {} : { hydrate: definition.hydrate }),
+  } as ComponentManifestComponent;
+  return {
+    discovered,
+    moduleText,
+    rows: [row],
+    sheets: input.styles.sheets,
+    live: true,
+  };
+}
+
+/** Convert the compiler's missing-tag refusal into the producer diagnostic family. */
+function tagRequiredError(error: unknown, sourceFile: string): never {
+  if (
+    error instanceof CompiledElementError &&
+    error.diagnostics[0]?.code === DEFINED_ELEMENT_DIAGNOSTIC.TAG_REQUIRED
+  ) {
+    const first = error.diagnostics[0]!;
+    const loc = {
+      file: first.loc?.file ?? first.file ?? sourceFile,
+      line: first.loc?.line ?? first.line,
+      column: first.loc?.column ?? first.character,
+    };
+    const reason =
+      first.reason ??
+      'a published live component module must declare an explicit public tag through defineElement(Component, { tag })';
+    const fix =
+      first.fix ?? "add a static tag such as { tag: 'acme-counter' } to the defineElement options";
+    const code = COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.TAG_REQUIRED;
+    const message = `${code}: ${reason}; fix: ${fix}`;
+    buildFail(code, message, {
+      file: loc.file,
+      loc,
+      reason,
+      fix,
+      diagnostics: [
+        {
+          code,
+          severity: 'error',
+          message,
+          loc,
+          reason,
+          fix,
+        },
+      ],
+    });
+  }
+  throw error;
 }
 
 /**
@@ -204,6 +408,22 @@ export function compileModule(input: {
     sourceFile: discovered.sourceFile,
     parsed: input.parsed,
   });
+  let definition: DefinedElementSource | null;
+  try {
+    definition = normalizeDefinedElement(sourceText, discovered.sourceFile, { requireTag: true });
+  } catch (cause) {
+    tagRequiredError(cause, discovered.sourceFile);
+  }
+  const liveDefinition =
+    definition ?? normalizeZeroConfigStandaloneComponent(sourceText, discovered.sourceFile);
+  if (liveDefinition !== null) {
+    return compileLiveElementModule({
+      root: input.root,
+      discovered,
+      definition: liveDefinition,
+      styles,
+    });
+  }
   const analysis = analyzePackagedComponentModule(sourceText, discovered.sourceFile, precomputed);
   if (analysis === null || analysis.components.length === 0) {
     // The analysis projection is deliberately lossy for a module the frontend

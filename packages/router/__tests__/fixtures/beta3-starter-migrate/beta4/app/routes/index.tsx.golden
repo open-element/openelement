@@ -1,0 +1,16 @@
+import MyCounter from '../components/my-counter';
+import LiveTimer from '../components/live-timer';
+
+export default function HomePage() {
+  const total = Math.max(1, 2);
+  return (
+    <main data-total={total}>
+      <div class='counter-panel'>
+        <MyCounter hydrate="idle"></MyCounter>
+      </div>
+      <div class='timer-panel'>
+        <LiveTimer hydrate="only"></LiveTimer>
+      </div>
+    </main>
+  );
+}

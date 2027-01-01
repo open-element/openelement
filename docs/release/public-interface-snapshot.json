@@ -15,10 +15,10 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "83972c23eb55b82f9c21e93b63b6d39d320fff3dd94b1f849a743c2408a86e04",
+          "publicShapeSha256": "20b2e1268132eb6ccb31425194beb6fb2a0d2a825d488e2d2610839c3eb99208",
           "publicSymbolDigests": [
             "Context:d573eb87371bbbd706144bc3b1e0e41663d2f07f6172c5e3caa45763c9446ac3",
-            "DefineElementOptions:0ada652b53fa76a73444c6cf2bed460cc932888108b88a92d4f0b63b2d7d3ec0",
+            "DefineElementOptions:b0b5ef927ab7f1810db4edd55dda5a5f8cb7b06bd48669f4d829927906f6d3ea",
             "DefinedElementComponent:dd2e7c6b38caa0a4d9ab58a3df2e4b4de2fdba75ea2a0e28daba0d887d6f1704",
             "ElementPropertyOption:bc565d302d5f3335e7fa51390b2040ec7a08fb19abf4c7b62f87a8379f123f1d",
             "EmitOptions:aa02c99d43c893f597db3f487a8f7d03233ddf4e2a17d83d2a202f7b26fc0e49",
@@ -36,7 +36,7 @@
             "batch:ec3c75627effccc12aed0f70254f2e3aafc478731e59c878199e185eb8b53d65",
             "computed:f3fe540eea921cbf0a39dc395ca064ff6326847e812a92843f6fa2e9f2f7f71a",
             "createContext:298ec0bed532e3edc3379ad580626cade4ca072cb20627ab074a60d4eb2a2198",
-            "defineElement:e647a0bf76b6fcd5e9fb05777c84e7bb1c729214dddc3880050d60128b2f7fb3",
+            "defineElement:2f4f15694459f6ee7849c59c01898a658d3018f1c039b368ab110139e8e2cddc",
             "effect:55ea2d87ed97b65c0f643aa8a51f8239692a72fbb21cf22a7d5640ee4a4acf57",
             "emit:1e275505b161cd389e9c310bf1501b0bed3dcab9902b95ec44e5741a46de8703",
             "errorCodes:02afb7d38390b0c274dad881e27117cd9744e109cffe3812caf0df09eb1ba41a",
