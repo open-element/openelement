@@ -90,6 +90,19 @@ export function collectComponentLocals(
       localLines.push({ name: resource.name, kind: 'host', record: null, span: resource.span });
       continue;
     }
+    if (resource.kind === 'internals') {
+      // ADR-0207 §3: `useFormInternals()` resolves to the element's one
+      // ElementInternals record through the host record channel, exactly like
+      // `useHost()` reads the owning element.
+      state.localResources.add(resource.name);
+      localLines.push({
+        name: resource.name,
+        kind: 'internals',
+        record: null,
+        span: resource.span,
+      });
+      continue;
+    }
     if (resource.kind === 'context') {
       // `16b-CTX`: a consumer is a retained setup value (the signal identity is
       // the contract, so a reconnect writes into the same object). Only its

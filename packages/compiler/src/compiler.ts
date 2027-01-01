@@ -28,6 +28,20 @@ export {
   type FinalizedDefinedElementModule,
 } from './internal/compiler/defined-element.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
+export {
+  COMPONENT_LIVENESS_DIAGNOSTIC,
+  analyzeModuleLiveness,
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  detectNativeDsdRoot,
+  type ComponentLiveness,
+  type ComponentLivenessFact,
+  type ComponentLocation,
+  type LivenessRootMode,
+  type ModuleLivenessAnalysis,
+  type ModuleLivenessOptions,
+  type NativeDsdRootFacts,
+} from './internal/compiler/semantic-core/component-liveness.ts';
 // The artifact adoption read (#1558/KR-10): the style edges of a shipped
 // compiled module. Host builds whose compiled-element binding is not
 // `compiledElementPlugin` (the router dev transform, plugin-hmr.ts) register

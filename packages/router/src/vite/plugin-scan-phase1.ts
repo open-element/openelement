@@ -43,6 +43,7 @@ import { createLogger } from '@openelement/element/internal/logger';
 import { SOURCE_MODULE_EXTENSIONS } from './internal/source-extensions.ts';
 import { safeStat } from './internal/ssg/route-scanner-fs.ts';
 import { stableModuleId } from '@openelement/compiler';
+import { setComponentLivenessLedger } from './internal/liveness-ledger.ts';
 
 const log = createLogger('router-vite');
 
@@ -442,6 +443,7 @@ export async function scanIslandsIntoCtx(
   // The compiler identity anchor is the actual Vite root (configResolved's
   // `cfg.root`), not an assumption that the process cwd is the project root;
   // the cwd fallback only serves hosts that never resolved a Vite config.
+  const livenessLedger: import('@openelement/compiler').ComponentLivenessFact[] = [];
   const islandMeta = await scanIslandMeta(
     islandsRoot,
     islandFiles,
@@ -449,8 +451,12 @@ export async function scanIslandsIntoCtx(
     state.compilerProject?.compileGeneratedElement,
     sources,
     state.ctx,
-    { deferComposingShadowStyles: state.resolveModule !== undefined },
+    {
+      deferComposingShadowStyles: state.resolveModule !== undefined,
+      livenessLedger,
+    },
   );
+  setComponentLivenessLedger(state.ctx, livenessLedger);
   // `app/components/` is the single component directory: modules whose
   // sidecar pins an authored (non-path) tag are generated components, not
   // path-addressed islands. Only modules the scan actually recorded as islands

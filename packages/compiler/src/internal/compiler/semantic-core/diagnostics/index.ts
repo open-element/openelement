@@ -21,13 +21,19 @@ import {
 
 export interface CompilerDiagnostic {
   code: string;
-  severity?: 'error' | 'warning';
+  severity?: 'error' | 'warning' | 'info';
   message: string;
   file: string;
   line: number;
   character: number;
   start: number;
   end: number;
+  /** The why behind the diagnostic, when a producer separates it from the fix. */
+  reason?: string;
+  /** The actionable fix, when the producer can name one. */
+  fix?: string;
+  /** Structured source location matching `file`/`line`/`character`. */
+  loc?: { readonly file: string; readonly line: number; readonly column: number };
 }
 
 /**

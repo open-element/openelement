@@ -238,13 +238,13 @@ export default helper;
     expect(codes(laneError(dynamic))).toContain(GENERATED_ELEMENT_DIAGNOSTIC.ROOT_INVALID);
   });
 
-  test('a missing island sidecar refuses with OEIR_GENERATED_ELEMENT_MISSING_SITE_MARKER', () => {
+  test('a static zero-sidecar component is declined (pure server component, no host)', () => {
     const source = `function Profile() {
   return <p>hello</p>;
 }
 export default Profile;
 `;
-    expect(codes(laneError(source))).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER]);
+    expect(compileGeneratedElementIfAdmitted(source, FILE, { site: SITE })).toBeNull();
   });
 
   test('structural opt-outs pass through: class, re-export and anonymous default', () => {

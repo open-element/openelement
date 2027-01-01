@@ -219,6 +219,7 @@ export function createGeneratedElementSiteResolver(
               : declaration.root === 'shadow'
                 ? 'shadow'
                 : 'light',
+          ...(declaration.specifiers.length === 0 ? {} : { styles: declaration.specifiers }),
         };
   };
 }

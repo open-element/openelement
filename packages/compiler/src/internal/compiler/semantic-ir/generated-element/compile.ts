@@ -14,8 +14,14 @@ import {
   compileParsedFunctionModule,
   type FunctionFrontendResult,
   type FunctionModelComponent,
+  type FunctionModelModule,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import {
+  analyzeSourceFileLiveness,
+  type ComponentLivenessFact,
+} from '../../semantic-core/component-liveness.ts';
+import type { CompilerDiagnostic } from '../../semantic-core/diagnostics/index.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
 import { type ParsedModule, typescriptParser } from '../../semantic-core/parse-module.ts';
@@ -82,6 +88,10 @@ export interface CompiledGeneratedElement {
   readonly usesBlocks: boolean;
   /** Non-fatal compile-time advisories (such as setup-time reactive snapshots). */
   readonly warnings?: readonly ElementCompilerDiagnostic[];
+  /** ADR-0207 liveness classification for the admitted root component. */
+  readonly liveness?: ComponentLivenessFact;
+  /** Structured Beta 4 deprecation warnings (legacy sidecar). */
+  readonly deprecationWarnings?: readonly ElementCompilerDiagnostic[];
 }
 
 /**
@@ -123,6 +133,54 @@ export function toCompilerDiagnostic(diagnostic: IrDiagnostic): ElementCompilerD
     character: diagnostic.span.column,
     start: diagnostic.span.start,
     end: diagnostic.span.end,
+    ...(diagnostic.reason === undefined ? {} : { reason: diagnostic.reason }),
+    ...(diagnostic.fix === undefined ? {} : { fix: diagnostic.fix }),
+    ...(diagnostic.loc === undefined ? {} : { loc: diagnostic.loc }),
+  };
+}
+
+function frontendDiagnostic(diagnostic: CompilerDiagnostic): ElementCompilerDiagnostic {
+  return {
+    code: diagnostic.code,
+    message: diagnostic.message,
+    file: diagnostic.file,
+    line: diagnostic.line,
+    character: diagnostic.character,
+    start: diagnostic.start,
+    end: diagnostic.end,
+    ...(diagnostic.severity === undefined ? {} : { severity: diagnostic.severity }),
+    ...(diagnostic.reason === undefined ? {} : { reason: diagnostic.reason }),
+    ...(diagnostic.fix === undefined ? {} : { fix: diagnostic.fix }),
+    ...(diagnostic.loc === undefined ? {} : { loc: diagnostic.loc }),
+  };
+}
+
+/**
+ * ADR-0207 §3: lower a root `<template shadowrootmode="open|closed">` to its
+ * children. The host wrapper owns the DSD template (root mode `shadow-open` or
+ * `shadow-closed`); the authored template is a root declaration, not ordinary
+ * markup. A non-root `<template>` keeps its authored element unchanged.
+ */
+function unwrapNativeDsdRoot(
+  module: FunctionModelModule,
+  componentName: string,
+): FunctionModelModule {
+  return {
+    ...module,
+    components: module.components.map((component) => {
+      if (component.name !== componentName) return component;
+      if (component.roots.length !== 1) return component;
+      const root = component.roots[0]!;
+      if (root.kind !== 'element' || root.tag !== 'template') return component;
+      const mode = root.attributes.find(
+        (attribute) =>
+          attribute.kind === 'static' &&
+          attribute.name.toLowerCase() === 'shadowrootmode' &&
+          (attribute.value === 'open' || attribute.value === 'closed'),
+      );
+      if (mode === undefined) return component;
+      return { ...component, roots: root.children };
+    }),
   };
 }
 
@@ -286,10 +344,14 @@ function compileGeneratedElement(
     // dialect here would hide the authored location.
     return null;
   }
+  const liveness = analyzeSourceFileLiveness(parsed.sourceFile, {
+    file: parsed.sourceFile.fileName,
+  });
   const siteAdmission = admitGeneratedElementSite(
     parsed.sourceFile,
     options.site,
     resolveTypeModule,
+    liveness,
   );
   if (siteAdmission.kind === 'declined') return null;
   if (siteAdmission.kind === 'refused') {
@@ -321,6 +383,18 @@ function compileGeneratedElement(
     ]);
   }
 
+  // ADR-0207 §3: a root `<template shadowrootmode="open|closed">` is a Shadow
+  // DOM declaration, not ordinary markup. Lower its children as the shadow
+  // root's content and let the shadow host wrapper emit the platform DSD
+  // template. Non-root `<template>` elements stay ordinary HTML templates.
+  const shadowRootMode = admission.root === 'shadow-open' || admission.root === 'shadow-closed';
+  const emissionModule =
+    admission.dsdOptions !== undefined && shadowRootMode
+      ? unwrapNativeDsdRoot(frontend.module, root.name)
+      : frontend.module;
+  const emissionRoot =
+    emissionModule.components.find((component) => component.name === root.name) ?? root;
+
   const propsDiagnostics = gateGeneratedElementRootProps(admission, root);
   if (propsDiagnostics.length > 0) {
     throw new CompiledElementError(propsDiagnostics.map(toCompilerDiagnostic));
@@ -330,12 +404,31 @@ function compileGeneratedElement(
   // resolution refusal therefore lands at the authored tag and no half-built
   // module can exist; a module with no cross-module reference keeps today's
   // bytes because the generator receives no table at all.
-  const resolvedComponents = resolveExternalComponents(frontend.module, id, componentModules);
+  const resolvedComponents = resolveExternalComponents(emissionModule, id, componentModules);
   if (resolvedComponents.diagnostics.length > 0) {
     throw new CompiledElementError(resolvedComponents.diagnostics.map(toCompilerDiagnostic));
   }
   const externalComponents =
     resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
+  const siteStyles = options.site.styles ?? [];
+  // A host that declares the module's sheets (Router's style plan / package
+  // manifests) delivers them through the canonical marked `<link>` / shared
+  // `CSSStyleSheet`; only an un-hosted direct compile inlines the authored CSS
+  // imports itself.
+  const hostManagedCssImports = siteStyles.length > 0 && admission.cssImports.length > 0;
+  const standaloneStyles = [
+    ...new Set([
+      ...(options.site.standaloneStyles ?? []),
+      ...(hostManagedCssImports ? [] : admission.cssImports),
+    ]),
+  ];
+  const declaredStylesOption: string[] = [];
+  for (const specifier of [
+    ...(admission.declaresStyles ? admission.styles : []),
+    ...(admission.clientOnly && shadowRootMode ? siteStyles : []),
+  ]) {
+    if (!declaredStylesOption.includes(specifier)) declaredStylesOption.push(specifier);
+  }
 
   const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
@@ -349,11 +442,18 @@ function compileGeneratedElement(
     ...(admission.root === undefined ? {} : { root: admission.root }),
     ...(admission.scoped ? { scoped: true } : {}),
     ...(admission.delegatesFocus ? { delegatesFocus: true } : {}),
+    ...(admission.dsdOptions === undefined
+      ? {}
+      : {
+          dsd: {
+            ...(admission.dsdOptions.clonable ? { clonable: true } : {}),
+            ...(admission.dsdOptions.serializable ? { serializable: true } : {}),
+          },
+        }),
     ...(admission.formAssociated ? { formAssociated: true } : {}),
     ...(admission.properties.length === 0 ? {} : { properties: admission.properties }),
     // Only a shadow root has a DSD template for stylesheet links.
-    ...(admission.declaresStyles &&
-    (admission.root === 'shadow-open' || admission.root === 'shadow-closed')
+    ...((admission.declaresStyles || hostManagedCssImports) && shadowRootMode
       ? { styleLinkPrefix: true }
       : {}),
     // 2026-11-20 client style adoption: the SAME sidecar read supplies the
@@ -375,28 +475,15 @@ function compileGeneratedElement(
     // ride the SAME declared-styles channel (one list, one adoption path); any
     // other shape delivers through its own carrier, where an import would be a
     // second delivery of one resource.
-    ...(admission.declaresStyles ||
-    (admission.clientOnly &&
-      (admission.root === 'shadow-open' || admission.root === 'shadow-closed') &&
-      (options.site.styles?.length ?? 0) > 0)
-      ? {
-          styles: [
-            ...(admission.declaresStyles ? admission.styles : []),
-            ...(admission.clientOnly &&
-            (admission.root === 'shadow-open' || admission.root === 'shadow-closed')
-              ? (options.site.styles ?? [])
-              : []),
-          ],
-        }
-      : {}),
+    ...(declaredStylesOption.length === 0 && !admission.declaresStyles
+      ? {}
+      : { styles: declaredStylesOption }),
     // Standalone `defineElement` side-effect imports: CSS is inlined and
     // adopted into the element root; non-CSS side effects are emitted verbatim
     // in the generated leaf header. Both ride the site fact owned by
     // `normalizeDefinedElement` so the build plugin and Router dev transform
     // compile the same module shape.
-    ...(options.site.standaloneStyles === undefined || options.site.standaloneStyles.length === 0
-      ? {}
-      : { standaloneStyles: options.site.standaloneStyles }),
+    ...(standaloneStyles.length === 0 ? {} : { standaloneStyles }),
     ...(options.site.standaloneScripts === undefined || options.site.standaloneScripts.length === 0
       ? {}
       : { standaloneScripts: options.site.standaloneScripts }),
@@ -404,7 +491,7 @@ function compileGeneratedElement(
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(clientBundle ? { clientBundle: true } : {}),
   };
-  let emitted = generateElementModule(frontend.module, options.site, emissionOptions);
+  let emitted = generateElementModule(emissionModule, options.site, emissionOptions);
   if (emitted.diagnostics.length > 0) {
     throw new CompiledElementError(emitted.diagnostics.map(toCompilerDiagnostic));
   }
@@ -454,7 +541,7 @@ function compileGeneratedElement(
     if ('diagnostic' in preamble) {
       throw new CompiledElementError([toCompilerDiagnostic(preamble.diagnostic)]);
     }
-    const retained = generateElementModule(frontend.module, options.site, {
+    const retained = generateElementModule(emissionModule, options.site, {
       ...emissionOptions,
       authoredSource: code,
       modulePreamble: preamble,
@@ -504,7 +591,10 @@ function compileGeneratedElement(
     admission.serverOnly && frontend.warnings !== undefined
       ? frontend.warnings.filter((warning) => warning.code !== CODES.snapshot)
       : frontend.warnings;
-  return {
+  const deprecationWarnings = liveness.warnings
+    .filter((warning) => warning.severity === 'warning')
+    .map(frontendDiagnostic);
+  const result: CompiledGeneratedElement = {
     code: emitted.module,
     map: emitted.sourceMap,
     tag: options.site.tag,
@@ -514,7 +604,24 @@ function compileGeneratedElement(
     ssrHostExport: emitted.ssrHostExport,
     lightSsr: emitted.lightSsr,
     classCandidates: emitted.classCandidates,
-    usesBlocks: componentUsesBlocks(root),
+    usesBlocks: componentUsesBlocks(emissionRoot),
     ...(warnings === undefined || warnings.length === 0 ? {} : { warnings }),
   };
+  // The ADR-0207 metadata is additive and non-enumerable so every existing
+  // exact result-key assertion and JSON projection stays byte-identical.
+  Object.defineProperty(result, 'liveness', {
+    // Zero-sidecar verdicts are the new public analysis result; legacy sidecar
+    // verdicts stay non-enumerable to preserve the pinned pre-Beta-4 key set.
+    enumerable: admission.liveness?.sidecar === false,
+    configurable: true,
+    value: admission.liveness,
+  });
+  if (deprecationWarnings.length > 0) {
+    Object.defineProperty(result, 'deprecationWarnings', {
+      enumerable: false,
+      configurable: true,
+      value: deprecationWarnings,
+    });
+  }
+  return result;
 }

@@ -15,7 +15,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "93abe28fcaaf050e67495b22e0e6cbe7d591b266d6ec412bbe4ebd7bd1ecdc4a",
+          "publicShapeSha256": "83972c23eb55b82f9c21e93b63b6d39d320fff3dd94b1f849a743c2408a86e04",
           "publicSymbolDigests": [
             "Context:d573eb87371bbbd706144bc3b1e0e41663d2f07f6172c5e3caa45763c9446ac3",
             "DefineElementOptions:0ada652b53fa76a73444c6cf2bed460cc932888108b88a92d4f0b63b2d7d3ec0",
@@ -53,6 +53,7 @@
             "trustedHtml:5c20c57027fee408a0847ac07541221d7086c505dc21a564f2efd94ee3a60d35",
             "untrack:a02c159482b200d11ec6532efbd86422dae19ee4dd3c2e469276c603c3090a38",
             "useContext:c61212305ba99540663cbe65b5a9e42a8aa0ddbd72a19cd82ff4860641268616",
+            "useFormInternals:7126535cb7848d418262f193b24c0b876910e97cf4bc62746fce09c0634ce11c",
             "useHost:4414e3f860b44e940855ba69f6a254e179358a68f51ebdf1c75861e739c601d1"
           ]
         },
@@ -77,18 +78,18 @@
           ]
         },
         "./jsx-dev-runtime": {
-          "publicShapeSha256": "bd0316bb5cfef1f64bcbb0ce9e5bb48a6df6ad0f7e5c4f5eb1f3d51f3de11473",
+          "publicShapeSha256": "f4ee3b9e442c9193170d3f4a0bee646d6b64d2bcfbe636f8da8e39ee9c5fceff",
           "publicSymbolDigests": [
             "Fragment:dcbd53360220f1a4fde261e19474e69d40767bf05bacc56eef560aa4b891d0bc",
-            "JSX:ce5f9a6e69e15f4902800b4a577bbdbfca2a03fd06d020ec36ba71f4b641dde2",
+            "JSX:1b0b6503655479c8a592a0b33b3dea72dbc60e29bfeea246095824799acdb167",
             "jsxDEV:e4e5aba133ba3efa72fb945ef23b1ff8a5bd01c69387bc64c2b1cdda45171ae5"
           ]
         },
         "./jsx-runtime": {
-          "publicShapeSha256": "10f2f6d19731959c159e3b488720232e66ad1a5d34d4c93c9758d08e1e3fae8f",
+          "publicShapeSha256": "e44d9f4713d8d1f357cb31fd94473b8e48ccee024aef5944bf5f15e75f4f02e9",
           "publicSymbolDigests": [
             "Fragment:dcbd53360220f1a4fde261e19474e69d40767bf05bacc56eef560aa4b891d0bc",
-            "JSX:ce5f9a6e69e15f4902800b4a577bbdbfca2a03fd06d020ec36ba71f4b641dde2",
+            "JSX:1b0b6503655479c8a592a0b33b3dea72dbc60e29bfeea246095824799acdb167",
             "jsx:4e17cb426704eec49cef475a1b395099e53a1239fa79624149f9bf7a53e1bfa7",
             "jsxs:e17114dc45bd6f5984f0debc1e4b14016548dc041cc88ab4b94e35b4bd74e085"
           ]

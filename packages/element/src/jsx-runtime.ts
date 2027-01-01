@@ -40,7 +40,22 @@ export declare namespace JSX {
     render(): unknown;
   }
 
+  /**
+   * Native Declarative Shadow DOM `<template>` attributes (ADR-0207 §3):
+   * `shadowrootmode` is the opt-in and the standard DSD flags are forwarded
+   * natively. Ordinary `<template>` elements without `shadowrootmode` keep
+   * their platform HTML semantics.
+   */
+  interface TemplateAttributes {
+    shadowrootmode?: 'open' | 'closed';
+    shadowrootdelegatesfocus?: boolean;
+    shadowrootclonable?: boolean;
+    shadowrootserializable?: boolean;
+    [attribute: string]: unknown;
+  }
+
   interface IntrinsicElements {
+    template: TemplateAttributes & { children?: unknown };
     [elemName: string]: Record<string, unknown>;
   }
 

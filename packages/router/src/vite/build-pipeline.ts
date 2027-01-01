@@ -14,13 +14,13 @@
  *   Finalize (BuildArtifacts + BuildPlan verification + publish-manifest.json)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { orderAdapters, type BuildLedger } from './adapter.ts';
 import { createBuildLedger } from './internal/build-ledger.ts';
 import { walkFileEntries } from './internal/html-files.ts';
 import process from 'node:process';
-import { join } from 'pathe';
+import { dirname, join, relative, resolve } from 'pathe';
 import type { ResolvedConfig } from 'vite';
 import { createLogger } from '@openelement/element/internal/logger';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
@@ -47,6 +47,9 @@ import {
 } from './internal/publish-manifest.ts';
 import { publishCliProject } from './internal/publish-invocation.ts';
 import { compilerBehaviorDeclarations } from './internal/ssg/client-admission.ts';
+import type { ComponentLivenessFact } from '@openelement/compiler';
+import type { IslandManifestLivenessOptions } from './internal/ssg/island-manifest.ts';
+import { componentLivenessLedger } from './internal/liveness-ledger.ts';
 
 const log = createLogger('build');
 
@@ -222,6 +225,20 @@ export async function runSsgStage(
     phase1.outputDir,
   );
   const publicDocuments = [...phase1.phase1PublicFiles, ...pages];
+  /** ADR-0207: liveness decisions for the per-page island manifests. */
+  const livenessByTag: Record<string, ComponentLivenessFact> = {};
+  const livenessFacts = componentLivenessLedger(ctx);
+  for (const [tag, meta] of Object.entries(ctx.phase1.islandMeta)) {
+    const fact = (meta as { liveness?: ComponentLivenessFact }).liveness;
+    if (fact !== undefined) livenessByTag[tag] = fact;
+  }
+  const liveness: IslandManifestLivenessOptions | undefined =
+    Object.keys(livenessByTag).length > 0 || livenessFacts.length > 0
+      ? {
+          byTag: livenessByTag,
+          components: livenessFacts,
+        }
+      : undefined;
   let islandManifestFiles: string[] = [];
   const clientDelivery = phase2.clientOutput?.delivery;
   if (clientDelivery) {
@@ -231,6 +248,7 @@ export async function runSsgStage(
           phase3: ctx.phase3,
           islands: clientDelivery.islands,
           clientAssetManifest: clientDelivery.manifest,
+          ...(liveness === undefined ? {} : { liveness }),
         },
         clientDelivery.runtimePreloads,
         publicDocuments,
@@ -286,9 +304,11 @@ async function completeAdapters(
   phase1: Phase1Snapshot,
   phase3: SsgStageOutput,
   clientFiles: readonly string[],
-): Promise<string[]> {
+  wantsLedger = false,
+): Promise<{ files: string[]; ledger: BuildLedger | null }> {
   const adapters = orderAdapters(phase1.options.adapters);
-  if (!adapters.some((adapter) => adapter.onBuildComplete)) return [];
+  const hasAdapterHooks = adapters.some((adapter) => adapter.onBuildComplete);
+  if (!hasAdapterHooks && !wantsLedger) return { files: [], ledger: null };
   const snapshot = () =>
     new Map(
       walkFileEntries(phase1.outputDir).map((file) => [
@@ -306,19 +326,37 @@ async function completeAdapters(
   ];
   const artifacts = collectBuildArtifacts(ctx.buildPlan!, files);
   if (!artifacts.success) throw new Error(artifacts.errors.join('; '));
-  const ledger: BuildLedger = await createBuildLedger(
+  const measured: BuildLedger = await createBuildLedger(
     artifacts.pages,
     artifacts.clientAssets,
     phase1.outputDir,
     ctx.phase3.base,
   );
+  // ADR-0207 §2/§9: every liveness classification (live and static) rides the
+  // ledger under `components`; the public `BuildLedger` type stays unchanged
+  // (additive runtime metadata for `oe explain`).
+  const tagByFile = new Map<string, string>();
+  for (const [tag, meta] of Object.entries(ctx.phase1.islandMeta)) {
+    const fact = (meta as { liveness?: ComponentLivenessFact }).liveness;
+    if (fact !== undefined && !tagByFile.has(fact.file)) tagByFile.set(fact.file, tag);
+  }
+  const ledger = {
+    ...measured,
+    components: componentLivenessLedger(ctx).map((fact) => ({
+      ...fact,
+      ...(tagByFile.has(fact.file) ? { tagName: tagByFile.get(fact.file) } : {}),
+    })),
+  } as BuildLedger;
   for (const adapter of adapters) await adapter.onBuildComplete?.(ledger, phase1.outputDir);
   const after = snapshot();
   for (const [path, hash] of before) {
     if (after.get(path) !== hash)
       throw new Error(`Adapter changed an existing build output: ${path}`);
   }
-  return [...after.keys()].filter((path) => !before.has(path));
+  return {
+    files: [...after.keys()].filter((path) => !before.has(path)),
+    ledger,
+  };
 }
 
 /** Run the complete Phase 1 → Phase 2 → Phase 3 → Finalize pipeline. */
@@ -326,14 +364,30 @@ export async function runBuildPipeline(input: RunBuildPipelineInput): Promise<vo
   const phase1 = preparePhase1Snapshot(input);
   const phase2 = await runClientStage(input.ctx, phase1, input.compilerProject);
   const phase3 = await runSsgStage(input.ctx, phase1, phase2, input.compilerProject);
-  const adapterFiles = await completeAdapters(
+  const ledgerOption = phase1.options.ledger;
+  const wantsLedger = ledgerOption !== undefined && ledgerOption !== false;
+  const adapterResult = await completeAdapters(
     input.ctx,
     phase1,
     phase3,
     phase2.clientOutput?.files ?? [],
+    wantsLedger,
   );
+  const ledgerFiles: string[] = [];
+  if (wantsLedger && adapterResult.ledger !== null) {
+    const target =
+      ledgerOption === true
+        ? join(phase1.outputDir, 'oe-ledger.json')
+        : resolve(phase1.config.root || process.cwd(), String(ledgerOption));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify(adapterResult.ledger, null, 2)}\n`, 'utf8');
+    const outputRelative = relative(phase1.outputDir, target);
+    if (!outputRelative.startsWith('..') && !outputRelative.startsWith('/')) {
+      ledgerFiles.push(outputRelative);
+    }
+  }
   finalizeBuildOutput(input.ctx, phase1, phase2, {
     ...phase3,
-    publicDocuments: [...phase3.publicDocuments, ...adapterFiles],
+    publicDocuments: [...phase3.publicDocuments, ...adapterResult.files, ...ledgerFiles],
   });
 }

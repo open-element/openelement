@@ -220,21 +220,21 @@ describe('M09-1b router dev host', () => {
     expect(result === null || !result.code.includes('createGeneratedElementClass')).toBe(true);
   });
 
-  test('a missing island sidecar refuses with the coded diagnostic', async () => {
+  test('a static zero-sidecar component stays a pure server component (no generated class)', async () => {
     const { hooks } = devHost({ viteRoot: '/proj' });
     const source = `function DevCard() {
   return <p>generated</p>;
 }
 export default DevCard;
 `;
-    const { diagnostics } = await transformCapturing(
+    const { diagnostics, result } = await transformCapturing(
       hooks,
       source,
       '/proj/app/components/dev-card.tsx',
     );
-    expect(diagnostics.map((item) => item.message).join('\n')).toMatch(
-      /OEIR_GENERATED_ELEMENT_MISSING_SITE_MARKER/,
-    );
+    expect(diagnostics).toEqual([]);
+    expect(result?.code ?? '').not.toContain('createGeneratedElementClass');
+    expect(result?.code ?? '').not.toContain('__oeElementTag');
   });
 
   test('a props parameter refuses with the coded diagnostic', async () => {

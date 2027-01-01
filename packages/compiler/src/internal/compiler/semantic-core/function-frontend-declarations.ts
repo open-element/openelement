@@ -141,6 +141,9 @@ export const declarationMethods = {
     if (ts.isCallExpression(value) && this.useHostIntrinsicImport(value) !== null) {
       return this.buildHostAccess(declaration, name, value);
     }
+    if (ts.isCallExpression(value) && this.useFormInternalsIntrinsicImport(value) !== null) {
+      return this.buildFormInternalsAccess(declaration, name, value);
+    }
     const event = this.eventBindings.has(declaration.name.getStart(this.sourceFile));
     const expression = this.expression(value, 'setup', event ? { event: true } : undefined);
     return {
@@ -163,6 +166,49 @@ export const declarationMethods = {
    */
   useHostIntrinsicImport(this: FunctionFrontendBuilder, call: ts.CallExpression): string | null {
     return lifecycleIntrinsicImport(this, call) === 'useHost' ? 'useHost' : null;
+  },
+
+  /** The imported name when `call` invokes the canonical `useFormInternals` intrinsic. */
+  useFormInternalsIntrinsicImport(
+    this: FunctionFrontendBuilder,
+    call: ts.CallExpression,
+  ): string | null {
+    return lifecycleIntrinsicImport(this, call) === 'useFormInternals' ? 'useFormInternals' : null;
+  },
+
+  /**
+   * ADR-0207 §3 — admit one `const internals = useFormInternals()` declaration
+   * as this component's ElementInternals handle. The shell attaches the one
+   * element-lifetime ElementInternals record; the compiler lowers the read to
+   * one host-record field read, exactly like `useHost()`.
+   */
+  buildFormInternalsAccess(
+    this: FunctionFrontendBuilder,
+    declaration: ts.VariableDeclaration,
+    name: string,
+    call: ts.CallExpression,
+  ): FunctionModelResource | null {
+    if (call.typeArguments !== undefined || call.arguments.length !== 0) {
+      this.fail(call, CODES.form, 'useFormInternals() takes no arguments and no type arguments');
+      return null;
+    }
+    const list = declaration.parent;
+    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0) {
+      this.fail(
+        call,
+        CODES.form,
+        'a useFormInternals() accessor must be declared with const: the ElementInternals identity ' +
+          'is the contract and the emitted alias is not reassignable',
+      );
+      return null;
+    }
+    return {
+      name,
+      kind: 'internals',
+      expression: null,
+      recipeId: null,
+      span: spanOf(this.sourceFile, declaration),
+    };
   },
 
   /**

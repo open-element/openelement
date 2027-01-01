@@ -11,6 +11,7 @@ import { moduleUsesErrorBoundary } from './emission-features.ts';
 import {
   CONTEXT_SCOPE_PROPERTY,
   ERROR_HANDLER_PROPERTY,
+  FORM_INTERNALS_PROPERTY,
   HOST_ELEMENT_PROPERTY,
   PROPERTY_CHANGE_PROPERTY,
   STATES_PROPERTY,
@@ -82,6 +83,18 @@ export function moduleUsesHostAccess(state: EmitState): boolean {
   return false;
 }
 
+/**
+ * True when ANY component in the module declares a `useFormInternals()`
+ * accessor (ADR-0207 §3). The host record forwards the ElementInternals
+ * channel only for such a module; every other module keeps its exact bytes.
+ */
+export function moduleUsesFormInternals(state: Pick<EmitState, 'componentByName'>): boolean {
+  for (const component of state.componentByName.values()) {
+    if (component.resources.some((resource) => resource.kind === 'internals')) return true;
+  }
+  return false;
+}
+
 export function moduleUsesLifecycleEnv(state: EmitState): boolean {
   for (const component of state.componentByName.values()) {
     if (
@@ -110,8 +123,19 @@ export function childHostElementField(state: EmitState, node: FunctionModelCompo
   const needsElement =
     (moduleUsesLifecycleEnv(state) && child.lifecycle.some((hook) => hook.receivesEnv)) ||
     moduleUsesHostAccess(state);
-  if (!needsElement) return '';
-  return `, ${HOST_ELEMENT_PROPERTY}: ${state.hostVar}.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${state.hostVar}.${STATES_PROPERTY}`;
+  const needsInternals = moduleUsesFormInternals(state);
+  if (!needsElement && !needsInternals) return '';
+  const fields: string[] = [];
+  if (needsElement) {
+    fields.push(
+      `${HOST_ELEMENT_PROPERTY}: ${state.hostVar}.${HOST_ELEMENT_PROPERTY}`,
+      `${STATES_PROPERTY}: ${state.hostVar}.${STATES_PROPERTY}`,
+    );
+  }
+  if (needsInternals) {
+    fields.push(`${FORM_INTERNALS_PROPERTY}: ${state.hostVar}.${FORM_INTERNALS_PROPERTY}`);
+  }
+  return `, ${fields.join(', ')}`;
 }
 
 /** The change channel a retained child setup host forwards (empty otherwise). */

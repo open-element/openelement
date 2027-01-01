@@ -29,6 +29,7 @@
  */
 
 import ts from '@openelement/compiler/internal/typescript';
+import { analyzeSourceFileLiveness, collectSideEffectCssImports } from '@openelement/compiler';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import { readIslandConfig, type StaticIslandConfig } from './ssg/island-sidecar-config.ts';
 
@@ -106,7 +107,14 @@ export type ComponentDeclarationReading =
  * export, so that literal token keeps the prefilter sound.
  */
 export function mayDeclareComponent(source: string): boolean {
-  return source.includes('openElement');
+  if (source.includes('openElement')) return true;
+  // Zero-sidecar components: a cheap sound prefilter over the live-trigger
+  // surface. Static server components (no trigger) stay absent without a
+  // parse, exactly as before.
+  if (!/<[A-Za-z]/.test(source)) return false;
+  return /\b(?:signal|computed|effect|batch|untrack|onConnect|onDispose|onError|onPropertyChange|ref|useHost|useFormInternals|emit|provideContext|useContext)\s*\(|(?:^|[\s<{])on[A-Z][A-Za-z]*\s*=|(?:^|[\s<{])ref\s*=|shadowrootmode|<[A-Z]|\{\.\.\./.test(
+    source,
+  );
 }
 
 /**
@@ -150,6 +158,9 @@ export function readComponentDeclaration(
 ): ComponentDeclarationReading {
   if (!mayDeclareComponent(source)) return { kind: 'absent' };
   const sourceFile = file === undefined ? undefined : sidecarSourceFile(source, file, sources);
+  if (!source.includes('openElement')) {
+    return readZeroSidecarDeclaration(source, fallbackTag, file, sourceFile);
+  }
   let config: StaticIslandConfig;
   try {
     const parsed = readIslandConfig(source, sourceFile);
@@ -160,6 +171,20 @@ export function readComponentDeclaration(
   }
   const tag = config.tag ?? fallbackTag;
   if (tag === undefined) return { kind: 'absent' };
+  const cssImports = collectSideEffectCssImports(
+    sourceFile ??
+      ts.createSourceFile(
+        'island-module.tsx',
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      ),
+  );
+  const styles = [...(config.styles ?? [])];
+  for (const specifier of cssImports) {
+    if (!styles.includes(specifier)) styles.push(specifier);
+  }
   return {
     kind: 'declared',
     declaration: {
@@ -175,8 +200,68 @@ export function readComponentDeclaration(
             : config.root === 'light'
               ? 'light'
               : undefined,
-      styles: config.styles ?? [],
-      config,
+      styles,
+      config: styles.length === (config.styles?.length ?? 0) ? config : { ...config, styles },
+    },
+  };
+}
+
+/**
+ * ADR-0207 §1/§2: a zero-sidecar component is admitted when the shared
+ * compiler liveness classifier proves it live. Static components stay pure
+ * server components (absent here); unprovable liveness is reported invalid and
+ * the transform fails closed with the located compiler diagnostic.
+ */
+function readZeroSidecarDeclaration(
+  source: string,
+  fallbackTag: string | undefined,
+  file: string | undefined,
+  sourceFile: ts.SourceFile | undefined,
+): ComponentDeclarationReading {
+  const parsed =
+    sourceFile ??
+    ts.createSourceFile(
+      'island-module.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+  const liveness = analyzeSourceFileLiveness(parsed, {
+    file: file ?? parsed.fileName,
+  });
+  if (liveness.diagnostics.length > 0) {
+    const first = liveness.diagnostics[0]!;
+    return {
+      kind: 'invalid',
+      reason: `${first.code}: ${first.message}`,
+    };
+  }
+  const live = liveness.components.filter((component) => component.liveness === 'live');
+  if (live.length === 0) return { kind: 'absent' };
+  const root = live.find((component) => component.exportName === 'default') ?? live[0]!;
+  const tag = fallbackTag;
+  if (tag === undefined || tag === '') return { kind: 'absent' };
+  const rootMode: DeclaredRoot =
+    root.rootMode === 'shadow-open'
+      ? 'shadow'
+      : root.rootMode === 'shadow-closed'
+        ? 'closed'
+        : 'light';
+  const cssImports = collectSideEffectCssImports(parsed);
+  const zeroConfig: StaticIslandConfig = {
+    root: rootMode,
+    hydrate: 'load',
+    ...(cssImports.length === 0 ? {} : { styles: cssImports }),
+  };
+  return {
+    kind: 'declared',
+    declaration: {
+      declared: true,
+      tag,
+      root: rootMode,
+      styles: cssImports,
+      config: zeroConfig,
     },
   };
 }

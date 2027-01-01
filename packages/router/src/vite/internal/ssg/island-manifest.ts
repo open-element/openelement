@@ -34,6 +34,35 @@ export interface IslandManifestEntry {
   strategy: IslandDeliveryStrategy;
   /** Component layer */
   layer: ComponentLayer;
+  /** ADR-0207 liveness verdict (`live` island). */
+  liveness?: 'live' | 'static';
+  /** Why the component was classified live/static. */
+  reason?: string;
+  /** Located trigger that made the component live. */
+  triggerLoc?: { readonly file: string; readonly line: number; readonly column: number };
+  /** Descriptor root mode (`light`, `shadow-open`, `shadow-closed`). */
+  rootMode?: 'light' | 'shadow-open' | 'shadow-closed';
+  /** Default hydration strategy (`load`). */
+  defaultHydrate?: string;
+}
+
+/** One liveness classification fact carried into the island manifest. */
+export interface IslandManifestLivenessFact {
+  readonly liveness: 'live' | 'static';
+  readonly reason: string;
+  readonly triggerLoc: { readonly file: string; readonly line: number; readonly column: number };
+  readonly rootMode: 'light' | 'shadow-open' | 'shadow-closed';
+  readonly defaultHydrate: string;
+  readonly file?: string;
+  readonly name?: string;
+  readonly exportName?: string;
+}
+
+export interface IslandManifestLivenessOptions {
+  /** Per-tag liveness facts for island entries. */
+  readonly byTag?: Readonly<Record<string, IslandManifestLivenessFact>>;
+  /** Every component classification decision of the build. */
+  readonly components?: readonly IslandManifestLivenessFact[];
 }
 
 /** Per-page island manifest */
@@ -44,6 +73,8 @@ export interface PageIslandManifest {
   islands: IslandManifestEntry[];
   /** Build timestamp (ISO 8601) */
   builtAt: string;
+  /** ADR-0207: every component liveness classification in this build. */
+  componentLiveness?: readonly IslandManifestLivenessFact[];
 }
 
 /** Strategy map type: tagName -> strategy */
@@ -103,6 +134,7 @@ export function generateIslandManifests(
   layerMap: IslandLayerMap = {},
   runtimePreloads: ReadonlyMap<string, readonly string[]> = new Map(),
   publicFiles?: readonly string[],
+  liveness?: IslandManifestLivenessOptions,
 ): PageIslandManifest[] {
   const manifests: PageIslandManifest[] = [];
   const pages: Array<{
@@ -127,17 +159,30 @@ export function generateIslandManifests(
 
     const islands: IslandManifestEntry[] = tags
       .filter((tag) => tag in islandChunkMap)
-      .map((tag) => ({
-        tagName: tag,
-        chunkUrl: islandChunkMap[tag],
-        strategy: strategyMap[tag] || 'idle',
-        layer: layerMap[tag] || 'dsd-static',
-      }));
+      .map((tag) => {
+        const fact = liveness?.byTag?.[tag];
+        return {
+          tagName: tag,
+          chunkUrl: islandChunkMap[tag],
+          strategy: strategyMap[tag] || 'idle',
+          layer: layerMap[tag] || 'dsd-static',
+          ...(fact === undefined
+            ? {}
+            : {
+                liveness: fact.liveness,
+                reason: fact.reason,
+                triggerLoc: fact.triggerLoc,
+                rootMode: fact.rootMode,
+                defaultHydrate: fact.defaultHydrate,
+              }),
+        };
+      });
 
     manifests.push({
       route,
       islands,
       builtAt: DETERMINISTIC_MANIFEST_TIMESTAMP,
+      ...(liveness?.components === undefined ? {} : { componentLiveness: liveness.components }),
     });
     pages.push({ file: entry, route, content: html });
   }

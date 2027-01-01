@@ -377,6 +377,11 @@ export function emitDynamicSsrFunction(
     // A client listener can capture useHost() without rendering it. Only
     // declareReads can tell whether a server expression needs the element.
     if (resource.kind === 'host') continue;
+    // `useFormInternals()` is a CLIENT-only element capability: there is no
+    // ElementInternals during SSR. A client handler may capture it without the
+    // render body reading it; a render-time read fails closed through the
+    // ordinary missing-binding gate.
+    if (resource.kind === 'internals') continue;
     if (resource.kind === 'ref') {
       // `16b-REF`: the handle exists on the CLIENT only. The `ref` channel
       // renders no SSR bytes and its notification never runs on the server, so

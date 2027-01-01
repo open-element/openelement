@@ -72,6 +72,16 @@ export interface GenerateElementModuleOptions {
    * the pair at class creation time.
    */
   readonly delegatesFocus?: boolean;
+  /**
+   * Native DSD boolean options authored on the root
+   * `<template shadowrootmode="open|closed" shadowrootclonable
+   * shadowrootserializable>` element (ADR-0207 §3). Forwarded to the host
+   * producer's typed DSD options set.
+   */
+  readonly dsd?: {
+    readonly clonable?: boolean;
+    readonly serializable?: boolean;
+  };
   readonly scoped?: true;
   /**
    * The `formAssociated` fact the lane read from the authored sidecar. True

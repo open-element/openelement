@@ -57,6 +57,7 @@
 
 import { generateLeafModule } from '../generated-leaf/generate.ts';
 import { CLAIM_SUFFIX, MOUNT_PROPS, MOUNT_SUFFIX } from '../generated-leaf/emission-names.ts';
+import { FORM_INTERNALS_PROPERTY } from '../generated-leaf/instance-records.ts';
 import type { FunctionModelModule } from '../../semantic-core/function-frontend.ts';
 import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {
@@ -331,7 +332,10 @@ export function generateElementModule(
     ? 'generatedElementScalarProperties'
     : 'generatedElementProperties';
   const needsInternals =
-    formAssociated || supports?.states === true || options.root === 'shadow-closed';
+    formAssociated ||
+    supports?.states === true ||
+    supports?.formInternals === true ||
+    options.root === 'shadow-closed';
   const needsStyles =
     direct === null && supports !== null && (options.clientBundle !== true || hasClientStyles);
   const rowless = supports !== null && !hasDeclaredProperties;
@@ -373,7 +377,12 @@ export function generateElementModule(
             ? [['styles', 'generatedElementStyles', '__oe_stylesFeature'] as const]
             : []),
         ];
-  const fields = hostFeatures.map(([key, , local]) => `${key}: ${local}`).join(', ');
+  const formInternalsFeatureLocal = '__oe_formInternalsFeature';
+  const featureEntries = hostFeatures.map(([key, , local]) => `${key}: ${local}`);
+  if (supports?.formInternals === true) {
+    featureEntries.push(`formInternals: ${formInternalsFeatureLocal}`);
+  }
+  const fields = featureEntries.join(', ');
   const featureArgument =
     supports === null || direct ? '' : fields === '' ? ', {}' : `, { ${fields} }`;
   const shellFactory =
@@ -426,6 +435,7 @@ export function generateElementModule(
     names.tag,
     names.shellImport,
     ...hostFeatures.map(([, , local]) => local),
+    ...(supports?.formInternals === true ? [formInternalsFeatureLocal] : []),
     ...clientStyles.map((_, index) => names.styleImport(index)),
     ...inlineStandaloneStyles.flatMap((_, index) => [
       names.standaloneStyleImport(index),
@@ -511,6 +521,18 @@ export function generateElementModule(
       `${names.standaloneStyleSheet(index)}.replaceSync(${names.standaloneStyleImport(index)});`,
     ]),
     ...(inlineStandaloneStyles.length === 0 ? [] : ['']),
+    ...(supports?.formInternals === true
+      ? [
+          `const ${formInternalsFeatureLocal} = {`,
+          '  attachHostChannels(record, element, state) {',
+          `    Object.defineProperty(record, ${JSON.stringify(FORM_INTERNALS_PROPERTY)}, {`,
+          '      get: () => __oe_internalsFeature.attach(element, state),',
+          '    });',
+          '  },',
+          '};',
+          '',
+        ]
+      : []),
     `const ${names.descriptor} = {`,
     `  tag: ${JSON.stringify(site.tag)},`,
     // No authored root → no descriptor property: the shell's own
@@ -616,7 +638,11 @@ export function generateElementModule(
           `  return ${names.ssrHostImport}({`,
           `    tag: ${JSON.stringify(site.tag)},`,
           `    root: ${JSON.stringify(hostWrapper.root)},`,
-          `    dsd: { ${delegatesFocus ? 'delegatesFocus: true, ' : ''}customElementRegistry: ${options.scoped ? 'true' : 'nestedHost?.scoped'} },`,
+          `    dsd: { ${delegatesFocus ? 'delegatesFocus: true, ' : ''}${
+            options.dsd?.clonable === true ? 'clonable: true, ' : ''
+          }${
+            options.dsd?.serializable === true ? 'serializable: true, ' : ''
+          }customElementRegistry: ${options.scoped ? 'true' : 'nestedHost?.scoped'} },`,
           `    content: ${rootName}__ssr(${
             propertyEmission.usesPropsResolver
               ? `${names.propsResolver}(${names.descriptor}, ${names.hostPropsVar})`

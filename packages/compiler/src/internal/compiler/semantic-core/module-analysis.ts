@@ -6,6 +6,12 @@ import { hasIslandPolicyStatement, islandPolicyObjectLiteral } from './island-po
 import { isJsxModuleId } from './jsx-module-id.ts';
 import { unwrapExpression } from './scope-resolution-contract.ts';
 import {
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  type ComponentLivenessFact,
+} from './component-liveness.ts';
+import type { CompilerDiagnostic } from './diagnostics/index.ts';
+import {
   createModuleIntrinsicBindings,
   resolveCanonicalBaseClass,
   type ModuleIntrinsicBindings,
@@ -53,6 +59,19 @@ export interface ModuleSemanticFacts {
   compilerInteractionEvents: string[];
   /** True when the module carries the island/component policy sidecar statement. */
   hasGeneratedElementSidecar: boolean;
+  /**
+   * ADR-0207 §2: the per-component liveness classification of every exported
+   * component function in this module (default or named). Empty for modules
+   * with no exported JSX component. The classification is the same one the
+   * compiler admission and the Router scan read.
+   */
+  componentLiveness: readonly ComponentLivenessFact[];
+  /** Fail-closed liveness diagnostics (unprovable spread / dynamic tag). */
+  livenessDiagnostics: readonly CompilerDiagnostic[];
+  /** Non-fatal liveness/authoring warnings (including sidecar deprecation). */
+  livenessWarnings: readonly CompilerDiagnostic[];
+  /** Relative side-effect CSS imports (`import './hero.css'`). */
+  sideEffectStyleImports: readonly string[];
 }
 
 // The descriptor contracts are protocol-owned since #1557 (both the compiler
@@ -414,6 +433,8 @@ function analyzeSourceModule(
   const referenced = new Set<string>();
   const interactionEvents = new Set<string>();
   const serverComponents = new Set<string>();
+  const liveness = analyzeSourceFileLiveness(sourceFile, { file: sourceFile.fileName });
+  const sideEffectStyleImports = collectSideEffectCssImports(sourceFile);
 
   // The server-function-component set is collected BEFORE the page-call
   // judgement so the pageComponentName fact is order-independent: a default
@@ -630,5 +651,9 @@ function analyzeSourceModule(
     referencedCustomElementTags: [...referenced].sort(),
     compilerInteractionEvents: [...interactionEvents].sort(),
     hasGeneratedElementSidecar: hasIslandPolicyStatement(sourceFile),
+    componentLiveness: liveness.components,
+    livenessDiagnostics: liveness.diagnostics,
+    livenessWarnings: liveness.warnings,
+    sideEffectStyleImports,
   };
 }

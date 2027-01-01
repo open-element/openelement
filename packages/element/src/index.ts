@@ -11,6 +11,7 @@ export {
   provideContext,
   ref,
   useContext,
+  useFormInternals,
   useHost,
 } from './internal/core/compile-lifecycle.ts';
 export type { EmitOptions, LifecycleEnv } from './internal/core/compile-lifecycle.ts';

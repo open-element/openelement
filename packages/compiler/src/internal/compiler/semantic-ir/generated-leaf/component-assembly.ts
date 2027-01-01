@@ -36,6 +36,7 @@ import {
 import {
   CONTEXT_SCOPE_PROPERTY,
   ERROR_HANDLER_PROPERTY,
+  FORM_INTERNALS_PROPERTY,
   GENERATED_ROOT_INSTANCE_NAME,
   HOST_ELEMENT_PROPERTY,
   PROPERTY_CHANGE_PROPERTY,
@@ -43,6 +44,7 @@ import {
 } from './instance-records.ts';
 import {
   moduleUsesContext,
+  moduleUsesFormInternals,
   moduleUsesHostAccess,
   moduleUsesLifecycleEnv,
   moduleUsesPropertyChange,
@@ -182,8 +184,12 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
   // attaches it; this literal carries it into the mount/claim host the replay
   // prologues read. Guests: modules without the env form keep today's bytes.
   const forwardedHostElement =
-    moduleUsesLifecycleEnv(state) || moduleUsesHostAccess(state)
-      ? `, ${HOST_ELEMENT_PROPERTY}: ${INTERNAL_PREFIX}host.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${INTERNAL_PREFIX}host.${STATES_PROPERTY}`
+    moduleUsesLifecycleEnv(state) || moduleUsesHostAccess(state) || moduleUsesFormInternals(state)
+      ? `, ${HOST_ELEMENT_PROPERTY}: ${INTERNAL_PREFIX}host.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${INTERNAL_PREFIX}host.${STATES_PROPERTY}${
+          moduleUsesFormInternals(state)
+            ? `, ${FORM_INTERNALS_PROPERTY}: ${INTERNAL_PREFIX}host.${FORM_INTERNALS_PROPERTY}`
+            : ''
+        }`
       : '';
   // The change channel rides the same literal for the depth-1 child setup host.
   const forwardedPropertyChange = moduleUsesPropertyChange(state)

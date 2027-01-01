@@ -35,7 +35,11 @@ import {
   EmissionHelpers,
 } from './runtime-imports.ts';
 import { analyzeMountGraph } from './instance-mount-cycle.ts';
-import { moduleUsesContext, moduleUsesStates } from './instance-capabilities.ts';
+import {
+  moduleUsesContext,
+  moduleUsesFormInternals,
+  moduleUsesStates,
+} from './instance-capabilities.ts';
 import { planRetention } from './instance-retention.ts';
 import { moduleUsesSharedClaimCursor } from './structure-claimability.ts';
 import { collectStaticClassCandidates } from './structure-class-candidates.ts';
@@ -550,6 +554,7 @@ export function generateLeafModule(
     hostFeatures: {
       context: moduleUsesContext({ componentByName }),
       states: moduleUsesStates({ componentByName }),
+      formInternals: moduleUsesFormInternals({ componentByName }),
       ledger: runtimeImports.includes('beginInstancePass'),
       rootClaim,
     },

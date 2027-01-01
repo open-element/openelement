@@ -53,6 +53,14 @@ export const GENERATED_ROOT_CONNECT_ENV_RECORD: string = `${INTERNAL_PREFIX}conn
  */
 export const HOST_ELEMENT_PROPERTY: string = `${INTERNAL_PREFIX}hostElement`;
 
+/**
+ * The host-record getter exposing the element's one ElementInternals record
+ * to `useFormInternals()` (ADR-0207 §3). The shell's internals feature attaches
+ * the getter lazily through its feature hook, so the value is the same shared
+ * record form association and closed-root discovery use.
+ */
+export const FORM_INTERNALS_PROPERTY: string = `${INTERNAL_PREFIX}internals`;
+
 /** The instance-lifetime signal an `onDispose(env)` registration captures. */
 export const TEARDOWN_SIGNAL_VAR: string = `${INTERNAL_PREFIX}teardownSignal`;
 

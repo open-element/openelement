@@ -64,7 +64,12 @@ export function createStateGeneratedElementSiteResolver(
   return (moduleId) => {
     const facts = resolved(moduleId);
     if (facts === null) return null;
-    const styles = state.recipeIslandPlan?.packageStyles(moduleId);
-    return styles === undefined ? facts : { ...facts, styles };
+    const packageStyles = state.recipeIslandPlan?.packageStyles(moduleId);
+    if (packageStyles === undefined) return facts;
+    const styles = [...(facts.styles ?? [])];
+    for (const specifier of packageStyles) {
+      if (!styles.includes(specifier)) styles.push(specifier);
+    }
+    return { ...facts, styles };
   };
 }
