@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
@@ -24,11 +24,98 @@ function compile(tag: string, source: string): string {
   return result.code;
 }
 
-function starter(tag: string, clientBundle = false): string {
-  const source = readFileSync(
-    join(REPO_ROOT, 'packages/create/templates/app/components', `${tag}.tsx.tmpl`),
-    'utf8',
+// Self-contained Shadow DOM fixtures exercising the direct shadow driver
+// (the default starter template moved to Light DOM in Beta 4 / B4-10).
+const SHADOW_STARTER_FIXTURES: Readonly<Record<string, string>> = {
+  'my-counter': `
+import { signal } from "@openelement/element";
+
+export const openElement = {
+  hydrate: "idle",
+  root: "shadow",
+  styles: ["./my-counter.css"],
+};
+
+export default function MyCounter() {
+  const count = signal(0);
+
+  return (
+    <div class="inline-flex min-h-11 items-center gap-2">
+      <button
+        type="button"
+        class="counter-step"
+        aria-label="Decrease count (-)"
+        onClick={() => count.value--}
+      >
+        -
+      </button>
+      <span
+        id="count"
+        aria-live="polite"
+        class="min-w-[2ch] text-center text-xl font-semibold tabular-nums"
+      >
+        {count.value}
+      </span>
+      <button
+        type="button"
+        class="counter-step"
+        id="increment"
+        aria-label="Increase count (+)"
+        onClick={() => count.value++}
+      >
+        +
+      </button>
+      <button
+        type="button"
+        class="min-h-11 min-w-11 cursor-pointer"
+        aria-label="Reset count"
+        disabled={count.value === 0}
+        onClick={({ currentTarget: reset }: Event) => {
+          count.value = 0;
+          (reset as HTMLElement).parentElement
+            ?.querySelector<HTMLButtonElement>("#increment")
+            ?.focus();
+        }}
+      >
+        Reset
+      </button>
+    </div>
   );
+}
+`,
+  'live-timer': `
+import { onConnect, signal } from "@openelement/element";
+
+export const openElement = {
+  hydrate: "only",
+  ssr: false,
+  dsd: false,
+  root: "shadow",
+  styles: ["./live-timer.css"],
+};
+
+export default function LiveTimer() {
+  const elapsed = signal("0.0");
+
+  onConnect(() => {
+    const interval = setInterval(() => {
+      elapsed.value = (performance.now() / 1000).toFixed(1);
+    }, 100);
+    return () => clearInterval(interval);
+  });
+
+  return (
+    <div role="timer">
+      <span id="elapsed">{elapsed.value}</span> seconds on this page
+    </div>
+  );
+}
+`,
+};
+
+function starter(tag: string, clientBundle = false): string {
+  const source = SHADOW_STARTER_FIXTURES[tag];
+  if (!source) throw new Error(`unknown shadow fixture: ${tag}`);
   return compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
     site: { tag },
     componentModules: null,

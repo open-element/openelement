@@ -63,8 +63,6 @@ export const ELEMENT_RUNTIME_EXCLUDED_PATTERNS = [
   '/generated-element/direct-light-recipe.',
   '/generated-element/direct-recipe.',
   '/compiled/first-error.',
-  '/generated-element/direct-scalar-driver.',
-  '/generated-element/direct-scalar.',
   '/generated-element/direct-styles.',
   '/generated-element/direct-sync.',
   '/runtime/dom-write-optional.',
