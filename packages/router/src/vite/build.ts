@@ -1,230 +1,496 @@
-/**
- * @openelement/router - Build plugin (`open:build`).
- *
- * Uses Vite 8's native `buildApp` hook so Phase 1 finishes and closes its
- * Rolldown bundle BEFORE Phase 2 (client islands & styles) and Phase 3 (SSG)
- * execute sequentially via `runBuildPipeline()`. Setting `builder: {}` in
- * `config()` ensures plain `vite build` CLI and `oe build` (`buildApp()`)
- * both take this non-nested path.
- */
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { VIEW_TRANSITION_CSS, VIEW_TRANSITION_FILE } from '../document.ts';
+import type { DiscoveredProject } from '../route-discovery.ts';
+import type { BuildLedger, BuildLedgerPage, IslandUsage } from '../types.ts';
+import type { IslandAsset } from '../runtime/server.ts';
+import { withBasePath } from './transform.ts';
+import type { ResolvedOpenElementOptions } from './options.ts';
 
-import { existsSync, realpathSync } from 'node:fs';
-import process from 'node:process';
-import { createIdResolver, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
-import { basename, dirname, join, normalize, resolve } from 'pathe';
-import { createLogger } from '@openelement/element/internal/logger';
-import type { OpenElementBuildContext } from './build-context.ts';
-import type { CompilerProject } from './internal/compiler-project.ts';
-import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
-import { DEFAULT_OUT_DIR } from './internal/paths.ts';
-import { RESOLVED_BUILD_TRIGGER_ID, VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
-import { runBuildPipeline, type BuildPluginOptions } from './build-pipeline.ts';
-
-const log = createLogger('build');
-
-function canonicalizeBuildDir(dir: string): string {
-  const abs = resolve(dir);
-  if (existsSync(abs)) return normalize(realpathSync(abs));
-  const parent = dirname(abs);
-  return parent === abs ? abs : join(canonicalizeBuildDir(parent), basename(abs));
+/** One Vite client manifest entry. */
+export interface ClientManifestEntry {
+  file: string;
+  name?: string;
+  src?: string;
+  isEntry?: boolean;
+  imports?: readonly string[];
+  dynamicImports?: readonly string[];
+  css?: readonly string[];
 }
 
-function extractInputSpecifiers(input: unknown): string[] {
-  if (typeof input === 'string') return [input];
-  if (Array.isArray(input)) return input.filter((item): item is string => typeof item === 'string');
-  if (input && typeof input === 'object') {
-    return Object.values(input).filter((item): item is string => typeof item === 'string');
+/** Vite client manifest map. */
+export interface ClientManifest {
+  [key: string]: ClientManifestEntry;
+}
+
+/** Resolved client asset URLs used to build server manifests. */
+export interface ClientBuildAssets {
+  readonly islandAssets: Readonly<Record<string, IslandAsset>>;
+  readonly islandLoaderScript: string | null;
+  readonly formEnhanceScript: string | null;
+  readonly globalStylesheets: readonly string[];
+  readonly manifest: ClientManifest;
+  readonly clientDir: string;
+  readonly manifestPath: string;
+}
+
+interface RenderReport {
+  readonly path: string;
+  readonly islands: readonly string[];
+  readonly formEnhanced: boolean;
+  readonly scripts: readonly string[];
+  readonly stylesheets: readonly string[];
+}
+
+function publicClientUrl(base: string, file: string): string {
+  return withBasePath(base, `/client/${file.replace(/^\/+/, '')}`);
+}
+
+function findEntryByName(
+  manifest: ClientManifest,
+  name: string,
+): { key: string; entry: ClientManifestEntry } | null {
+  for (const [key, entry] of Object.entries(manifest)) {
+    if (entry.name === name && entry.isEntry === true) return { key, entry };
   }
-  return [];
+  return null;
 }
 
-function collectDeclaredInputPaths(config: ResolvedConfig, root: string): Set<string> {
-  const raw = [
-    ...extractInputSpecifiers(config.build.rollupOptions?.input),
-    ...extractInputSpecifiers(config.build.rolldownOptions?.input),
+/** Read Vite's client manifest and resolve island/entry asset URLs. */
+export async function readClientBuildAssets(
+  root: string,
+  discovery: DiscoveredProject,
+  options: ResolvedOpenElementOptions,
+): Promise<ClientBuildAssets> {
+  const clientDir = path.join(root, 'dist/client');
+  const manifestPath = path.join(clientDir, '.vite/manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as ClientManifest;
+  const islandAssets: Record<string, IslandAsset> = {};
+  for (const component of discovery.components) {
+    if (component.liveness !== 'live') continue;
+    const found = findEntryByName(manifest, component.tag);
+    if (!found) continue;
+    const styles = (found.entry.css ?? []).map((file) => publicClientUrl(options.base, file));
+    islandAssets[component.tag] = {
+      script: publicClientUrl(options.base, found.entry.file),
+      ...(styles.length === 1 ? { css: styles[0] } : {}),
+      ...(styles.length > 1 ? { styles } : {}),
+    };
+  }
+  const loader = findEntryByName(manifest, 'oe-island-loader');
+  const formEnhance = findEntryByName(manifest, 'oe-form-enhance');
+  const theme = findEntryByName(manifest, 'oe-theme');
+  const themeStyles = (theme?.entry.css ?? []).map((file) => publicClientUrl(options.base, file));
+  return {
+    islandAssets,
+    islandLoaderScript: loader ? publicClientUrl(options.base, loader.entry.file) : null,
+    formEnhanceScript: formEnhance ? publicClientUrl(options.base, formEnhance.entry.file) : null,
+    globalStylesheets: themeStyles,
+    manifest,
+    clientDir,
+    manifestPath,
+  };
+}
+
+/** Generate the virtual SSR server entry source bundled to `dist/server/entry.js`. */
+export function generateServerEntry(
+  discovery: DiscoveredProject,
+  assets: ClientBuildAssets,
+  options: ResolvedOpenElementOptions,
+): string {
+  const imports: string[] = ['import { createOpenElementHandler } from "@openelement/router";'];
+  const routeEntries: string[] = [];
+  const apiEntries: string[] = [];
+  let importIndex = 0;
+
+  for (const route of discovery.routes) {
+    const local = `route${importIndex++}`;
+    imports.push(`import * as ${local} from ${JSON.stringify(route.file)};`);
+    routeEntries.push(
+      `  { path: ${JSON.stringify(route.path)}, file: ${JSON.stringify(route.relativeFile)}, module: ${local}, render: ${JSON.stringify(route.render)}, stream: ${String(route.stream)}, isNotFound: ${String(route.isNotFound)} }`,
+    );
+  }
+  for (const route of discovery.virtualRoutes) {
+    if (route.moduleId) {
+      const local = `route${importIndex++}`;
+      imports.push(`import * as ${local} from ${JSON.stringify(route.moduleId)};`);
+      routeEntries.push(
+        `  { path: ${JSON.stringify(route.path)}, module: ${local}, render: ${JSON.stringify(route.render ?? 'static')}, stream: ${String(route.stream === true)}, isNotFound: ${String(route.isNotFound === true)}${route.head ? `, head: ${JSON.stringify(route.head)}` : ''} }`,
+      );
+    } else if (route.html !== undefined) {
+      routeEntries.push(
+        `  { path: ${JSON.stringify(route.path)}, html: ${JSON.stringify(route.html)}, render: ${JSON.stringify(route.render ?? 'static')}, isNotFound: ${String(route.isNotFound === true)}${route.head ? `, head: ${JSON.stringify(route.head)}` : ''} }`,
+      );
+    }
+  }
+  for (const route of discovery.apiRoutes) {
+    const local = `api${importIndex++}`;
+    imports.push(`import * as ${local} from ${JSON.stringify(route.file)};`);
+    apiEntries.push(
+      `  { path: ${JSON.stringify(route.path)}, file: ${JSON.stringify(route.relativeFile)}, module: ${local} }`,
+    );
+  }
+  let layoutExpr = 'undefined';
+  if (discovery.layout) {
+    const local = `layout${importIndex++}`;
+    imports.push(`import * as ${local} from ${JSON.stringify(discovery.layout.file)};`);
+    layoutExpr = local;
+  }
+  let appHeadExpr = 'undefined';
+  if (discovery.head) {
+    const local = `appHead${importIndex++}`;
+    imports.push(`import * as ${local} from ${JSON.stringify(discovery.head.file)};`);
+    appHeadExpr = local;
+  }
+  let middlewareExpr = 'undefined';
+  if (discovery.middleware) {
+    const local = `middleware${importIndex++}`;
+    imports.push(`import * as ${local} from ${JSON.stringify(discovery.middleware.file)};`);
+    middlewareExpr = local;
+  }
+  const manifestParts: string[] = [
+    `routes: [\n${routeEntries.join(',\n')}\n]`,
+    `apiRoutes: [\n${apiEntries.join(',\n')}\n]`,
+    `layout: ${layoutExpr}`,
+    `appHead: ${appHeadExpr}`,
+    `middleware: ${middlewareExpr}`,
+    `siteHead: ${JSON.stringify(options.head)}`,
+    `base: ${JSON.stringify(options.base)}`,
+    `speculationRules: ${JSON.stringify(options.speculationRules ?? false)}`,
+    `viewTransitions: ${String(options.viewTransitions)}`,
+    `islandAssets: ${JSON.stringify(assets.islandAssets)}`,
+    `islandLoaderScript: ${JSON.stringify(assets.islandLoaderScript)}`,
+    `formEnhanceScript: ${JSON.stringify(assets.formEnhanceScript)}`,
+    `globalStylesheets: ${JSON.stringify(assets.globalStylesheets)}`,
+    `csrf: {}`,
   ];
-  const declared = new Set<string>();
-  for (const specifier of raw) {
-    if (specifier === VIRTUAL_BUILD_TRIGGER_ID || specifier === RESOLVED_BUILD_TRIGGER_ID) {
+  if (options.middleware.corsOrigin !== undefined) {
+    manifestParts.push(`corsOrigin: ${JSON.stringify(options.middleware.corsOrigin)}`);
+  }
+  return [
+    ...imports,
+    '',
+    'const manifest = {',
+    ...manifestParts.map((part) => `  ${part},`),
+    '};',
+    '',
+    'const openElementHandler = createOpenElementHandler(manifest);',
+    'export { openElementHandler as handler };',
+    'export const fetch = openElementHandler;',
+    'export default { fetch: openElementHandler };',
+    '',
+  ].join('\n');
+}
+
+/** Node HTTP starter emitted beside `entry.js` as `dist/server/start.js`. */
+export function generateNodeStarter(): string {
+  return [
+    "import { createServer } from 'node:http';",
+    "import app from './entry.js';",
+    '',
+    'const handler = typeof app === "function" ? app : app.fetch;',
+    'const port = Number(process.env.PORT ?? 3000);',
+    'const host = process.env.HOST ?? "0.0.0.0";',
+    '',
+    'createServer(async (req, res) => {',
+    '  try {',
+    '    const headers = new Headers();',
+    '    for (const [name, value] of Object.entries(req.headers)) {',
+    '      if (Array.isArray(value)) for (const item of value) headers.append(name, item);',
+    '      else if (value !== undefined) headers.set(name, value);',
+    '    }',
+    '    const chunks = [];',
+    '    for await (const chunk of req) chunks.push(Buffer.from(chunk));',
+    '    const method = req.method ?? "GET";',
+    '    const request = new Request(new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`), {',
+    '      method,',
+    '      headers,',
+    '      ...(method === "GET" || method === "HEAD" ? {} : { body: Buffer.concat(chunks) }),',
+    '    });',
+    '    const response = await handler(request);',
+    '    res.writeHead(response.status, Object.fromEntries(response.headers));',
+    '    if (response.body) {',
+    '      for await (const chunk of response.body) res.write(Buffer.from(chunk));',
+    '    }',
+    '    res.end();',
+    '  } catch (error) {',
+    '    res.statusCode = 500;',
+    '    res.end("Internal Server Error");',
+    '    console.error(error);',
+    '  }',
+    '}).listen(port, host, () => {',
+    '  console.log(`openElement server listening on http://${host}:${port}`);',
+    '});',
+    '',
+  ].join('\n');
+}
+
+function htmlOutputPath(routePath: string): string {
+  if (routePath === '/') return 'index.html';
+  if (routePath === '/404') return '404.html';
+  const clean = routePath.replace(/^\/+/, '').replace(/\/+$/, '');
+  return `${clean}/index.html`;
+}
+
+function extractScriptSources(html: string): string[] {
+  const out: string[] = [];
+  let cursor = 0;
+  while (cursor < html.length) {
+    const open = html.indexOf('<script', cursor);
+    if (open === -1) break;
+    const close = html.indexOf('>', open + 7);
+    if (close === -1) break;
+    const attrs = html.slice(open + 7, close);
+    cursor = close + 1;
+    let i = 0;
+    while (i < attrs.length) {
+      const eq = attrs.indexOf('src=', i);
+      if (eq === -1) break;
+      const quote = attrs[eq + 4];
+      if (quote !== '"' && quote !== "'") {
+        i = eq + 5;
+        continue;
+      }
+      const end = attrs.indexOf(quote, eq + 5);
+      if (end === -1) break;
+      out.push(attrs.slice(eq + 5, end));
+      break;
+    }
+  }
+  return out;
+}
+
+async function collectShadowCss(discovery: DiscoveredProject): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const component of discovery.components) {
+    if (component.rootMode === 'light' || component.cssImports.length === 0) continue;
+    const chunks: string[] = [];
+    for (const specifier of component.cssImports) {
+      const clean = specifier.split('?', 1)[0] ?? specifier;
+      const file = path.resolve(path.dirname(component.file), clean);
+      try {
+        chunks.push(await readFile(file, 'utf8'));
+      } catch {
+        // missing optional side-effect stylesheet: keep the build resilient
+      }
+    }
+    if (chunks.length > 0) out.set(component.tag, chunks.join('\n'));
+  }
+  return out;
+}
+
+interface MeasureResult {
+  readonly bytes: number;
+  readonly gzipBytes: number;
+  readonly unresolvedScripts: string[];
+}
+
+async function measureScripts(
+  scripts: readonly string[],
+  assets: ClientBuildAssets,
+  distPublic: string,
+  base: string,
+): Promise<MeasureResult> {
+  let bytes = 0;
+  let gzipBytes = 0;
+  const unresolved = new Set<string>();
+  const visitedFiles = new Set<string>();
+  const manifestByFile = new Map<string, { key: string; entry: ClientManifestEntry }>();
+  for (const [key, entry] of Object.entries(assets.manifest)) {
+    manifestByFile.set(entry.file, { key, entry });
+  }
+  const visitFile = async (file: string, absPath: string): Promise<boolean> => {
+    if (visitedFiles.has(absPath)) return true;
+    let content: Buffer;
+    try {
+      content = await readFile(absPath);
+    } catch {
+      return false;
+    }
+    visitedFiles.add(absPath);
+    bytes += content.byteLength;
+    gzipBytes += gzipSync(content, { level: 9 }).length;
+    return true;
+  };
+  const visitKey = async (key: string): Promise<boolean> => {
+    const entry = assets.manifest[key];
+    if (!entry) return false;
+    const ok = await visitFile(entry.file, path.join(assets.clientDir, entry.file));
+    for (const dep of entry.imports ?? []) await visitKey(dep);
+    return ok;
+  };
+  const stripBase = (url: string): string => {
+    if (base === '/' || base === '') return url;
+    const prefix = base.endsWith('/') ? base.slice(0, -1) : base;
+    return url.startsWith(prefix) ? url.slice(prefix.length) || '/' : url;
+  };
+  for (const raw of scripts) {
+    const url = raw.split(/[?#]/, 1)[0] ?? raw;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith('//')) {
+      unresolved.add(raw);
       continue;
     }
-    declared.add(canonicalizeBuildDir(resolve(root, specifier)));
+    const relativeUrl = stripBase(url);
+    if (relativeUrl.startsWith('/client/')) {
+      const file = relativeUrl.slice('/client/'.length);
+      const found = manifestByFile.get(file);
+      if (found) {
+        const ok = await visitKey(found.key);
+        if (!ok) unresolved.add(raw);
+      } else if (!(await visitFile(file, path.join(assets.clientDir, file)))) {
+        unresolved.add(raw);
+      }
+      continue;
+    }
+    const publicFile = path.join(distPublic, relativeUrl.replace(/^\/+/, ''));
+    if (!(await visitFile(relativeUrl, publicFile))) unresolved.add(raw);
   }
-  return declared;
+  return { bytes, gzipBytes, unresolvedScripts: [...unresolved] };
 }
 
-function collectDeclaredBundleClosure(
-  declaredInputs: ReadonlySet<string>,
-  root: string,
-  bundle: Readonly<Rolldown.OutputBundle>,
-): string[] {
-  if (declaredInputs.size === 0) return [];
-  const admitted = new Set<string>();
-  const queue: string[] = [];
-  const enqueue = (fileName: string | null | undefined): void => {
-    if (!fileName || admitted.has(fileName) || !(fileName in bundle)) return;
-    if (
-      fileName.startsWith('.vite/') ||
-      fileName.startsWith('client/') ||
-      fileName.startsWith('island-manifests/')
-    ) {
-      return;
-    }
-    admitted.add(fileName);
-    queue.push(fileName);
+/** Prerender static pages, copy client assets/public files, and build the ledger. */
+export async function finalizeBuild(input: {
+  root: string;
+  discovery: DiscoveredProject;
+  options: ResolvedOpenElementOptions;
+  assets: ClientBuildAssets;
+}): Promise<BuildLedger> {
+  const { root, discovery, options, assets } = input;
+  const distPublic = path.join(root, 'dist-public');
+  const distClient = path.join(root, 'dist/client');
+  const distServer = path.join(root, 'dist/server');
+  await rm(distPublic, { recursive: true, force: true });
+  await mkdir(distPublic, { recursive: true });
+  try {
+    await cp(path.join(root, 'public'), distPublic, { recursive: true });
+  } catch {
+    // no public directory configured
+  }
+  try {
+    await cp(path.join(distClient, 'assets'), path.join(distPublic, 'client/assets'), {
+      recursive: true,
+    });
+  } catch {
+    // no client assets emitted
+  }
+  if (options.viewTransitions) {
+    const target = path.join(distPublic, VIEW_TRANSITION_FILE);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, VIEW_TRANSITION_CSS, 'utf8');
+  }
+  const shadowCss = await collectShadowCss(discovery);
+  for (const [tag, css] of shadowCss) {
+    const target = path.join(distPublic, 'client/assets', `oe-${tag}.css`);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, css, 'utf8');
+  }
+  await mkdir(distServer, { recursive: true });
+  await writeFile(path.join(distServer, 'start.js'), generateNodeStarter(), 'utf8');
+
+  const entryPath = path.join(distServer, 'entry.js');
+  const entryModule = (await import(`${pathToFileURL(entryPath).href}?t=${Date.now()}`)) as {
+    default?:
+      | { fetch?: (request: Request) => Promise<Response> }
+      | ((request: Request) => Promise<Response>);
+    fetch?: (request: Request) => Promise<Response>;
+    handler?: (request: Request) => Promise<Response>;
+  };
+  const app = entryModule.default ?? entryModule;
+  const serverFetch =
+    typeof app === 'function' ? app : (entryModule.fetch ?? entryModule.handler ?? app.fetch);
+  if (typeof serverFetch !== 'function') {
+    throw new Error('[openElement] built dist/server/entry.js does not export a fetch handler.');
+  }
+
+  const globalHolder = globalThis as unknown as {
+    __oeOnPageRendered?: (report: RenderReport) => void;
+  };
+  const previousHook = globalHolder.__oeOnPageRendered;
+  let activePath: string | null = null;
+  let capturedReport: RenderReport | null = null;
+  globalHolder.__oeOnPageRendered = (report: RenderReport): void => {
+    if (activePath === report.path) capturedReport = report;
   };
 
-  for (const [fileName, item] of Object.entries(bundle)) {
-    if (item.type === 'chunk') {
-      if (
-        item.facadeModuleId &&
-        declaredInputs.has(canonicalizeBuildDir(resolve(root, item.facadeModuleId)))
-      ) {
-        enqueue(fileName);
-      }
-    } else if (
-      item.originalFileNames?.some((orig) =>
-        declaredInputs.has(canonicalizeBuildDir(resolve(root, orig))),
-      )
-    ) {
-      enqueue(fileName);
-    }
-  }
-
-  while (queue.length > 0) {
-    const current = queue.pop()!;
-    const item = bundle[current];
-    if (!item) continue;
-    if (item.type === 'chunk') {
-      for (const dep of item.imports ?? []) enqueue(dep);
-      for (const dep of item.dynamicImports ?? []) enqueue(dep);
-      enqueue(item.sourcemapFileName);
-    }
-    for (const css of item.viteMetadata?.importedCss ?? []) enqueue(css);
-    for (const asset of item.viteMetadata?.importedAssets ?? []) enqueue(asset);
-  }
-
-  return [...admitted];
-}
-
-/** Vite plugin: runs Phase 1 scan/inputs, then orchestrates Phase 2 + Phase 3 via `buildApp`. */
-export function buildPlugin(
-  options: BuildPluginOptions = {},
-  ctx?: OpenElementBuildContext,
-  compilerProject?: CompilerProject,
-): Plugin {
-  let config: ResolvedConfig;
-  let failed = false;
-  let phase1Files = new Set<string>();
-  let emittedPhase1Files = new Set<string>();
-  let orchestratedByBuildApp = false;
-
-  return {
-    name: 'open:build',
-
-    config(_userConfig, env) {
-      // Opt `vite build` CLI into Vite 8's ViteBuilder with shared plugin
-      // instances so `open:build`'s `buildApp` hook runs Phase 2 + Phase 3
-      // sequentially once after Phase 1 closes.
-      if (env.command === 'build') return { builder: { sharedPlugins: true } };
-    },
-
-    configResolved(resolvedConfig) {
-      config = resolvedConfig;
-      phase1Files = new Set();
-      emittedPhase1Files = new Set();
-    },
-
-    async buildStart() {
-      failed = false;
-      if (!config || config.command !== 'build') return;
-      const { invalidatePublishOutput } = await import('./internal/publish-manifest.ts');
-      const root = config.root || process.cwd();
-      const outDir = options.build?.outDir || DEFAULT_OUT_DIR;
-      invalidatePublishOutput(join(root, outDir));
-    },
-
-    generateBundle: {
-      order: 'post',
-      handler(outputOptions, bundle) {
-        const root = config.root || process.cwd();
-        const targetDir = canonicalizeBuildDir(
-          resolve(root, options.build?.outDir || config.build.outDir || DEFAULT_OUT_DIR),
-        );
-        if (
-          outputOptions.dir &&
-          canonicalizeBuildDir(resolve(root, outputOptions.dir)) !== targetDir
-        ) {
-          return;
-        }
-        const declaredInputs = collectDeclaredInputPaths(config, root);
-        for (const name of collectDeclaredBundleClosure(declaredInputs, root, bundle)) {
-          phase1Files.add(name);
-        }
-      },
-    },
-
-    buildEnd(error) {
-      if (error) failed = true;
-    },
-
-    async buildApp(builder) {
-      orchestratedByBuildApp = true;
-      emittedPhase1Files = new Set();
-      try {
-        const clientEnv = builder.environments.client;
-        await builder.build(clientEnv);
-        if (failed) return;
-        if (!ctx) {
-          log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');
-          return;
-        }
-        const resolveId = createIdResolver(builder.config);
-        const resolveModule: ModuleWalkResolver = {
-          async resolve(specifier, importer) {
-            const id = await resolveId(clientEnv, specifier, importer);
-            return id === undefined ? null : { id };
-          },
-        };
-        await runBuildPipeline({
-          ctx,
-          options,
-          config: builder.config,
-          emittedPhase1Files,
-          resolveModule,
-          compilerProject,
-        });
-      } finally {
-        orchestratedByBuildApp = false;
-        emittedPhase1Files = new Set();
-      }
-    },
-
-    async closeBundle(error) {
-      for (const file of phase1Files) emittedPhase1Files.add(file);
-      phase1Files = new Set();
-      if (error) failed = true;
-      if (orchestratedByBuildApp || config.command !== 'build' || failed) return;
-
-      // Fallback for callers that invoke legacy `vite.build()` directly or
-      // unit-test `closeBundle` without ViteBuilder.
-      const captured = emittedPhase1Files;
-      emittedPhase1Files = new Set();
-      if (!ctx) {
-        log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');
-        return;
-      }
-      const resolveModule: ModuleWalkResolver = {
-        resolve: (specifier, importer) => this.resolve(specifier, importer),
-      };
-      await runBuildPipeline({
-        ctx,
-        options,
-        config,
-        emittedPhase1Files: captured,
-        resolveModule,
-        compilerProject,
+  const ledgerPages: BuildLedgerPage[] = [];
+  try {
+    const targets: Array<{
+      path: string;
+      run: (request: Request) => Promise<Response>;
+      staticHtml?: string;
+    }> = [];
+    for (const route of discovery.routes) {
+      if (route.render === 'dynamic') continue;
+      if (route.path.includes(':') || route.path.includes('*')) continue;
+      targets.push({
+        path: route.path,
+        run: (request: Request) => serverFetch(request),
       });
-    },
-  };
+    }
+    for (const route of discovery.virtualRoutes) {
+      if ((route.render ?? 'static') === 'dynamic') continue;
+      if (route.path.includes(':') || route.path.includes('*')) continue;
+      if (route.moduleId || route.html !== undefined) {
+        targets.push({ path: route.path, run: (request: Request) => serverFetch(request) });
+      } else if (route.handler) {
+        const handler = route.handler;
+        targets.push({
+          path: route.path,
+          run: (request: Request) => Promise.resolve(handler(request, {})),
+        });
+      }
+    }
+    targets.sort((a, b) => a.path.localeCompare(b.path));
+
+    for (const target of targets) {
+      capturedReport = null;
+      activePath = target.path;
+      const request = new Request(new URL(target.path, 'http://openelement.local'), {
+        method: 'GET',
+        headers: { accept: 'text/html' },
+      });
+      const response = await target.run(request);
+      const html = await response.text();
+      activePath = null;
+      const htmlFile = htmlOutputPath(target.path);
+      const outputFile = path.join(distPublic, htmlFile);
+      await mkdir(path.dirname(outputFile), { recursive: true });
+      await writeFile(outputFile, html, 'utf8');
+      const report = capturedReport as RenderReport | null;
+      const scripts = report ? [...report.scripts] : extractScriptSources(html);
+      const measured = await measureScripts(scripts, assets, distPublic, options.base);
+      ledgerPages.push({
+        path: target.path,
+        htmlFile,
+        islands: report ? [...report.islands] : [],
+        javascriptBytes: measured.bytes,
+        javascriptGzipBytes: measured.gzipBytes,
+        unresolvedScripts: measured.unresolvedScripts,
+      });
+    }
+  } finally {
+    if (previousHook) globalHolder.__oeOnPageRendered = previousHook;
+    else delete globalHolder.__oeOnPageRendered;
+  }
+
+  ledgerPages.sort((a, b) => a.path.localeCompare(b.path));
+  const ledger: BuildLedger = { pages: ledgerPages };
+  for (const adapter of options.adapters) {
+    if (typeof adapter.onBuildComplete === 'function') {
+      await adapter.onBuildComplete(ledger, distPublic);
+    }
+  }
+  return ledger;
+}
+
+/** Extract scripts helper used by dev/build tests. */
+export function extractScriptSrcs(html: string): string[] {
+  return extractScriptSources(html);
+}
+
+/** Helper to describe islands usage for external callers. */
+export function usageTags(islands: readonly IslandUsage[]): string[] {
+  return islands.map((island) => island.tag);
 }

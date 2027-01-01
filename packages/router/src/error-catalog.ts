@@ -1,16 +1,27 @@
-import * as tables from './internal/error-codes.ts';
-
-/** Stable diagnostic identifiers exposed by Router. */
+/** Stable diagnostic identifiers exposed by `@openelement/router`. */
 export const errorCodes: readonly string[] = Object.freeze(
   [
-    ...new Set(
-      Object.values(tables).flatMap((table) =>
-        table && typeof table === 'object'
-          ? (Object.values(table) as unknown[]).filter(
-              (value): value is string => typeof value === 'string' && /^OE[_-]/.test(value),
-            )
-          : [],
-      ),
-    ),
+    'OE_CSRF_FORBIDDEN',
+    'OE_CSRF_INVALID_ALLOWED_ORIGIN',
+    'OE_CSP_INVALID_DIRECTIVE',
+    'OE_CSP_INVALID_NONCE',
+    'OE_DOCTOR_CONFIG_MISSING',
+    'OE_DOCTOR_NODE_VERSION',
+    'OE_ROUTER_CORS_INVALID',
+    'OE_ROUTER_INVALID_HEADER',
+    'OE_ROUTER_INTERNAL',
+    'OE_ROUTER_INVALID_FORM_ENCTYPE',
+    'OE_ROUTER_INVALID_FORM_METHOD',
+    'OE_ROUTER_NOT_FOUND',
+    'OE_ROUTER_RESPONSE_INVALID',
+    'OE_ROUTER_STATIC_MALFORMED_PATH',
+    'OE_ROUTER_STATIC_PATH_TRAVERSAL',
+    'OE_ROUTER_UNSAFE_FORM_ACTION',
+    'OE_ROUTER_UNSAFE_REDIRECT',
+    'OE_ROUTER_UNSAFE_TARGET',
+    'UNSAFE_HEAD_INJECTION',
+    'OEC9043',
+    'OEC9051',
+    'OEC9056',
   ].sort(),
 );

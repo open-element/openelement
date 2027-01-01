@@ -1,94 +1,160 @@
-/**
- * WinterCG HTTP routing entry: standard `Request`/`Response` route records and
- * route middleware. This boundary is framework-neutral and imports no server
- * framework; hosts adapt it by passing `(request, next)` directly.
- *
- * `./http` serves server runtimes without native `URLPattern` (e.g. Node
- * 22.12) because its route middleware loads `./internal/router/url-pattern-init.ts`
- * before any routing table is constructed. The pure native-URLPattern matching
- * core it shares with `./client` lives in `./router.ts` (internal).
- */
-import { createHttpRouteMiddleware } from './internal/router/http-middleware.ts';
-import type { HttpRouteMiddlewareOptions } from './internal/router/http-middleware.ts';
-import type { CsrfOptions } from './internal/router/csrf.ts';
-import type { RouteRecord } from './internal/router/url-pattern-router.ts';
-export { URLPatternRouter, normalizeRoutePatternForURLPattern } from './router.ts';
-export type {
-  RouteMatch,
-  RouteOptions,
-  RoutePattern,
-  RoutePatternComponentResult,
-  RoutePatternComponents,
-  RoutePatternResult,
-  RouteRecord,
-  RouteResolution,
-  URLPatternConstructor,
-} from './router.ts';
-export type { HttpRouteMiddlewareOptions } from './internal/router/http-middleware.ts';
-export type { CsrfOptions } from './internal/router/csrf.ts';
+import { URLPattern as PolyfillURLPattern } from 'urlpattern-polyfill/urlpattern';
 
-/**
- * Route-scoped request context handed to every {@link HttpHandler}.
- *
- * `url` is the public request URL (`new URL(request.url)`): when a deployment
- * base is configured, the base is stripped for route matching only, so
- * `url`, `searchParams` and `params` describe the request the client actually
- * made while matching stays route-relative.
- */
-export interface HttpRouteContext {
-  params: Record<string, string>;
-  searchParams: URLSearchParams;
-  /** Public request URL, including any configured deployment base and query. */
-  url: URL;
-}
+/** HTTP methods supported by route records. */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
-/**
- * Dialect-free WinterCG route handler: return a Response to short-circuit, or
- * `next()` to pass control down the method's handler chain; the last handler's
- * `next` is the host middleware chain's own next.
- */
+/** WinterCG route handler receiving the request and matched path parameters. */
 export type HttpHandler = (
   request: Request,
-  context: HttpRouteContext,
-  next: () => Promise<Response>,
+  params: Record<string, string>,
 ) => Response | Promise<Response>;
 
-/**
- * A route record for the WinterCG middleware ({@link createRouteMiddleware}):
- * the matching fields of a {@link RouteRecord} plus a per-method handler (or
- * handler chain) map, so one path can answer each HTTP method differently.
- */
-export interface HttpRouteRecord extends Omit<RouteRecord, 'methods'> {
-  handlers: Readonly<Record<string, HttpHandler | readonly HttpHandler[]>>;
-  /**
-   * Route-level CSRF policy for non-safe methods: `false` explicitly exempts
-   * this route (for example a webhook that authenticates its own credentials);
-   * a `CsrfOptions` object replaces the middleware-level `csrf` options here.
-   * When present on the matched record, this field wins over both
-   * `options.csrfForRoute` and `options.csrf`.
-   */
-  csrf?: false | CsrfOptions;
+/** One path record with per-method handlers. */
+export interface HttpRoute {
+  path: string;
+  handlers: Partial<Record<HttpMethod, HttpHandler>>;
+}
+
+/** Route middleware returned by {@link createRouteMiddleware}. */
+export type RouteMiddleware = (
+  request: Request,
+  next?: () => Response | Promise<Response>,
+) => Promise<Response>;
+
+interface PatternGroups {
+  readonly pathname?: { readonly groups?: Record<string, string | undefined> };
+}
+
+interface PatternLike {
+  exec(input: string): PatternGroups | null;
+}
+
+type PatternCtor = new (init: { pathname: string }) => PatternLike;
+
+function patternCtor(): PatternCtor {
+  const native = (globalThis as unknown as { URLPattern?: unknown }).URLPattern;
+  if (typeof native === 'function') return native as PatternCtor;
+  return PolyfillURLPattern as unknown as PatternCtor;
+}
+
+function normalizePath(path: string): string {
+  if (path.trim() === '*') return '/*';
+  return path;
+}
+
+function routeScore(path: string): number {
+  const segments = path.split('/').filter((segment) => segment.length > 0);
+  let score = segments.length;
+  for (const segment of segments) {
+    if (segment === '*' || segment.includes('*')) score -= 100;
+    else if (segment.startsWith(':')) score += 10;
+    else score += 100;
+  }
+  return score;
+}
+
+function paramDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function matchParams(result: PatternGroups): Record<string, string> {
+  const groups = result.pathname?.groups ?? {};
+  const params: Record<string, string> = {};
+  for (const key of Object.keys(groups)) {
+    const value = groups[key];
+    if (value === undefined) continue;
+    if (/^\d+$/.test(key)) continue;
+    params[key] = paramDecode(value);
+  }
+  return params;
+}
+
+function disposeHead(response: Response): Response {
+  if (response.status === 0) return response;
+  void response.body?.cancel().catch(() => {});
+  return new Response(null, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+function defaultNext(): Promise<Response> {
+  return Promise.resolve(
+    new Response('Not Found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    }),
+  );
 }
 
 /**
- * Mount in any WinterCG `fetch(Request)` host middleware chain; unmatched URLs
- * and host-owned paths continue to `next()` untouched. On a matched route:
- *
- * - Explicit method handlers win; `HEAD` without an explicit handler reuses
- *   `GET` and disposes the response body while keeping status and headers;
- * - An explicit `OPTIONS` handler wins, otherwise `OPTIONS` answers 204 with an
- *   `Allow` header listing the route's methods (including `HEAD` when `GET` is
- *   admitted) plus `OPTIONS`;
- * - Other unsupported methods answer 405 with `Allow` (or `methodNotAllowed`);
- * - Non-safe methods are checked against the CSRF policy AFTER route and method
- *   resolution and BEFORE handlers run. Policy precedence is
- *   `record.csrf` > `options.csrfForRoute(...)` result > `options.csrf` >
- *   default same-origin policy; `false` at the winning level exempts the route.
- * - CSRF rejections answer 403 `application/problem+json` (RFC 9457).
+ * Match WinterCG requests against a route table and dispatch per-method handlers.
+ * Unmatched requests pass through `next()`; matched paths without a method
+ * handler answer `405 Method Not Allowed` with an `Allow` header.
  */
-export function createRouteMiddleware(
-  records: readonly HttpRouteRecord[],
-  options: HttpRouteMiddlewareOptions = {},
-): (request: Request, next: () => Promise<Response>) => Promise<Response> {
-  return createHttpRouteMiddleware(records, options);
+export function createRouteMiddleware(routes: readonly HttpRoute[]): RouteMiddleware {
+  const prepared = routes
+    .map((route, index) => {
+      const path = normalizePath(route.path);
+      const handlers = new Map<string, HttpHandler>();
+      for (const [methodName, handler] of Object.entries(route.handlers)) {
+        if (typeof handler !== 'function') continue;
+        const method = methodName.toUpperCase();
+        if (!/^[A-Z]+$/.test(method)) {
+          throw new TypeError(`Invalid HTTP method "${methodName}" on route ${path}`);
+        }
+        if (handlers.has(method)) {
+          throw new TypeError(`Duplicate ${method} handler for route ${path}`);
+        }
+        handlers.set(method, handler);
+      }
+      if (handlers.size === 0) {
+        throw new TypeError(`No handlers for route ${path}`);
+      }
+      const allow = [...handlers.keys()];
+      if (handlers.has('GET') && !handlers.has('HEAD')) allow.push('HEAD');
+      if (!handlers.has('OPTIONS')) allow.push('OPTIONS');
+      return {
+        path,
+        index,
+        score: routeScore(path),
+        handlers,
+        allow: allow.join(', '),
+        pattern: new (patternCtor())({ pathname: path }),
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+
+  return async (request, next = defaultNext) => {
+    const url = new URL(request.url);
+    const method = request.method.toUpperCase();
+    for (const route of prepared) {
+      const match = route.pattern.exec(url.href);
+      if (!match) continue;
+      const params = matchParams(match);
+      const explicit = route.handlers.get(method);
+      const handler = explicit ?? (method === 'HEAD' ? route.handlers.get('GET') : undefined);
+      if (!handler) {
+        if (method === 'OPTIONS') {
+          return new Response(null, { status: 204, headers: { Allow: route.allow } });
+        }
+        return new Response('Method Not Allowed', {
+          status: 405,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            Allow: route.allow,
+          },
+        });
+      }
+      const response = await handler(request, params);
+      if (method === 'HEAD') return disposeHead(response);
+      return response;
+    }
+    return next();
+  };
 }

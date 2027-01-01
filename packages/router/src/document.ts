@@ -1,422 +1,600 @@
-/**
- * @openelement/router/internal/document - resolved Document seam (#1326).
- *
- * Page meaning is resolved exactly once per render, before the serializer
- * runs: the page descriptor's head — a static object or a resolver function —
- * plus the request-scoped context become a ResolvedDocument: title,
- * description, meta, canonical, alternates/hreflang, locale, the normalized
- * link collection, and the structured-data (JSON-LD) documents the native
- * serializer emits into <head>.
- *
- * resolvePageDocument is pure. The explicit HTTP handler composes the shared
- * page projection and document resolver per request. The application owns
- * serialization of its template and any response returned by its loader.
- * Neither path starts a build or loads a Native renderer.
- */
-
-import { DANGEROUS_KEYS } from '@openelement/protocol/forbidden-sinks';
 import {
-  createPagePropsRuntime,
-  readFunctionPageRender,
-  routeMeta,
-} from './internal/page-render.ts';
-import type { HttpHandler, HttpRouteContext } from './http.ts';
-import type {
-  FunctionPageComponent,
-  PageHead,
-  PageHeadResolver,
-  PagePropsContext,
-  StructuredDataEntry,
-} from './internal/page.ts';
+  escapeAttr,
+  escapeHtml,
+  isTrustedHtml,
+  unwrapTrustedHtml,
+  type SsrNode,
+} from '@openelement/element/html';
+import { OpenElementError } from '@openelement/protocol/errors';
 import {
-  type ClientScriptDescriptor,
-  normalizeClientScriptDescriptors,
-} from './loading/module/nonce.ts';
-import {
-  assertAllowlistedHeadFragment,
-  assertNoScriptTags,
   BLOCKED_HTTP_EQUIV,
-} from './internal/head-safety.ts';
-import { authoringError, DocumentErrorCode } from './internal/error-codes.ts';
-import { applyAdapterHeadTransforms, getAdapterHeadTransforms } from './internal/adapter-head.ts';
+  isSafeAttributeName,
+  isUnsafeUrlValue,
+} from '@openelement/protocol/security';
+import type {
+  HeadEntry,
+  HeadLink,
+  HeadMeta,
+  HeadScript,
+  RouteHead,
+  SpeculationRulesConfig,
+  SpeculationRulesOption,
+} from './types.ts';
 
-export type { ClientScriptDescriptor };
+/** CSS served for opt-in cross-document view transitions. */
+export const VIEW_TRANSITION_CSS: string = [
+  '@media (scripting: enabled) {',
+  '  @view-transition { navigation: auto; }',
+  '}',
+  '@media (prefers-reduced-motion: reduce) {',
+  '  @view-transition { navigation: none; }',
+  '}',
+  '',
+].join('\n');
 
-/** One <link rel="alternate"> record, typically carrying an hreflang. */
-export interface PageHeadAlternate {
-  href: string;
-  hreflang?: string;
-}
+/** Default public path of the view-transition stylesheet. */
+export const VIEW_TRANSITION_FILE: string = 'client/assets/oe-view-transition.css';
 
-/** A normalized <link> the serializer emits into <head>. */
-export interface ResolvedDocumentLink {
-  rel: 'canonical' | 'alternate';
-  href: string;
-  hreflang?: string;
-}
-
-/**
- * A page's resolved document meaning: every <head> field after the head
- * resolver (when the descriptor declares one) has run, plus the normalized
- * `links` projection the serializer consumes. Call-site precedence is
- * resolved-document value first, route/build docConfig fallback second.
- */
-export interface ResolvedDocument {
+/** Options for {@link renderDocument} and {@link renderDocumentStream}. */
+export interface DocumentOptions {
+  lang?: string;
   title?: string;
   description?: string;
-  meta?: Array<Record<string, string | number | boolean>>;
-  /**
-   * Structured data (JSON-LD), one serialized `<script type=
-   * "application/ld+json">` element per entry. Normalized here to plain JSON
-   * data so the serializer only has to escape, never interpret.
-   */
-  structuredData?: StructuredDataEntry[];
-  dangerouslyHeadFragments?: string[];
-  /**
-   * The framework client scripts this document embeds before `</body>` —
-   * structured descriptors rendered by the serializer at document time
-   * (#1471), never by post-build HTML surgery. The serializer attaches the
-   * per-request CSP nonce; SSG output carries none.
-   */
-  clientScripts?: ClientScriptDescriptor[];
-  /**
-   * Document language: the resolved application locale for this render, and
-   * ONLY that. It stays undefined on a single-locale site — the seam never
-   * defaults it to `'en'` — so the configured document `head.lang` remains
-   * the fallback the serializer applies. A project that declared i18n always
-   * resolves a locale, and that locale overrides the configured value
-   * (the document-language decision record).
-   */
-  lang?: string;
-  canonical?: string;
-  alternates?: PageHeadAlternate[];
-  /** Canonical first, then alternates in author order — deterministic. */
-  links: ResolvedDocumentLink[];
+  ogImage?: string;
+  favicon?: string;
+  appHead?: readonly HeadEntry[];
+  routeHead?: RouteHead;
+  stylesheets?: readonly string[];
+  scripts?: readonly (HeadScript | string)[];
+  speculationRules?: SpeculationRulesOption;
+  viewTransitions?: boolean | { href?: string };
+  islandLoader?: { src: string; registry: Readonly<Record<string, string>> };
+  body: SsrNode;
+  bodyAttrs?: Readonly<Record<string, string | number | boolean | null | undefined>>;
+  base?: string;
+  nonce?: string;
 }
 
-function fail(message: string): never {
-  throw authoringError(
-    DocumentErrorCode.HEAD_INVALID,
-    `[openElement] resolvePageDocument: ${message}`,
-  );
+interface NormalizedMeta {
+  charset?: string;
+  name?: string;
+  property?: string;
+  httpEquiv?: string;
+  content?: string;
+  media?: string;
 }
 
-/**
- * Copy one structured-data value into the JSON data model, fail-closed: only
- * strings, finite numbers, booleans, null, arrays and plain objects survive,
- * and the copy owns no prototype. That matters twice over — JSON.stringify
- * silently DROPS function- and undefined-valued properties and turns NaN into
- * `null`, so a permissive pass would ship a different document than the one
- * the page declared; and a null-prototype copy keeps a `__proto__` key inert
- * data instead of a prototype write on the way to the serializer.
- */
-function normalizeStructuredDataValue(
-  value: unknown,
-  path: string,
-  ancestors: Set<object>,
-): unknown {
-  if (value === null) return null;
-  switch (typeof value) {
-    case 'string':
-    case 'boolean':
-      return value;
-    case 'number':
-      if (!Number.isFinite(value)) {
-        fail(`${path} must be a finite number; JSON has no NaN or Infinity.`);
-      }
-      return value;
-    case 'object':
-      break;
-    default:
-      fail(
-        `${path} must be JSON data (string, number, boolean, null, array, or plain object); ` +
-          `got ${typeof value}.`,
-      );
-  }
-  const container = value as object;
-  if (ancestors.has(container)) fail(`${path} must not contain a circular reference.`);
-  ancestors.add(container);
-  try {
-    if (Array.isArray(container)) {
-      return container.map((entry, index) =>
-        normalizeStructuredDataValue(entry, `${path}[${index}]`, ancestors),
-      );
-    }
-    const prototype = Object.getPrototypeOf(container);
-    if (prototype !== null && prototype !== Object.prototype) {
-      fail(
-        `${path} must be a plain object or array; class instances, Date, Map and Set ` +
-          'do not survive JSON serialization.',
-      );
-    }
-    const copy: Record<string, unknown> = Object.create(null);
-    for (const [key, entry] of Object.entries(container)) {
-      copy[key] = normalizeStructuredDataValue(entry, `${path}.${key}`, ancestors);
-    }
-    return copy;
-  } finally {
-    ancestors.delete(container);
-  }
+interface NormalizedLink {
+  rel: string;
+  href: string;
+  attributes: ReadonlyArray<readonly [string, string | boolean]>;
 }
 
-/**
- * Normalize `head.structuredData` into the JSON-LD documents the serializer
- * emits. A string entry is rejected rather than escaped: this channel carries
- * data, and the raw-markup channel (`dangerouslyHeadFragments`) keeps its own,
- * stricter rules.
- */
-function normalizeStructuredData(structuredData: unknown): StructuredDataEntry[] {
-  if (!Array.isArray(structuredData)) {
-    fail('head.structuredData must be an array of JSON-LD documents.');
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
   }
-  return structuredData.map((entry, index) => {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      fail(
-        `head.structuredData[${index}] must be a JSON-LD document (a plain object); ` +
-          `got ${entry === null ? 'null' : Array.isArray(entry) ? 'an array' : typeof entry}.`,
-      );
-    }
-    return normalizeStructuredDataValue(
-      entry,
-      `head.structuredData[${index}]`,
-      new Set(),
-    ) as StructuredDataEntry;
-  });
+  return false;
 }
 
-/**
- * Resolves the descriptor head into the page's ResolvedDocument. A head may
- * be a static object or a resolver receiving the same request-scoped context
- * the props projector gets; resolver output is validated exactly like a
- * static head so malformed page meaning fails loudly at either build time or
- * request time instead of being silently dropped from the serialized
- * document.
- *
- * `clientScripts` carries the framework's client-script descriptors (the
- * build's client asset manifest — the render wiring hands them in, they are
- * never author head data); they are validated like every other field and
- * become part of the resolved document, so every render channel — the SSG
- * render pass included — serializes the final script tags from one place.
- */
-export function resolvePageDocument(
-  head: PageHead | PageHeadResolver | undefined,
-  context: PagePropsContext,
-  clientScripts?: readonly ClientScriptDescriptor[],
-): ResolvedDocument {
-  const baseHead = typeof head === 'function' ? head(context) : head;
-  // Adapter `transformHead` hooks run once per render on the resolved PageHead,
-  // before validation/normalization, chained in orderAdapters order. Without
-  // registered hooks this is the identity and keeps pre-Beta-3 bytes exact.
-  const transforms = getAdapterHeadTransforms();
-  const resolved =
-    transforms.length === 0
-      ? baseHead
-      : applyAdapterHeadTransforms(baseHead ?? {}, {
-          path: context.route?.path ?? '',
-          params: context.params ?? {},
-          locale: context.locale ?? 'en',
-        });
-  // Only a derived, non-empty i18n locale becomes the document language.
-  // An empty string is not a locale, and the absence of one must stay
-  // `undefined` rather than a silent 'en' so `head.lang` can win downstream
-  // (the document-language decision record).
-  const lang =
-    typeof context.locale === 'string' && context.locale.length > 0 ? context.locale : undefined;
-  const normalizedClientScripts =
-    clientScripts === undefined ? undefined : normalizeClientScriptDescriptors(clientScripts, fail);
-  if (resolved === undefined) {
-    return {
-      links: [],
-      ...(lang !== undefined ? { lang } : {}),
-      ...(normalizedClientScripts !== undefined && normalizedClientScripts.length > 0
-        ? { clientScripts: normalizedClientScripts }
-        : {}),
-    };
-  }
-  if (resolved === null || typeof resolved !== 'object' || Array.isArray(resolved)) {
-    fail('head must be an object, or a resolver returning one.');
-  }
-  const {
-    title,
-    description,
-    meta,
-    structuredData,
-    dangerouslyHeadFragments,
-    canonical,
-    alternates,
-  } = resolved;
-  const pageLang = resolved.lang;
-  if (
-    pageLang !== undefined &&
-    (typeof pageLang !== 'string' || !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(pageLang))
-  )
-    fail('head.lang must be a BCP 47 language tag.');
-  if (title !== undefined && typeof title !== 'string') fail('head.title must be a string.');
-  if (description !== undefined && typeof description !== 'string') {
-    fail('head.description must be a string.');
-  }
-  if (meta !== undefined && !Array.isArray(meta)) fail('head.meta must be an array.');
-  for (const entry of meta ?? []) {
-    if (entry && typeof entry === 'object') {
-      for (const [k, v] of Object.entries(entry)) {
-        if (
-          k.toLowerCase() === 'http-equiv' &&
-          BLOCKED_HTTP_EQUIV.has(String(v).trim().toLowerCase())
-        ) {
-          fail(
-            `head.meta cannot set http-equiv="${String(v)}" on a route; use HTTP response headers or redirect().`,
-          );
-        }
-      }
-    }
-  }
-  const normalizedStructuredData =
-    structuredData !== undefined ? normalizeStructuredData(structuredData) : undefined;
-  if (
-    dangerouslyHeadFragments !== undefined &&
-    (!Array.isArray(dangerouslyHeadFragments) ||
-      dangerouslyHeadFragments.some((fragment) => typeof fragment !== 'string'))
-  ) {
-    fail('head.dangerouslyHeadFragments must be an array of strings.');
-  }
-  // Route-resolved fragments are the only raw-head channel reachable from
-  // request data (loader output, params, query), so they are held to a whole
-  // -fragment allowlist, not just the script/style predicates the config-time
-  // head entries use: only top-level <meta>/<link>/<style> elements plus
-  // whitespace may appear, so request data can never close the head early,
-  // inject a body, or hijack the document's base URL. The script predicate
-  // stays first so the failing author gets its established "use head.scripts"
-  // guidance (and every <script> spelling the regex knows is named as such).
-  for (const fragment of dangerouslyHeadFragments ?? []) {
-    assertNoScriptTags(fragment, 'head.dangerouslyHeadFragments');
-    assertAllowlistedHeadFragment(fragment, 'head.dangerouslyHeadFragments');
-  }
-  if (canonical !== undefined && typeof canonical !== 'string') {
-    fail('head.canonical must be a string.');
-  }
-  if (alternates !== undefined && !Array.isArray(alternates)) {
-    fail('head.alternates must be an array.');
-  }
-  const normalizedAlternates = alternates?.map((alternate, index) => {
-    if (alternate === null || typeof alternate !== 'object' || Array.isArray(alternate)) {
-      fail(`head.alternates[${index}] must be an object with an href.`);
-    }
-    const { href, hreflang } = alternate;
-    if (typeof href !== 'string' || href.length === 0) {
-      fail(`head.alternates[${index}].href must be a non-empty string.`);
-    }
-    if (hreflang !== undefined && typeof hreflang !== 'string') {
-      fail(`head.alternates[${index}].hreflang must be a string.`);
-    }
-    const normalized: PageHeadAlternate = { href };
-    if (hreflang !== undefined) normalized.hreflang = hreflang;
-    return normalized;
-  });
-
-  const links: ResolvedDocumentLink[] = [];
-  if (canonical !== undefined) links.push({ rel: 'canonical', href: canonical });
-  for (const alternate of normalizedAlternates ?? []) {
-    links.push({
-      rel: 'alternate',
-      href: alternate.href,
-      ...(alternate.hreflang !== undefined ? { hreflang: alternate.hreflang } : {}),
-    });
-  }
-
-  return {
-    ...(title !== undefined ? { title } : {}),
-    ...(description !== undefined ? { description } : {}),
-    ...(meta !== undefined ? { meta: [...meta] } : {}),
-    ...(normalizedStructuredData !== undefined && normalizedStructuredData.length > 0
-      ? { structuredData: normalizedStructuredData }
-      : {}),
-    ...(dangerouslyHeadFragments !== undefined ? { dangerouslyHeadFragments } : {}),
-    ...(normalizedClientScripts !== undefined && normalizedClientScripts.length > 0
-      ? { clientScripts: normalizedClientScripts }
-      : {}),
-    ...((lang ?? pageLang) !== undefined ? { lang: lang ?? pageLang } : {}),
-    ...(canonical !== undefined ? { canonical } : {}),
-    ...(normalizedAlternates !== undefined ? { alternates: normalizedAlternates } : {}),
-    links,
-  };
+function unsafeHead(message: string, reason: string): OpenElementError {
+  return new OpenElementError('UNSAFE_HEAD_INJECTION', message, { reason });
 }
 
-/**
- * Request-time renderer for a function page. The returned handler is
- * framework-neutral: `(request, route) => Response`. Register it directly on
- * a plain WinterCG host (for example `createRouteMiddleware`) or wrap it with
- * `toHonoHandler` from `@openelement/router/hono` for a Hono route. Layouts
- * are listed outermost first.
- */
-export interface PageHandlerOptions<Data> {
-  /** Same-origin module URL for this page. The renderer receives it in document.clientScripts. */
-  client?: string;
-  /**
-   * Return a complete response to skip page rendering, including redirects.
-   * The host supplies the route context (`params`, `url`, `searchParams`);
-   * `toHonoHandler` derives it from the Hono context. The loader receives the
-   * raw `Request` first.
-   */
-  load?: (request: Request, route: HttpRouteContext) => Data | Response | Promise<Data | Response>;
-  /** Each layout receives its child as a renderer-owned value, before serialization. */
-  layouts?: readonly ((child: unknown, context: PagePropsContext<Data>) => unknown)[];
-  /** Serialize the final view and resolved head as an HTML document. */
-  render: (
-    view: unknown,
-    document: ResolvedDocument,
-    context: PagePropsContext<Data>,
-  ) => BodyInit | Promise<BodyInit>;
-}
-
-/**
- * Bind a direct page function (with its internal page descriptor) to a
- * framework-neutral request handler without stringifying its template. The returned value is an ordinary
- * `(request, route) => Response` function: register it on a plain WinterCG
- * route or middleware host, or adapt it with `toHonoHandler` when the host
- * is Hono. Routing, middleware, `notFound` and cache headers remain the
- * host's own.
- */
-export function createPageHandler<Data = unknown>(
-  page: FunctionPageComponent<Data>,
-  options: PageHandlerOptions<Data>,
-): HttpHandler {
-  const descriptor = page.openElementPage;
-  const { client } = options;
-  if (
-    client !== undefined &&
-    (typeof client !== 'string' || !/^\/[^/]/.test(client) || /[\\\s]/.test(client))
-  )
-    fail('Expected a root-relative page client module URL.');
-  const scripts = client === undefined ? undefined : [{ type: 'module', src: client }];
-  const module = { default: page };
-  const projection = createPagePropsRuntime({ dangerousKeys: DANGEROUS_KEYS });
-  const layouts = (options.layouts ?? []).toReversed();
-  return async (request, route) => {
-    const context: PagePropsContext<Data> & Record<string, unknown> = {
-      request,
-      params: route.params,
-      data: undefined,
-      actionData: undefined,
-      route: { path: route.url.pathname },
-      meta: routeMeta(module),
-    };
-    const data = await options.load?.(request, route);
-    if (data instanceof Response) return data;
-    context.data = data;
-    let view: unknown = await readFunctionPageRender(
-      descriptor,
-      projection.pageProps(module, context),
+function requireSafeUrl(value: unknown, field: string, allowEmpty = false): string {
+  if (typeof value !== 'string' || (!allowEmpty && value.trim().length === 0)) {
+    throw unsafeHead(`Head ${field} must be a non-empty URL string.`, 'Empty URLs are refused.');
+  }
+  if (hasControlChar(value)) {
+    throw unsafeHead(
+      `Head ${field} contains control characters.`,
+      'Header/markup injection is refused.',
     );
-    if (view instanceof Response) return view;
-    for (const layout of layouts) {
-      view = await layout(view, context);
-      if (view instanceof Response) return view;
-    }
-    const head = typeof descriptor.head === 'function' ? descriptor.head(context) : descriptor.head;
-    const document = resolvePageDocument(head, context, scripts);
-    return new Response(await options.render(view, document, context), {
-      status: 200,
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+  }
+  if (isUnsafeUrlValue(value)) {
+    throw unsafeHead(
+      `Unsafe URL in head ${field}: ${value}`,
+      'Script-bearing URL schemes are refused.',
+    );
+  }
+  return value;
+}
+
+function joinBase(base: string | undefined, href: string): string {
+  if (!base || base === '/' || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href) || href.startsWith('//')) {
+    return href;
+  }
+  const prefix = base.endsWith('/') ? base.slice(0, -1) : base;
+  return href.startsWith('/') ? `${prefix}${href}` : `${prefix}/${href}`;
+}
+
+function normalizeMeta(input: HeadMeta | Record<string, unknown>): NormalizedMeta {
+  const record = input as Record<string, unknown>;
+  const httpEquivRaw = record.httpEquiv ?? record['http-equiv'];
+  const meta: NormalizedMeta = {
+    ...(typeof record.charset === 'string' ? { charset: record.charset } : {}),
+    ...(typeof record.name === 'string' ? { name: record.name } : {}),
+    ...(typeof record.property === 'string' ? { property: record.property } : {}),
+    ...(typeof httpEquivRaw === 'string' ? { httpEquiv: httpEquivRaw } : {}),
+    ...(typeof record.content === 'string' ? { content: record.content } : {}),
+    ...(typeof record.media === 'string' ? { media: record.media } : {}),
   };
+  if (meta.httpEquiv !== undefined) {
+    const lower = meta.httpEquiv.trim().toLowerCase();
+    if (BLOCKED_HTTP_EQUIV.has(lower)) {
+      throw unsafeHead(
+        `Blocked meta http-equiv "${meta.httpEquiv}".`,
+        'refresh, set-cookie and content-security-policy are not allowed in SSR head output.',
+      );
+    }
+    if (hasControlChar(meta.httpEquiv)) {
+      throw unsafeHead(
+        'Meta http-equiv contains control characters.',
+        'Markup injection is refused.',
+      );
+    }
+  }
+  if (meta.charset !== undefined && !/^[A-Za-z0-9._-]+$/.test(meta.charset)) {
+    throw unsafeHead(`Invalid meta charset "${meta.charset}".`, 'Charset names are restricted.');
+  }
+  if (meta.name !== undefined && hasControlChar(meta.name)) {
+    throw unsafeHead('Meta name contains control characters.', 'Markup injection is refused.');
+  }
+  if (meta.property !== undefined && hasControlChar(meta.property)) {
+    throw unsafeHead('Meta property contains control characters.', 'Markup injection is refused.');
+  }
+  if (meta.content !== undefined && hasControlChar(meta.content)) {
+    throw unsafeHead('Meta content contains control characters.', 'Markup injection is refused.');
+  }
+  return meta;
+}
+
+function metaKey(meta: NormalizedMeta): string {
+  if (meta.charset !== undefined) return 'charset';
+  if (meta.httpEquiv !== undefined) return `http-equiv:${meta.httpEquiv.toLowerCase()}`;
+  if (meta.property !== undefined) return `property:${meta.property.toLowerCase()}`;
+  if (meta.name !== undefined) return `name:${meta.name.toLowerCase()}`;
+  return `other:${meta.content ?? ''}`;
+}
+
+function normalizeRouteMeta(routeHead: RouteHead | undefined): NormalizedMeta[] {
+  const raw = routeHead?.meta;
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((entry) => normalizeMeta(entry));
+  const out: NormalizedMeta[] = [];
+  for (const [key, value] of Object.entries(raw as Record<string, string>)) {
+    if (typeof value !== 'string') {
+      throw unsafeHead(`Meta entry "${key}" must be a string.`, 'Record meta values are strings.');
+    }
+    if (key.startsWith('og:') || key.startsWith('twitter:')) {
+      out.push(normalizeMeta({ property: key, content: value }));
+    } else {
+      out.push(normalizeMeta({ name: key, content: value }));
+    }
+  }
+  return out;
+}
+
+function flattenArray<T>(value: T | readonly T[] | undefined): T[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? [...(value as readonly T[])] : [value as T];
+}
+
+function normalizeLink(input: HeadLink | Record<string, unknown>): NormalizedLink {
+  const record = input as Record<string, unknown>;
+  const rel = typeof record.rel === 'string' ? record.rel.trim() : '';
+  if (!rel || /[\s"'<>]/.test(rel)) {
+    throw unsafeHead(
+      `Invalid head link rel: ${JSON.stringify(record.rel)}`,
+      'rel must be a token.',
+    );
+  }
+  const href = requireSafeUrl(record.href, 'link href');
+  const known: ReadonlySet<string> = new Set([
+    'rel',
+    'href',
+    'hreflang',
+    'type',
+    'as',
+    'crossorigin',
+    'crossOrigin',
+    'title',
+    'media',
+    'sizes',
+    'integrity',
+    'referrerpolicy',
+  ]);
+  const attributes: Array<readonly [string, string | boolean]> = [];
+  const seen = new Set<string>();
+  const pushAttr = (name: string, value: unknown): void => {
+    if (value === undefined || value === null || value === false) return;
+    const attrName = name === 'crossOrigin' ? 'crossorigin' : name;
+    if (!isSafeAttributeName(attrName) || !/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(attrName)) {
+      throw unsafeHead(`Unsafe link attribute "${name}"`, 'Attribute names are validated.');
+    }
+    const key = attrName.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (typeof value === 'boolean') {
+      attributes.push([attrName, value]);
+      return;
+    }
+    const text = String(value);
+    if (hasControlChar(text)) {
+      throw unsafeHead(
+        `Control character in link attribute "${name}"`,
+        'Markup injection is refused.',
+      );
+    }
+    attributes.push([attrName, text]);
+  };
+  for (const key of [
+    'hreflang',
+    'type',
+    'as',
+    'crossorigin',
+    'crossOrigin',
+    'title',
+    'media',
+    'sizes',
+    'integrity',
+    'referrerpolicy',
+  ]) {
+    pushAttr(key, record[key]);
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (known.has(key) || key === 'rel' || key === 'href') continue;
+    pushAttr(key, value);
+  }
+  if (rel.toLowerCase() === 'stylesheet') {
+    // Canonical link objects carry rel/href; both have been validated above.
+  }
+  return { rel, href, attributes };
+}
+
+function renderMeta(meta: NormalizedMeta): string {
+  let out = '<meta';
+  if (meta.charset !== undefined) return `<meta charset="${escapeAttr(meta.charset)}">`;
+  if (meta.name !== undefined) out += ` name="${escapeAttr(meta.name)}"`;
+  if (meta.property !== undefined) out += ` property="${escapeAttr(meta.property)}"`;
+  if (meta.httpEquiv !== undefined) out += ` http-equiv="${escapeAttr(meta.httpEquiv)}"`;
+  if (meta.content !== undefined) out += ` content="${escapeAttr(meta.content)}"`;
+  if (meta.media !== undefined) out += ` media="${escapeAttr(meta.media)}"`;
+  out += '>';
+  return out;
+}
+
+function renderLink(link: NormalizedLink): string {
+  let out = `<link rel="${escapeAttr(link.rel)}" href="${escapeAttr(link.href)}"`;
+  for (const [name, value] of link.attributes) {
+    out += typeof value === 'string' ? ` ${name}="${escapeAttr(value)}"` : ` ${name}`;
+  }
+  return `${out}>`;
+}
+
+function sanitizeInlineScript(code: string): string {
+  return code.replace(/<\/script/gi, '<\\/script');
+}
+
+function renderScript(script: HeadScript, nonce?: string): string {
+  const src = script.src;
+  const inline = script.inline ?? script.code;
+  if (src === undefined && inline === undefined) {
+    throw unsafeHead('Head script requires src or inline code.', 'Empty scripts are refused.');
+  }
+  let out = '<script';
+  if (src !== undefined) out += ` src="${escapeAttr(requireSafeUrl(src, 'script src'))}"`;
+  if (script.type !== undefined) {
+    if (!/^[a-zA-Z0-9/+_.-]+$/.test(script.type)) {
+      throw unsafeHead(`Invalid script type "${script.type}".`, 'Script MIME types are validated.');
+    }
+    out += ` type="${escapeAttr(script.type)}"`;
+  } else if (src !== undefined) {
+    out += ' type="module"';
+  }
+  if (script.defer === true) out += ' defer';
+  if (script.async === true) out += ' async';
+  const crossOrigin = script.crossOrigin ?? script.crossorigin;
+  if (crossOrigin !== undefined && crossOrigin !== '') {
+    out += ` crossorigin="${escapeAttr(crossOrigin)}"`;
+  }
+  if (script.integrity !== undefined) {
+    if (hasControlChar(script.integrity)) {
+      throw unsafeHead('Control character in script integrity.', 'Markup injection is refused.');
+    }
+    out += ` integrity="${escapeAttr(script.integrity)}"`;
+  }
+  for (const [name, value] of Object.entries(script.data ?? {})) {
+    if (!/^data-[a-z0-9-]+$/.test(name)) {
+      throw unsafeHead(
+        `Invalid script data attribute "${name}".`,
+        'Only data-* attributes are accepted.',
+      );
+    }
+    out += ` ${name}="${escapeAttr(String(value))}"`;
+  }
+  if (nonce !== undefined) out += ` nonce="${escapeAttr(nonce)}"`;
+  out += '>';
+  if (inline !== undefined) out += sanitizeInlineScript(inline);
+  return `${out}</script>`;
+}
+
+/** Build the Speculation Rules JSON object for the configured option. */
+export function buildSpeculationRules(
+  option: SpeculationRulesOption | undefined,
+): Record<string, unknown> | null {
+  if (option === undefined || option === false) return null;
+  const config: SpeculationRulesConfig =
+    option === true
+      ? { mode: 'prerender' }
+      : typeof option === 'string'
+        ? { mode: option }
+        : option;
+  const mode = config.mode ?? 'prerender';
+  const eagerness = config.eagerness ?? 'moderate';
+  const exclusions: readonly string[] = [
+    '/api',
+    '/api/*',
+    '/logout',
+    '/logout/*',
+    ...(config.exclude ?? []),
+  ];
+  const where = {
+    and: [
+      { href_matches: '/*' },
+      ...exclusions.map((pattern) => ({ not: { href_matches: pattern } })),
+      { not: { selector_matches: '.no-speculate' } },
+      { not: { selector_matches: '[rel~=nofollow]' } },
+    ],
+  };
+  return { [mode]: [{ where, eagerness }] };
+}
+
+interface HeadParts {
+  head: string;
+  tail: string;
+}
+
+function buildHeadParts(options: DocumentOptions): HeadParts {
+  const appEntries = options.appHead ?? [];
+  const routeHead = options.routeHead;
+  const appHeadTitle = appEntries.find((entry) => typeof entry.title === 'string')?.title;
+  const appHeadDescription = appEntries.find(
+    (entry) => typeof entry.description === 'string',
+  )?.description;
+  const appHeadLang = appEntries.find((entry) => typeof entry.lang === 'string')?.lang;
+  const title = routeHead?.title ?? appHeadTitle ?? options.title;
+  const description = routeHead?.description ?? appHeadDescription ?? options.description;
+  const lang = routeHead?.lang ?? appHeadLang ?? options.lang ?? 'en';
+  if (hasControlChar(lang)) {
+    throw unsafeHead('Invalid document lang.', 'Control characters are refused.');
+  }
+
+  const metaMap = new Map<string, NormalizedMeta>();
+  const addMeta = (meta: NormalizedMeta): void => {
+    metaMap.set(metaKey(meta), meta);
+  };
+  addMeta({ charset: 'utf-8' });
+  addMeta({ name: 'viewport', content: 'width=device-width, initial-scale=1' });
+  if (description !== undefined) addMeta({ name: 'description', content: description });
+  if (title !== undefined) addMeta({ property: 'og:title', content: title });
+  if (description !== undefined) addMeta({ property: 'og:description', content: description });
+  const ogImage = routeHead?.ogImage ?? routeHead?.og?.image ?? options.ogImage;
+  if (ogImage !== undefined) {
+    addMeta({ property: 'og:image', content: requireSafeUrl(ogImage, 'og:image') });
+  }
+  for (const entry of appEntries) {
+    for (const meta of flattenArray(entry.meta)) addMeta(normalizeMeta(meta));
+    for (const link of flattenArray(entry.link)) {
+      if (link.rel.toLowerCase() === 'canonical' && typeof link.href === 'string') {
+        addMeta({ property: 'og:url', content: requireSafeUrl(link.href, 'canonical') });
+      }
+    }
+  }
+  if (routeHead?.canonical !== undefined) {
+    addMeta({ property: 'og:url', content: requireSafeUrl(routeHead.canonical, 'canonical') });
+  }
+  if (routeHead?.og !== undefined) {
+    for (const [rawKey, value] of Object.entries(routeHead.og)) {
+      if (typeof value !== 'string') {
+        throw unsafeHead(`og entry "${rawKey}" must be a string.`, 'OG values are text.');
+      }
+      if (!/^[A-Za-z0-9:._-]+$/.test(rawKey)) {
+        throw unsafeHead(`Invalid og key "${rawKey}".`, 'OG keys are tokens.');
+      }
+      const normalizedKey = rawKey.startsWith('og:') ? rawKey : `og:${rawKey}`;
+      const isUrlValue = /(?:image|url|audio|video)$/i.test(rawKey);
+      addMeta({
+        property: normalizedKey,
+        content: isUrlValue ? requireSafeUrl(value, normalizedKey) : value,
+      });
+    }
+  }
+  for (const meta of normalizeRouteMeta(routeHead)) addMeta(meta);
+
+  const links: NormalizedLink[] = [];
+  if (routeHead?.canonical !== undefined) {
+    links.push(normalizeLink({ rel: 'canonical', href: routeHead.canonical }));
+  }
+  if (options.favicon !== undefined) {
+    links.push(normalizeLink({ rel: 'icon', href: requireSafeUrl(options.favicon, 'favicon') }));
+  }
+  for (const entry of appEntries) {
+    for (const link of flattenArray(entry.link)) links.push(normalizeLink(link));
+  }
+  for (const link of routeHead?.links ?? []) links.push(normalizeLink(link));
+
+  const stylesheetSet = new Set<string>();
+  const stylesheetLinks: string[] = [];
+  const addStylesheet = (href: unknown): void => {
+    const safe = requireSafeUrl(href, 'stylesheet');
+    if (stylesheetSet.has(safe)) return;
+    stylesheetSet.add(safe);
+    stylesheetLinks.push(`<link rel="stylesheet" href="${escapeAttr(safe)}">`);
+  };
+  for (const href of options.stylesheets ?? []) addStylesheet(href);
+  for (const link of links) {
+    if (link.rel.toLowerCase() === 'stylesheet') addStylesheet(link.href);
+  }
+  for (const href of routeHead?.stylesheets ?? []) addStylesheet(href);
+
+  const scripts: string[] = [];
+  const allScripts: HeadScript[] = [];
+  for (const entry of options.scripts ?? []) {
+    allScripts.push(typeof entry === 'string' ? { src: entry } : entry);
+  }
+  for (const entry of appEntries) allScripts.push(...flattenArray(entry.script));
+  allScripts.push(...(routeHead?.scripts ?? []));
+  for (const script of allScripts) scripts.push(renderScript(script, options.nonce));
+
+  if (options.islandLoader) {
+    const src = requireSafeUrl(options.islandLoader.src, 'island loader script');
+    const registryJson = JSON.stringify(options.islandLoader.registry).split('<').join('\\u003c');
+    scripts.push(
+      `<script type="module" src="${escapeAttr(src)}" data-oe-islands="${escapeAttr(registryJson)}"></script>`,
+    );
+  }
+
+  const rules = buildSpeculationRules(options.speculationRules);
+  if (rules) {
+    const json = JSON.stringify(rules).replaceAll('<', '\\u003c');
+    scripts.push(`<script type="speculationrules">${json}</script>`);
+  }
+
+  const viewTransitionHref =
+    options.viewTransitions === true
+      ? joinBase(options.base, `/${VIEW_TRANSITION_FILE}`)
+      : typeof options.viewTransitions === 'object' && options.viewTransitions !== null
+        ? requireSafeUrl(
+            options.viewTransitions.href ?? joinBase(options.base, `/${VIEW_TRANSITION_FILE}`),
+            'view transition stylesheet',
+          )
+        : null;
+
+  let head = `<!doctype html><html lang="${escapeAttr(lang)}"><head>`;
+  if (options.base && options.base !== '/') {
+    head += `<base href="${escapeAttr(requireSafeUrl(options.base, 'base'))}">`;
+  }
+  for (const meta of metaMap.values()) head += renderMeta(meta);
+  if (title !== undefined) head += `<title>${escapeHtml(title)}</title>`;
+  for (const link of links) {
+    if (link.rel.toLowerCase() === 'stylesheet') continue;
+    head += renderLink(link);
+  }
+  for (const stylesheet of stylesheetLinks) head += stylesheet;
+  if (viewTransitionHref !== null) {
+    head += `<link rel="stylesheet" href="${escapeAttr(viewTransitionHref)}">`;
+  }
+  for (const script of scripts) head += script;
+  head += '</head><body';
+  for (const [name, value] of Object.entries(options.bodyAttrs ?? {})) {
+    if (!isSafeAttributeName(name) || value === null || value === undefined || value === false) {
+      if (!isSafeAttributeName(name)) {
+        throw unsafeHead(`Unsafe body attribute "${name}".`, 'Attribute names are validated.');
+      }
+      continue;
+    }
+    if (value === true) {
+      head += ` ${name}`;
+      continue;
+    }
+    const text = String(value);
+    if (hasControlChar(text)) {
+      throw unsafeHead(
+        `Control character in body attribute "${name}".`,
+        'Markup injection is refused.',
+      );
+    }
+    head += ` ${name}="${escapeAttr(text)}"`;
+  }
+  head += '>';
+  return { head, tail: '</body></html>' };
+}
+
+function serializeBodySync(node: unknown): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number' || typeof node === 'bigint') return String(node);
+  if (isTrustedHtml(node)) return unwrapTrustedHtml(node);
+  if (Array.isArray(node)) return node.map(serializeBodySync).join('');
+  if (typeof (node as { then?: unknown }).then === 'function') {
+    throw new OpenElementError(
+      'OE_ROUTER_RESPONSE_INVALID',
+      'Render async page bodies with renderDocumentStream().',
+      { reason: 'renderDocument() serializes synchronously.' },
+    );
+  }
+  const iterable = (node as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
+  if (typeof iterable === 'function') {
+    throw new OpenElementError(
+      'OE_ROUTER_RESPONSE_INVALID',
+      'Render async iterable page bodies with renderDocumentStream().',
+      { reason: 'renderDocument() serializes synchronously.' },
+    );
+  }
+  return escapeHtml(String(node));
+}
+
+/** Render a complete HTML document synchronously. */
+export function renderDocument(options: DocumentOptions): string {
+  const parts = buildHeadParts(options);
+  return `${parts.head}${serializeBodySync(options.body)}${parts.tail}`;
+}
+
+async function resolveBody(node: unknown, emit: (chunk: string) => void): Promise<void> {
+  if (node === null || node === undefined || typeof node === 'boolean') return;
+  if (typeof node === 'string') {
+    if (node.length > 0) emit(node);
+    return;
+  }
+  if (typeof node === 'number' || typeof node === 'bigint') {
+    emit(String(node));
+    return;
+  }
+  if (isTrustedHtml(node)) {
+    const raw = unwrapTrustedHtml(node);
+    if (raw.length > 0) emit(raw);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) await resolveBody(child, emit);
+    return;
+  }
+  if (typeof (node as { then?: unknown }).then === 'function') {
+    await resolveBody(await (node as Promise<unknown>), emit);
+    return;
+  }
+  const iterative = (node as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
+  if (typeof iterative === 'function') {
+    for await (const child of node as AsyncIterable<unknown>) await resolveBody(child, emit);
+    return;
+  }
+  emit(escapeHtml(String(node)));
+}
+
+/**
+ * Stream a complete HTML document: the validated `<head>` chunk is enqueued
+ * immediately before any async body value resolves, then body chunks stream
+ * in order and the tail closes the document.
+ */
+export function renderDocumentStream(options: DocumentOptions): ReadableStream<Uint8Array> {
+  const parts = buildHeadParts(options);
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller): void {
+      controller.enqueue(encoder.encode(parts.head));
+      void (async (): Promise<void> => {
+        try {
+          await resolveBody(options.body, (chunk) => {
+            controller.enqueue(encoder.encode(chunk));
+          });
+          controller.enqueue(encoder.encode(parts.tail));
+          controller.close();
+        } catch (error) {
+          controller.error(error);
+        }
+      })();
+    },
+  });
 }

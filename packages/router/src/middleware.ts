@@ -1,89 +1,15 @@
 import { OpenElementError } from '@openelement/protocol/errors';
 
-/**
- * WinterCG fetch middleware: `(request, next) => Response | Promise<Response>`.
- *
- * Contract rules (`composeMiddleware` and the built-ins below):
- * - **Order & short-circuit:** middleware run in array order, onion-style.
- *   A middleware that returns a response without calling `next()` stops the
- *   chain; downstream middleware and the terminal handler do not run.
- * - **Double `next()`:** calling a given middleware's `next` more than once
- *   rejects with `OpenElementError` (`code: 'OE_MIDDLEWARE_NEXT_TWICE'`).
- * - **Exceptions:** errors thrown or rejected by any middleware or terminal
- *   handler propagate unchanged to the caller (or host error boundary); they
- *   are never swallowed or converted into 200 responses.
- * - **Response headers:** the downstream `Response` flows back up so upstream
- *   middleware can edit it after `await next()`. Built-in header middleware
- *   edit mutable responses in place (preserving identity and body); when the
- *   header guard is immutable (e.g. `Response.redirect()` or a proxied
- *   `fetch()` answer) they return a wrapper `new Response(res.body, { status,
- *   statusText, headers })` carrying a mutable header copy. Opaque answers
- *   (`status === 0`, `Response.error()`) pass through unchanged. Unless stated
- *   otherwise, built-ins never overwrite a header already set by downstream.
- */
+/** WinterCG fetch middleware signature. */
 export type FetchMiddleware = (
   request: Request,
   next: () => Promise<Response>,
 ) => Response | Promise<Response>;
 
-const isMiddlewareList = (value: unknown): value is readonly FetchMiddleware[] =>
-  Array.isArray(value);
-
-function codedError(code: string, message: string, phase: 'validation' | 'ssr'): OpenElementError {
-  return new OpenElementError(message, { code, phase, severity: 'error', recoverable: false });
-}
-
-/** Compose middleware variadically or from an array, with an optional terminal handler. */
-export function composeMiddleware(
-  middlewares: readonly FetchMiddleware[],
-  handler: (request: Request) => Response | Promise<Response>,
-): (request: Request) => Promise<Response>;
-export function composeMiddleware(middlewares: readonly FetchMiddleware[]): FetchMiddleware;
-export function composeMiddleware(...middleware: readonly FetchMiddleware[]): FetchMiddleware;
-export function composeMiddleware(
-  first?: FetchMiddleware | readonly FetchMiddleware[],
-  ...rest: readonly FetchMiddleware[]
-): FetchMiddleware {
-  const list: readonly FetchMiddleware[] = isMiddlewareList(first)
-    ? first
-    : first === undefined
-      ? rest
-      : [first, ...rest];
-  const terminal =
-    isMiddlewareList(first) && rest.length > 0
-      ? (rest[0] as (request: Request) => Response | Promise<Response>)
-      : undefined;
-  return (request: Request, next?: () => Promise<Response>): Promise<Response> => {
-    let last = -1;
-    const dispatch = (index: number): Promise<Response> => {
-      if (index <= last) {
-        return Promise.reject(
-          codedError('OE_MIDDLEWARE_NEXT_TWICE', 'Middleware called next() more than once', 'ssr'),
-        );
-      }
-      last = index;
-      return Promise.resolve().then(() => {
-        if (index < list.length) {
-          const current = list[index];
-          return current(request, () => dispatch(index + 1));
-        }
-        if (terminal) return terminal(request);
-        if (next) return next();
-        throw codedError(
-          'OE_MIDDLEWARE_MISSING_NEXT',
-          'Middleware chain reached the end without a terminal handler or next()',
-          'ssr',
-        );
-      });
-    };
-    return dispatch(0);
-  };
-}
-
 function hasMutableHeaders(headers: Headers): boolean {
   try {
-    headers.set('x-openelement-header-probe', '1');
-    headers.delete('x-openelement-header-probe');
+    headers.set('x-openelement-probe', '1');
+    headers.delete('x-openelement-probe');
     return true;
   } catch {
     return false;
@@ -91,7 +17,6 @@ function hasMutableHeaders(headers: Headers): boolean {
 }
 
 function withHeaders(response: Response, update: (headers: Headers) => void): Response {
-  // Opaque answers (status 0) cannot be rebuilt and cannot carry observable headers.
   if (response.status === 0) return response;
   if (hasMutableHeaders(response.headers)) {
     update(response.headers);
@@ -108,7 +33,7 @@ function withHeaders(response: Response, update: (headers: Headers) => void): Re
 
 function appendVary(headers: Headers, ...tokens: readonly string[]): void {
   const current = headers.get('Vary');
-  if (current && current.split(',').some((token) => token.trim() === '*')) return;
+  if (current?.split(',').some((token) => token.trim() === '*')) return;
   const seen = new Set<string>();
   const merged: string[] = [];
   for (const part of [...(current ? current.split(',') : []), ...tokens]) {
@@ -119,209 +44,53 @@ function appendVary(headers: Headers, ...tokens: readonly string[]): void {
     seen.add(key);
     merged.push(token);
   }
-  if (merged.length) headers.set('Vary', merged.join(', '));
+  if (merged.length > 0) headers.set('Vary', merged.join(', '));
 }
 
-/** Options for the `cors` middleware. */
-export interface CorsOptions {
-  /** Allowed origins (`'*'` allowed only when `credentials` is false) or explicit origin strings. */
-  readonly origins: readonly string[];
-  readonly methods?: readonly string[];
-  readonly headers?: readonly string[];
-  readonly credentials?: boolean;
-  readonly maxAge?: number;
-}
-
-function canonicalConfiguredOrigin(value: string): string {
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
-  } catch {
-    // Non-URL entries (e.g. literal 'null') only match verbatim.
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
   }
-  return value;
+  return false;
 }
 
-/**
- * CORS middleware:
- * - Explicit origins are echoed back in `Access-Control-Allow-Origin` only when
- *   the request `Origin` matches; unlisted origins run `next()` without CORS
- *   headers (browser blocks the read).
- * - `'*'` emits `Access-Control-Allow-Origin: *` without `credentials`;
- *   combining `credentials: true` with `'*'` throws `OpenElementError`
- *   (`OE_CORS_CREDENTIALS_WILDCARD`) at construction — credentialed CORS always
- *   echoes the concrete request origin instead.
- * - Preflight `OPTIONS` (with `Access-Control-Request-Method`) short-circuits:
- *   disallowed origins get 403, allowed origins get 204 with allow methods,
- *   configured allow headers, optional max-age and merged `Vary` tokens.
- *   Non-preflight `OPTIONS` delegates to `next()`.
- */
-export function cors(options: CorsOptions): FetchMiddleware {
-  if (options.credentials && options.origins.includes('*')) {
-    throw codedError(
-      'OE_CORS_CREDENTIALS_WILDCARD',
-      'Credentialed CORS requires explicit origins and cannot use wildcard "*"',
-      'validation',
-    );
-  }
-  const wildcard = options.origins.includes('*');
-  const allowedOrigins = new Set(
-    options.origins.filter((value) => value !== '*').map(canonicalConfiguredOrigin),
-  );
-  const methods = (options.methods ?? ['GET', 'HEAD', 'POST'])
-    .map((m) => m.toUpperCase())
-    .join(', ');
-  const allowHeaders = options.headers?.join(', ');
-
-  return async (request, next) => {
-    const origin = request.headers.get('origin');
-    const allowed = origin !== null && (wildcard || allowedOrigins.has(origin));
-    const preflight =
-      request.method.toUpperCase() === 'OPTIONS' &&
-      request.headers.has('access-control-request-method');
-    if (preflight && !allowed) {
-      return new Response('Forbidden', {
-        status: 403,
-        headers: { Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers' },
-      });
-    }
-    const response = preflight ? new Response(null, { status: 204 }) : await next();
-    if (!allowed || origin === null) return response;
-    return withHeaders(response, (headers) => {
-      headers.set('Access-Control-Allow-Origin', wildcard ? '*' : origin);
-      if (!wildcard) appendVary(headers, 'Origin');
-      if (options.credentials) headers.set('Access-Control-Allow-Credentials', 'true');
-      if (preflight) {
-        headers.set('Access-Control-Allow-Methods', methods);
-        if (allowHeaders !== undefined) headers.set('Access-Control-Allow-Headers', allowHeaders);
-        if (options.maxAge !== undefined) {
-          headers.set('Access-Control-Max-Age', String(options.maxAge));
-        }
-        appendVary(headers, 'Access-Control-Request-Method', 'Access-Control-Request-Headers');
-      }
-    });
-  };
-}
-
-/** A CSP directive value: one source expression or a list of them. */
-export type CspDirectiveValue = string | readonly string[];
-/** Map of CSP directive names to their values. */
-export type CspDirectives = Readonly<Record<string, CspDirectiveValue>>;
-
-/** Runtime CSP options shared by static and per-request policies. */
-export interface CspRuntimeOptions {
-  /** Nonce value or per-request nonce resolver; added to `script-src` when non-empty. */
-  readonly nonce?: string | ((request: Request) => string | undefined);
-  /** Emit `Content-Security-Policy-Report-Only` instead of `Content-Security-Policy`. */
-  readonly reportOnly?: boolean;
-  /** Replace an existing downstream header (default false: downstream wins). */
-  readonly overwrite?: boolean;
-}
-
-/** Options for the `csp` middleware. */
-export interface CspOptions extends CspRuntimeOptions {
-  readonly policy: string | CspDirectives;
-}
-
-function serializeCspPolicy(policy: string | CspDirectives): string {
-  if (typeof policy === 'string') return policy.trim();
-  const directives: string[] = [];
-  for (const [rawName, rawValue] of Object.entries(policy)) {
-    const name = rawName.trim();
-    if (!name || /[\s;]/.test(name)) {
-      throw codedError(
-        'OE_CSP_INVALID_DIRECTIVE',
-        `Invalid CSP directive name: ${rawName}`,
-        'validation',
-      );
-    }
-    const value = Array.isArray(rawValue)
-      ? rawValue
-          .map((part) => part.trim())
-          .filter(Boolean)
-          .join(' ')
-      : String(rawValue).trim();
-    directives.push(value ? `${name} ${value}` : name);
-  }
-  return directives.join('; ');
-}
-
-function withCspNonce(policy: string, nonce: string | undefined): string {
-  if (!nonce) return policy;
-  if (nonce.length > 128 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(nonce)) {
-    throw codedError(
-      'OE_CSP_INVALID_NONCE',
-      'CSP nonce must be a base64/base64url token',
-      'validation',
-    );
-  }
-  const token = `'nonce-${nonce}'`;
-  const parts = policy
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean);
-  const index = parts.findIndex((part) => part.split(/\s+/)[0].toLowerCase() === 'script-src');
-  if (index === -1) {
-    parts.push(`script-src ${token}`);
-  } else if (!parts[index].split(/\s+/).includes(token)) {
-    parts[index] = `${parts[index]} ${token}`;
-  }
-  return parts.join('; ');
-}
-
-/** Set a Content Security Policy from a string or directive object, optionally with a nonce. */
-export function csp(policy: string | CspDirectives, options?: CspRuntimeOptions): FetchMiddleware;
-export function csp(options: CspOptions): FetchMiddleware;
-export function csp(
-  policyOrOptions: string | CspDirectives | CspOptions,
-  runtimeOptions: CspRuntimeOptions = {},
-): FetchMiddleware {
-  const isOptionsObject =
-    typeof policyOrOptions === 'object' && policyOrOptions !== null && 'policy' in policyOrOptions;
-  const policyInput = isOptionsObject
-    ? (policyOrOptions as CspOptions).policy
-    : (policyOrOptions as string | CspDirectives);
-  const options: CspRuntimeOptions = isOptionsObject
-    ? (policyOrOptions as CspOptions)
-    : runtimeOptions;
-  const basePolicy = serializeCspPolicy(policyInput);
-  const headerName = options.reportOnly
-    ? 'Content-Security-Policy-Report-Only'
-    : 'Content-Security-Policy';
-
-  return async (request, next) => {
-    const nonceValue = typeof options.nonce === 'function' ? options.nonce(request) : options.nonce;
-    const value = withCspNonce(basePolicy, nonceValue);
-    return withHeaders(await next(), (headers) => {
-      if (!options.overwrite && headers.has(headerName)) return;
-      headers.set(headerName, value);
-    });
-  };
-}
-
-/** Options for the `securityHeaders` middleware. */
-export interface SecurityHeadersOptions {
-  /** Override default values by header name; `false` disables a default header. Downstream headers always win. */
-  readonly headers?: Readonly<Record<string, string | false>>;
-}
-
-const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-};
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+});
+
+/** Options for {@link securityHeaders}. */
+export interface SecurityHeadersOptions {
+  headers?: Readonly<Record<string, string | false>>;
+  permissionsPolicy?: string | false;
+}
 
 /**
- * Baseline security headers. Downstream headers with the same name are never
- * overwritten; `options.headers` overrides a default value or disables one with `false`.
+ * Set baseline security headers on downstream responses.
+ * Downstream headers with the same name are preserved unless overridden.
  */
 export function securityHeaders(options: SecurityHeadersOptions = {}): FetchMiddleware {
+  const merged: Record<string, string | false> = { ...DEFAULT_SECURITY_HEADERS };
+  if (options.permissionsPolicy !== undefined) {
+    merged['Permissions-Policy'] = options.permissionsPolicy;
+  }
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    merged[name] = value;
+  }
   const entries: Array<readonly [string, string]> = [];
-  for (const [name, value] of Object.entries({
-    ...DEFAULT_SECURITY_HEADERS,
-    ...options.headers,
-  })) {
-    if (value !== false) entries.push([name, value]);
+  for (const [name, value] of Object.entries(merged)) {
+    if (value === false) continue;
+    if (hasControlChar(name) || hasControlChar(value)) {
+      throw new OpenElementError(
+        'OE_ROUTER_INVALID_HEADER',
+        `Invalid security header value for ${name}`,
+        { reason: 'Header names and values must not contain control characters.' },
+      );
+    }
+    entries.push([name, value]);
   }
   return async (_request, next) =>
     withHeaders(await next(), (headers) => {
@@ -331,93 +100,320 @@ export function securityHeaders(options: SecurityHeadersOptions = {}): FetchMidd
     });
 }
 
-/** Options for the `requestId` middleware. */
-export interface RequestIdOptions {
-  /** Request/response header carrying the id. Default `X-Request-Id`. */
-  readonly headerName?: string;
-  /** Maximum accepted inbound id length; longer ids regenerate. Default 128. */
-  readonly maxLength?: number;
-  /** Custom id generator when inbound id is missing or unsafe. */
-  readonly generator?: (request: Request) => string;
+/** One CSP directive value or a list of source expressions. */
+export type CspDirectiveValue = string | readonly string[];
+/** CSP directive map (`default-src`, `script-src`, …). */
+export type CspDirectives = Readonly<Record<string, CspDirectiveValue>>;
+
+/** Options for {@link csp}. */
+export interface CspOptions {
+  reportOnly?: boolean;
+  nonce?: string | ((request: Request) => string | undefined);
+  allowUnsafeInline?: boolean;
+  overwrite?: boolean;
 }
 
-const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]+$/;
+function kebabDirective(name: string): string {
+  return name
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .toLowerCase();
+}
+
+function sanitizeCspValue(value: string, allowUnsafeInline: boolean): string {
+  if (hasControlChar(value)) {
+    throw new OpenElementError('OE_CSP_INVALID_DIRECTIVE', 'CSP directive contains control chars', {
+      reason: 'Header injection is refused.',
+    });
+  }
+  if (value.includes(';')) {
+    throw new OpenElementError('OE_CSP_INVALID_DIRECTIVE', 'CSP directive contains a semicolon', {
+      reason: 'Directive boundaries are owned by the serializer.',
+    });
+  }
+  if (allowUnsafeInline) return value;
+  return value
+    .split(/\s+/)
+    .filter((part) => part.length > 0 && part.toLowerCase() !== "'unsafe-inline'")
+    .join(' ');
+}
+
+function serializeCsp(directives: CspDirectives | string, allowUnsafeInline: boolean): string {
+  if (typeof directives === 'string') {
+    return directives
+      .split(';')
+      .map((part) => sanitizeCspValue(part.trim(), allowUnsafeInline))
+      .filter((part) => part.length > 0)
+      .join('; ');
+  }
+  const parts: string[] = [];
+  for (const [rawName, rawValue] of Object.entries(directives)) {
+    const name = kebabDirective(rawName);
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+      throw new OpenElementError('OE_CSP_INVALID_DIRECTIVE', `Invalid CSP directive: ${rawName}`, {
+        reason: 'Directive names must be lowercase letters, digits, or hyphens.',
+      });
+    }
+    const raw = Array.isArray(rawValue) ? rawValue.join(' ') : String(rawValue ?? '');
+    const value = sanitizeCspValue(raw.trim(), allowUnsafeInline);
+    parts.push(value.length > 0 ? `${name} ${value}` : name);
+  }
+  if (parts.length === 0) return "default-src 'self'";
+  return parts.join('; ');
+}
+
+function addNonce(policy: string, nonce: string | undefined): string {
+  if (!nonce) return policy;
+  if (nonce.length > 128 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(nonce)) {
+    throw new OpenElementError('OE_CSP_INVALID_NONCE', 'CSP nonce must be a base64 token', {
+      reason: 'Nonce characters are restricted to the base64/base64url alphabet.',
+    });
+  }
+  const token = `'nonce-${nonce}'`;
+  const parts = policy
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const index = parts.findIndex((part) => part.split(/\s+/)[0]?.toLowerCase() === 'script-src');
+  if (index === -1) {
+    parts.push(`script-src ${token}`);
+  } else if (!parts[index]!.split(/\s+/).includes(token)) {
+    parts[index] = `${parts[index]} ${token}`;
+  }
+  return parts.join('; ');
+}
 
 /**
- * Reuses a valid inbound id (`[A-Za-z0-9._-]`, at most `maxLength` characters)
- * or generates `crypto.randomUUID()`, exposes it to downstream handlers via the
- * request header when mutable, and sets the response header unless the
- * handler already set one.
+ * Build a strict Content-Security-Policy header middleware. `'unsafe-inline'`
+ * is stripped unless `options.allowUnsafeInline` is explicitly set.
  */
-export function requestId(options: RequestIdOptions = {}): FetchMiddleware {
-  const headerName = options.headerName ?? 'X-Request-Id';
-  const maxLength = options.maxLength ?? 128;
+export function csp(directives: CspDirectives | string, options: CspOptions = {}): FetchMiddleware {
+  const basePolicy = serializeCsp(directives, options.allowUnsafeInline === true);
+  const headerName = options.reportOnly
+    ? 'Content-Security-Policy-Report-Only'
+    : 'Content-Security-Policy';
   return async (request, next) => {
-    const incoming = request.headers.get(headerName);
-    const id =
-      incoming !== null &&
-      incoming.length > 0 &&
-      incoming.length <= maxLength &&
-      SAFE_REQUEST_ID.test(incoming)
-        ? incoming
-        : (options.generator?.(request) ?? globalThis.crypto.randomUUID());
-    try {
-      request.headers.set(headerName, id);
-    } catch {
-      // Immutable request headers: downstream still sees the response header.
-    }
+    const nonce = typeof options.nonce === 'function' ? options.nonce(request) : options.nonce;
+    const value = addNonce(basePolicy, nonce);
     return withHeaders(await next(), (headers) => {
-      if (!headers.has(headerName)) headers.set(headerName, id);
+      if (!options.overwrite && headers.has(headerName)) return;
+      headers.set(headerName, value);
     });
   };
 }
 
-/** One structured request log record emitted by the `logger` middleware. */
-export interface RequestLog {
-  readonly method: string;
-  /** Pathname only — query strings, fragments, headers and bodies are never logged. */
-  readonly url: string;
-  readonly status: number;
-  readonly durationMs: number;
+/** Origin policy accepted by {@link createCorsMiddleware}. */
+export interface CorsOptions {
+  /** Allowed origin(s): `'*'`, one serialized origin, or a list. */
+  origin?: '*' | string | readonly string[];
+  /** Alias for `origin` when passing a list. */
+  origins?: readonly string[];
+  methods?: readonly string[];
+  headers?: readonly string[];
+  credentials?: boolean;
+  maxAge?: number;
 }
 
-/** Options for the `logger` middleware. */
-export interface LoggerOptions {
-  /** Structured log sink. Default prints `<method> <pathname> <status> <ms>ms` via `console.log`. */
-  readonly write?: (entry: RequestLog) => void;
+function canonicalOrigin(value: string): string | undefined {
+  if (typeof value !== 'string' || hasControlChar(value)) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    if (url.origin === 'null' || url.username || url.password) return undefined;
+    if (url.pathname !== '/' || url.search !== '' || url.hash !== '') return undefined;
+    return url.origin;
+  } catch {
+    return undefined;
+  }
 }
 
-const defaultLogWrite = (entry: RequestLog): void => {
-  console.log(`${entry.method} ${entry.url} ${entry.status} ${entry.durationMs.toFixed(1)}ms`);
-};
+function corsError(message: string): OpenElementError {
+  return new OpenElementError('OE_ROUTER_CORS_INVALID', message, {
+    reason: 'CORS configuration must list concrete http(s) origins.',
+  });
+}
 
 /**
- * Measures handler duration with `performance.now()` and emits a structured
- * entry containing method, pathname-only URL, status and duration. Exceptions
- * from `next()` are logged with status 500 and rethrown unchanged.
+ * CORS middleware with fail-closed preflight handling:
+ * - `{ origin: '*', credentials: true }` throws `OE_ROUTER_CORS_INVALID`.
+ * - Untrusted preflights answer 403 with no `Access-Control-Allow-Origin`.
+ * - Reflected origins always carry `Vary: Origin`.
  */
-export function logger(options?: LoggerOptions | ((entry: RequestLog) => void)): FetchMiddleware {
-  const write = typeof options === 'function' ? options : (options?.write ?? defaultLogWrite);
-  return async (request, next) => {
-    const start = performance.now();
-    const pathname = new URL(request.url).pathname;
-    try {
-      const response = await next();
-      write({
-        method: request.method,
-        url: pathname,
-        status: response.status,
-        durationMs: performance.now() - start,
-      });
-      return response;
-    } catch (error) {
-      write({
-        method: request.method,
-        url: pathname,
-        status: 500,
-        durationMs: performance.now() - start,
-      });
-      throw error;
+export function createCorsMiddleware(options: CorsOptions): FetchMiddleware {
+  const sources: string[] = [];
+  if (options.origin !== undefined) {
+    if (typeof options.origin === 'string') sources.push(options.origin);
+    else sources.push(...options.origin);
+  }
+  if (options.origins !== undefined) sources.push(...options.origins);
+  if (sources.length === 0) {
+    throw corsError('CORS requires at least one allowed origin.');
+  }
+  const wildcard = sources.includes('*');
+  const explicit = new Set<string>();
+  for (const source of sources) {
+    if (source === '*') continue;
+    const canonical = canonicalOrigin(source);
+    if (!canonical) throw corsError(`Invalid CORS origin: ${JSON.stringify(source)}`);
+    explicit.add(canonical);
+  }
+  if (wildcard && options.credentials === true) {
+    throw new OpenElementError(
+      'OE_ROUTER_CORS_INVALID',
+      'Credentialed CORS cannot use wildcard origin "*".',
+      { reason: 'Explicit origins are required when credentials are allowed.' },
+    );
+  }
+  const methods = (options.methods ?? ['GET', 'HEAD', 'POST'])
+    .map((method) => method.trim().toUpperCase())
+    .filter((method) => method.length > 0);
+  for (const method of methods) {
+    if (!/^[A-Z]+$/.test(method)) {
+      throw corsError(`Invalid CORS method: ${method}`);
     }
+  }
+  const allowedMethods = methods.join(', ');
+  const configuredHeaders = options.headers?.join(', ');
+  return async (request, next) => {
+    const origin = request.headers.get('origin');
+    const allowed =
+      origin !== null && (wildcard || explicit.has(canonicalOrigin(origin) ?? origin));
+    const preflight =
+      request.method.toUpperCase() === 'OPTIONS' &&
+      request.headers.has('access-control-request-method');
+    if (preflight) {
+      if (!allowed || origin === null) {
+        return new Response('Forbidden', {
+          status: 403,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
+          },
+        });
+      }
+      const headers = new Headers({
+        Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
+      });
+      if (wildcard && options.credentials !== true) headers.set('Access-Control-Allow-Origin', '*');
+      else {
+        headers.set('Access-Control-Allow-Origin', origin);
+        appendVary(headers, 'Origin');
+      }
+      if (options.credentials === true) headers.set('Access-Control-Allow-Credentials', 'true');
+      headers.set('Access-Control-Allow-Methods', allowedMethods);
+      const requestedHeaders = request.headers.get('access-control-request-headers');
+      const allowHeaders = configuredHeaders ?? requestedHeaders ?? null;
+      if (allowHeaders) headers.set('Access-Control-Allow-Headers', allowHeaders);
+      if (options.maxAge !== undefined)
+        headers.set('Access-Control-Max-Age', String(options.maxAge));
+      return new Response(null, { status: 204, headers });
+    }
+    const response = await next();
+    if (!allowed || origin === null) return response;
+    return withHeaders(response, (headers) => {
+      if (wildcard && options.credentials !== true) {
+        headers.set('Access-Control-Allow-Origin', '*');
+      } else {
+        headers.set('Access-Control-Allow-Origin', origin);
+        appendVary(headers, 'Origin');
+      }
+      if (options.credentials === true) headers.set('Access-Control-Allow-Credentials', 'true');
+    });
+  };
+}
+
+/** Alias for {@link createCorsMiddleware}. */
+export function cors(options: CorsOptions): FetchMiddleware {
+  return createCorsMiddleware(options);
+}
+
+/** Options for {@link csrf} and {@link isCsrfAllowed}. */
+export interface CsrfOptions {
+  /** Additional trusted serialized http(s) origins. */
+  allowedOrigins?: readonly string[];
+}
+
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
+
+function validateAllowedOrigins(options: CsrfOptions): Set<string> {
+  const trusted = new Set<string>();
+  for (const value of options.allowedOrigins ?? []) {
+    const canonical = canonicalOrigin(value);
+    if (!canonical) {
+      throw new OpenElementError(
+        'OE_CSRF_INVALID_ALLOWED_ORIGIN',
+        `Invalid CSRF allowed origin: ${JSON.stringify(value)}`,
+        { reason: 'Allowed origins must be serialized http(s) origins.' },
+      );
+    }
+    trusted.add(canonical);
+  }
+  return trusted;
+}
+
+/**
+ * Same-origin write policy used by CSRF middleware and page actions.
+ * Safe methods are allowed; mutating methods require a trusted `Origin`,
+ * same-origin `Sec-Fetch-Site`, or a trusted `Referer`.
+ */
+export function isCsrfAllowed(request: Request, options: CsrfOptions = {}): boolean {
+  const extra = validateAllowedOrigins(options);
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return true;
+  let targetOrigin: string | undefined;
+  try {
+    const url = new URL(request.url);
+    if (url.protocol === 'http:' || url.protocol === 'https:') targetOrigin = url.origin;
+  } catch {
+    targetOrigin = undefined;
+  }
+  if (!targetOrigin || targetOrigin === 'null') return false;
+  const trusted = new Set<string>([targetOrigin, ...extra]);
+
+  const originHeader = request.headers.get('origin');
+  if (originHeader !== null) {
+    const origin = canonicalOrigin(originHeader);
+    return origin !== undefined && trusted.has(origin);
+  }
+  const fetchSite = request.headers.get('sec-fetch-site')?.toLowerCase();
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false;
+  const referer = request.headers.get('referer');
+  if (referer !== null) {
+    try {
+      const url = new URL(referer);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+      return trusted.has(url.origin);
+    } catch {
+      return false;
+    }
+  }
+  return fetchSite === 'same-origin';
+}
+
+/** RFC 9457 403 response for rejected cross-site writes. */
+export function csrfResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      type: 'about:blank',
+      title: 'Forbidden',
+      status: 403,
+      detail: 'Cross-site request rejected',
+    }),
+    {
+      status: 403,
+      headers: {
+        'Content-Type': 'application/problem+json',
+        'Cache-Control': 'no-store',
+      },
+    },
+  );
+}
+
+/** Verify `Origin` / `Sec-Fetch-Site` on mutating requests, failing closed. */
+export function csrf(options: CsrfOptions = {}): FetchMiddleware {
+  validateAllowedOrigins(options);
+  return (request, next) => {
+    if (SAFE_METHODS.has(request.method.toUpperCase())) return next();
+    if (!isCsrfAllowed(request, options)) return csrfResponse();
+    return next();
   };
 }
