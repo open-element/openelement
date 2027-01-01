@@ -44,7 +44,9 @@ test('only client-only light hosts without author channels use the direct recipe
   expect(
     compile('() { return <p ref={(el) => { if (el) el.tabIndex = 0; }}>hi</p>; }', 'ssr: false'),
   ).toContain(direct);
-  expect(compile(basic, "root: 'light'")).toContain(full);
+  expect(compile(basic, "root: 'light'")).toContain(
+    'createDirectLightClient as __oe_createElementClass',
+  );
   expect(compile(basic, undefined, false)).toContain('createGeneratedElementClassWithFeatures as');
   expect(compile(basic, 'ssr: false, formAssociated: true')).toContain(full);
   expect(compile('(props: {}) { return <p>hi</p>; }', 'ssr: false, properties: {}')).toContain(

@@ -41,7 +41,7 @@ const REF_EFFECT_VARIANTS: readonly RefEffectVariant[] = [
     propsParam: false,
     envHook: false,
     clientBundle: true,
-    factory: 'createDirectShadowClient',
+    factory: 'createDirectShadowClientLean',
   },
   {
     name: 'shadow-lean',
@@ -271,7 +271,7 @@ export default function Card(props: { seed: number }) {
       span,
     });
     expect(directElementFactory(moduleFor([dynamic('ref', 'ref')]), leaf, options, false)).toBe(
-      'createDirectShadowClient',
+      'createDirectShadowClientLean',
     );
     expect(
       directElementFactory(moduleFor([dynamic('innerHTML', 'html')]), leaf, options, false),

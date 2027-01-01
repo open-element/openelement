@@ -50,11 +50,6 @@ declare const MARKER_BRAND: unique symbol;
  */
 export type Marker = string & { readonly [MARKER_BRAND]: true };
 
-/* @__NO_SIDE_EFFECTS__ */
-function makeMarker(text: string): Marker {
-  return text as Marker;
-}
-
 /** The fixed condition anchor and its closing marker (no ordinal, no branch id). */
 export const WHEN_OPEN: Marker = 'oe:when' as Marker;
 export const WHEN_CLOSE: Marker = 'oe:/when' as Marker;
@@ -70,10 +65,10 @@ export const MARKERS: {
   readonly each: Marker;
   readonly eachEnd: Marker;
 } = {
-  when: /* @__PURE__ */ makeMarker(WHEN_OPEN),
-  whenEnd: /* @__PURE__ */ makeMarker(WHEN_CLOSE),
-  each: /* @__PURE__ */ makeMarker(EACH_OPEN),
-  eachEnd: /* @__PURE__ */ makeMarker(EACH_CLOSE),
+  when: /* @__PURE__ */ WHEN_OPEN as Marker,
+  whenEnd: /* @__PURE__ */ WHEN_CLOSE as Marker,
+  each: /* @__PURE__ */ EACH_OPEN as Marker,
+  eachEnd: /* @__PURE__ */ EACH_CLOSE as Marker,
 };
 
 const ENTRY_KEY_PREFIX = 'oe:k:';
@@ -88,7 +83,7 @@ const ENTRY_KEY_PREFIX = 'oe:k:';
  * (and a claimed list never writes it) and claim rejects it.
  */
 export function entryKeyMarker(token: string | null): Marker {
-  return makeMarker(ENTRY_KEY_PREFIX + (token ?? LIST_KEY_UNSUPPORTED));
+  return (ENTRY_KEY_PREFIX + (token ?? LIST_KEY_UNSUPPORTED)) as Marker;
 }
 
 /**
@@ -149,7 +144,7 @@ function canonicalOrdinalRange(value: string, start: number, end: number): numbe
 
 /** One static sibling range marker. `end` selects the closing marker. */
 export function rangeMarker(ordinal: number, end = false): Marker {
-  return makeMarker((end ? RANGE_CLOSE : RANGE_OPEN) + ordinal);
+  return ((end ? RANGE_CLOSE : RANGE_OPEN) + ordinal) as Marker;
 }
 
 /**
@@ -158,7 +153,7 @@ export function rangeMarker(ordinal: number, end = false): Marker {
  * created Text node never changes the marker text.
  */
 export function textSlotMarker(ordinal: number, end = false): Marker {
-  return makeMarker((end ? TEXT_CLOSE : TEXT_OPEN) + ordinal);
+  return ((end ? TEXT_CLOSE : TEXT_OPEN) + ordinal) as Marker;
 }
 
 const SLOT_OPEN = 'oe:s:';
@@ -190,9 +185,10 @@ const SLOT_NAME_SEPARATOR = ':';
  *   name exactly as the element lane's `slotNameOf` reads it.
  */
 export function slotAnchorMarker(ordinal: number, name: string, end = false): Marker {
-  return makeMarker(
-    (end ? SLOT_CLOSE : SLOT_OPEN) + ordinal + SLOT_NAME_SEPARATOR + encodeUtf8Hex(name),
-  );
+  return ((end ? SLOT_CLOSE : SLOT_OPEN) +
+    ordinal +
+    SLOT_NAME_SEPARATOR +
+    encodeUtf8Hex(name)) as Marker;
 }
 
 /** Read a marker's text. The only sanctioned way to get the string out. */

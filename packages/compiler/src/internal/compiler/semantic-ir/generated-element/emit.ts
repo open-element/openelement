@@ -133,6 +133,15 @@ export function generateElementModule(
     (options.root === 'shadow-open' || options.root === 'shadow-closed') &&
     collectStaticClassCandidates(module).length > 0;
   const styleLinkPrefix = declaredStyles || utilityChannel;
+  // A simple shadow module with no declared style channel and no composed
+  // child component cannot receive lifted nested sheets; its claim skips the
+  // borrowed style-link prefix (and the marked-delivery reader module) on the
+  // normal path. A module with composed children keeps the prefix walk.
+  const claimStyleLinkPrefix =
+    options.clientBundle !== true ||
+    styleLinkPrefix ||
+    module.components.length > 1 ||
+    options.externalComponents !== undefined;
   // 2026-11-20 client style adoption: only the client-only fact (`ssr: false`
   // or `hydrate: 'only'`), read by the SAME lane admission that supplies the
   // declared list. The imports are emitted for a client-only island only — an
@@ -215,7 +224,7 @@ export function generateElementModule(
     // sheets the runtime lifted into it, so the prefix is a property of the
     // TEMPLATE, not of this module's own styling declaration. A LIGHT root has
     // no template, so its claim keeps the pre-slice bytes.
-    ...(templateRoot === null ? {} : { claimStyleLinkPrefix: true }),
+    ...(templateRoot === null || !claimStyleLinkPrefix ? {} : { claimStyleLinkPrefix: true }),
     // Slot anchors are a LIGHT-root feature only: a light root's children are
     // projections into its own `<slot>` elements, so its producer must name
     // them. A shadow root distributes its light children through the platform
@@ -318,7 +327,7 @@ export function generateElementModule(
   const formAssociated = options.formAssociated === true;
   const supports = leaf.hostFeatures;
   const hasClientStyles = clientStyles.length !== 0 || inlineStandaloneStyles.length !== 0;
-  const direct = directElementFactory(module, leaf, options, hasClientStyles);
+  const direct = directElementFactory(module, leaf, options, hasClientStyles, declaredStyles);
   const hasDeclaredProperties = (options.properties?.length ?? 0) !== 0;
   const scalarProperties =
     options.clientBundle === true &&
@@ -556,7 +565,10 @@ export function generateElementModule(
             ...inlineStandaloneStyles.map((_, index) => names.standaloneStyleSheet(index)),
           ].join(', ')}],`,
         ]),
-    ...(direct && (templateRoot !== null || direct === 'createDirectScalarLightElementClass')
+    ...(direct &&
+    (templateRoot !== null ||
+      direct === 'createDirectScalarLightElementClass' ||
+      direct === 'createDirectLightClient')
       ? [
           `  source: ${JSON.stringify(`${module.file}#${rootName}`)},`,
           `  mount: ${rootName}${MOUNT_SUFFIX},`,

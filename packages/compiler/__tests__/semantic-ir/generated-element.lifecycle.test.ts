@@ -599,7 +599,7 @@ describe('compiled lifecycle admission and emitted boundaries', () => {
       expect(text).toContain('const __oe_lifecycleEnvHooks = __oe_host.bindings.__oe_connectEnv;');
       expect(text).toContain('for (const __oe_lifecycleEnvHook of __oe_lifecycleEnvHooks)');
       expect(text).toContain(
-        '__oe_lifecycleEnvHook({ host: __oe_host.__oe_hostElement, signal: __oe_scope.signal, states: __oe_host.__oe_states })',
+        '__oe_lifecycleEnvHook({ host: __oe_host.__oe_hostElement, signal: scopeSignal(__oe_scope), states: __oe_host.__oe_states })',
       );
       expect(text).toContain('__oe_scope.add(__oe_lifecycleEnvCleanup)');
       // The zero-argument replay is not emitted for an env-only module.

@@ -7,7 +7,7 @@
 
 import type { SignalLike } from '@openelement/protocol/signal';
 import {
-  raiseFrameworkError,
+  frameworkError,
   RUNTIME_MESSAGES_ENABLED as verbose,
   SUBSCRIPTION_INVALID_ERROR_CODE,
 } from '@openelement/protocol/errors';
@@ -38,12 +38,12 @@ export function bindSignalWrites(
     if (!scope.disposed) fn(value);
   });
   if (typeof unsub !== 'function') {
-    raiseFrameworkError(
-      'render',
+    throw frameworkError(
       SUBSCRIPTION_INVALID_ERROR_CODE,
       verbose
         ? `[compiled-runtime] signal "${name}" returned an invalid unsubscribe`
         : SUBSCRIPTION_INVALID_ERROR_CODE,
+      { phase: 'render' },
     );
   }
   recordSubscriptionOpened();

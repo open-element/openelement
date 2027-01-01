@@ -65,22 +65,51 @@ export function emitSetupAlias(
   localLines: readonly SetupLocal[],
   hostProperty: string,
 ): void {
-  push(state, `const ${ROOT_SETUP_RECORD} = ${state.hostVar}.${hostProperty} ?? {};`);
-  push(
-    state,
-    `const ${ROOT_SETUP_REQUIRE} = (name) => { if (!${state.helpers.global('Object')}.hasOwn(${ROOT_SETUP_RECORD}, name)) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return ${ROOT_SETUP_RECORD}[name]; };`,
-  );
+  const rootBindings = hostProperty === 'bindings';
+  // A ref handle / host element / owner scope is always defined in the root
+  // retained record, so it can ride the shared host-binding helper (which is
+  // hoisted once per module). Props-pattern and reusable-local captures keep
+  // the own-property presence helper (an undefined local is a legitimate
+  // retained value). Leaf setup records (host.setup) keep the own-property
+  // helper because they are not the host bindings channel.
+  const bindable = rootBindings
+    ? new Set(
+        localLines
+          .filter((line) => line.kind === 'ref' || line.kind === 'host' || line.kind === 'context')
+          .map((line) => line.name),
+      )
+    : new Set<string>();
+  const ownRequired =
+    localLines.some((line) => !bindable.has(line.name)) ||
+    (rootBindings &&
+      componentUsesContextIntrinsic(state.component) &&
+      !bindable.has(GENERATED_CONTEXT_SCOPE_RECORD));
+  if (ownRequired) {
+    push(state, `const ${ROOT_SETUP_RECORD} = ${state.hostVar}.${hostProperty} ?? {};`);
+    push(
+      state,
+      `const ${ROOT_SETUP_REQUIRE} = (name) => { if (!${state.helpers.global('Object')}.hasOwn(${ROOT_SETUP_RECORD}, name)) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return ${ROOT_SETUP_RECORD}[name]; };`,
+    );
+  }
   // `16b-CTX`: the retained record carries this component's OWNER SCOPE, so the
   // mount/claim body resolves consumers against the same owner a reconnect
   // would. Emitted only for a component that uses a context intrinsic.
   if (componentUsesContextIntrinsic(state.component)) {
     push(
       state,
-      `const ${GENERATED_CONTEXT_SCOPE_RECORD} = ${ROOT_SETUP_REQUIRE}(${JSON.stringify(GENERATED_CONTEXT_SCOPE_RECORD)});`,
+      `const ${GENERATED_CONTEXT_SCOPE_RECORD} = ${
+        rootBindings && bindable.has(GENERATED_CONTEXT_SCOPE_RECORD)
+          ? `${INTERNAL_PREFIX}requireBinding`
+          : ROOT_SETUP_REQUIRE
+      }(${JSON.stringify(GENERATED_CONTEXT_SCOPE_RECORD)});`,
     );
   }
+  if (bindable.size > 0) state.helpers.needsBindingRequire = true;
   for (const line of localLines) {
-    push(state, `const ${line.name} = ${ROOT_SETUP_REQUIRE}(${JSON.stringify(line.name)});`);
+    const isBindable = bindable.has(line.name);
+    const helper = isBindable ? `${INTERNAL_PREFIX}requireBinding` : ROOT_SETUP_REQUIRE;
+    const pure = isBindable && state.emission.compactDom === true ? '/*#__PURE__*/ ' : '';
+    push(state, `const ${line.name} = ${pure}${helper}(${JSON.stringify(line.name)});`);
   }
 }
 
@@ -140,7 +169,7 @@ export function emitLifecycleEnvReplay(
     `  const ${LIFECYCLE_ENV_HOOKS_VAR} = ${MOUNT_HOST}.${hostRecordProperty}.${GENERATED_ROOT_CONNECT_ENV_RECORD};`,
     `  if (${LIFECYCLE_ENV_HOOKS_VAR} !== ${state.helpers.global('undefined')}) {`,
     `    for (const ${LIFECYCLE_ENV_HOOK_VAR} of ${LIFECYCLE_ENV_HOOKS_VAR}) {`,
-    `      const ${LIFECYCLE_ENV_CLEANUP_VAR} = ${LIFECYCLE_ENV_HOOK_VAR}({ host: ${MOUNT_HOST}.${HOST_ELEMENT_PROPERTY}, signal: ${MOUNT_SCOPE}.signal, states: ${MOUNT_HOST}.${STATES_PROPERTY} });`,
+    `      const ${LIFECYCLE_ENV_CLEANUP_VAR} = ${LIFECYCLE_ENV_HOOK_VAR}({ host: ${MOUNT_HOST}.${HOST_ELEMENT_PROPERTY}, signal: ${state.helpers.use('scopeSignal')}(${MOUNT_SCOPE}), states: ${MOUNT_HOST}.${STATES_PROPERTY} });`,
     `      if (typeof ${LIFECYCLE_ENV_CLEANUP_VAR} === "function") ${MOUNT_SCOPE}.add(${LIFECYCLE_ENV_CLEANUP_VAR});`,
     '    }',
     '  }',

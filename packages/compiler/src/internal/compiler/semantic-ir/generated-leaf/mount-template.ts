@@ -85,7 +85,6 @@ type TemplateOperation = ElementOperation | TextOperation | ConditionOperation;
 interface TemplateCounters {
   elements: number;
   marks: number;
-  readonly markerCodes: number[];
 }
 
 interface TemplateFlags {
@@ -349,8 +348,13 @@ function appendStatic(parts: TemplatePart[], text: string): void {
 }
 
 function appendMarker(parts: TemplatePart[], counters: TemplateCounters, code: number): void {
-  appendStatic(parts, '<!---->');
-  counters.markerCodes.push(code);
+  const text =
+    code >= 0
+      ? `${code & 1 ? 'oe:/t:' : 'oe:t:'}${code >> 1}`
+      : code === -1
+        ? 'oe:when'
+        : 'oe:/when';
+  appendStatic(parts, `<!--${text}-->`);
   counters.marks += 1;
 }
 
@@ -432,7 +436,7 @@ interface TemplateBuild {
 function buildTemplate(state: EmitState, roots: readonly FunctionModelNode[]): TemplateBuild {
   const parts: TemplatePart[] = [];
   const operations: TemplateOperation[] = [];
-  const counters: TemplateCounters = { elements: 0, marks: 0, markerCodes: [] };
+  const counters: TemplateCounters = { elements: 0, marks: 0 };
   serializeNodes(state, roots, 'html', NO_FLAGS, parts, operations, counters);
   return { roots, parts, operations, counters };
 }
@@ -452,11 +456,9 @@ function emitMountTemplateHeader(state: EmitState, built: TemplateBuild, anchor?
       ? `[${nodesVar}, , ${TEMPLATE_MARKS_VAR}]`
       : `[${nodesVar}]`;
   const first = emissionNodes(state, built.roots)[0];
-  const markerArgument =
-    built.counters.markerCodes.length === 0 ? '' : `, [${built.counters.markerCodes.join(',')}]`;
   push(
     state,
-    `const ${target} = ${state.helpers.use('mountTemplate')}(${htmlExpression}${markerArgument});`,
+    `const ${target} = ${state.helpers.use('mountTemplate')}(${htmlExpression});`,
     anchor ?? first?.span,
   );
 }
@@ -812,7 +814,7 @@ function emitSharedTemplateMount(
   if (state.propsName !== null) {
     prologue.push(`  const ${state.propsName} = ${MOUNT_PROPS};`);
   }
-  emitHostBindings(binder, prologue);
+  emitHostBindings(binder, prologue, true);
   if (setup.hostProperty !== '' && setup.locals.length > 0) {
     emitSetupAlias(binder, setup.locals, setup.hostProperty);
   }

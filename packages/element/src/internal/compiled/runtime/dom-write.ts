@@ -18,44 +18,73 @@
  */
 import type { SignalLike } from '@openelement/protocol/signal';
 import type { LifetimeScope } from '../lifetime-scope.ts';
-import { bindSignalWrites } from './bindings.ts';
+import { bindSignalWrites, runUntracked } from './bindings.ts';
 import { assertTextSlotMarker } from './claim-markers.ts';
 import { leafClaimMismatch } from './claim-invariants.ts';
 import { RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
-import { markerText, textSlotMarker, WHEN_CLOSE, WHEN_OPEN } from './markers.ts';
-import { attributeValueOf } from './values.ts';
+import { attributeValueOf, removeNodes } from './values.ts';
 
 /**
  * Parse one compiler-constant HTML template once and return its detached
  * top-level nodes, every element in document order and every comment marker in
  * document order. CSP-safe: only `<template>.innerHTML` is used (never eval).
  */
-export function mountTemplate(
-  html: string,
-  markers?: readonly number[],
-): [Node[], Element[], Comment[]] {
+export function mountTemplate(html: string): [Node[], Element[], Comment[]] {
   const template = document.createElement('template');
   template.innerHTML = html;
-  const nodes = Array.from(template.content.childNodes);
+  const nodes = [...template.content.childNodes];
   const elements: Element[] = [];
   const comments: Comment[] = [];
-  const walker = document.createTreeWalker(template.content, 129); // SHOW_ELEMENT | SHOW_COMMENT
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    if (node.nodeType === 1) {
-      elements.push(node as Element);
-      continue;
+  const walk = (parent: Node): void => {
+    for (let node = parent.firstChild; node !== null; node = node.nextSibling) {
+      if (node.nodeType === 1) {
+        elements.push(node as Element);
+        walk(node);
+      } else if (node.nodeType === 8) {
+        comments.push(node as Comment);
+      }
     }
-    const comment = node as Comment;
-    const code = markers?.[comments.length];
-    if (code !== undefined) {
-      comment.nodeValue =
-        code >= 0
-          ? markerText(textSlotMarker(code >> 1, (code & 1) === 1))
-          : markerText(code === -1 ? WHEN_OPEN : WHEN_CLOSE);
-    }
-    comments.push(comment);
-  }
+  };
+  walk(template.content);
   return [nodes, elements, comments];
+}
+
+/**
+ * Production condition controller shared by mount and claim refresh paths.
+ * `test` returns the next arm value (1 for then, 2/0 for else), `build`
+ * constructs the branch's node array under a fresh child scope. Keeping the
+ * dispose/build/insert/cleanup transaction in one runtime helper keeps the
+ * generated condition footprint small without changing branch ownership.
+ */
+export function createWhen(
+  scope: LifetimeScope,
+  end: Node,
+  test: () => number,
+  build: (owner: LifetimeScope, next: number) => Node[],
+  active = -1,
+  owner: LifetimeScope | null = null,
+): (force?: boolean) => void {
+  return (force?: boolean): void => {
+    const next = test();
+    if (!force && next === active) return;
+    active = -1;
+    owner?.dispose(true);
+    const nextOwner = scope.child();
+    let nodes: Node[];
+    try {
+      nodes = runUntracked(() => build(nextOwner, next));
+    } catch (error) {
+      nextOwner.dispose(true);
+      throw error;
+    }
+    nextOwner.addRangeCleanup(() => removeNodes(nodes));
+    const parent = end.parentNode;
+    if (parent) {
+      for (const child of nodes) parent.insertBefore(child, end);
+    }
+    owner = nextOwner;
+    active = next;
+  };
 }
 
 export function claimTextSlot(
@@ -64,11 +93,16 @@ export function claimTextSlot(
   where: string,
 ): [Node, Text | null, Node] {
   const start = cursor.node!;
-  assertTextSlotMarker(start, ordinal, false, `${where}/text-start`);
+  assertTextSlotMarker(
+    start,
+    ordinal,
+    false,
+    RUNTIME_MESSAGES_ENABLED ? `${where}/text-start` : where,
+  );
   let end = start.nextSibling;
   const text = end?.nodeType === 3 ? (end as Text) : null;
   if (text !== null) end = text.nextSibling;
-  assertTextSlotMarker(end, ordinal, true, `${where}/text-end`);
+  assertTextSlotMarker(end, ordinal, true, RUNTIME_MESSAGES_ENABLED ? `${where}/text-end` : where);
   cursor.node = end!.nextSibling;
   return [start, text, end!];
 }
@@ -83,21 +117,18 @@ export function claimElement(
   where: string,
   empty: boolean | number,
 ): Element {
-  const el = cursor.node;
-  if (el == null) {
+  const node = cursor.node as Element | null;
+  if (!node) {
     throw leafClaimMismatch(RUNTIME_MESSAGES_ENABLED ? `missing node at ${where}` : 'missing node');
   }
-  cursor.node = el.nextSibling;
-  if (
-    el.nodeType !== 1 ||
-    String((el as Element).localName || (el as Element).tagName || '').toLowerCase() !== tag
-  ) {
+  cursor.node = node.nextSibling;
+  if (node.nodeType !== 1 || ((node.localName || node.tagName) as string).toLowerCase() !== tag) {
     throw leafClaimMismatch(`expected element '${tag}' at ${where}`);
   }
-  if (empty && el.firstChild !== null) {
+  if (empty && node.firstChild !== null) {
     throw leafClaimMismatch(RUNTIME_MESSAGES_ENABLED ? `extra node at ${where}` : 'extra node');
   }
-  return el as Element;
+  return node;
 }
 
 export function assertCursorEnd(cursor: { node: Node | null }, where: string): void {
@@ -131,7 +162,7 @@ export function claimStaticText(
   where: string,
 ): Node {
   const node = cursor.node;
-  if (node == null) {
+  if (!node) {
     throw leafClaimMismatch(RUNTIME_MESSAGES_ENABLED ? `missing node at ${where}` : 'missing node');
   }
   cursor.node = node.nextSibling;

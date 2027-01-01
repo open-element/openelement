@@ -58,14 +58,18 @@ export function isPreUpgradeIslandSettled(host: object): boolean {
   return settledIslandHosts.has(host);
 }
 
+/** Settle the host, then either replay its captured records or release them. */
+export function settlePreUpgradeCaptures(root: Node, release: boolean = false): void {
+  settledIslandHosts.add(root);
+  if (installed !== null) (release ? installed.release : installed.replay)(root);
+}
+
 /** Settle the host before replay, so its redispatched events see it as live. */
 export function replayPreUpgradeCaptures(root: Node): void {
-  settledIslandHosts.add(root);
-  installed?.replay(root);
+  settlePreUpgradeCaptures(root, false);
 }
 
 /** Settle the host and release its records, including after a failed activation. */
 export function releasePreUpgradeCapturesFor(root: Node): void {
-  settledIslandHosts.add(root);
-  installed?.release(root);
+  settlePreUpgradeCaptures(root, true);
 }

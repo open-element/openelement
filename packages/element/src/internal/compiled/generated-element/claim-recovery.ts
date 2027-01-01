@@ -5,6 +5,7 @@ import {
 } from '@openelement/protocol/errors';
 import { CLAIM_REHEARSAL_PROPERTY, STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import { reportRuntimeErrorEvent } from '../../core/errors.ts';
+import type { ScopeCore } from '../scope-core.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import type { Projection } from '../runtime/recipe.ts';
 import type { GeneratedElementRecoveryFeature } from './shell-state.ts';
@@ -147,7 +148,7 @@ function abortLedgerPass(
   }
 }
 
-function disposeScope(scope: LifetimeScope): void {
+function disposeScope(scope: LifetimeScope | ScopeCore): void {
   try {
     scope.dispose(true);
   } catch {
@@ -352,11 +353,28 @@ function reportRecoveryFailed(cause: unknown, remountError: unknown): void {
 export function recoverGeneratedClaim(
   root: HTMLElement | ShadowRoot,
   cause: unknown,
-  request: GeneratedClaimRecoveryRequest,
+  requestOrOwner: GeneratedClaimRecoveryRequest | ScopeCore,
+  instance?: ScopeCore | null,
+  project?: (
+    owner: ScopeCore,
+    target: HTMLElement | ShadowRoot,
+    insert: boolean,
+  ) => Projection<Record<string, unknown>>,
 ): Projection<Record<string, unknown>> {
+  const originalMessage = cause instanceof Error ? cause.message : String(cause);
+  const request: GeneratedClaimRecoveryRequest =
+    project === undefined
+      ? (requestOrOwner as GeneratedClaimRecoveryRequest)
+      : {
+          owner: requestOrOwner as LifetimeScope,
+          instance: (instance ?? null) as LifetimeScope | null,
+          ledger: undefined,
+          expectedTag: /expected element '([^']+)' at/.exec(originalMessage)?.[1] ?? '',
+          claim: (owner, target) => project(owner, target, false),
+          mount: (owner, target) => project(owner, target, true),
+        };
   const drafts = captureDrafts(root);
   const snapshot = [...root.childNodes].map((node) => node.cloneNode(true));
-  const originalMessage = cause instanceof Error ? cause.message : String(cause);
 
   abortLedgerPass(request.ledger, request.instance);
   const local = tryLocalRecovery(root, request, snapshot, drafts, () => {

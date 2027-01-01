@@ -48,6 +48,7 @@ export {
   claimTextSlot,
   mountTemplate,
   setTextSlot,
+  createWhen,
   syncAttr,
   writeAttr,
 } from './runtime/dom-write.ts';
@@ -99,11 +100,7 @@ export {
   entrySeedMismatch,
   readEntryKeyMarker,
 } from './runtime/claim-markers.ts';
-export {
-  assertWhenAnchor,
-  assertWhenEndMarker,
-  isWhenEndMarker,
-} from './runtime/claim-when-markers.ts';
+export { assertWhenAnchor, assertWhenEndMarker, isWhenEndMarker } from './runtime/claim-markers.ts';
 export { assertNestedHostStaticAttributeSeed } from './runtime/nested-host-claims.ts';
 
 // Recipes and their projection ownership.
@@ -162,6 +159,7 @@ export { runUntracked } from './runtime/bindings.ts';
 // its origin module, not re-implemented, and NOT imported by any module that
 // does not register an `onError` handler.
 export { guardUpdate } from './runtime/bindings.ts';
+export { scopeSignal } from './runtime/scope-signal.ts';
 
 // `16b-CTX` SERVER half: the per-render owner scope an emitted `__ssr` producer
 // builds for one call. It is the SAME engine the client anchor uses

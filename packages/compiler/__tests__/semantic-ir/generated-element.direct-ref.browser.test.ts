@@ -40,7 +40,7 @@ const VARIANTS: readonly Variant[] = [
     name: 'shadowClient',
     tag: 'oe-ref-shadow-client',
     root: 'shadow',
-    factory: 'createDirectShadowClient',
+    factory: 'createDirectShadowClientLean',
     config: "root: 'shadow'",
     propsParam: false,
     envHook: false,

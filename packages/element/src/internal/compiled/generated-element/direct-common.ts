@@ -90,7 +90,7 @@ export interface DirectLeafHost {
 }
 
 export interface DirectShadowProjectionOptions extends DirectDriverOptions {
-  readonly source: string;
+  readonly source?: string;
   readonly mount: (owner: LifetimeScope, props: Bindings, host: DirectLeafHost) => Node[];
   readonly claim: (
     owner: LifetimeScope,
@@ -103,7 +103,7 @@ export interface DirectShadowProjectionOptions extends DirectDriverOptions {
 export const emptyProps: Bindings = Object.freeze(Object.create(null));
 
 export type DirectRoot<R> = {
-  readonly kind: 'light' | 'open';
+  readonly kind?: 'light' | 'open';
   readonly root: R;
   readonly created: boolean;
 };

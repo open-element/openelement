@@ -80,14 +80,17 @@ export function recordFor(
 }
 
 /** Mount, claim and SSR read the same required values before evaluating the body. */
-export function emitHostBindings(state: EmitState, prologue: string[]): void {
-  if (state.requiredBindings.size === 0) return;
-  prologue.push(
-    `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === ${state.helpers.global('undefined')}) throw new ${state.helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
-  );
+export function emitHostBindings(
+  state: EmitState,
+  prologue: string[],
+  skipRuntimeHost = false,
+): void {
+  if (state.requiredBindings.size === 0 && !state.helpers.needsBindingRequire) return;
+  state.helpers.needsBindingRequire = true;
+  if (!skipRuntimeHost) prologue.push(`  ${INTERNAL_PREFIX}runtimeHost = ${MOUNT_HOST};`);
   for (const binding of [...state.requiredBindings].sort()) {
     prologue.push(
-      `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
+      `  const ${binding} = ${state.emission.compactDom === true ? '/*#__PURE__*/ ' : ''}${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
     );
   }
 }

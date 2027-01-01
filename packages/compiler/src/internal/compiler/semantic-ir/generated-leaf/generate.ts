@@ -21,6 +21,7 @@ import {
 } from './emission-context.ts';
 import {
   CLAIM_SUFFIX,
+  INTERNAL_PREFIX,
   MOUNT_HOST,
   MOUNT_SUFFIX,
   SSR_SUFFIX,
@@ -450,8 +451,16 @@ export function generateLeafModule(
     `import { ${runtimeImports.join(', ')} } from ${JSON.stringify(GENERATED_LEAF_RUNTIME_SPECIFIER)};`,
     ...imports.map(({ code }) => code),
   ];
+  const bindingHelper = helpers.needsBindingRequire
+    ? [
+        `let ${INTERNAL_PREFIX}runtimeHost;`,
+        `function ${INTERNAL_PREFIX}requireBinding(name) { const value = ${INTERNAL_PREFIX}runtimeHost.bindings[name]; if (value === ${helpers.global('undefined')}) throw new ${helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return value; }`,
+      ]
+    : [];
   helpers.appendAliases(headerLines);
   headerLines.push('');
+  headerLines.push(...bindingHelper);
+  if (helpers.needsBindingRequire) headerLines.push('');
   if (helpers.needsListMatching) {
     // Pop old positions in occurrence order. NaN never matches under ===.
     // The ordered prefix needs no index. On divergence, consume slots in a

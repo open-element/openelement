@@ -293,17 +293,6 @@ export function emitCondition(
       node.span,
     );
     sink.push({ kind: 'node', name: anchorVar });
-  } else {
-    push(
-      state,
-      `const ${anchorVar} = ${templateAnchors.marksVar}[${templateAnchors.anchor}];`,
-      node.span,
-    );
-    push(
-      state,
-      `const ${endVar} = ${templateAnchors.marksVar}[${templateAnchors.end}];`,
-      node.span,
-    );
   }
   if (registry !== undefined && consequentFn !== null) {
     emitRegistryDispatch(state, consequentFn, registry, 'whenThen', (builder, ref) => {
@@ -354,122 +343,165 @@ export function emitCondition(
     }
   }
 
-  push(state, `let ${activeVar} = -1;`);
-  push(state, `let ${ownerVar} = null;`);
-  if (retainsArm) push(state, `let ${branchVar} = null;`);
-  push(state, `function ${refreshVar}(force) {`, node.span);
-  state.indent += 1;
-  const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
-  const returnsIn = (value: string): string =>
-    selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
-  const select = selectsReturn ? '' : alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
-  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `)${select};`]);
-  push(state, `if (!force && ${INTERNAL_PREFIX}next === ${activeVar}) return;`);
-  if (retainsArm) {
-    emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, branchVar);
-    push(state, `${branchVar} = null;`);
-  }
-  // The old branch is about to be released: mark the branch state unknown FIRST
-  // so a throwing release leaves a retryable condition instead of an `active`
-  // marker that suppresses the next refresh.
-  push(state, `${activeVar} = -1;`);
-  if (emitsRetentionReleaseText(state)) {
-    emitBranchRelease(state, ownerVar);
-  } else {
-    push(state, `if (${ownerVar} !== null) ${ownerVar}.dispose(true);`);
-  }
-  push(state, `${ownerVar} = null;`);
-  push(state, `const ${INTERNAL_PREFIX}branchOwner = ${state.scopeVar}.child();`);
-  const builtVar = retainsArm ? `${INTERNAL_PREFIX}builtBranch` : `${INTERNAL_PREFIX}branchNodes`;
-  const empty = retainsArm ? '{ nodes: [], refresh: null }' : '[]';
-  push(state, `let ${builtVar};`);
-  push(state, `try {`);
-  state.indent += 1;
-  const mountThen = (arm: string, owner: string): string => {
-    if (consequentFn === null) return empty;
-    const mount = registry === undefined ? consequentFn : `${consequentFn}[${arm}]`;
-    return `${mount}(${owner}${registry === undefined ? consequentArgs : ''})`;
-  };
-  const thenCall = mountThen(`${INTERNAL_PREFIX}next`, `${INTERNAL_PREFIX}branchOwner`);
-  const elseCall =
-    alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner${alternateArgs})`;
-  push(
-    state,
-    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(`${INTERNAL_PREFIX}next`)} ? ${thenCall} : ${elseCall});`,
-  );
-  state.indent -= 1;
-  if (emitsRetentionReleaseText(state)) {
-    emitBranchRollback(state, `${INTERNAL_PREFIX}branchOwner`, activeVar);
-  } else {
+  const compact =
+    state.emission.compactDom === true &&
+    templateAnchors !== undefined &&
+    registry === undefined &&
+    node.guardSelection === undefined &&
+    !retainsArm &&
+    !emitsRetentionReleaseText(state) &&
+    node.consequentLocals === undefined &&
+    node.alternateLocals === undefined;
+  if (templateAnchors !== undefined) {
+    if (!compact) {
+      push(
+        state,
+        `const ${anchorVar} = ${templateAnchors.marksVar}[${templateAnchors.anchor}];`,
+        node.span,
+      );
+    }
     push(
       state,
-      `} catch (error) { ${activeVar} = -1; ${INTERNAL_PREFIX}branchOwner.dispose(true); throw error; }`,
-    );
-  }
-  if (retainsArm) push(state, `const ${INTERNAL_PREFIX}branchNodes = ${builtVar}.nodes;`);
-  push(
-    state,
-    `${INTERNAL_PREFIX}branchOwner.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${INTERNAL_PREFIX}branchNodes));`,
-  );
-  push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
-  push(
-    state,
-    `if (${INTERNAL_PREFIX}parent !== null) { for (const ${INTERNAL_PREFIX}child of ${INTERNAL_PREFIX}branchNodes) ${INTERNAL_PREFIX}parent.insertBefore(${INTERNAL_PREFIX}child, ${endVar}); }`,
-  );
-  push(
-    state,
-    `${activeVar} = ${INTERNAL_PREFIX}next; ${ownerVar} = ${INTERNAL_PREFIX}branchOwner;`,
-  );
-  if (retainsArm) push(state, `${branchVar} = ${builtVar};`);
-  state.indent -= 1;
-  push(state, '}');
-
-  // Initial branch: build detached, then hand the nodes to the enclosing sink so
-  // they land at the anchor position when the mount's node list is inserted.
-  const initialOwnerVar = `${INTERNAL_PREFIX}initialOwner${id}`;
-  const initialTestVar = `${INTERNAL_PREFIX}initialTest${id}`;
-  const initialNodesVar = `${INTERNAL_PREFIX}initialNodes${id}`;
-  const initialBuiltVar = retainsArm ? `${INTERNAL_PREFIX}initialBranch${id}` : initialNodesVar;
-  push(state, `const ${initialOwnerVar} = ${state.scopeVar}.child();`);
-  pushParts(state, [`const ${initialTestVar} = (`, ...test.parts, ');']);
-  push(state, `let ${initialBuiltVar};`);
-  push(state, `try {`);
-  state.indent += 1;
-  const initialThen = mountThen(initialTestVar, initialOwnerVar);
-  const initialElse =
-    alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar}${alternateArgs})`;
-  push(
-    state,
-    `${initialBuiltVar} = ${selectsReturn ? returnsIn(initialTestVar) : initialTestVar} ? ${initialThen} : ${initialElse};`,
-  );
-  state.indent -= 1;
-  push(state, `} catch (error) { ${initialOwnerVar}.dispose(true); throw error; }`);
-  if (retainsArm) {
-    push(state, `const ${initialNodesVar} = ${initialBuiltVar}.nodes;`);
-    push(state, `${branchVar} = ${initialBuiltVar};`);
-  }
-  push(
-    state,
-    `${initialOwnerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${initialNodesVar}));`,
-  );
-  push(
-    state,
-    `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,
-  );
-  if (templateAnchors === undefined) {
-    push(
-      state,
-      `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.whenEnd);`,
+      `const ${endVar} = ${templateAnchors.marksVar}[${templateAnchors.end}];`,
       node.span,
     );
-    sink.push({ kind: 'spread', name: initialNodesVar });
-    sink.push({ kind: 'node', name: endVar });
+  }
+  if (compact) {
+    const select = alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
+    const ownerArg = `${INTERNAL_PREFIX}whenOwnerArg${id}`;
+    const nextArg = `${INTERNAL_PREFIX}whenNextArg${id}`;
+    const thenCall = consequentFn === null ? '[]' : `${consequentFn}(${ownerArg}${consequentArgs})`;
+    const elseCall = alternateFn === null ? '[]' : `${alternateFn}(${ownerArg}${alternateArgs})`;
+    pushParts(state, [
+      `const ${refreshVar} = ${state.helpers.use('createWhen')}(${state.scopeVar}, ${endVar}, () => (`,
+      ...test.parts,
+      `)${select}, (${ownerArg}, ${nextArg}) => ${nextArg} === 1 ? ${thenCall} : ${elseCall});`,
+    ]);
+    push(state, `${refreshVar}(true);`);
   } else {
+    push(state, `let ${activeVar} = -1;`);
+    push(state, `let ${ownerVar} = null;`);
+    if (retainsArm) push(state, `let ${branchVar} = null;`);
+    push(state, `function ${refreshVar}(force) {`, node.span);
+    state.indent += 1;
+    const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
+    const returnsIn = (value: string): string =>
+      selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
+    const select = selectsReturn ? '' : alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
+    pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `)${select};`]);
+    push(state, `if (!force && ${INTERNAL_PREFIX}next === ${activeVar}) return;`);
+    if (retainsArm) {
+      emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, branchVar);
+      push(state, `${branchVar} = null;`);
+    }
+    // The old branch is about to be released: mark the branch state unknown FIRST
+    // so a throwing release leaves a retryable condition instead of an `active`
+    // marker that suppresses the next refresh.
+    push(state, `${activeVar} = -1;`);
+    if (emitsRetentionReleaseText(state)) {
+      emitBranchRelease(state, ownerVar);
+    } else {
+      push(state, `if (${ownerVar} !== null) ${ownerVar}.dispose(true);`);
+    }
+    push(state, `${ownerVar} = null;`);
+    push(state, `const ${INTERNAL_PREFIX}branchOwner = ${state.scopeVar}.child();`);
+    const builtVar = retainsArm ? `${INTERNAL_PREFIX}builtBranch` : `${INTERNAL_PREFIX}branchNodes`;
+    const empty = retainsArm ? '{ nodes: [], refresh: null }' : '[]';
+    push(state, `let ${builtVar};`);
+    push(state, `try {`);
+    state.indent += 1;
+    const mountThen = (arm: string, owner: string): string => {
+      if (consequentFn === null) return empty;
+      const mount = registry === undefined ? consequentFn : `${consequentFn}[${arm}]`;
+      return `${mount}(${owner}${registry === undefined ? consequentArgs : ''})`;
+    };
+    const thenCall = mountThen(`${INTERNAL_PREFIX}next`, `${INTERNAL_PREFIX}branchOwner`);
+    const elseCall =
+      alternateFn === null
+        ? empty
+        : `${alternateFn}(${INTERNAL_PREFIX}branchOwner${alternateArgs})`;
+    push(
+      state,
+      `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(`${INTERNAL_PREFIX}next`)} ? ${thenCall} : ${elseCall});`,
+    );
+    state.indent -= 1;
+    if (emitsRetentionReleaseText(state)) {
+      emitBranchRollback(state, `${INTERNAL_PREFIX}branchOwner`, activeVar);
+    } else {
+      push(
+        state,
+        `} catch (error) { ${activeVar} = -1; ${INTERNAL_PREFIX}branchOwner.dispose(true); throw error; }`,
+      );
+    }
+    if (retainsArm) push(state, `const ${INTERNAL_PREFIX}branchNodes = ${builtVar}.nodes;`);
+    push(
+      state,
+      `${INTERNAL_PREFIX}branchOwner.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${INTERNAL_PREFIX}branchNodes));`,
+    );
     push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
     push(
       state,
-      `if (${INTERNAL_PREFIX}parent !== null) { for (const ${INTERNAL_PREFIX}child of ${initialNodesVar}) ${INTERNAL_PREFIX}parent.insertBefore(${INTERNAL_PREFIX}child, ${endVar}); }`,
+      `if (${INTERNAL_PREFIX}parent !== null) { for (const ${INTERNAL_PREFIX}child of ${INTERNAL_PREFIX}branchNodes) ${INTERNAL_PREFIX}parent.insertBefore(${INTERNAL_PREFIX}child, ${endVar}); }`,
     );
+    push(
+      state,
+      `${activeVar} = ${INTERNAL_PREFIX}next; ${ownerVar} = ${INTERNAL_PREFIX}branchOwner;`,
+    );
+    if (retainsArm) push(state, `${branchVar} = ${builtVar};`);
+    state.indent -= 1;
+    push(state, '}');
+
+    if (templateAnchors === undefined) {
+      // Initial branch: build detached, then hand the nodes to the enclosing sink so
+      // they land at the anchor position when the mount's node list is inserted.
+      const initialOwnerVar = `${INTERNAL_PREFIX}initialOwner${id}`;
+      const initialTestVar = `${INTERNAL_PREFIX}initialTest${id}`;
+      const initialNodesVar = `${INTERNAL_PREFIX}initialNodes${id}`;
+      const initialBuiltVar = retainsArm ? `${INTERNAL_PREFIX}initialBranch${id}` : initialNodesVar;
+      push(state, `const ${initialOwnerVar} = ${state.scopeVar}.child();`);
+      pushParts(state, [`const ${initialTestVar} = (`, ...test.parts, ');']);
+      push(state, `let ${initialBuiltVar};`);
+      push(state, `try {`);
+      state.indent += 1;
+      const initialThen = mountThen(initialTestVar, initialOwnerVar);
+      const initialElse =
+        alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar}${alternateArgs})`;
+      push(
+        state,
+        `${initialBuiltVar} = ${selectsReturn ? returnsIn(initialTestVar) : initialTestVar} ? ${initialThen} : ${initialElse};`,
+      );
+      state.indent -= 1;
+      push(state, `} catch (error) { ${initialOwnerVar}.dispose(true); throw error; }`);
+      if (retainsArm) {
+        push(state, `const ${initialNodesVar} = ${initialBuiltVar}.nodes;`);
+        push(state, `${branchVar} = ${initialBuiltVar};`);
+      }
+      push(
+        state,
+        `${initialOwnerVar}.addRangeCleanup(() => ${state.helpers.use('removeNodes')}(${initialNodesVar}));`,
+      );
+      push(
+        state,
+        `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,
+      );
+      if (templateAnchors === undefined) {
+        push(
+          state,
+          `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.whenEnd);`,
+          node.span,
+        );
+        sink.push({ kind: 'spread', name: initialNodesVar });
+        sink.push({ kind: 'node', name: endVar });
+      } else {
+        push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
+        push(
+          state,
+          `if (${INTERNAL_PREFIX}parent !== null) { for (const ${INTERNAL_PREFIX}child of ${initialNodesVar}) ${INTERNAL_PREFIX}parent.insertBefore(${INTERNAL_PREFIX}child, ${endVar}); }`,
+        );
+      }
+    } else {
+      push(state, `${refreshVar}(true);`);
+    }
   }
   emitDependencySubscriptions(state, test.dependencies, refreshVar, node.span, {
     ignoreSignalValue: true,

@@ -25,7 +25,7 @@ let nextDirectRegion = 1;
  */
 export function projectOwnGeneratedLeaf(
   owner: LifetimeScope,
-  _source: string,
+  _source: string | undefined,
   createNodes: (owner: LifetimeScope) => Node[],
   parent: Node,
   insert: boolean,

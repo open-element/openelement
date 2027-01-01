@@ -9,8 +9,8 @@
 
 import {
   frameworkError,
-  OpenElementError,
   RUNTIME_MESSAGES_ENABLED,
+  type OpenElementError,
 } from '@openelement/protocol/errors';
 import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
 import { DATA_OE_LIGHT_PROJECTION } from '../generated-element/runtime-only-host-attributes.ts';
@@ -60,12 +60,6 @@ export interface ClaimOrigin {
  * when the caller has no compile-time origin. `file` is used as-is: no path
  * normalization and no escaping beyond the message itself.
  */
-function locatedDetail(detail: string, origin: ClaimOrigin | undefined): string {
-  return origin === undefined || !RUNTIME_MESSAGES_ENABLED
-    ? detail
-    : `${detail} (authored ${origin.file}:${origin.line}:${origin.column})`;
-}
-
 function describe(value: unknown): string {
   return JSON.stringify(value);
 }
@@ -79,10 +73,16 @@ function describe(value: unknown): string {
  */
 export function leafRuntimeError(
   code: string,
-  detail: string,
+  detail: string = code,
   origin?: ClaimOrigin,
 ): OpenElementError {
-  return frameworkError(code, locatedDetail(detail, origin), { phase: 'csr' });
+  return frameworkError(
+    code,
+    origin !== undefined && RUNTIME_MESSAGES_ENABLED
+      ? `${detail} (authored ${origin.file}:${origin.line}:${origin.column})`
+      : detail,
+    { phase: 'csr' },
+  );
 }
 
 /**
@@ -101,27 +101,33 @@ export interface ClaimMismatchInfo {
   readonly where?: string;
 }
 
-const claimMismatchInfo = new WeakMap<object, ClaimMismatchInfo>();
-
 export function getClaimMismatchInfo(error: unknown): ClaimMismatchInfo | undefined {
-  return typeof error === 'object' && error !== null ? claimMismatchInfo.get(error) : undefined;
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    (error as { code?: unknown }).code !== LEAF_CLAIM_MISMATCH
+  ) {
+    return undefined;
+  }
+  const message = (error as { message?: unknown }).message;
+  if (typeof message !== 'string') return { kind: 'other' };
+  const text = message.startsWith(`${LEAF_CLAIM_MISMATCH}: `)
+    ? message.slice(LEAF_CLAIM_MISMATCH.length + 2)
+    : message;
+  const elementTag = /^expected element '([^']+)' at (\/\S+?)(?: \(authored .*\))?$/.exec(text);
+  return elementTag === null
+    ? { kind: 'other' }
+    : { kind: 'element-tag', expectedTag: elementTag[1]!, where: elementTag[2]! };
 }
 
 export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenElementError {
-  const error = new OpenElementError(`${LEAF_CLAIM_MISMATCH}: ${locatedDetail(detail, origin)}`, {
-    code: LEAF_CLAIM_MISMATCH,
+  const located =
+    origin !== undefined && RUNTIME_MESSAGES_ENABLED
+      ? `${detail} (authored ${origin.file}:${origin.line}:${origin.column})`
+      : detail;
+  return frameworkError(LEAF_CLAIM_MISMATCH, LEAF_CLAIM_MISMATCH + ': ' + located, {
     phase: 'csr',
-    severity: 'error',
-    recoverable: false,
   });
-  const elementTag = /^expected element '([^']+)' at (\/\S+)$/.exec(detail);
-  claimMismatchInfo.set(
-    error,
-    elementTag === null
-      ? { kind: 'other' }
-      : { kind: 'element-tag', expectedTag: elementTag[1]!, where: elementTag[2]! },
-  );
-  return error;
 }
 
 /** Fold ASCII runs only. Keep ordinary lowercase DOM names on the fast path. */
@@ -247,11 +253,13 @@ export function assertStaticAttributeSeed(
  */
 export function isExpandedLightRootHost(element: Element): boolean {
   if (element.hasAttribute(DATA_OE_LIGHT_PROJECTION)) {
-    throw leafRuntimeError(
-      'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION',
+    const code = 'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION';
+    throw frameworkError(
+      code,
       RUNTIME_MESSAGES_ENABLED
         ? 'caller content under a generated light root cannot be claimed interactively because the projected nodes cross parent and child ownership; use a shadow-root child with native slots or keep this composition non-interactive'
-        : 'OEIR_LEAF_UNSUPPORTED_LIGHT_SLOT_PROJECTION',
+        : code,
+      { phase: 'csr' },
     );
   }
   return element.hasAttribute(DATA_OE_LIGHT);
