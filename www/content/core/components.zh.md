@@ -232,6 +232,15 @@ export default function InfoCard() {
 
 调用时把内容留在标签内：`<info-card><p>正文</p><span slot="footer">含税价</span></info-card>`。外部用 `info-card::part(card) { border: 1px solid var(--color-line); }` 调整卡片，组件内部用 `padding: var(--card-padding, 1rem)` 接受变量。`root: 'shadow'`（开放）和 `root: 'closed'`（封闭）都会把带 `part` 的元素暴露给 `::part()`，可继承的 CSS 自定义属性也同样穿过；`closed` 只是向 JavaScript 隐藏 `element.shadowRoot` 与内部节点。需要穿过 shadow 边界的自定义事件在两种模式下都应设置 `composed: true`（通常同时设置 `bubbles: true`）。
 
+## 组合指南
+
+按以下顺序选择能实现交互的最小机制：
+
+1. **优先使用纯 HTML/CSS 零 JS 控件（P1/P4）。** 如果原生元素加 CSS 状态选择器就能表达行为——`<details>`/`<summary>` 做展开收起，`<input type="radio">` + `<label>` + `:checked` 做标签页式视图切换，`<input type="checkbox">` + `<label>` 做开关，原生 `<form>` 提交——就用普通 HTML/CSS 交付，保持 `0 B` JavaScript。输入控件要保留键盘可达性（用 `sr-only`，不要用 `display: none`）；单选组放在带 `sr-only` `<legend>` 的 `<fieldset>` 里（或使用带 `aria-label` 的 `role="radiogroup"`）；用 `:checked` 与 `:focus-visible` 给可见的 `<label>` 做选中态和焦点环，不要给非标签页控件套用 `tab`/`tablist` 这类 ARIA 角色。首页检查器的四个视图和它的 No-JS 快照开关就是这个模式。
+2. **声明式 `<slot>` 组合。** 组件负责布局、样式或语义、内容由调用方提供时，用原生 `<slot>` 投影 Light DOM 子节点，并用子节点上的 `slot="footer"` 匹配具名 `<slot name="footer">`。插槽是平台能力，在 SSR 与声明式 Shadow DOM 下同样可用，而且不需要 JavaScript 来分发内容。
+3. **组合子组件与 Context。** 标记需要共享状态时，向子组件传递可序列化的 props，或用 `provideContext`/`useContext`（WCCG `context-request`）为后代交互岛提供响应式状态。优先使用组件本地状态和显式 props；跨边界共享状态用 Context，而不是文档级事件总线。
+4. **命令式 `<slot>` 控制器是逃生舱，不是推荐模式。** 如果组件只做一件事——对投影子节点执行 `querySelectorAll`，再用 `addEventListener`/`setAttribute` 接线——就像首页之前的 X-Ray 标签页控制器——它只是在重复平台已经提供的行为，还会额外增加一个交互岛 chunk 和水合依赖，并在禁用 JavaScript 时让控件失效。只有在第三方组件或不透明的平台 API 确实需要命令式 DOM 控制时才这样写；保持它小而孤立，并说明为什么声明式方案不适用。
+
 ## 在 Router 之外使用 Element
 
 Element 不依赖 Router。独立 Vite 项目安装 `@openelement/element` 和 Vite，在配置里挂载 `element()`，并在浏览器入口导入组件值：

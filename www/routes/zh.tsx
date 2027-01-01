@@ -1,7 +1,6 @@
 import { trustedHtml } from '@openelement/element';
 import HomePage from '../components/home-page.tsx';
 import '../components/oe-hero-island.tsx';
-import '../components/oe-xray-tabs.tsx';
 import '../components/oe-quote-lane.tsx';
 import '../components/oe-lit-quote.ts';
 import heroSource from '../components/oe-hero-island.tsx?raw';

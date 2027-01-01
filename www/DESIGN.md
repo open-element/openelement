@@ -113,8 +113,8 @@ not a bespoke component stylesheet:
   structural modules it uses and its local Nova visual subset
   (`app/styles/basecoat-nova.css`); unused Basecoat components are not
   shipped. It keeps only the document base, self-hosted fonts and metric
-  fallbacks, state rules (theme icons, mobile menu, X-Ray visibility, source
-  expansion), the search dialog and code-copy control.
+  fallbacks, state rules (theme icons, mobile menu, X-Ray radio/checkbox
+  visibility, source expansion), the search dialog and code-copy control.
 - `docs-prose.css` keeps only the generated-article typography and a neutral
   reset for reference markup.
 - `oe-tokens.css` maps Basecoat semantic variables (`--background`,
@@ -124,15 +124,22 @@ not a bespoke component stylesheet:
   every button, CTA, copy control, theme toggle, GitHub/search trigger and
   menu trigger; `.badge` for the release chip and lane tags; `.card` for the
   product window, evidence cells, lane cards and proof items; `.input` for the
-  reference filter and range; `.kbd` for `⌘K`; `.tabs`/`[role=tablist]`
-  `data-variant="line"` for X-Ray.
+  reference filter and range; `.kbd` for `⌘K`. The X-Ray Inspector controls
+  are native `<input type="radio">`/`<input type="checkbox">` pairs styled with
+  CSS `:checked`/`:focus-visible` and `sr-only` inputs (no JS island and no
+  ARIA tab roles).
 
-The product window carries the layer strip, live seat quote, X-Ray tabs and
-source reader; tabs use `role=tablist`, arrow keys, Home/End, a visible
-underline/weight indicator for selection and a keyboard-reachable panel. The
-404 is a top-level document with the **same** header/footer builders injected
-by `build.mjs`, noindex, no canonical/og:url, and the outlined 4 / solid 0 /
-outlined 4 composition; Cloudflare Pages serves it with status 404.
+The product window carries the layer strip, live seat quote, X-Ray Inspector
+and source reader. The Inspector is pure HTML/CSS (0 B JS): four
+`name="xray-tab"` radios inside a `<fieldset>` with an `sr-only` `<legend>`
+switch the four views with native Tab/Arrow/Space behavior, and a native
+checkbox toggles the No-JS Snapshot. Inputs stay `sr-only` (never
+`display: none`), the sibling labels carry the active underline, bold weight
+and `:focus-visible` outline, and `:has(:checked)` rules swap the visible
+panel or snapshot with or without JavaScript. The 404 is a top-level document
+with the **same** header/footer builders injected by `build.mjs`, noindex, no
+canonical/og:url, and the outlined 4 / solid 0 / outlined 4 composition;
+Cloudflare Pages serves it with status 404.
 
 ## Motion
 

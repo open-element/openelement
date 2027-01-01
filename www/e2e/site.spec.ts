@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 
-test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', async ({
+test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane sync', async ({
   page,
 }) => {
   const issues: string[] = [];
@@ -75,44 +75,64 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await heroCopy.click();
   await expect(heroCopy).toHaveText('Copied');
 
-  // Right: Basecoat tabs driven by a light-DOM oe element; four views.
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await expect(page.getByRole('tab', { name: /01 Source/ })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // Right: pure HTML/CSS Inspector (native radios + checkbox, 0 B JS); four views.
+  await expect(page.getByRole('group', { name: 'Rendering layers' })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(4);
+  await expect(page.locator('#xray-tab-source')).toBeChecked();
   await expect(page.locator('[data-xray-panel="source"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="source"]')).toContainText('oe-hero-island.tsx');
   await expect(page.locator('#hero-source-code .hc-k').first()).toBeVisible();
-  await page.getByRole('tab', { name: /02 SSR HTML/ }).click();
-  await expect(page.getByRole('tab', { name: /02 SSR HTML/ })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await page.locator('label[for="xray-tab-ssr"]').click();
+  await expect(page.locator('#xray-tab-ssr')).toBeChecked();
+  await expect(page.locator('#xray-tab-source')).not.toBeChecked();
   await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="source"]')).toBeHidden();
   await expect(page.locator('[data-xray-panel="ssr"]')).toContainText('<oe-hero-island');
   await expect(
     page.locator('[data-xray-panel="ssr"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="dsd"]')).toContainText('shadowrootmode="open"');
   await expect(
     page.locator('[data-xray-panel="dsd"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: /04 Island JS/ }).click();
+  await page.locator('label[for="xray-tab-js"]').click();
+  await expect(page.locator('#xray-tab-js')).toBeChecked();
   await expect(page.locator('[data-xray-panel="js"] [data-island="oe-hero-island"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="js"]')).toContainText('gzip');
+  // The active label carries the bold weight and underline indicator.
+  const activeTabStyle = await page.locator('label[for="xray-tab-js"]').evaluate((element) => {
+    const after = getComputedStyle(element, '::after');
+    return {
+      fontWeight: getComputedStyle(element).fontWeight,
+      underlineHeight: after.height,
+    };
+  });
+  expect(activeTabStyle.fontWeight).toBe('600');
+  expect(activeTabStyle.underlineHeight).toBe('2px');
+
+  // Keyboard: ArrowLeft moves selection and focus natively; focus ring follows label.
+  await page.locator('#xray-tab-js').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
+  const focusedLabelOutline = await page
+    .locator('label[for="xray-tab-dsd"]')
+    .evaluate((element) => getComputedStyle(element).outlineStyle);
+  expect(focusedLabelOutline).toBe('solid');
 
   // No-JS Snapshot switch swaps the tabs for the static snapshot and back.
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  const snapshotToggle = page.locator('label[for="xray-snapshot-toggle"]');
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).toBeChecked();
   await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
-  await expect(page.locator('[data-xray-panel="js"]')).toBeHidden();
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
-  await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeHidden();
+  await expect(page.locator('.xray-fieldset')).toBeHidden();
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).not.toBeChecked();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
 
   // Below the fold: two lanes share one CustomEvent and root design tokens.
@@ -253,8 +273,8 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
-    // The DSD shadow tree paints the live island; the static snapshot is the
-    // X-Ray fallback; the tabs and toggle stay hidden without JS.
+    // The DSD shadow tree paints the live island; the X-Ray Inspector is pure
+    // HTML/CSS, so its radios and checkbox work even with JavaScript disabled.
     await expect(page.locator('oe-hero-island h2')).toContainText('Interactive project scaffolder');
     await expect(page.locator('oe-hero-island output')).toHaveText(
       'npm create @openelement my-app',
@@ -262,9 +282,30 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     await expect(page.locator('oe-hero-island .seg').first()).toBeHidden();
     await expect(page.locator('oe-hero-island input')).toHaveValue('my-app');
     await expect(page.locator('oe-hero-island input')).toBeHidden();
+    await expect(page.locator('.xray-tabs')).toBeVisible();
+    await expect(page.locator('#xray-tab-source')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="source"]')).toBeVisible();
+    await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
+    await page.locator('#xray-tab-source').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#xray-tab-ssr')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
+    await expect(page.locator('[data-xray-panel="source"]')).toBeHidden();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#xray-tab-dsd')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
+    await page.locator('label[for="xray-tab-js"]').click();
+    await expect(page.locator('#xray-tab-js')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+    const snapshotToggle = page.locator('label[for="xray-snapshot-toggle"]');
+    await snapshotToggle.click();
+    await expect(page.locator('#xray-snapshot-toggle')).toBeChecked();
     await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
-    await expect(page.locator('.xray-tabs')).toBeHidden();
-    await expect(page.locator('[data-xray-toggle]')).toBeHidden();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeHidden();
+    await snapshotToggle.click();
+    await expect(page.locator('#xray-snapshot-toggle')).not.toBeChecked();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+    await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
     await expect(page.locator('oe-quote-lane')).toContainText('Live configuration quote');
     await expect(page.locator('oe-lit-quote').locator('h3')).toContainText('Lit mirror lane');
     await page.getByRole('link', { name: '中文' }).click();
@@ -669,10 +710,8 @@ test('320px pages do not overflow and the X-Ray window contains its own scrollin
     expect(headerOverflow, route + ' header overflow').toBeLessThanOrEqual(1);
   }
   await page.goto('/');
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   const contained = await page.evaluate(() => {
     const window = document.querySelector('.oe-window');
     const root = document.querySelector('.xray-root');

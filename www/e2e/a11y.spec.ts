@@ -98,17 +98,19 @@ test('homepage hero scaffolder and inspector states have zero axe violations', a
   await hero.locator('#hero-project').fill('docs-site');
   await expect(hero.locator('[role="alert"]')).toHaveCount(0);
   expect(await violations(page), 'hero valid http pnpm').toEqual([]);
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  for (const tab of [/02 SSR HTML/, /03 DSD/, /04 Island JS/, /01 Source/]) {
-    await page.getByRole('tab', { name: tab }).click();
+  await expect(page.getByRole('group', { name: 'Rendering layers' })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(4);
+  for (const tab of ['ssr', 'dsd', 'js', 'source']) {
+    await page.locator(`label[for="xray-tab-${tab}"]`).click();
     expect(await violations(page), `inspector ${tab}`).toEqual([]);
   }
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  const snapshotToggle = page.locator('label[for="xray-snapshot-toggle"]');
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).toBeChecked();
   await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
   expect(await violations(page), 'no-js snapshot open').toEqual([]);
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).not.toBeChecked();
   await page.goto('/zh/');
   expect(await violations(page), 'zh hero').toEqual([]);
   await page.locator('oe-hero-island #hero-project').fill('INVALID');
@@ -690,6 +692,11 @@ test('without JavaScript, JS-only controls are hidden and fallbacks stay usable'
           document.querySelector('[data-search-fallback]')!.getClientRects().length > 0,
         snapshotVisible:
           document.querySelector('[data-nojs-snapshot]')!.getClientRects().length > 0,
+        xrayTabsVisible: document.querySelector('.xray-tabs')!.getClientRects().length > 0,
+        xraySourceVisible:
+          document.querySelector('[data-xray-panel="source"]')!.getClientRects().length > 0,
+        xrayToggleVisible:
+          document.querySelector('label[for="xray-snapshot-toggle"]')!.getClientRects().length > 0,
         copyVisible: [...document.querySelectorAll('[data-copy-target]')].some(
           (button) => button.getClientRects().length > 0,
         ),
@@ -703,7 +710,10 @@ test('without JavaScript, JS-only controls are hidden and fallbacks stay usable'
       heroCopy: 'none',
       litActions: 'none',
       searchFallbackVisible: true,
-      snapshotVisible: true,
+      snapshotVisible: false,
+      xrayTabsVisible: true,
+      xraySourceVisible: true,
+      xrayToggleVisible: true,
       copyVisible: false,
     });
 
@@ -735,4 +745,11 @@ test('no-JS fallback HTML passes axe with scripts blocked', async ({ page }) => 
     await page.goto(route);
     expect(await violations(page), route + ' (scripts blocked)').toEqual([]);
   }
+  await page.goto('/');
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
+  expect(await violations(page), 'homepage DSD view (scripts blocked)').toEqual([]);
+  await page.locator('label[for="xray-snapshot-toggle"]').click();
+  await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
+  expect(await violations(page), 'homepage snapshot (scripts blocked)').toEqual([]);
 });

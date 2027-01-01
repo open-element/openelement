@@ -44,10 +44,8 @@ test('the shipped CSP and security headers hold on every page without violations
   await expect(page.locator('oe-hero-island output')).toHaveText(
     'pnpm create @openelement docs-site --template http',
   );
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await page.locator('[data-theme-toggle]').click();
   await expect(page.locator('html')).toHaveClass(/dark/);

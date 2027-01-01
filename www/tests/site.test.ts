@@ -234,7 +234,7 @@ test('documentation code samples are highlighted Shiki figures with captions', (
   expect(read('site.css')).toContain('.hc-k');
 });
 
-test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', () => {
+test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane proof', () => {
   const en = read('index.html');
   const zh = read('zh/index.html');
   expect(en).toContain('<span class="block">Build with</span>');
@@ -283,12 +283,27 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   expect(zh).toContain('href="/zh/start/tutorial/"');
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
-    expect(html).toContain('<oe-xray-tabs');
+    expect(html).not.toContain('oe-xray-tabs');
     expect(html).toContain(html === en ? '01 Source' : '01 源码');
     expect(html).toContain('02 SSR HTML');
     expect(html).toContain('03 DSD');
     expect(html).toContain('04 Island JS');
     expect(html).toContain(html === en ? 'No-JS snapshot' : 'No-JS 快照');
+    expect(html).toContain(html === en ? 'No-JS Snapshot' : 'No-JS 快照');
+    expect(html).toContain(html === en ? 'Rendering layers' : '渲染层视图');
+    expect(html).toContain('class="xray-root');
+    expect(html).toContain('<fieldset class="xray-fieldset">');
+    expect(html).toContain('<legend class="sr-only">');
+    expect(html).toContain('type="radio"');
+    expect(html).toContain('name="xray-tab"');
+    expect(html).toMatch(/id="xray-tab-source"[^>]*checked/);
+    expect(html).toContain('for="xray-tab-source"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('id="xray-snapshot-toggle"');
+    expect(html).toContain('for="xray-snapshot-toggle"');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain('aria-selected');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
     expect(html).toContain('data-lit-range');
@@ -423,13 +438,20 @@ test('homepage metrics come from the same production build and the measured chun
     true,
   );
   const litClosureGzip = metrics.lanes.lit.closureGzipBytes;
-  for (const tag of ['oe-hero-island', 'oe-quote-lane', 'oe-xray-tabs']) {
+  for (const tag of ['oe-hero-island', 'oe-quote-lane']) {
     const island = metrics.islands.find((item) => item.tag === tag);
     expect(island, tag).toBeTruthy();
     expect(island!.closureGzipBytes, `${tag} closure below Lit`).toBeLessThan(litClosureGzip);
   }
+  expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')).toBeUndefined();
+  expect(
+    metrics.islands.filter((island) => island.strategy === 'load').map((island) => island.tag),
+  ).toEqual(['oe-hero-island']);
+  for (const file of fileNames(join(output, 'client'))) {
+    if (!file.endsWith('.js')) continue;
+    expect(read(file), file).not.toContain('oe-xray-tabs');
+  }
   expect(metrics.islands.find((island) => island.tag === 'oe-hero-island')!.strategy).toBe('load');
-  expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')!.strategy).toBe('load');
 });
 
 test('hero SSR markup and DSD are the real emitted markup', () => {
@@ -483,7 +505,7 @@ test('hero scaffolder keeps accessible source and exact command matrix', () => {
   expect(heroCopy.zh.copied).toBe('已复制');
 });
 
-test('blog and beta3 architecture spec quote the verified build metrics', () => {
+test('blog posts quote the verified build metrics', () => {
   const blogEn = readFileSync(
     join(repo, 'www/content/blog/why-build-a-new-web-components-framework.md'),
     'utf8',
@@ -492,21 +514,20 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
     join(repo, 'www/content/blog/why-build-a-new-web-components-framework.zh.md'),
     'utf8',
   );
-  const spec = readFileSync(join(repo, 'docs/architecture/beta3-spec.md'), 'utf8');
   const comma = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const kb = (value: number) => (value / 1000).toFixed(1) + ' kB';
   const island = (tag: string) => metrics.islands.find((item) => item.tag === tag)!;
   const hero = island('oe-hero-island');
   const lane = island('oe-quote-lane');
-  const xray = island('oe-xray-tabs');
   const lit = island('oe-lit-quote');
   for (const doc of [blogEn, blogZh]) {
-    for (const item of [hero, lane, xray, lit]) {
+    for (const item of [hero, lane, lit]) {
       expect(doc).toContain(`**${comma(item.closureRawBytes)} B**`);
       expect(doc).toContain(`**${comma(item.closureGzipBytes)} B**`);
       expect(doc).toContain(kb(item.closureRawBytes));
       expect(doc).toContain(kb(item.closureGzipBytes));
     }
+    expect(doc).not.toContain('oe-xray-tabs');
     expect(doc).toContain(`**${comma(metrics.homepage.javascriptBytes)} B**`);
     expect(doc).toContain(`**${comma(metrics.homepage.gzipBytes)} B**`);
     expect(doc).toContain(`**${comma(metrics.homepageJs.rawBytes)} B**`);
@@ -524,7 +545,7 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
   }
   expect(blogEn).toContain('client-only Lit');
   expect(blogZh).toContain('纯客户端 Lit');
-  for (const doc of [blogEn, blogZh, spec]) {
+  for (const doc of [blogEn, blogZh]) {
     for (const stale of [
       '25,632',
       '10,439',
@@ -543,20 +564,22 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
       '22,800',
       '17,786',
       '7,220',
+      '25,644',
+      '10,447',
+      '25,677',
+      '10,357',
+      '23,742',
+      '9,718',
+      '56,844',
+      '23,039',
+      '18,218',
+      '7,459',
+      '38,626',
+      '15,580',
     ]) {
       expect(doc, `stale metric ${stale}`).not.toContain(stale);
     }
   }
-  expect(spec).toContain(
-    `oe-hero-island\` **${comma(hero.rawBytes)} B raw / ${comma(hero.gzipBytes)} B gzip（closure ${comma(hero.closureRawBytes)} / ${comma(hero.closureGzipBytes)}）**`,
-  );
-  expect(spec).toContain(
-    `\`homepageJs\` 总计 ${comma(metrics.homepageJs.rawBytes)} / ${comma(metrics.homepageJs.gzipBytes)}`,
-  );
-  expect(spec).toContain(
-    `首页初始 JS 为 **${comma(metrics.homepage.javascriptBytes)} B raw / ${comma(metrics.homepage.gzipBytes)} B gzip -9**`,
-  );
-  expect(spec).not.toMatch(/\bKB\b/);
 });
 
 test('homepage code regions are pre-highlighted Shiki blocks', () => {
@@ -686,7 +709,6 @@ test('first-screen and docs never load Lit; docs have no islands and no Lit chun
     'oe-hero-island',
     'oe-lit-quote',
     'oe-quote-lane',
-    'oe-xray-tabs',
   ]);
 });
 
@@ -955,8 +977,14 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
   expect(homeCss).toContain('html:not([data-js]) [data-copy-target]');
   expect(homeCss).toContain('html:not([data-js]) [data-source-toggle]');
   expect(homeCss).toContain('html:not([data-js]) [data-ref-filter]');
-  expect(homeCss).toContain('html[data-js] oe-xray-tabs:not([data-snapshot=true]) .xray-snapshot');
-  expect(homeCss).not.toContain('oe-xray-tabs:not(:defined)');
+  expect(homeCss).not.toContain('oe-xray-tabs');
+  expect(homeCss).toContain('.xray-tab-input:checked+.xray-tab-label');
+  expect(homeCss).toContain('.xray-tab-input:focus-visible+.xray-tab-label');
+  expect(homeCss).toContain('.xray-root:has(#xray-tab-source:checked) [data-xray-panel=source]');
+  expect(homeCss).toContain(
+    '.xray-root:has(#xray-snapshot-toggle:checked) .xray-snapshot{display:grid}',
+  );
+  expect(homeCss).not.toContain('html:not([data-js]) .xray-tabs');
   expect(homeCss).toContain('font-family:Inter Fallback');
   expect(homeCss).toContain('font-family:JetBrains Mono Fallback');
   expect(homeCss).toContain('size-adjust:107.12%');
@@ -1022,6 +1050,12 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(zhDoc).toContain('浏览文档');
   expect(zhDoc).toContain('项目');
   expect(zhDoc).toContain('aria-label="导航菜单"');
+  expect(doc).toContain('Composition guidance');
+  expect(doc).toContain('Pure HTML/CSS zero-JS controls first');
+  expect(doc).toContain('controllers are an escape hatch');
+  expect(zhDoc).toContain('组合指南');
+  expect(zhDoc).toContain('优先使用纯 HTML/CSS 零 JS 控件');
+  expect(zhDoc).toContain('逃生舱');
   const groupLinks = (html: string, label: string): string[] => {
     const nav = /<nav class="oe-doc-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     const start = nav.indexOf('>' + label + '</p>');

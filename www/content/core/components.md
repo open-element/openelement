@@ -232,6 +232,15 @@ export default function InfoCard() {
 
 Use it with children between the tags: `<info-card><p>Body</p><span slot="footer">Tax included</span></info-card>`. From outside, `info-card::part(card) { border: 1px solid var(--color-line); }` styles the card, and the component can accept `padding: var(--card-padding, 1rem)` on the inside. Both `root: 'shadow'` (open) and `root: 'closed'` expose `part` elements to `::part()` and inherited custom properties; `closed` only hides `element.shadowRoot` and internal nodes from JavaScript. Custom events that need to cross a shadow boundary in either mode must set `composed: true` (and usually `bubbles: true`).
 
+## Composition guidance
+
+Choose the smallest mechanism that makes the interaction work, in this order:
+
+1. **Pure HTML/CSS zero-JS controls first (P1/P4).** If a native element and a CSS state selector express the behavior — `<details>`/`<summary>` for disclosure, `<input type="radio">` + `<label>` + `:checked` for tab-like view switching, `<input type="checkbox">` + `<label>` for toggles, native `<form>` submission — ship it as plain HTML/CSS with `0 B` of JavaScript. Keep the inputs keyboard-reachable (`sr-only`, never `display: none`), group radios in a `<fieldset>` with an `sr-only` `<legend>` (or `role="radiogroup"` with an `aria-label`), and drive the active and focus styles from `:checked` and `:focus-visible` on the visible `<label>` instead of assigning ARIA `tab`/`tablist` roles to non-tab controls. The homepage Inspector's four views and its No-JS Snapshot toggle use this pattern.
+2. **Declarative `<slot>` composition.** When a component owns layout, styling or semantics but the caller supplies the content, project light-DOM children with `<slot>`, and match a named `<slot name="footer">` with `slot="footer"` on the child. Slots are native, work during SSR and Declarative Shadow DOM, and need no JavaScript to distribute content.
+3. **Compose child components and Context.** When markup needs shared state, pass serializable props to child components, or provide reactive state with `provideContext`/`useContext` (WCCG `context-request`) for descendant islands. Prefer local state and explicit props; use Context for cross-boundary shared state rather than document-level event buses.
+4. **Imperative `<slot>` controllers are an escape hatch, not a recommended pattern.** A component whose only job is `querySelectorAll` over projected children followed by `addEventListener`/`setAttribute` wiring — like the homepage's former X-Ray tab controller — duplicates behavior the platform already provides, adds an island chunk and hydration dependency, and leaves its controls broken when JavaScript is disabled. Write one only when a third-party widget or an opaque platform API genuinely requires imperative DOM control; keep it small and isolated, and document why the declarative alternatives do not fit.
+
 ## Using Element outside Router
 
 Element does not depend on Router. A standalone Vite project installs `@openelement/element` and Vite, mounts `element()`, and imports the component from the browser entry:

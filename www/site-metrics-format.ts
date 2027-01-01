@@ -296,7 +296,7 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
     '<p class="text-xs text-muted-foreground">' +
     (zh
       ? '切换标签后，上方视图展示同一份构建的真实宿主结构、DSD 模板与 chunk 体积。'
-      : 'With JavaScript, the tabs above show the same build’s real host structure, DSD template and chunk sizes.') +
+      : 'The tabs above show the same build’s real host structure, DSD template and chunk sizes.') +
     '</p></div>'
   );
 }

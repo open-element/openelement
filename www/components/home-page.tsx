@@ -5,15 +5,16 @@ import { formatKb } from '../site-metrics-format.ts';
  * The bilingual homepage on the openElement information architecture:
  * release chip, two-line display title, install command and
  * glossary; a real product window with the compiled hero island, the X-Ray
- * tabs and the real source; the evidence strip; "From source to browser"; the
+ * inspector and the real source; the evidence strip; "From source to browser"; the
  * two-lane Element/Lit showcase; proof links; and the closing band.
  *
  * Styling is Tailwind v4 + Basecoat: `.btn`, `.badge`, `.card`, `.kbd`
  * and `.tabs` carry the components, utilities carry layout and type,
  * and `oe-tokens.css` maps Basecoat's semantic variables onto the old palette.
- * Every interactive piece is a real site island (`oe-hero-island`,
- * `oe-xray-tabs`, `oe-quote-lane`, `oe-lit-quote`); no Basecoat JavaScript is
- * loaded.
+ * The hero scaffolder and the two quote lanes are real site islands
+ * (`oe-hero-island`, `oe-quote-lane`, `oe-lit-quote`); the X-Ray inspector is
+ * pure HTML/CSS radio and checkbox controls with 0 B of JavaScript, and no
+ * Basecoat JavaScript is loaded.
  */
 export interface HomePageProps {
   lang: string;
@@ -191,197 +192,169 @@ export default function HomePage(props: HomePageProps) {
                   <oe-hero-island lang={props.lang}></oe-hero-island>
                 </div>
                 <div class='oe-window-rule my-3 h-px bg-border' />
-                <oe-xray-tabs lang={props.lang}>
-                  <div class='xray-root grid min-w-0 gap-3'>
-                    <div class='xray-toolbar flex items-center justify-between gap-3'>
-                      <span class='oe-panel-label inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'>
-                        <span
-                          class='oe-live-dot size-1.5 rounded-full bg-foreground'
-                          aria-hidden='true'
-                        />
-                        {zh ? '检查器' : 'Inspector'}
-                      </span>
-                      <button
-                        type='button'
-                        class='btn xray-snapshot-toggle h-8 rounded-lg px-2.5 text-xs'
-                        data-variant='outline'
-                        data-size='sm'
-                        data-xray-toggle
-                        aria-pressed='false'
-                      >
-                        {zh ? 'No-JS 快照' : 'No-JS Snapshot'}
-                      </button>
-                    </div>
-                    <div class='tabs xray-tabs min-w-0' data-variant='line'>
-                      <div
-                        role='tablist'
-                        aria-orientation='horizontal'
-                        aria-label={zh ? '渲染层视图' : 'Rendering layers'}
-                        data-variant='line'
-                        class='xray-tablist flex h-auto w-full min-w-0 justify-start gap-0 overflow-x-auto rounded-none border-b border-border bg-transparent p-0'
-                      >
-                        <button
-                          type='button'
-                          role='tab'
+                <div class='xray-root grid min-w-0 gap-3'>
+                  <div class='xray-toolbar flex items-center justify-between gap-3'>
+                    <span class='oe-panel-label inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'>
+                      <span
+                        class='oe-live-dot size-1.5 rounded-full bg-foreground'
+                        aria-hidden='true'
+                      />
+                      {zh ? '检查器' : 'Inspector'}
+                    </span>
+                    <input
+                      type='checkbox'
+                      id='xray-snapshot-toggle'
+                      class='xray-snapshot-input sr-only'
+                      data-xray-toggle
+                    />
+                    <label
+                      for='xray-snapshot-toggle'
+                      class='btn xray-snapshot-toggle h-8 rounded-lg px-2.5 text-xs'
+                      data-variant='outline'
+                      data-size='sm'
+                    >
+                      {zh ? 'No-JS 快照' : 'No-JS Snapshot'}
+                    </label>
+                  </div>
+                  <div class='tabs xray-tabs min-w-0' data-variant='line'>
+                    <fieldset class='xray-fieldset'>
+                      <legend class='sr-only'>{zh ? '渲染层视图' : 'Rendering layers'}</legend>
+                      <div class='xray-tablist' data-variant='line'>
+                        <input
+                          type='radio'
+                          name='xray-tab'
                           id='xray-tab-source'
+                          class='xray-tab-input sr-only'
+                          value='source'
                           data-xray-tab='source'
-                          aria-controls='xray-panel-source'
-                          aria-selected='true'
-                          tabindex='0'
-                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
-                        >
+                          checked
+                        />
+                        <label for='xray-tab-source' class='xray-tab-label'>
                           {zh ? '01 源码' : '01 Source'}
-                        </button>
-                        <button
-                          type='button'
-                          role='tab'
+                        </label>
+                        <input
+                          type='radio'
+                          name='xray-tab'
                           id='xray-tab-ssr'
+                          class='xray-tab-input sr-only'
+                          value='ssr'
                           data-xray-tab='ssr'
-                          aria-controls='xray-panel-ssr'
-                          aria-selected='false'
-                          tabindex='-1'
-                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
-                        >
+                        />
+                        <label for='xray-tab-ssr' class='xray-tab-label'>
                           02 SSR HTML
-                        </button>
-                        <button
-                          type='button'
-                          role='tab'
+                        </label>
+                        <input
+                          type='radio'
+                          name='xray-tab'
                           id='xray-tab-dsd'
+                          class='xray-tab-input sr-only'
+                          value='dsd'
                           data-xray-tab='dsd'
-                          aria-controls='xray-panel-dsd'
-                          aria-selected='false'
-                          tabindex='-1'
-                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
-                        >
+                        />
+                        <label for='xray-tab-dsd' class='xray-tab-label'>
                           03 DSD
-                        </button>
-                        <button
-                          type='button'
-                          role='tab'
+                        </label>
+                        <input
+                          type='radio'
+                          name='xray-tab'
                           id='xray-tab-js'
+                          class='xray-tab-input sr-only'
+                          value='js'
                           data-xray-tab='js'
-                          aria-controls='xray-panel-js'
-                          aria-selected='false'
-                          tabindex='-1'
-                          class='after:bottom-0! inline-flex min-h-11 flex-none items-center gap-1 rounded-none border-0 px-2.5 py-2 font-mono text-xs font-normal whitespace-nowrap text-muted-foreground aria-selected:font-semibold aria-selected:text-foreground'
-                        >
+                        />
+                        <label for='xray-tab-js' class='xray-tab-label'>
                           04 Island JS
-                        </button>
+                        </label>
                       </div>
-                      <div
-                        role='tabpanel'
-                        id='xray-panel-source'
-                        class='xray-panel min-w-0 pt-1'
-                        data-xray-panel='source'
-                        aria-labelledby='xray-tab-source'
-                      >
-                        <div class='mb-2 flex flex-wrap items-center justify-between gap-2'>
-                          <span
-                            class='oe-source-label font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'
-                            id='hero-source-label'
+                    </fieldset>
+                    <div
+                      id='xray-panel-source'
+                      class='xray-panel min-w-0 pt-1'
+                      data-xray-panel='source'
+                    >
+                      <div class='mb-2 flex flex-wrap items-center justify-between gap-2'>
+                        <span
+                          class='oe-source-label font-mono text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase'
+                          id='hero-source-label'
+                        >
+                          oe-hero-island.tsx
+                        </span>
+                        <div class='flex items-center gap-2'>
+                          <button
+                            type='button'
+                            class='oe-copy oe-copy-outline btn h-8 rounded-lg px-2.5 font-medium'
+                            data-variant='outline'
+                            data-size='sm'
+                            data-copy-target='hero-source-code'
+                            data-copy-label={zh ? '复制源码' : 'Copy source'}
+                            data-copied-label={zh ? '已复制' : 'Copied'}
                           >
-                            oe-hero-island.tsx
-                          </span>
-                          <div class='flex items-center gap-2'>
-                            <button
-                              type='button'
-                              class='oe-copy oe-copy-outline btn h-8 rounded-lg px-2.5 font-medium'
-                              data-variant='outline'
-                              data-size='sm'
-                              data-copy-target='hero-source-code'
-                              data-copy-label={zh ? '复制源码' : 'Copy source'}
-                              data-copied-label={zh ? '已复制' : 'Copied'}
-                            >
-                              {zh ? '复制源码' : 'Copy source'}
-                            </button>
-                            <button
-                              type='button'
-                              class='oe-source-toggle btn h-8 rounded-lg px-2.5 font-mono text-xs font-normal'
-                              data-variant='outline'
-                              data-size='sm'
-                              data-source-toggle='hero-source-view'
-                              data-view-label={zh ? '展开' : 'Expand'}
-                              data-hide-label={zh ? '收起' : 'Collapse'}
-                            >
-                              {zh ? '展开' : 'Expand'} · {props.heroSourceLines}{' '}
-                              {zh ? '行' : 'lines'}
-                            </button>
-                          </div>
-                        </div>
-                        <div class='oe-source-view' id='hero-source-view'>
-                          <pre
-                            class='oe-code oe-source-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
-                            id='hero-source-code'
-                            tabindex='0'
-                            role='region'
-                            aria-labelledby='hero-source-label'
+                            {zh ? '复制源码' : 'Copy source'}
+                          </button>
+                          <button
+                            type='button'
+                            class='oe-source-toggle btn h-8 rounded-lg px-2.5 font-mono text-xs font-normal'
+                            data-variant='outline'
+                            data-size='sm'
+                            data-source-toggle='hero-source-view'
+                            data-view-label={zh ? '展开' : 'Expand'}
+                            data-hide-label={zh ? '收起' : 'Collapse'}
                           >
-                            <code innerHTML={props.heroSourceHtml} trustedHtml />
-                          </pre>
+                            {zh ? '展开' : 'Expand'} · {props.heroSourceLines} {zh ? '行' : 'lines'}
+                          </button>
                         </div>
                       </div>
-                      <div
-                        role='tabpanel'
-                        id='xray-panel-ssr'
-                        class='xray-panel min-w-0 pt-1'
-                        data-xray-panel='ssr'
-                        aria-labelledby='xray-tab-ssr'
-                        hidden
-                      >
-                        <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
-                          {zh
-                            ? 'SSR 真实输出的宿主标签（与页面 DOM 逐字一致）。'
-                            : 'The real host tag emitted by SSR (verbatim from this page’s DOM).'}
-                        </p>
+                      <div class='oe-source-view' id='hero-source-view'>
                         <pre
-                          class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                          class='oe-code oe-source-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                          id='hero-source-code'
                           tabindex='0'
                           role='region'
-                          aria-label={zh ? 'SSR 宿主标签' : 'SSR host markup'}
+                          aria-labelledby='hero-source-label'
                         >
-                          <code innerHTML={props.heroHostHtml} trustedHtml />
+                          <code innerHTML={props.heroSourceHtml} trustedHtml />
                         </pre>
                       </div>
-                      <div
-                        role='tabpanel'
-                        id='xray-panel-dsd'
-                        class='xray-panel min-w-0 pt-1'
-                        data-xray-panel='dsd'
-                        aria-labelledby='xray-tab-dsd'
-                        hidden
+                    </div>
+                    <div id='xray-panel-ssr' class='xray-panel min-w-0 pt-1' data-xray-panel='ssr'>
+                      <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
+                        {zh
+                          ? 'SSR 真实输出的宿主标签（与页面 DOM 逐字一致）。'
+                          : 'The real host tag emitted by SSR (verbatim from this page’s DOM).'}
+                      </p>
+                      <pre
+                        class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                        tabindex='0'
+                        role='region'
+                        aria-label={zh ? 'SSR 宿主标签' : 'SSR host markup'}
                       >
-                        <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
-                          {zh
-                            ? '真实 DSD 模板与极薄结构 CSS，由构建内联进文档。'
-                            : 'The real DSD template and its thin structural CSS, inlined into the document by the build.'}
-                        </p>
-                        <pre
-                          class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
-                          tabindex='0'
-                          data-hero-dsd
-                          role='region'
-                          aria-label={zh ? 'DSD 模板与内联样式' : 'DSD template and inline styles'}
-                        >
-                          <code innerHTML={props.heroDsdHtml} trustedHtml />
-                        </pre>
-                      </div>
-                      <div
-                        role='tabpanel'
-                        id='xray-panel-js'
-                        class='xray-panel min-w-0 pt-1'
-                        data-xray-panel='js'
-                        aria-labelledby='xray-tab-js'
-                        hidden
+                        <code innerHTML={props.heroHostHtml} trustedHtml />
+                      </pre>
+                    </div>
+                    <div id='xray-panel-dsd' class='xray-panel min-w-0 pt-1' data-xray-panel='dsd'>
+                      <p class='oe-xray-note mb-2 text-xs leading-relaxed text-muted-foreground'>
+                        {zh
+                          ? '真实 DSD 模板与极薄结构 CSS，由构建内联进文档。'
+                          : 'The real DSD template and its thin structural CSS, inlined into the document by the build.'}
+                      </p>
+                      <pre
+                        class='oe-code shiki css-variables max-h-64 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
+                        tabindex='0'
+                        data-hero-dsd
+                        role='region'
+                        aria-label={zh ? 'DSD 模板与内联样式' : 'DSD template and inline styles'}
                       >
-                        <div class='min-w-0' innerHTML={props.islandJsHtml} trustedHtml />
-                      </div>
+                        <code innerHTML={props.heroDsdHtml} trustedHtml />
+                      </pre>
+                    </div>
+                    <div id='xray-panel-js' class='xray-panel min-w-0 pt-1' data-xray-panel='js'>
+                      <div class='min-w-0' innerHTML={props.islandJsHtml} trustedHtml />
                     </div>
                     <div class='xray-snapshot grid min-w-0 gap-3'>
                       <div innerHTML={props.snapshotHtml} trustedHtml />
                     </div>
                   </div>
-                </oe-xray-tabs>
+                </div>
               </div>
             </figure>
 

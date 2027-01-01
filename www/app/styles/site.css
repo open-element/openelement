@@ -9,7 +9,7 @@
  * flat #f7f7f7 / #0e0e0e, near-black ink, hairline world. This file keeps only
  * the structures CSS cannot express in markup:
  * self-hosted fonts, the document base, the theme icon fallback for no-JS
- * readers, X-Ray visibility states, the source expand state, the search dialog
+ * readers, X-Ray state rules, the source expand state, the search dialog
  * and the small code-copy control.
  */
 @import "tailwindcss";
@@ -452,28 +452,115 @@
   display: block;
 }
 
-/* X-Ray progressive enhancement: the pre-paint theme script writes html[data-js] in the
- * head before first paint. With JS the interactive Basecoat tabs reserve
- * their final layout from the first frame (no :not(:defined) -> defined
- * reflow); without JS the static snapshot replaces the toolbar and tabs. */
-html:not([data-js]) .xray-toolbar,
-html:not([data-js]) .xray-tabs {
-  display: none;
+/* X-Ray inspector: pure HTML/CSS controls (0 B JS). The radio inputs and the
+ * snapshot checkbox stay sr-only (never display:none) so Tab, arrow keys and
+ * Space/Enter work natively with or without JavaScript. The sibling labels
+ * carry the active underline and focus ring. */
+.xray-fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-html:not([data-js]) .xray-snapshot {
+.xray-tablist {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 0;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.xray-tab-label {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease-out;
+}
+
+.xray-tab-label:hover {
+  color: var(--foreground);
+}
+
+.xray-tab-input:checked + .xray-tab-label {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.xray-tab-input:checked + .xray-tab-label::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--foreground);
+}
+
+.xray-tab-input:focus-visible + .xray-tab-label,
+.xray-snapshot-input:focus-visible + .xray-snapshot-toggle {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.xray-snapshot-toggle {
+  cursor: pointer;
+}
+
+.xray-snapshot-input:checked + .xray-snapshot-toggle {
+  border-color: var(--site-hairline-strong, var(--border));
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.xray-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.xray-panel {
+  display: none;
+  min-width: 0;
+  padding-top: 0.25rem;
+}
+
+.xray-root:has(#xray-tab-source:checked) [data-xray-panel="source"],
+.xray-root:has(#xray-tab-ssr:checked) [data-xray-panel="ssr"],
+.xray-root:has(#xray-tab-dsd:checked) [data-xray-panel="dsd"],
+.xray-root:has(#xray-tab-js:checked) [data-xray-panel="js"] {
   display: block;
 }
 
-html[data-js] oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
+.xray-snapshot {
   display: none;
 }
 
-oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
-  display: block;
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-snapshot {
+  display: grid;
 }
 
-oe-xray-tabs[data-snapshot="true"] .xray-tabs {
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-fieldset,
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-panel {
   display: none;
 }
 
