@@ -36,3 +36,4 @@ Beta 3 tree remain listed here.
 - [ADR-0201-form-state.md](./ADR-0201-form-state.md) — AMENDED: reflecting `name` on form-associated controls and stylesheet-owned `color-scheme`
 - [ADR-0205-beta3-three-package-topology.md](./ADR-0205-beta3-three-package-topology.md)
 - [ADR-0206-beta3-csrf-trust-boundary.md](./ADR-0206-beta3-csrf-trust-boundary.md)
+- [ADR-0207-beta4-authoring-contract.md](./ADR-0207-beta4-authoring-contract.md)
