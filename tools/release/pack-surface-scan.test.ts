@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import {
+  findOptionalPeerContractViolations,
   findResidualPrivateSpecifiers,
   findUndocumentedSubpaths,
   scanPackedPackage,
@@ -144,4 +145,29 @@ test('scanPackedPackage fails closed on residual private imports in shipped .js 
     "src/ui.js: packed module still imports or exports private package specifier '@openelement/ui/button' (line 1)",
   );
   expect(messages.filter((message) => message.includes('clean.js'))).toEqual([]);
+});
+
+test('packed Element requires optional TypeScript/PostCSS peers and no hard dependency on them', () => {
+  const valid = {
+    name: '@openelement/element',
+    dependencies: { '@preact/signals-core': '>=1.12.1' },
+    peerDependencies: { postcss: '>=8.5.34', typescript: '>=6.0.2' },
+    peerDependenciesMeta: { postcss: { optional: true }, typescript: { optional: true } },
+  };
+  expect(findOptionalPeerContractViolations('@openelement/element', valid)).toEqual([]);
+  expect(findOptionalPeerContractViolations('@openelement/router', {})).toEqual([]);
+
+  const violations = findOptionalPeerContractViolations('@openelement/element', {
+    dependencies: { postcss: '>=8.5.34', typescript: '>=6.0.2' },
+    peerDependencies: {},
+    peerDependenciesMeta: {},
+  });
+  expect(violations.map((violation) => violation.message)).toEqual([
+    "packed dependencies must not include optional peer 'postcss' (runtime consumers must not install the build-time compiler peers)",
+    "packed peerDependencies must declare optional peer 'postcss'",
+    'packed peerDependenciesMeta.postcss.optional must be true',
+    "packed dependencies must not include optional peer 'typescript' (runtime consumers must not install the build-time compiler peers)",
+    "packed peerDependencies must declare optional peer 'typescript'",
+    'packed peerDependenciesMeta.typescript.optional must be true',
+  ]);
 });

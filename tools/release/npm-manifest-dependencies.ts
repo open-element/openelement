@@ -270,6 +270,17 @@ export function deriveDependencies(
     ) {
       continue;
     }
+    // TypeScript and PostCSS are optional peers of Element's build-time
+    // compiler capability (ADR-0207 B4-12): pure runtime consumers install
+    // neither, while build/dev consumers supply them in the host project.
+    // Their peer ranges live in Element's source manifest
+    // (peerDependenciesMeta.optional), not in the materialized hard set.
+    if (
+      pkg.name === '@openelement/element' &&
+      (specifier === 'typescript' || specifier === 'postcss')
+    ) {
+      continue;
+    }
     let lookupKey = specifier;
     let value = rootImports[lookupKey];
     if (typeof value !== 'string') {

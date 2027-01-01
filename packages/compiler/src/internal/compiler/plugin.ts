@@ -29,6 +29,7 @@ import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
 import type { PrecomputedProjectFrontend } from './project-module-cache.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { assertTypeScriptAvailable } from '../optional-typescript.ts';
 import { compileParsedFunctionModule } from './semantic-core/function-frontend.ts';
 import type { ModuleVocabularyDescriptor } from './semantic-core/module-analysis.ts';
 import {
@@ -211,6 +212,7 @@ export interface CompiledElementPluginOptions {
  * plain standalone build) omit them and those lanes stay inert.
  */
 export function compiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
+  assertTypeScriptAvailable();
   return createCompiledElementPlugin(options);
 }
 

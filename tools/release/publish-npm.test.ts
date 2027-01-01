@@ -23,9 +23,16 @@ import {
 } from './publish-npm-candidate.ts';
 import { NpmViewError } from './npm-release-verifier.ts';
 import { deriveDependencies } from './npm-manifest-dependencies.ts';
-import { applyPackedDependencyPolicy, readPackageSourceManifest } from './publish-npm-pack.ts';
+import {
+  applyPackedDependencyPolicy,
+  readPackageSourceManifest,
+  rewriteOptionalPeerRuntimeImports,
+} from './publish-npm-pack.ts';
 import { expect, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 function pkg(short: string, version = '1.0.0-alpha.20'): PackageInfo {
   return {
@@ -661,4 +668,92 @@ test('packed dependency policy keeps an explicit source dependency over optional
   // a peer-only optional dependency still is.
   expect(manifest.dependencies).toEqual({ vite: '>=8.1.7', srvx: '>=1.0.11' });
   expect(manifest.peerDependenciesMeta?.lit?.optional).toEqual(true);
+});
+
+test('packed Element moves TypeScript and PostCSS from hard dependencies to optional peers', () => {
+  const element = pkg('element', '1.0.0-beta.3');
+  const dependencies = deriveDependencies(element, [element], {
+    readPkgJson: () => ({ imports: {} }),
+    readRootJson: () => ({
+      imports: {
+        '@preact/signals-core': 'npm:@preact/signals-core@^1.12.1',
+        postcss: 'npm:postcss@^8.5.34',
+        typescript: 'npm:typescript@6.0.3',
+      },
+    }),
+    readSrcFiles: () => [
+      "import { signal } from '@preact/signals-core';",
+      "import ts from 'typescript';",
+      "import postcss from 'postcss';",
+    ],
+  });
+  // The compiler capability is carried by Element, but its build-time peers
+  // are optional: derived hard dependencies keep only runtime packages.
+  expect(dependencies).toEqual({ '@preact/signals-core': '>=1.12.1' });
+
+  const sourceManifest = readPackageSourceManifest(
+    fileURLToPath(new URL('../../packages/element', import.meta.url)),
+  );
+  expect(sourceManifest.dependencies?.typescript).toBeUndefined();
+  expect(sourceManifest.dependencies?.postcss).toBeUndefined();
+  expect(sourceManifest.peerDependencies?.typescript).toEqual('>=6.0.2');
+  expect(sourceManifest.peerDependencies?.postcss).toEqual('>=8.5.34');
+  expect(sourceManifest.peerDependenciesMeta?.typescript?.optional).toEqual(true);
+  expect(sourceManifest.peerDependenciesMeta?.postcss?.optional).toEqual(true);
+
+  const packed: Record<string, unknown> = {};
+  applyPackedDependencyPolicy(
+    packed,
+    {
+      '@preact/signals-core': '>=1.12.1',
+      postcss: '>=8.5.34',
+      typescript: 'npm:@typescript/typescript6@>=6.0.2',
+    },
+    sourceManifest,
+  );
+  const manifest = packed as {
+    dependencies: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  };
+  expect(manifest.dependencies).toEqual({ '@preact/signals-core': '>=1.12.1' });
+  expect(manifest.peerDependencies?.typescript).toEqual('>=6.0.2');
+  expect(manifest.peerDependencies?.postcss).toEqual('>=8.5.34');
+  expect(manifest.peerDependenciesMeta?.typescript?.optional).toEqual(true);
+  expect(manifest.peerDependenciesMeta?.postcss?.optional).toEqual(true);
+});
+
+test('packed Element compiler internals load TypeScript and PostCSS through lazy adapters', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-packed-peer-rewrite-'));
+  try {
+    const internal = join(root, 'src/_compiler/internal');
+    const compiler = join(internal, 'compiler');
+    await mkdir(compiler, { recursive: true });
+    await writeFile(
+      join(internal, 'typescript.js'),
+      'import ts from "typescript";\nexport default ts;\n',
+    );
+    await writeFile(join(internal, 'optional-typescript.js'), 'export default {};\n');
+    await writeFile(
+      join(internal, 'postcss.js'),
+      'import postcss from "postcss";\nexport { postcss };\n',
+    );
+    await writeFile(
+      join(compiler, 'module.js'),
+      'import ts from "typescript";\nexport const make = () => ts.createSourceFile("a", "b", 0);\n',
+    );
+    const count = rewriteOptionalPeerRuntimeImports(root);
+    expect(count).toBe(2);
+    expect(await readFile(join(compiler, 'module.js'), 'utf8')).toContain(
+      'import ts from "../optional-typescript.js";',
+    );
+    expect(await readFile(join(internal, 'postcss.js'), 'utf8')).toContain(
+      'import postcss from "postcss";',
+    );
+    expect(await readFile(join(internal, 'typescript.js'), 'utf8')).toBe(
+      'export { default } from "./optional-typescript.js";\n',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

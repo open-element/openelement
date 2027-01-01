@@ -67,6 +67,7 @@ import {
 } from './publish-manifest.ts';
 import { readSourceInput } from './source-manifest.ts';
 import { stagedSheetPath, type ModuleSheet } from './styles.ts';
+import { assertTypeScriptAvailable } from '../../optional-typescript.ts';
 
 /** The producer input: a component-library root and the staged publish root. */
 export interface ComponentPackageBuildOptions {
@@ -229,6 +230,7 @@ function writeStagedBytes(stagedRoot: string, relativePath: string, bytes: Buffe
 export function buildComponentPackage(
   options: ComponentPackageBuildOptions,
 ): BuiltComponentPackage {
+  assertTypeScriptAvailable();
   const root = resolve(options.root);
   const outDir = resolve(options.outDir);
   if (!existsSync(root) || !statSync(root).isDirectory()) {

@@ -358,7 +358,12 @@ interface PrintedWithAnchors {
   readonly diagnostics: ScopeDiagnostic[];
 }
 
-const sharedPrinter = ts.createPrinter();
+let sharedPrinter: ts.Printer | undefined;
+
+function getSharedPrinter(): ts.Printer {
+  sharedPrinter ??= ts.createPrinter();
+  return sharedPrinter;
+}
 
 /** Print the marked tree once and resolve every marker anchor. */
 function printWithAnchors(
@@ -371,7 +376,7 @@ function printWithAnchors(
     const hint = ts.isExpression(markedTree.root)
       ? ts.EmitHint.Expression
       : ts.EmitHint.Unspecified;
-    const markedText = sharedPrinter.printNode(hint, markedTree.root, sourceFile);
+    const markedText = getSharedPrinter().printNode(hint, markedTree.root, sourceFile);
     const expected = new Set(markedTree.marked.map((entry) => entry.id));
     const scan = scanLoweringMarkers(markedText, namespace, expected);
     if (scan.diagnostics.length > 0) {
