@@ -135,7 +135,7 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
 
-  // Below the fold: two lanes share one CustomEvent and root design tokens.
+  // Below the fold: two lanes share one ancestor WCCG context signal and root tokens.
   await page.locator('#lanes').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const lit = document.querySelector('oe-lit-quote');
@@ -145,6 +145,7 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
       !lit.hasAttribute('defer-hydration')
     );
   });
+  await expect(page.locator('oe-quote-scope')).toHaveClass(/contents/);
   const leftTotal = page.locator('oe-quote-lane [data-quote-total]');
   const rightTotal = page.locator('oe-lit-quote [data-lit-total]');
   const leftRange = page.locator('oe-quote-lane [data-quote-range]');
@@ -227,6 +228,67 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
   await expect(page.getByRole('heading', { level: 1 })).toContainText('用浏览器原生能力');
   await page.getByRole('link', { name: '开始构建' }).click();
   await expect(page.getByRole('heading', { name: '环境要求' })).toBeVisible();
+});
+
+test('two independent oe-quote-scope instances stay isolated', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#lanes').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() =>
+    ['oe-quote-scope', 'oe-quote-lane', 'oe-lit-quote'].every((tag) =>
+      Boolean(customElements.get(tag)),
+    ),
+  );
+  await page.evaluate(() => {
+    const fixture = document.createElement('div');
+    fixture.id = 'isolation-fixture';
+    for (const id of ['scope-1', 'scope-2']) {
+      const scope = document.createElement('oe-quote-scope');
+      scope.id = id;
+      scope.className = 'contents';
+      const lane = document.createElement('oe-quote-lane');
+      lane.setAttribute('price', '24');
+      lane.setAttribute('lang', 'en');
+      const lit = document.createElement('oe-lit-quote');
+      lit.setAttribute('quantity', '3');
+      lit.setAttribute('price', '24');
+      lit.setAttribute('lang', 'en');
+      scope.append(lane, lit);
+      fixture.append(scope);
+    }
+    document.body.append(fixture);
+  });
+
+  const scopeOne = page.locator('#scope-1');
+  const scopeTwo = page.locator('#scope-2');
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$72');
+
+  // Instance 1: Element lane write reaches its Lit lane but never instance 2.
+  await scopeOne.locator('[data-quote-step="1"]').click();
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$96');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$72');
+
+  // Instance 2: Lit lane writes reach its Element lane; then a distinct value
+  // in instance 2 must leave instance 1 untouched.
+  await scopeTwo.locator('[data-lit-step="1"]').click();
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$96');
+  await scopeTwo.locator('[data-lit-step="1"]').click();
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$120');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$120');
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$96');
+
+  // Instance 1 changes again and instance 2 remains at its own value.
+  await scopeOne.locator('[data-quote-step="-1"]').click();
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$120');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$120');
 });
 
 test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit', async ({

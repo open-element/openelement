@@ -1,11 +1,11 @@
-import { computed, emit, onConnect, signal } from '@openelement/element';
+import { computed, onConnect, signal, type WritableSignal } from '@openelement/element';
+import { QUOTE_QUANTITY_CONTEXT } from './oe-quote-context.tsx';
 
 /**
  * The left lane of "Two Lanes, One DOM": a compiled light-DOM `oe element`
- * with TSX + signals. It echoes examples/mixed-quote: server-owned price,
- * client quantity, a computed total and a native range control. State syncs
- * with the Lit lane through one bubbling CustomEvent; the two lanes never
- * import each other.
+ * with TSX + signals. It reads and writes the shared quantity signal provided
+ * by the nearest ancestor `<oe-quote-scope>` over the Community Context
+ * Protocol, falling back to local state when rendered standalone.
  */
 export const openElement = {
   root: 'light',
@@ -16,49 +16,44 @@ export const openElement = {
   },
 };
 
-interface QuoteDetail {
-  quantity: number;
-  total: number;
-  source: 'element' | 'lit';
+interface ContextRequestEvent extends Event {
+  context: symbol;
+  contextTarget: EventTarget;
+  callback: (value: WritableSignal<number> | undefined, unsubscribe?: () => void) => void;
+  subscribe: boolean;
 }
 
 export default function QuoteLane(props: { price: number; lang: string }) {
-  const quantity = signal(3);
+  const localQuantity = signal(3);
+  const shared = signal<WritableSignal<number> | undefined>(undefined);
+  const quantity = computed(() => shared.value?.value ?? localQuantity.value);
   const total = computed(() => quantity.value * props.price);
 
+  const setQuantity = (next: number) => {
+    const clamped = Math.min(12, Math.max(1, next));
+    const scopeQuantity = shared.value;
+    if (scopeQuantity) scopeQuantity.value = clamped;
+    else localQuantity.value = clamped;
+  };
+
   onConnect((env) => {
-    const host = env.host as HTMLElement;
-    if (host.dataset.quoteWired === 'true') return;
-    host.dataset.quoteWired = 'true';
-
-    const notify = (next: number) => {
-      quantity.value = next;
-      emit('oe-quote-change', {
-        quantity: next,
-        total: total.value,
-        source: 'element',
-      } satisfies QuoteDetail);
+    let unsubscribe: (() => void) | undefined;
+    const request = new Event('context-request', {
+      bubbles: true,
+      composed: true,
+    }) as ContextRequestEvent;
+    request.context = QUOTE_QUANTITY_CONTEXT.key;
+    request.contextTarget = env.host;
+    request.subscribe = true;
+    request.callback = (value, detach) => {
+      if (detach) unsubscribe = detach;
+      shared.value = value;
     };
-    // The Lit lane is a sibling, so its bubbling event reaches document — not
-    // this host. One document-level listener closes the loop; `source` stops
-    // our own event from re-entering.
-    host.ownerDocument.addEventListener('oe-quote-change', (event: Event) => {
-      const detail = (event as CustomEvent<QuoteDetail>).detail;
-      if (!detail || detail.source !== 'lit') return;
-      quantity.value = detail.quantity;
-    });
-
-    const buttons = host.querySelectorAll<HTMLButtonElement>('[data-quote-step]');
-    for (const button of buttons) {
-      button.addEventListener('click', () => {
-        const delta = globalThis.Number(button.dataset.quoteStep ?? '0');
-        notify(globalThis.Math.min(12, globalThis.Math.max(1, quantity.value + delta)));
-      });
-    }
-    const range = host.querySelector<HTMLInputElement>('[data-quote-range]');
-    range?.addEventListener('input', () => {
-      notify(globalThis.Math.min(12, globalThis.Math.max(1, globalThis.Number(range.value))));
-    });
+    env.host.dispatchEvent(request);
+    return () => {
+      unsubscribe?.();
+      shared.value = undefined;
+    };
   });
 
   return (
@@ -82,8 +77,8 @@ export default function QuoteLane(props: { price: number; lang: string }) {
       </h3>
       <p class='text-sm leading-relaxed text-muted-foreground'>
         {props.lang === 'zh'
-          ? '服务端给出单价，浏览器只接管数量与合计。变更通过一个冒泡事件同步给右轨。'
-          : 'The server owns the unit price; the browser takes over quantity and total. Changes travel to the right lane as one bubbling event.'}
+          ? '服务端给出单价，浏览器只接管数量与合计。两轨共享祖先上下文里的同一个 Signal，不再依赖 DOM 事件总线。'
+          : 'The server owns the unit price; the browser takes over quantity and total. Both lanes share one Signal from the ancestor context — no DOM event bus.'}
       </p>
       <div class='oe-lane-controls mt-1 flex flex-wrap items-center gap-2'>
         <button
@@ -93,6 +88,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           data-size='icon'
           data-quote-step='-1'
           aria-label={props.lang === 'zh' ? '减少数量' : 'Decrease quantity'}
+          onClick={() => setQuantity(quantity.value - 1)}
         >
           −
         </button>
@@ -105,6 +101,9 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           value={quantity.value}
           data-quote-range
           aria-label={props.lang === 'zh' ? '数量' : 'Quantity'}
+          onInput={(event: Event) =>
+            setQuantity(Number((event.currentTarget as HTMLInputElement).value))
+          }
         />
         <button
           type='button'
@@ -113,6 +112,7 @@ export default function QuoteLane(props: { price: number; lang: string }) {
           data-size='icon'
           data-quote-step='1'
           aria-label={props.lang === 'zh' ? '增加数量' : 'Increase quantity'}
+          onClick={() => setQuantity(quantity.value + 1)}
         >
           +
         </button>

@@ -1,12 +1,27 @@
+import { LitContextController } from '@openelement/router/lit/hydrate';
+import type { Context, WritableSignal } from '@openelement/element';
 import { LitElement, css, html } from 'lit';
+
+/**
+ * Same WCCG token as `../components/oe-quote-context.tsx`. It is declared
+ * locally with the shared `Symbol.for` key so this Lit-grouped module never
+ * imports the Element runtime chunk; protocol identity is the symbol key.
+ */
+const QUOTE_QUANTITY_CONTEXT: Context<WritableSignal<number> | undefined> = Object.freeze({
+  key: Symbol.for('oe.site.quote.quantity'),
+  defaultValue: undefined,
+});
 
 /**
  * The right lane of "Two Lanes, One DOM" — a plain LitElement rendered on the
  * server through `@openelement/router/lit` (DSD + defer-hydration) and hydrated
  * in place by `@openelement/router/lit/hydrate` when the lane scrolls into view.
  *
- * It shares only the browser contract with the left lane: root CSS custom
- * properties for the theme and one `oe-quote-change` CustomEvent for state.
+ * It shares state with the left lane through the nearest ancestor
+ * `<oe-quote-scope>` WCCG context: the thin `LitContextController` adapter
+ * subscribes to the provided OpenElement Signal and triggers re-renders. When
+ * rendered standalone (or on the server during SSR) it falls back to its own
+ * `quantity` property.
  */
 export class LitQuoteWidget extends LitElement {
   static override properties = {
@@ -152,42 +167,26 @@ export class LitQuoteWidget extends LitElement {
     }
   `;
 
+  #quote: LitContextController<WritableSignal<number> | undefined>;
+
   constructor() {
     super();
     this.quantity = 3;
     this.price = 24;
     this.lang = 'en';
-  }
-
-  private readonly onQuote = (event: Event): void => {
-    const detail = (event as CustomEvent<{ quantity: number; source: string }>).detail;
-    if (!detail || detail.source === 'lit') return;
-    this.quantity = detail.quantity;
-  };
-
-  override connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('oe-quote-change', this.onQuote);
-  }
-
-  override disconnectedCallback(): void {
-    document.removeEventListener('oe-quote-change', this.onQuote);
-    super.disconnectedCallback();
+    this.#quote = new LitContextController(this, QUOTE_QUANTITY_CONTEXT, {
+      fallback: () => this.quantity,
+    });
   }
 
   private choose(next: number): void {
-    this.quantity = Math.min(12, Math.max(1, next));
-    this.dispatchEvent(
-      new CustomEvent('oe-quote-change', {
-        detail: { quantity: this.quantity, total: this.quantity * this.price, source: 'lit' },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    const clamped = Math.min(12, Math.max(1, next));
+    if (!this.#quote.set(clamped)) this.quantity = clamped;
   }
 
   override render() {
     const zh = this.lang === 'zh';
+    const quantity = this.#quote.value ?? this.quantity;
     return html`
       <section class="lit-card" data-lane="lit">
         <div class="lit-top">
@@ -198,8 +197,8 @@ export class LitQuoteWidget extends LitElement {
         <p>
           ${
             zh
-              ? '同一个报价状态。服务端用 Lit Adapter 输出 DSD，滚入视口后才水合，控件回到浏览器手里。'
-              : 'The same quote state. The server renders DSD through the Lit Adapter; it hydrates only when scrolled into view.'
+              ? '同一个上下文 Signal 里的报价状态。服务端用 Lit Adapter 输出 DSD，滚入视口后才水合，控件回到浏览器手里。'
+              : 'The same quote state from the ancestor context signal. The server renders DSD through the Lit Adapter; it hydrates only when scrolled into view.'
           }
         </p>
         <div class="lit-actions">
@@ -207,7 +206,7 @@ export class LitQuoteWidget extends LitElement {
             type="button"
             data-lit-step="-1"
             aria-label=${zh ? '减少数量' : 'Decrease quantity'}
-            @click=${() => this.choose(this.quantity - 1)}
+            @click=${() => this.choose(quantity - 1)}
           >
             −
           </button>
@@ -217,8 +216,8 @@ export class LitQuoteWidget extends LitElement {
             min="1"
             max="12"
             step="1"
-            .value=${String(this.quantity)}
-            value=${String(this.quantity)}
+            .value=${String(quantity)}
+            value=${String(quantity)}
             data-lit-range
             aria-label=${zh ? '数量' : 'Quantity'}
             @input=${(event: Event) =>
@@ -228,15 +227,15 @@ export class LitQuoteWidget extends LitElement {
             type="button"
             data-lit-step="1"
             aria-label=${zh ? '增加数量' : 'Increase quantity'}
-            @click=${() => this.choose(this.quantity + 1)}
+            @click=${() => this.choose(quantity + 1)}
           >
             +
           </button>
-          <span class="lit-qty">× <strong>${this.quantity}</strong></span>
+          <span class="lit-qty">× <strong>${quantity}</strong></span>
         </div>
         <div class="lit-total">
           <span>${zh ? `单价 $${this.price} · 合计` : `$${this.price} each · total`}</span>
-          <output data-lit-total aria-live="polite">$${this.quantity * this.price}</output>
+          <output data-lit-total aria-live="polite">$${quantity * this.price}</output>
         </div>
         <p class="lit-note">
           ${

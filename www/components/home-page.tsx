@@ -579,12 +579,14 @@ export default function HomePage(props: HomePageProps) {
             </h2>
             <p class='mt-3.5 max-w-[42rem] text-base leading-relaxed text-muted-foreground'>
               {zh
-                ? '左轨是编译出的原生元素，右轨是 Lit 生态里的既有组件。两者共享 :root 设计 token 和一个原生 CustomEvent；没有框架桥接，也没有胶水运行时。'
-                : 'The left lane is a compiled native element; the right lane is an existing Lit ecosystem component. They share :root design tokens and one native CustomEvent — no framework bridge, no glue runtime.'}
+                ? '左轨是编译出的原生元素，右轨是 Lit 生态里的既有组件。两者从同一个祖先 WCCG Context 作用域读取共享的 Signal，再配合 :root 设计 token——没有 document 事件总线，没有框架桥接，也没有胶水运行时。'
+                : 'The left lane is a compiled native element; the right lane is an existing Lit ecosystem component. Both read one shared Signal from an ancestor WCCG Context scope, alongside :root design tokens — no document event bus, no framework bridge, no glue runtime.'}
             </p>
             <div class='oe-lanes mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2'>
-              <oe-quote-lane price='24' lang={props.lang}></oe-quote-lane>
-              <div class='contents' innerHTML={props.litHtml} trustedHtml />
+              <oe-quote-scope class='contents'>
+                <oe-quote-lane price='24' lang={props.lang}></oe-quote-lane>
+                <div class='contents' innerHTML={props.litHtml} trustedHtml />
+              </oe-quote-scope>
             </div>
             <div class='oe-proof-grid mt-8 grid grid-cols-1 gap-8 border-t border-border pt-6 md:grid-cols-3'>
               <article class='oe-proof card gap-1 rounded-none border-0 border-t-0 bg-transparent px-0 py-0 ring-0'>
@@ -611,18 +613,18 @@ export default function HomePage(props: HomePageProps) {
               </article>
               <details class='oe-proof group'>
                 <summary class='cursor-pointer text-sm font-semibold text-foreground'>
-                  {zh ? '原生互操作 · 查看 ≤10 行事件代码' : 'Native Interop · see the ≤10 lines'}
+                  {zh ? '原生互操作 · 查看 ≤10 行上下文代码' : 'Native Interop · see the ≤10 lines'}
                 </summary>
                 <p class='mt-2 text-[13px] leading-relaxed text-muted-foreground'>
                   {zh
-                    ? '两轨之间只有标准 CustomEvent（冒泡 + composed）。不需要共享 store 或适配层。'
-                    : 'Between the lanes there is only a standard CustomEvent (bubbling + composed). No shared store or adapter layer.'}
+                    ? '两轨共享祖先 WCCG Context 里的同一个 Signal；Lit 通过零依赖 ReactiveController 订阅并触发更新。每个作用域实例彼此隔离，不需要 document 事件总线。'
+                    : 'Both lanes share one Signal from an ancestor WCCG Context scope; Lit subscribes through a zero-dependency ReactiveController. Independent scopes stay isolated and no document event bus is needed.'}
                 </p>
                 <pre
                   class='oe-code shiki css-variables mt-2 overflow-auto rounded-lg border border-border bg-[var(--site-code)] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[var(--site-code-foreground)]'
                   tabindex='0'
                   role='region'
-                  aria-label={zh ? '原生事件互操作示例' : 'Native event interop snippet'}
+                  aria-label={zh ? 'WCCG 上下文互操作示例' : 'WCCG context interop snippet'}
                 >
                   <code innerHTML={props.interopCodeHtml} trustedHtml />
                 </pre>

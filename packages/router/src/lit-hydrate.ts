@@ -13,6 +13,14 @@
  */
 import '@lit-labs/ssr-client/lit-element-hydrate-support.js';
 
+export {
+  LitContextController,
+  type LitContextControllerOptions,
+  type LitReactiveController,
+  type LitReactiveHost,
+  type ObservableSignal,
+} from './lit-context.ts';
+
 function collectDeferred(root: ParentNode, selector: string, out: Element[]): void {
   const maybeEl = root as Partial<Element>;
   if (typeof maybeEl.matches === 'function' && maybeEl.matches(selector)) {

@@ -303,13 +303,12 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
 
 /** The exact ≤10-line interop snippet shown in the Native Interop proof. */
 export const INTEROP_CODE = [
-  '// left lane: compiled oe element → right lane: Lit',
-  "host.dispatchEvent(new CustomEvent('oe-quote-change', {",
-  "  detail: { quantity, total, source: 'element' },",
-  '  bubbles: true, composed: true,',
-  '}));',
-  '// right lane: Lit mirrors the same event on document',
-  "document.addEventListener('oe-quote-change', (event) => {",
-  '  this.quantity = event.detail.quantity;',
-  '});',
+  '// app/quote-context.ts — typed WCCG token, no mutable module default',
+  "export const QuoteContext = createContext<WritableSignal<number> | undefined>(Symbol('quote'), undefined);",
+  '// ancestor scope — one Signal per subtree; sibling scopes stay isolated',
+  'const quantity = signal(3);',
+  'onConnect((env) => attachContextProvider(env.host, QuoteContext, quantity));',
+  '// Lit lane — zero-dependency ReactiveController subscribes + requestUpdate()',
+  'this.quote = new LitContextController(this, QuoteContext);',
+  '// both lanes read/write the same Signal<number>; no document event bus',
 ].join('\n');

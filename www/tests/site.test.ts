@@ -304,8 +304,10 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain('aria-selected');
+    expect(html).toContain('<oe-quote-scope class="contents">');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
+    expect(html).not.toContain('oe-quote-change');
     expect(html).toContain('data-lit-range');
     expect(html).toContain('defer-hydration');
     expect(html).not.toContain('data-pagefind-body');
@@ -446,12 +448,37 @@ test('homepage metrics come from the same production build and the measured chun
   expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')).toBeUndefined();
   expect(
     metrics.islands.filter((island) => island.strategy === 'load').map((island) => island.tag),
-  ).toEqual(['oe-hero-island']);
+  ).toEqual(['oe-hero-island', 'oe-quote-scope']);
   for (const file of fileNames(join(output, 'client'))) {
     if (!file.endsWith('.js')) continue;
     expect(read(file), file).not.toContain('oe-xray-tabs');
   }
   expect(metrics.islands.find((island) => island.tag === 'oe-hero-island')!.strategy).toBe('load');
+});
+
+test('the quote lanes share an ancestor WCCG context with no DOM event bus', () => {
+  const lane = readFileSync(join(repo, 'www/components/oe-quote-lane.tsx'), 'utf8');
+  const scope = readFileSync(join(repo, 'www/components/oe-quote-scope.tsx'), 'utf8');
+  const widget = readFileSync(join(repo, 'www/lit/quote-widget.ts'), 'utf8');
+  for (const [name, source] of [
+    ['oe-quote-lane.tsx', lane],
+    ['oe-quote-scope.tsx', scope],
+  ] as const) {
+    expect(source, name).not.toMatch(/querySelector(?:All)?|addEventListener/);
+  }
+  expect(lane).not.toMatch(/globalThis\.(?:Number|Math)/);
+  expect(lane).not.toContain('oe-quote-change');
+  expect(widget).not.toContain('oe-quote-change');
+  expect(widget).not.toContain('document.addEventListener');
+  expect(widget).not.toMatch(/source\s*===?\s*['"]lit['"]/);
+  expect(scope).toContain('attachContextProvider');
+  expect(lane).toContain('context-request');
+  expect(widget).toContain('LitContextController');
+  expect(read('index.html')).toContain('<oe-quote-scope class="contents">');
+  for (const file of fileNames(join(output, 'client'))) {
+    if (!file.endsWith('.js')) continue;
+    expect(read(file), file).not.toContain('oe-quote-change');
+  }
 });
 
 test('hero SSR markup and DSD are the real emitted markup', () => {
@@ -576,6 +603,23 @@ test('blog posts quote the verified build metrics', () => {
       '7,459',
       '38,626',
       '15,580',
+      '23,688',
+      '9,679',
+      '25,590',
+      '10,420',
+      '27,352',
+      '10,538',
+      '38,329',
+      '15,390',
+      '47,498',
+      '19,237',
+      '13,155',
+      '5,363',
+      '14,071',
+      '5,054',
+      '3,664',
+      '859',
+      '3,847',
     ]) {
       expect(doc, `stale metric ${stale}`).not.toContain(stale);
     }
@@ -709,6 +753,7 @@ test('first-screen and docs never load Lit; docs have no islands and no Lit chun
     'oe-hero-island',
     'oe-lit-quote',
     'oe-quote-lane',
+    'oe-quote-scope',
   ]);
 });
 

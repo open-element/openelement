@@ -8,9 +8,9 @@ lede: '把 Lit 组件服务端渲染为声明式 Shadow DOM 并按需水合，�
 Element 组件和 Lit 组件都是标准 Custom Element，互操作不需要框架桥接或胶水运行时。共享浏览器契约即可：
 
 - **样式**：`:root` 上的 CSS 自定义属性会继承进两棵 shadow 树；`light-dark()` 与 `color-scheme` 在两边都有效。
-- **状态与消息**：带 `bubbles: true, composed: true` 的原生 DOM 事件可以穿过开放与封闭 shadow 边界；`detail` 载荷使用普通数据。
+- **状态**：跨框架状态默认使用祖先 WCCG `context-request` 作用域，提供一个按子树隔离的 OpenElement Signal，再加极薄的 Lit `ReactiveController` 适配器。带 `bubbles: true, composed: true` 的原生 DOM 事件仍是无法共享 token 的黑盒第三方元素的逃生舱；`detail` 载荷使用普通数据。
 - **组合**：原生 `<slot>` 投影以及 attribute/property 遵循平台规则。
-- **上下文**：Element 的 `createContext` / `provideContext` / `useContext` 使用以 `Symbol` 为键的 Community Context Protocol（冒泡且 composed 的 `context-request` 事件），实现同一协议的组件无需互相导入即可共享 token。
+- **上下文**：`createContext` 以 `Symbol` 为键定义 Community Context Protocol token（冒泡且 composed 的 `context-request` 事件）。`attachContextProvider(host, token, value)` 可从命令式元素或作用域发布同一协议，Lit 等框架消费者无需导入提供方即可共享 token。
 
 `@openelement/router/lit` 在这份契约之上提供可选的 Lit SSG/SSR，`@openelement/router/lit/hydrate` 提供延迟客户端水合。没有使用 Lit 的页面不会导入它们，因此 Lit 运行时不会进入非 Lit 路由和首屏。
 
@@ -135,6 +135,7 @@ export default function QuotePage() {
 - `hydrateLitElements(tagName, root?)`：移除 `root`（默认 `document`）内匹配实例上的 `defer-hydration`，遍历时递归进入开放 shadow root；返回释放的元素数量。
 - `hydrateLitTags(tagNames, root?)`：在一次 DOM/shadow 遍历中释放多个标签名。
 - `whenLitDefined(tagName, root?)`：等待 `customElements.whenDefined(tagName)` 后释放所有带 `defer-hydration` 的实例；返回释放数量。
+- `LitContextController`：零依赖的 Lit `ReactiveController` 适配器，用于 WCCG 上下文 token。它向最近的祖先提供方请求 token，订阅 OpenElement `Signal`（或跟踪普通值），在变更时调用 `host.requestUpdate()`，并在 `hostDisconnected()` 中释放订阅。见[跨框架状态：三层决策](#跨框架状态三层决策)。
 
 必须在导入任何 `LitElement` 或 Lit 组件库模块**之前**导入 hydrate 模块，让水合补丁在组件类注册前安装。把 Lit SSR 与 Router 的选择性交互岛交付配合起来：首屏不加载 Lit 分块，只在交互岛激活时释放 `defer-hydration`。
 
@@ -160,9 +161,83 @@ export default LitQuoteWidget;
 
 在 SSR Lit 宿主带有 `defer-hydration` 期间，用 `:host(:not(:defined))` 与 `:host([defer-hydration])` 隐藏尚未就绪的控件，同时保留服务端绘制的只读内容；不要隐藏服务端输出本身，它应该在任何 Lit JavaScript 到达前完成首绘。
 
-## 与 Element 共享 token 与事件
+## 跨框架状态：三层决策
 
-CSS 自定义属性加上一个原生 `CustomEvent`，就足以让 Element 组件与 Lit 组件共享状态，而双方都不需要导入对方。把 token 定义在 `:root` 上一次，两棵 shadow 树都会继承：
+按状态的归属与生命周期选择通道，而不是按框架选择。跨框架与多实例 UI 优先使用第 1 层。
+
+| 层级 | 适用场景 | 模式 | 原因 / 警告 |
+| --- | --- | --- | --- |
+| **1. 祖先 WCCG `context-request` + OE Signal + Lit `ReactiveController`**（默认） | Element ↔ Lit 状态、可重复出现的组件、多实例隔离、SSR/SSG 页面 | 祖先作用域元素为每个实例拥有一个 `Signal<T>`，用 `attachContextProvider` 提供 `createContext` token；消费者用 `context-request` 请求 token；Lit 使用 `LitContextController` | 最近的祖先胜出，兄弟作用域互不可见，signal 生命周期归提供方所有。断开/重连同时释放提供方桥接与信号订阅。没有可变的模块级状态，因此 SSR 安全。 |
+| **2. 仅客户端共享的 signal 模块** | 仅存在于浏览器、全应用单例的状态（例如命令面板开关） | 从普通 `.ts` 模块导出一个 `signal(...)`，只由客户端代码导入 | 明确警告：**绝不要在 SSR 请求之间共享可变的模块级 signal。** 服务器进程会并发处理多个请求，模块级可变 signal 会在请求与用户之间泄漏状态。只在纯客户端代码中导入，绝不要在 SSR 渲染期间读取或写入。 |
+| **3. `CustomEvent` 逃生舱** | 无法导入你的 token、也不实现 WCCG `context-request` 的不透明第三方黑盒元素 | 派发冒泡且 composed 的事件，`detail` 使用可序列化普通数据（例如用 `emit`）；在元素本身、局部祖先或所属表单上监听 | 监听器应限定在所属子树，避免对第一方组件使用 document 级事件总线或 `source` 回声过滤。双方能共享 token 时优先第 1 层。 |
+
+### 第 1 层：祖先上下文作用域
+
+只定义一次 token。默认值刻意设为 `undefined`，而不是可变的模块级 signal，这样没有提供方的消费者可以回退到自己的局部状态：
+
+```ts
+// app/quote-context.ts
+import { createContext, type WritableSignal } from '@openelement/element';
+
+export const QuoteContext = createContext<WritableSignal<number> | undefined>(
+  Symbol.for('app.quote.quantity'),
+  undefined,
+);
+```
+
+祖先作用域元素为每棵子树拥有一个 signal，并通过 `attachContextProvider` 发布（在编译态提供方组件里，编译器上下文 intrinsic 也以 `provideContext` 暴露同一概念）。同页两个作用域就是两个彼此独立的 signal：
+
+```ts
+// app/components/quote-scope.tsx（类岛片段）
+import { attachContextProvider, signal, type WritableSignal } from '@openelement/element';
+import { QuoteContext } from '../quote-context.ts';
+
+export const openElement = { tag: 'quote-scope', root: 'light', hydrate: 'load', ssr: false };
+
+export class QuoteScope extends HTMLElement {
+  readonly #quantity: WritableSignal<number> = signal(3);
+  #release: (() => void) | undefined;
+
+  connectedCallback() {
+    this.#release ??= attachContextProvider(this, QuoteContext, this.#quantity);
+  }
+
+  disconnectedCallback() {
+    this.#release?.();
+    this.#release = undefined;
+  }
+}
+```
+
+消费者通过 Community Context Protocol 请求 token。Lit 侧适配器是极薄的 `ReactiveController`，对 `lit` 与 `@openelement/element` 都没有运行时依赖：
+
+```ts
+// app/lit/quote-widget.ts（片段）
+import { LitElement, html } from 'lit';
+import { LitContextController } from '@openelement/router/lit/hydrate';
+import { QuoteContext } from '../quote-context.ts';
+
+class QuoteWidget extends LitElement {
+  quantity = 3;
+  readonly #quote = new LitContextController(this, QuoteContext, {
+    fallback: () => this.quantity,
+  });
+
+  render() {
+    const quantity = this.#quote.value ?? this.quantity;
+    return html`
+      <button type="button" @click=${() => this.#quote.set(quantity + 1)}>+</button>
+      <output>${quantity}</output>
+    `;
+  }
+}
+```
+
+`LitContextController` 同时接受 `Context<Signal<T>>`（订阅 `.subscribe(...)`，每次变更触发 `host.requestUpdate()`，并用 `.set(...)` 支持双向写入）和普通的 `Context<T>`。独立渲染或服务端 SSR 时没有提供方应答，`.value` 返回回退值，Lit 组件仍可由自己的属性渲染。`hostDisconnected()` 会取消信号订阅与提供方桥接；之后重连会重新请求最近的作用域，不会泄漏订阅。Element 消费者可以请求同一 token（或在编译态组件里使用 `useContext(QuoteContext)`），两条轨道随后读写同一个 signal。
+
+### 样式 token 仍放在 `:root`
+
+CSS 自定义属性仍然是共享主题值的正确方式。在 `:root` 上定义一次，两棵 shadow 树都会继承：
 
 ```css
 /* app/styles/theme.css */
@@ -175,7 +250,9 @@ CSS 自定义属性加上一个原生 `CustomEvent`，就足以让 Element 组�
 
 Element 组件的 shadow CSS 与 Lit 的 `static styles` 都读取 `var(--quote-card)` 和 `var(--quote-foreground)`。切换 `data-theme` 或系统配色方案时，两个组件会一起更新，因为自定义属性会跨 shadow 边界继承，`light-dark()` 跟随计算后的 `color-scheme`。
 
-交互方面，每个组件派发冒泡且 composed 的事件，并在 `document` 上监听。在编译态 Element 组件里，`emit` 就是一行完成原生派发的 intrinsic：
+### 第 3 层：不透明元素的 `CustomEvent` 逃生舱
+
+当第三方元素无法共享你的上下文 token 时，使用原生冒泡、composed 事件并携带可序列化的普通数据。在编译态 Element 组件里，`emit` 是一行完成派发的 intrinsic：
 
 ```ts
 // Element 组件（放在事件处理器或顶层 effect 中）
@@ -184,20 +261,10 @@ import { emit } from '@openelement/element';
 emit('quote-change', {
   quantity: quantity.value,
   total: quantity.value * price,
-  source: 'element',
-});
-
-// 双方监听对方的变更，并忽略自己的回声：
-document.addEventListener('quote-change', (event) => {
-  const detail = (event as CustomEvent<{ quantity: number; total: number; source: string }>).detail;
-  if (!detail || detail.source === 'element') return;
-  quantity.value = detail.quantity;
 });
 ```
 
-`emit(name, detail?, options?)` 是编译器擦除的 intrinsic：它会降级为 `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`，返回 `dispatchEvent` 的布尔结果，并且不引入共享运行时辅助代码。只有需要覆盖默认的 `bubbles: true` 与 `composed: true` 时，才传 `EmitOptions`（`bubbles`、`composed`、`cancelable`）。
-
-在 Lit 中，于 `connectedCallback` 挂上同样的 document 监听，在 `disconnectedCallback` 移除，并用 `this.dispatchEvent(new CustomEvent('quote-change', { detail: { ..., source: 'lit' }, bubbles: true, composed: true }))` 派发。Element 侧则在 `onConnect` 返回的清理函数里调用 `document.removeEventListener('quote-change', onQuoteChange)`（或者只在连接期间挂监听）。`bubbles: true` 让事件到达 `document`，`composed: true` 让它离开 shadow root 向外传播。`source` 字段避免回声循环：每一侧都忽略自己发出的事件。跨边界只传可序列化的普通 `detail` 数据，不要传函数或框架对象。
+`emit(name, detail?, options?)` 会降级为 `host.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true, ...options }))`，返回 `dispatchEvent` 的布尔结果，并且不引入共享运行时辅助代码。只有需要覆盖默认的 `bubbles: true` 与 `composed: true` 时才传 `EmitOptions`（`bubbles`、`composed`、`cancelable`）。接收方在元素本身或局部祖先上挂监听（命令式代码在断开时移除）；只要对端能导入 token，就优先使用第 1 层的祖先上下文作用域。
 
 ## 在 Vite、React、Vue 与静态 HTML 中独立使用 Element
 

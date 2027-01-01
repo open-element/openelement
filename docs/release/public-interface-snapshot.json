@@ -103,7 +103,7 @@
           ]
         },
         "./vite": {
-          "publicShapeSha256": "aa028df93925674cd2b4bb13748bce89d42430a05e412cba5166e3713f0ac07e",
+          "publicShapeSha256": "0245be887561ffe25a4146164cf5e6a33a0a748b46777badc2319d2afcd59b38",
           "publicSymbolDigests": [
             "ClassCandidateRegistry:282a2d78c00653cd55ee5ecaf561f37376ae55515cd8c80ce055bf40e0a2df87",
             "CompiledElementError:7ab45ad0cba704d5ad78a9f959b4cfb4ed76cec58d4c8675d26e0d7c1bccd01e",
@@ -144,7 +144,7 @@
             "owningPackageRoot:8f11c35cb043dbbd9bba7e47a5e28dd94bb5795aca326f9bee95732860eb0639",
             "packageNameAt:d7435224c4933cc620c6e8eeb8ee61778ff50e6cf2b63c838afcf6bad98b37db",
             "pathToTagName:0a13e050733fde733d05bee1bc2952cd8f12bfe32087e909b518527a8a92643a",
-            "postcss:f46476529d7a7c846147f2a51a215aaeffd9ab97dc391a9259ec13b663a8a98f",
+            "postcss:9a32090f9e415ad74996071d390600178d1f98908e098f8e3945f226fa72d71d",
             "prepareServerComponentImports:0ebc9466faf3fd07e692031e0c2dda59db1272e66798a8ddf53a4f507dd02c78",
             "readComponentManifest:c6f01ce18b33b132f5ed36911c4ac8025ec9147431d393d3fd7004450394ec5b",
             "recordCompilerDiagnostics:1effa50d9ba5fc877c147cc0b2561a803da03dd09a51a179a6af0e096012497c",
@@ -286,8 +286,13 @@
           ]
         },
         "./lit/hydrate": {
-          "publicShapeSha256": "8962cfac88b22fa372e2be3aef08230940b979ec4b5e911cce478ed84c1d3c3c",
+          "publicShapeSha256": "f49bfbe24a8b764c673abc239600f060aa5a0cb5811faf6857877187f6cedb2d",
           "publicSymbolDigests": [
+            "LitContextController:1b72591877bb3850ca9b04321b277d30267f32e0a31cb37f85b021c12589c6d4",
+            "LitContextControllerOptions:af52b605402f3d1d3cdfba666d2f0c4539ae99885aaefacd9badb7609d431cd8",
+            "LitReactiveController:eb824a4ee7440cb462b3b37fdaeff325465cdb1f8aa3e290e7ec799d2372359f",
+            "LitReactiveHost:ea657fc809dee91e4b337a42721817ec06bf453834ee4e944d320282ac58263a",
+            "ObservableSignal:a805d8c67de2437d5ce3b76ee1b9ad52f9e2e4ae244598e7c841ba07ab9ed145",
             "hydrateLitElements:577a66ac637dd6587272720df4bad0dd686a2724360462995bb53700c0e29bc9",
             "hydrateLitTags:74d5c34b4af83d7a23b09c8bbdeaa0d58d0d247100cb66ad81c1cb597120460c",
             "whenLitDefined:36454202ea8a36ce73064c4d6c563102bdbe0e6033df3bda3ec581ef06a173c3"
