@@ -228,11 +228,12 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
     ' raw · ' +
     formatBytes(lane.closureGzipBytes) +
     ' gzip</span></div>' +
-    '<div class="h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full ' +
-    (kind === 'lit' ? 'bg-muted-foreground' : 'bg-foreground') +
-    '" style="width:' +
+    '<svg class="block h-1.5 w-full overflow-hidden rounded-full bg-muted ' +
+    (kind === 'lit' ? 'text-muted-foreground' : 'text-foreground') +
+    '" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">' +
+    '<rect width="' +
     barPercent(lane.closureGzipBytes, max) +
-    '%"></div></div></div>';
+    '" height="6" rx="3" fill="currentColor"></rect></svg></div>';
   return (
     '<div class="mt-3 grid gap-2" data-lane-cost data-element-bytes="' +
     element.closureRawBytes +
@@ -296,20 +297,19 @@ export function renderSnapshotHtml(metrics: SiteMetrics, lang: string, hero: Her
     '<p class="text-xs text-muted-foreground">' +
     (zh
       ? '切换标签后，上方视图展示同一份构建的真实宿主结构、DSD 模板与 chunk 体积。'
-      : 'With JavaScript, the tabs above show the same build’s real host structure, DSD template and chunk sizes.') +
+      : 'The tabs above show the same build’s real host structure, DSD template and chunk sizes.') +
     '</p></div>'
   );
 }
 
 /** The exact ≤10-line interop snippet shown in the Native Interop proof. */
 export const INTEROP_CODE = [
-  '// left lane: compiled oe element → right lane: Lit',
-  "host.dispatchEvent(new CustomEvent('oe-quote-change', {",
-  "  detail: { quantity, total, source: 'element' },",
-  '  bubbles: true, composed: true,',
-  '}));',
-  '// right lane: Lit mirrors the same event on document',
-  "document.addEventListener('oe-quote-change', (event) => {",
-  '  this.quantity = event.detail.quantity;',
-  '});',
+  '// app/quote-context.ts — typed WCCG token, no mutable module default',
+  "export const QuoteContext = createContext<WritableSignal<number> | undefined>(Symbol('quote'), undefined);",
+  '// ancestor scope — one Signal per subtree; sibling scopes stay isolated',
+  'const quantity = signal(3);',
+  'onConnect((env) => attachContextProvider(env.host, QuoteContext, quantity));',
+  '// Lit lane — zero-dependency ReactiveController subscribes + requestUpdate()',
+  'this.quote = new LitContextController(this, QuoteContext);',
+  '// both lanes read/write the same Signal<number>; no document event bus',
 ].join('\n');

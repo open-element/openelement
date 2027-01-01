@@ -44,6 +44,10 @@ function emptyFacts(): ModuleSemanticFacts {
     referencedCustomElementTags: [],
     compilerInteractionEvents: [],
     hasGeneratedElementSidecar: false,
+    componentLiveness: [],
+    livenessDiagnostics: [],
+    livenessWarnings: [],
+    sideEffectStyleImports: [],
   };
 }
 
@@ -378,7 +382,18 @@ for (const testCase of semanticCases) {
       testCase.fileName ?? `/matrix/${testCase.name}.tsx`,
       { vocabulary: testCase.vocabulary },
     );
-    expect(actual, testCase.name).toEqual({ ...emptyFacts(), ...testCase.expected });
+    // ADR-0207 adds the liveness analysis fields; the legacy fact projection
+    // stays pinned field-for-field here and liveness has its own compiler suite.
+    expect(
+      {
+        ...actual,
+        componentLiveness: [],
+        livenessDiagnostics: [],
+        livenessWarnings: [],
+        sideEffectStyleImports: [],
+      },
+      testCase.name,
+    ).toEqual({ ...emptyFacts(), ...testCase.expected });
   });
 }
 

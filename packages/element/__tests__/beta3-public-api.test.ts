@@ -152,6 +152,7 @@ describe('Beta 3 public API surface (spec 05)', () => {
       'trustedHtml',
       'untrack',
       'useContext',
+      'useFormInternals',
       'useHost',
     ]);
     for (const removed of [

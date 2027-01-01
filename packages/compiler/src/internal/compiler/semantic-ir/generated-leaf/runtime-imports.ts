@@ -49,6 +49,7 @@ type OptionalRuntimeImport =
   | 'computed'
   | 'createRenderContextScope'
   | 'createStaticElement'
+  | 'createWhen'
   | 'createTextSlot'
   | 'emitComment'
   | 'encodeListKey'
@@ -78,6 +79,7 @@ type OptionalRuntimeImport =
   | 'retainChildInstance'
   | 'runUntracked'
   | 'selectOptionSelected'
+  | 'scopeSignal'
   | 'selectOptionValue'
   | 'setClass'
   | 'setTextSlot'
@@ -115,6 +117,7 @@ export class EmissionHelpers {
   needsEntryAttribute = false;
   needsPropWriteBinding = false;
   needsSpreadProps = false;
+  needsBindingRequire = false;
 
   constructor(captures?: EmissionHelpers['captures']) {
     this.captures = captures;
@@ -186,6 +189,7 @@ export class EmissionHelpers {
 
   /** Commit the imports of an SSR attempt that produced code. */
   mergeRuntime(emitted: EmissionHelpers): void {
+    this.needsBindingRequire ||= emitted.needsBindingRequire;
     for (const name of emitted.imports) this.imports.add(name);
     if (emitted.globals !== undefined) {
       for (const name of emitted.globals) (this.globals ??= new Set()).add(name);

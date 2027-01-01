@@ -9,14 +9,10 @@ import {
 
 export function recipeProjection(options: DirectRecipeOptions): Project<HTMLElement | ShadowRoot> {
   return (state, owner, root, projection) => {
-    const channels = options.propertySupport?.channels(projection.element);
     const host = {
       retained: state.ownedNodes,
       bindings: state.bindings!,
-      props: channels?.props ?? emptyProps,
-      ...(channels === undefined
-        ? {}
-        : { propsChanged: channels.version, propDepsFor: channels.propDepsFor }),
+      props: emptyProps,
       __oe_hostElement: projection.element,
       __oe_states: undefined,
     };

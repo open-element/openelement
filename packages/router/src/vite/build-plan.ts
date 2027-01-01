@@ -177,7 +177,9 @@ export function collectBuildArtifacts(
     // Production supplies the same current-build inventory used to seal its
     // publish output. A directory walk would also report retained or private files.
     const emitted = publicFiles
-      ? [...new Set(publicFiles)].sort().map((file) => join(outputDir, file))
+      ? Array.from(new Set(publicFiles))
+          .toSorted()
+          .map((file) => join(outputDir, file))
       : files(outputDir);
     const pages = emitted
       .filter((path) => path.endsWith('.html'))

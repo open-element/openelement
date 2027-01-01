@@ -237,12 +237,16 @@ function serializeElementMarkup(tag: string, attrs?: LitElementAttributes, inner
   const parts: string[] = [];
   if (attrs) {
     for (const [name, value] of Object.entries(attrs)) {
-      if (value === undefined || value === null || value === false) continue;
       if (!VALID_ATTR_NAME.test(name) || !isSafeAttributeName(name)) {
         throw new Error(
           `[openElement] @openelement/router/lit: invalid or unsafe attribute name "${name}" on <${tag}>.`,
         );
       }
+      if (typeof value === 'boolean' && name.toLowerCase().startsWith('aria-')) {
+        parts.push(`${name}="${value ? 'true' : 'false'}"`);
+        continue;
+      }
+      if (value === undefined || value === null || value === false) continue;
       if (value === true) {
         parts.push(name);
       } else {

@@ -13,6 +13,8 @@ import { measureSite, ledgerModuleSource } from './site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
 import { publicPath, SITE_ORIGIN } from './head.ts';
 import { buildSiteScripts, type SiteScriptAsset } from './site-scripts.ts';
+import { LIT_QUOTE_CSS, LIT_QUOTE_CSS_URL } from './lit/lit-quote-css-asset.ts';
+import { HERO_CSS, HERO_CSS_URL } from './hero-css-asset.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const siteScripts = buildSiteScripts();
@@ -57,6 +59,44 @@ function siteCssDev(): Plugin {
     },
   };
 }
+
+/** Serve the Lit quote lane's external DSD stylesheet in dev at its built URL. */
+function litQuoteStyleDev(): Plugin {
+  return {
+    name: 'lit-quote-style-dev',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split('?')[0] !== LIT_QUOTE_CSS_URL) return next();
+        response.setHeader('Content-Type', 'text/css; charset=utf-8');
+        response.end(LIT_QUOTE_CSS);
+      });
+    },
+  };
+}
+
+/** Serve the content-hashed hero shadow stylesheet in dev and point the island at it. */
+function heroCssAsset(): Plugin {
+  return {
+    name: 'hero-css-asset',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.includes('?raw')) return null;
+      const file = id.split('?')[0];
+      if (!file.endsWith('/components/oe-hero-island.tsx') && !file.endsWith('/hero-css-url.ts')) {
+        return null;
+      }
+      const next = code.replaceAll("'/assets/oe-hero-island.css'", `'${HERO_CSS_URL}'`);
+      return next === code ? null : { code: next, map: null };
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split('?')[0] !== HERO_CSS_URL) return next();
+        response.setHeader('Content-Type', 'text/css; charset=utf-8');
+        response.end(HERO_CSS);
+      });
+    },
+  };
+}
 mkdirSync(join(root, '.openElement'), { recursive: true });
 const ledgerPath = join(root, '.openElement/site-ledger.ts');
 const ledgerTmp = `${ledgerPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
@@ -90,8 +130,10 @@ export default defineConfig({
     },
   },
   plugins: [
+    heroCssAsset(),
     siteScriptsPlugin(siteScripts),
     siteCssDev(),
+    litQuoteStyleDev(),
     tailwindcss(),
     openElement({
       routesDir: 'routes',
@@ -101,7 +143,7 @@ export default defineConfig({
       // Font preloads live in app/head.tsx (the structured head convention)
       // so they emit before the document stylesheet and head scripts.
       head: {
-        title: 'OpenElement',
+        title: 'openElement',
         description:
           'openElement — build apps with native Web Components. Pages arrive as ready-to-read HTML, and JavaScript loads only where users interact.',
         ogImage: 'https://openelement.org/brand/og-default.png',
@@ -110,6 +152,7 @@ export default defineConfig({
           // Static chrome: they never insert island hosts, so zero-island
           // documents keep the zero-JS client contract.
           { src: scriptUrl('preference'), injectsIslands: false },
+          { src: scriptUrl('controls'), defer: true, injectsIslands: false },
           { src: scriptUrl('search'), defer: true, injectsIslands: false },
         ],
         favicon: '/favicon.svg',
@@ -121,7 +164,13 @@ export default defineConfig({
         {
           name: 'site-ledger',
           async onBuildComplete(ledger, outDir) {
-            const home = ledger.pages.find((page) => page.path === '/');
+            // The localized error documents are host-level 404 conventions,
+            // not indexable pages: keep them out of the page ledger and sitemap.
+            const pages = ledger.pages.filter(
+              (page) => page.path !== '/404' && page.path !== '/zh/404',
+            );
+            const published = { ...ledger, pages };
+            const home = pages.find((page) => page.path === '/');
             if (
               !home ||
               home.unresolvedScripts.some((script) => !script.startsWith('/pagefind/'))
@@ -132,11 +181,11 @@ export default defineConfig({
               );
             }
             const metrics = {
-              pages: ledger.pages.length,
+              pages: pages.length,
               javascriptBytes: home.javascriptBytes,
               gzipBytes: home.javascriptGzipBytes,
             };
-            const siteMetrics = await measureSite(outDir, { ...ledger, homepage: metrics });
+            const siteMetrics = await measureSite(outDir, { ...published, homepage: metrics });
             await writeFile(
               join(outDir, 'oe-site-metrics.json'),
               JSON.stringify(siteMetrics, null, 2) + '\n',
@@ -148,12 +197,10 @@ export default defineConfig({
                 .replaceAll('>', '&gt;')
                 .replaceAll('"', '&quot;')
                 .replaceAll("'", '&apos;');
-            const urls = ledger.pages
-              .filter(({ path }) => path !== '/404')
-              .map(
-                ({ path }) =>
-                  '<url><loc>' + escapeXml(SITE_ORIGIN + publicPath(path)) + '</loc></url>',
-              );
+            const urls = pages.map(
+              ({ path }) =>
+                '<url><loc>' + escapeXml(SITE_ORIGIN + publicPath(path)) + '</loc></url>',
+            );
             await writeFile(
               join(outDir, 'sitemap.xml'),
               '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
@@ -162,7 +209,7 @@ export default defineConfig({
             );
             await writeFile(
               join(outDir, 'oe-ledger.json'),
-              JSON.stringify({ ...ledger, homepage: metrics }, null, 2) + '\n',
+              JSON.stringify({ ...published, homepage: metrics }, null, 2) + '\n',
             );
           },
         },

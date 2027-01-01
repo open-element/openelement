@@ -17,18 +17,28 @@ The separate Oros documentation template uses `oros manual` to **write** one.
 
 ## Explore the app
 
-- Open `/` with JavaScript disabled to see the initial count in the HTML. With JavaScript enabled, `app/components/my-counter.tsx` hydrates on idle.
-- Reload with JavaScript enabled to start the timer. `app/components/live-timer.tsx` mounts in the browser and loads `live-timer.css` into its shadow root.
-- Visit `/about` for a page that ships no JavaScript in production. See `app/routes/about.tsx` and the shared `app/layout.tsx`.
+- Open `/` with JavaScript disabled to read the prerendered count and page. `app/components/my-counter.tsx` is a Light DOM component: signal state, a `ref<HTMLButtonElement>()` for focus, a local stylesheet import, and native `disabled` on Reset. Its island hydrates on load.
+- Reload with JavaScript enabled to start the timer. `app/components/live-timer.tsx` runs a top-level `effect()` interval using `performance.now()` and is rendered client-only by `<LiveTimer hydrate="only" />`.
+- Visit `/about` for a page that ships no JavaScript in production. See `app/routes/about.tsx` and the shared static `app/components/site-shell.tsx`.
 - Open `/api/ping` for JSON from `app/routes/api/ping.ts`.
 - Follow an unknown path to see `app/routes/404.tsx`.
 
+## How components work
+
+Components are zero-config TSX functions: no sidecar object and no `defineElement` call. The compiler classifies each function at build time.
+
+- **Static components** render to pure HTML and ship 0 B JS. `app/components/site-shell.tsx` is one; every page imports it.
+- **Live components** become Custom Elements when they use reactive state (`signal`, `effect`), `ref()`, lifecycle hooks, or JSX event handlers. They render into Light DOM by default.
+- **Hydration is set at the call site**: `<MyCounter />` loads by default; add `hydrate="idle"`, `hydrate="visible"`, or `hydrate="only"` as needed. Use `hydrate="only"` for browser-only widgets, and keep an HTML placeholder or `<noscript>` fallback for them.
+- **Styles** are standard imports: `import "./my-counter.css"`. Shadow DOM is opt-in: return `<template shadowrootmode="open">` as the component's root JSX element, and the module's CSS stays inside that shadow root.
+- **DOM APIs are direct**: use `performance.now()`, `document`, `setInterval()` and other browser globals inside `effect()` or event handlers instead of `globalThis`. Use `ref<T>()` to reach elements instead of DOM queries.
+
 ## Make the home page yours
 
-1. In `app/routes/index.tsx`, replace everything inside the outer `<div>` of `HomePage` with your own static markup. Update `head.title` and `head.description` in the exported `head` object.
-2. In `app/components/`, delete the `.tsx` and `.css` files for both `my-counter` and `live-timer`. Keep the other routes and navigation. The shared layout and About page link to `/api/ping`.
+1. In `app/routes/index.tsx`, replace everything inside `<SiteShell currentPath="/">` with your own static markup. Update `head.title` and `head.description` in the exported `head` object.
+2. In `app/components/`, delete `my-counter.tsx` and `live-timer.tsx` together with their `.css` files, then remove their imports from `app/routes/index.tsx`. Keep `site-shell.tsx`, the other routes, and the navigation; the shared shell and About page link to `/api/ping`.
 
-Edit `app/styles/theme.css` for the palette and Tailwind utilities. Shared metadata lives in `app/head.tsx`; framework options live in `vite.config.ts`'s `openElement({...})` call (which holds the starter's `tailwind.theme` entry and default `head` title, description and favicon).
+Edit `app/styles/theme.css` for the palette and Tailwind utilities. Add shared static chrome to `app/components/site-shell.tsx`; shared metadata lives in `app/head.tsx`, and framework options live in `vite.config.ts`'s `openElement({...})` call (which holds the starter's `tailwind.theme` entry and default `head` title, description and favicon).
 
 ## Check and preview
 
@@ -42,7 +52,9 @@ npm start
 
 `npm test` runs `tests/ping.test.ts`, which imports the ping handler directly. Run `npm run fmt` to format the project.
 
-After removing the demos, select JS in your browser's Network panel and reload `/` and `/about` in the production preview. Neither page should request scripts. An island in the shared layout can load the app-wide claim bootstrap on every page. Client navigation and enhanced forms can also load JavaScript.
+Use `npx oe explain app/components/my-counter.tsx` (or a route such as `app/routes/index.tsx`) to see the static or live verdict, exact trigger, generated tag, root mode, hydration strategy, styles, driver and measured bytes. `npx oe doctor` checks the project's configuration and health. Both accept `--json` for tools.
+
+After removing the demos, select JS in your browser's Network panel and reload `/` and `/about` in the production preview. Neither page should request scripts. A live component rendered by the shared shell or by every page can load the app-wide claim bootstrap on every page. Client navigation and enhanced forms can also load JavaScript.
 
 The build writes public files to `dist-public/` and the request-time server to `dist/server/`. Run `npx oe publish --check` before uploading public files. See [Build and preview](https://openelement.org/start/getting-started/#build-and-preview).
 

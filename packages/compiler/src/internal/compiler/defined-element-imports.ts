@@ -6,10 +6,11 @@ import ts from 'typescript';
 import {
   DEFINED_ELEMENT_DIAGNOSTIC,
   failAt,
-  unwrapDefinedElementExpression,
   type DefinedElementSideEffectImports,
   type DefinedElementSideEffectScript,
 } from './defined-element-options.ts';
+import { unwrapExpression } from './semantic-core/scope-resolution-contract.ts';
+import { isSideEffectOnlyImport } from './semantic-core/ast-imports.ts';
 import {
   inlineStyleSpecifier,
   isStyleSideEffectSpecifier,
@@ -64,12 +65,12 @@ function isBridgeSpecifier(specifier: string): boolean {
 function staticMemberAccess(
   expression: ts.Expression,
 ): { readonly receiver: ts.Expression; readonly name: string } | null {
-  const callee = unwrapDefinedElementExpression(expression);
+  const callee = unwrapExpression(expression);
   if (ts.isPropertyAccessExpression(callee)) {
     return { receiver: callee.expression, name: callee.name.text };
   }
   if (ts.isElementAccessExpression(callee)) {
-    const argument = unwrapDefinedElementExpression(callee.argumentExpression);
+    const argument = unwrapExpression(callee.argumentExpression);
     if (ts.isStringLiteralLike(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
       return { receiver: callee.expression, name: argument.text };
     }
@@ -83,7 +84,7 @@ function bindingElementName(element: ts.BindingElement): string | undefined {
     return name.text;
   }
   if (ts.isComputedPropertyName(name)) {
-    const expression = unwrapDefinedElementExpression(name.expression);
+    const expression = unwrapExpression(name.expression);
     if (ts.isStringLiteralLike(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
       return expression.text;
     }
@@ -110,7 +111,7 @@ function namespaceDestructureBindings(
   readonly shadowed: readonly string[];
 } | null {
   if (initializer === undefined) return null;
-  const expression = unwrapDefinedElementExpression(initializer);
+  const expression = unwrapExpression(initializer);
   if (!ts.isIdentifier(expression)) return null;
   const source = resolve(expression.text);
   if (source === undefined || source === null) return null;
@@ -247,7 +248,7 @@ function classifyDefineElementCallee(
   | { readonly kind: 'direct' }
   | { readonly kind: 'foreign'; readonly entry: ForeignDefineElementBinding }
   | null {
-  const callee = unwrapDefinedElementExpression(expression);
+  const callee = unwrapExpression(expression);
   if (ts.isIdentifier(callee)) {
     const binding = resolveLexicalBinding(scope, callee.text);
     if (binding === undefined || binding === null) return null;
@@ -258,7 +259,7 @@ function classifyDefineElementCallee(
   }
   const member = staticMemberAccess(callee);
   if (member === null || member.name !== 'defineElement') return null;
-  const receiver = unwrapDefinedElementExpression(member.receiver);
+  const receiver = unwrapExpression(member.receiver);
   if (!ts.isIdentifier(receiver)) return null;
   const binding = resolveLexicalBinding(scope, receiver.text);
   if (binding === undefined || binding === null) return null;
@@ -398,11 +399,11 @@ function isDefineElementCallee(
   expression: ts.Expression,
   bindings: DefineElementBindings,
 ): boolean {
-  const callee = unwrapDefinedElementExpression(expression);
+  const callee = unwrapExpression(expression);
   if (ts.isIdentifier(callee)) return bindings.named.has(callee.text);
   const member = staticMemberAccess(callee);
   if (member === null || member.name !== 'defineElement') return false;
-  const receiver = unwrapDefinedElementExpression(member.receiver);
+  const receiver = unwrapExpression(member.receiver);
   return ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text);
 }
 
@@ -411,7 +412,7 @@ export function defineElementCall(
   node: ts.Expression,
   bindings: DefineElementBindings,
 ): ts.CallExpression | null {
-  const expression = unwrapDefinedElementExpression(node);
+  const expression = unwrapExpression(node);
   return ts.isCallExpression(expression) && isDefineElementCallee(expression.expression, bindings)
     ? expression
     : null;
@@ -460,18 +461,7 @@ export function failForeignDefineElementCall(
   );
 }
 
-/** A top-level import with no value bindings: `import './x'` or `import {} from './x'`. */
-export function isSideEffectOnlyImport(statement: ts.ImportDeclaration): boolean {
-  const clause = statement.importClause;
-  return (
-    clause === undefined ||
-    (!clause.isTypeOnly &&
-      clause.name === undefined &&
-      clause.namedBindings !== undefined &&
-      ts.isNamedImports(clause.namedBindings) &&
-      clause.namedBindings.elements.length === 0)
-  );
-}
+export { isSideEffectOnlyImport };
 
 /**
  * Collect the module's binding-less top-level imports. A stylesheet import

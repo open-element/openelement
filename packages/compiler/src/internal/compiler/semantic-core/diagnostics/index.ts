@@ -21,13 +21,19 @@ import {
 
 export interface CompilerDiagnostic {
   code: string;
-  severity?: 'error' | 'warning';
+  severity?: 'error' | 'warning' | 'info';
   message: string;
   file: string;
   line: number;
   character: number;
   start: number;
   end: number;
+  /** The why behind the diagnostic, when a producer separates it from the fix. */
+  reason?: string;
+  /** The actionable fix, when the producer can name one. */
+  fix?: string;
+  /** Structured source location matching `file`/`line`/`character`. */
+  loc?: { readonly file: string; readonly line: number; readonly column: number };
 }
 
 /**
@@ -80,6 +86,37 @@ export function diagnosticAt(
     character: position.character + 1,
     start,
     end,
+  };
+}
+
+/** The authored 1-based line/column location of one node. */
+export function locationOf(
+  file: string,
+  sourceFile: ts.SourceFile,
+  node: ts.Node,
+): { readonly file: string; readonly line: number; readonly column: number } {
+  const start = node.getStart(sourceFile);
+  const position = sourceFile.getLineAndCharacterOfPosition(start);
+  return { file, line: position.line + 1, column: position.character + 1 };
+}
+
+/** Build one fully located `{ code, loc, reason, fix }` diagnostic record. */
+export function locatedDiagnostic(
+  sourceFile: ts.SourceFile,
+  file: string,
+  node: ts.Node,
+  code: string,
+  reason: string,
+  fix: string,
+  severity: 'error' | 'warning' = 'error',
+): CompilerDiagnostic {
+  const base = diagnosticAt(sourceFile, node, code, `${reason}; fix: ${fix}`);
+  return {
+    ...base,
+    severity,
+    reason,
+    fix,
+    loc: { file, line: base.line, column: base.character },
   };
 }
 

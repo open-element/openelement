@@ -222,6 +222,26 @@ export function useHost(): HTMLElement {
 }
 
 /**
+ * Compiler-recognized FORM-INTERNALS intrinsic (ADR-0207 §3, `useFormInternals`).
+ *
+ * ```tsx
+ * const internals = useFormInternals();
+ * // … internals.setFormValue(String(qty.value));
+ * ```
+ *
+ * Calling it inside a component marks the component live and emits
+ * `static formAssociated = true` on the generated Custom Element class without
+ * an `openElement` sidecar or a `defineElement` wrapper. The compiler erases
+ * the call into a read of the element's one ElementInternals record — the same
+ * shared record native form association and closed-root discovery use — so
+ * the returned object is the platform `ElementInternals` instance. Calling it
+ * outside the compiler pipeline fails closed like `useHost()`.
+ */
+export function useFormInternals(): ElementInternals {
+  outsideCompiler('useFormInternals');
+}
+
+/**
  * Compiler-recognized EVENT-DISPATCH intrinsic: dispatches a native
  * `CustomEvent` on this compiled component's host element. The compiler lowers
  * the call directly to `host.dispatchEvent(new CustomEvent(name, { detail,

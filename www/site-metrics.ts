@@ -75,8 +75,78 @@ export async function refreshHeroMetrics(outDir: string): Promise<void> {
     heroSource: await readHeroSource(),
     interopCode: INTEROP_CODE,
   });
+  const clientDir = join(outDir, 'client');
+  const fileCache = new Map<string, { raw: number; gzip: number }>();
+  const fileBytes = async (
+    relative: string,
+  ): Promise<{ raw: number; gzip: number } | undefined> => {
+    const cached = fileCache.get(relative);
+    if (cached) return cached;
+    try {
+      const source = await readFile(join(clientDir, relative));
+      const measured = { raw: source.byteLength, gzip: gzipSync(source, { level: 9 }).length };
+      fileCache.set(relative, measured);
+      return measured;
+    } catch {
+      return undefined;
+    }
+  };
+  const islands: IslandMetric[] = [];
+  for (const island of metrics.islands) {
+    const chunk = await fileBytes(island.chunkFile);
+    if (!chunk) {
+      islands.push(island);
+      continue;
+    }
+    let closureRawBytes = 0;
+    let closureGzipBytes = 0;
+    for (const relative of island.closureFiles) {
+      const measured = await fileBytes(relative);
+      if (!measured) continue;
+      closureRawBytes += measured.raw;
+      closureGzipBytes += measured.gzip;
+    }
+    islands.push({
+      ...island,
+      rawBytes: chunk.raw,
+      gzipBytes: chunk.gzip,
+      closureRawBytes,
+      closureGzipBytes,
+    });
+  }
+  const laneFor = (tag: string, fallback: LaneMetric): LaneMetric => {
+    const island = islands.find((item) => item.tag === tag);
+    if (!island) return fallback;
+    return {
+      tag: island.tag,
+      chunkFile: island.chunkFile,
+      rawBytes: island.rawBytes,
+      gzipBytes: island.gzipBytes,
+      closureFiles: island.closureFiles,
+      closureRawBytes: island.closureRawBytes,
+      closureGzipBytes: island.closureGzipBytes,
+      strategy: island.strategy,
+    };
+  };
+  const eager = islands.filter((island) => island.strategy === 'load');
+  const eagerIslandRawBytes = eager.reduce((total, island) => total + island.rawBytes, 0);
+  const eagerIslandGzipBytes = eager.reduce((total, island) => total + island.gzipBytes, 0);
+  const withEager = (value: HomepageJsMetric): HomepageJsMetric => ({
+    ...value,
+    rawBytes: value.initialRawBytes + eagerIslandRawBytes,
+    gzipBytes: value.initialGzipBytes + eagerIslandGzipBytes,
+    eagerIslandRawBytes,
+    eagerIslandGzipBytes,
+  });
   metrics = {
     ...metrics,
+    islands,
+    lanes: {
+      element: laneFor('oe-quote-lane', metrics.lanes.element),
+      lit: laneFor('oe-lit-quote', metrics.lanes.lit),
+    },
+    homepageJs: withEager(metrics.homepageJs),
+    homepageZhJs: withEager(metrics.homepageZhJs),
     hero,
     highlights,
   };
@@ -165,7 +235,7 @@ export async function measureSite(
   const manifests = await readManifests(outDir);
   const homeManifest = manifests.find((manifest) => manifest.route === '/');
   const islandMetrics: IslandMetric[] = [];
-  for (const island of [...(homeManifest?.islands ?? [])].sort((a, b) =>
+  for (const island of (homeManifest?.islands ?? []).toSorted((a, b) =>
     a.tagName.localeCompare(b.tagName),
   )) {
     const chunkFile = island.chunkUrl.replace(/^\/client\//, '').replace(/^\//, '');

@@ -12,7 +12,11 @@ import type { SpanLike } from './emission-text.ts';
 import { MOUNT_PROPS } from './emission-names.ts';
 import { declareReads, recordFor } from './emission-dependencies.ts';
 import { push, pushParts } from './emission-text.ts';
-import { GENERATED_CONTEXT_SCOPE_RECORD, HOST_ELEMENT_PROPERTY } from './instance-records.ts';
+import {
+  FORM_INTERNALS_PROPERTY,
+  GENERATED_CONTEXT_SCOPE_RECORD,
+  HOST_ELEMENT_PROPERTY,
+} from './instance-records.ts';
 import { type SetupLocal } from './instance-retention.ts';
 
 export function emitPropsPattern(state: EmitState): boolean {
@@ -118,6 +122,13 @@ export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
     // no cleanup. The value never changes for an instance, which is why no
     // reactivity or lifetime work is needed here.
     push(state, `const ${local.name} = ${state.hostVar}.${HOST_ELEMENT_PROPERTY};`, local.span);
+    return;
+  }
+  if (local.kind === 'internals') {
+    // ADR-0207 §3: one field read of the host record's lazy ElementInternals
+    // getter; the same shared record form association and closed-root discovery
+    // use, never a second attach.
+    push(state, `const ${local.name} = ${state.hostVar}.${FORM_INTERNALS_PROPERTY};`, local.span);
     return;
   }
   if (local.kind === 'context') {

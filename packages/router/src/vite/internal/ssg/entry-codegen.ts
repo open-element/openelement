@@ -12,6 +12,7 @@
  * element receives `(request, route)` and binds `c` to the request scope.
  */
 
+import { escapeHtml } from '@openelement/protocol/framework';
 import type { ErrorBoundaryDecl, PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
@@ -35,6 +36,31 @@ interface RouteHandlerDocConfig {
   headExtras: string;
   allowHeadExtrasScripts: boolean;
   headExtrasMayInjectIslands?: boolean;
+}
+
+/**
+ * Quote a static HTML fragment as a single-quoted JavaScript string for the
+ * emitted entry. Unlike a JSON literal this keeps the markup readable in the
+ * generated source, while still escaping every character that could end or
+ * break the JS string (the only dynamic part, the HTML-escaped lang, is
+ * escaped by escapeHtml() before it reaches here).
+ */
+function quoteGeneratedHtmlLiteral(html: string): string {
+  let quoted = "'";
+  for (let index = 0; index < html.length; index += 1) {
+    const char = html[index]!;
+    const code = html.charCodeAt(index);
+    if (char === '\\') quoted += '\\\\';
+    else if (char === "'") quoted += "\\'";
+    else if (char === '\n') quoted += '\\n';
+    else if (char === '\r') quoted += '\\r';
+    else if (char === '\t') quoted += '\\t';
+    else if (code === 0x2028) quoted += '\\u2028';
+    else if (code === 0x2029) quoted += '\\u2029';
+    else if (code <= 0x1f) quoted += '\\x' + code.toString(16).padStart(2, '0');
+    else quoted += char;
+  }
+  return `${quoted}'`;
 }
 
 /**
@@ -493,11 +519,22 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
 
   const failureLabel = isAction ? 'Action POST failed' : 'Route render failed';
   lines.push(`    console.error('[openElement] ${failureLabel} for ' + ${pathLiteral} + ':', err)`);
+  const safeLang = escapeHtml(docConfig.lang);
+  const errorDocumentHead =
+    '<!DOCTYPE html><html lang="' +
+    safeLang +
+    '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 Internal Server Error</title></head><body>';
+  const prodErrorDocument =
+    errorDocumentHead + '<main><h1>500 Internal Server Error</h1></main></body></html>';
+  const devErrorDocumentOpen = errorDocumentHead + '<main><h1>500</h1><pre>';
+  const devErrorDocumentClose = '</pre></main></body></html>';
   lines.push(`    if (import.meta.env.PROD) {`);
-  lines.push(`      return c.html('<h1>500 Internal Server Error</h1>', 500)`);
+  lines.push(`      return c.html(${quoteGeneratedHtmlLiteral(prodErrorDocument)}, 500)`);
   lines.push(`    } else {`);
   lines.push(`      const safeErr = escapeHtml(String(err.stack || err))`);
-  lines.push(`      return c.html('<h1>500</h1><pre>' + safeErr + '</pre>', 500)`);
+  lines.push(
+    `      return c.html(${quoteGeneratedHtmlLiteral(devErrorDocumentOpen)} + safeErr + ${quoteGeneratedHtmlLiteral(devErrorDocumentClose)}, 500)`,
+  );
   lines.push(`    }`);
   lines.push(`  }`);
   // close the handler-body IIFE and merge the response-header

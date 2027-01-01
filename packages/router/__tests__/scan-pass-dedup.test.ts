@@ -52,6 +52,7 @@ import { fileToTagName, scanRoutes } from '../src/vite/internal/ssg/route-scanne
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import { scanForeignTags } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
+import { registerIslandStyleDeclaration } from '../src/vite/internal/island-style-declarations.ts';
 
 const counters = vi.hoisted(() => ({
   reads: new Map<string, number>(),
@@ -460,4 +461,141 @@ test.each(['auto', 'manual'] as const)('style discovery reuses scan facts (%s)',
   expect(totalDiskReads()).toBe(pass.stats.reads);
   expect(infos.some((line) => line.includes('walked 2 module(s)'))).toBe(true);
   expect(warnings).toEqual([]);
+});
+
+test('needsCandidates false with auto admission stops after declared edges', async () => {
+  const context = {};
+  const entry = join(root, 'app', 'style-graph', 'no-candidate-entry.tsx');
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(
+    entry,
+    "import './child.ts';\nexport default function Page() { return <main />; }\n",
+    'utf8',
+  );
+  registerIslandStyleDeclaration(context, {
+    tagName: 'open-declared',
+    root: 'light',
+    moduleId: entry,
+    filePath: 'app/style-graph/no-candidate-entry.tsx',
+    islandsDir: join(root, 'app'),
+    specifiers: ['./declared.css'],
+  });
+  counters.reads.clear();
+  let resolveCalls = 0;
+  const emitted: unknown[] = [];
+  const infos: string[] = [];
+  const warnings: string[] = [];
+  const plugin = serverRenderedStyleEdgesPlugin(
+    context,
+    { files: [entry], specifiers: ['virtual:never-resolved'] },
+    {
+      emit: (_plugin: unknown, edges: Iterable<unknown>) => {
+        emitted.push(...edges);
+      },
+    },
+    createClassCandidateRegistry(),
+    [],
+    'auto',
+    [],
+    () => null,
+    () => null,
+    undefined,
+    createScanPass(countingSources()),
+    undefined,
+    undefined,
+    false,
+  );
+  await (plugin.buildStart as unknown as (this: unknown) => Promise<void>).call({
+    resolve: () => {
+      resolveCalls += 1;
+      return Promise.resolve(null);
+    },
+    info: (message: string) => {
+      infos.push(message);
+    },
+    warn: (message: string) => {
+      warnings.push(message);
+    },
+  });
+  expect(resolveCalls).toBe(0);
+  expect(infos).toEqual([]);
+  expect(warnings).toEqual([]);
+  expect(counters.reads.size).toBe(0);
+  expect(emitted).toHaveLength(1);
+});
+
+test('needsCandidates false still walks under manual admission', async () => {
+  const context = {};
+  counters.reads.clear();
+  let resolveCalls = 0;
+  const infos: string[] = [];
+  const plugin = serverRenderedStyleEdgesPlugin(
+    context,
+    { files: [styleEntry], specifiers: [] },
+    { emit: async () => {} },
+    createClassCandidateRegistry(),
+    [],
+    'manual',
+    [],
+    () => null,
+    () => null,
+    undefined,
+    createScanPass(countingSources()),
+    undefined,
+    undefined,
+    false,
+  );
+  await (plugin.buildStart as unknown as (this: unknown) => Promise<void>).call({
+    resolve: (specifier: string, importer?: string) => {
+      resolveCalls += 1;
+      return relativeResolver().resolve(specifier, importer);
+    },
+    info: (message: string) => {
+      infos.push(message);
+    },
+    warn: () => {},
+  });
+  expect(resolveCalls).toBeGreaterThan(0);
+  expect(infos.some((line) => line.includes('walked 2 module(s)'))).toBe(true);
+});
+
+test('style discovery reads server-component imports through the pass memo', async () => {
+  const entry = join(root, 'app', 'style-graph', 'server-entry.tsx');
+  const child = join(root, 'app', 'style-graph', 'server-child.tsx');
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(
+    entry,
+    "import { Child } from './server-child.tsx';\n" +
+      'export default function Page() { return <Child />; }\n',
+    'utf8',
+  );
+  writeFileSync(child, 'export function Child() { return <span>child</span>; }\n', 'utf8');
+
+  counters.reads.clear();
+  counters.analyses = 0;
+  const pass = createScanPass(countingSources());
+  const resolver = relativeResolver();
+  const plugin = serverRenderedStyleEdgesPlugin(
+    {},
+    { files: [entry], specifiers: [] },
+    { emit: async () => {} },
+    createClassCandidateRegistry(),
+    [],
+    'auto',
+    [],
+    () => null,
+    () => null,
+    undefined,
+    pass,
+  );
+  await (plugin.buildStart as unknown as (this: unknown) => Promise<void>).call({
+    resolve: (specifier: string, importer?: string) => resolver.resolve(specifier, importer),
+    info: () => {},
+    warn: () => {},
+  });
+
+  expect(counters.reads.get(entry)).toBe(1);
+  expect(counters.reads.get(child)).toBe(1);
+  expect(pass.stats.reads).toBe(2);
+  expect(totalDiskReads()).toBe(2);
 });

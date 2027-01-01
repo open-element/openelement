@@ -227,3 +227,65 @@ test('Oros code copy keeps its live status outside the button', async () => {
   expect(prose).toContain('oros-code-copy > [role="status"]');
   expect(prose).not.toContain('.oros-copy span:empty');
 });
+
+test('Markdown tables keep native table semantics in a focusable scroll wrapper', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oros-table-'));
+  try {
+    const file = join(root, 'table.md');
+    await writeFile(
+      file,
+      '# Table\n\n| Name | Value |\n| --- | --- |\n| Alpha | 1 |\n| Beta | 2 |\n',
+    );
+    const { buildArticles } = await import('../dist/generator.js');
+    const [article] = await buildArticles([file]);
+    expect(article.html).toContain(
+      '<div class="oros-table-wrap" tabindex="0" role="group" aria-label="Scrollable table">',
+    );
+    expect(article.html).toMatch(
+      /<div class="oros-table-wrap"[^>]*><table aria-label="Data table 1">/,
+    );
+    expect(article.html).not.toContain('<table role="region"');
+    expect(article.html).not.toContain('<table tabindex="0"');
+
+    const prose = await readFile(join(import.meta.dirname, '../src/theme/prose.css'), 'utf8');
+    expect(prose).toContain('display: table;');
+    expect(prose).toContain('.oros-table-wrap');
+    expect(prose).toContain('overflow-x-auto');
+    expect(prose).not.toMatch(/main table \{\s*@apply my-5 block/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('default theme hides the Pagefind trigger only without scripting and keeps header space', async () => {
+  const shell = await readFile(join(import.meta.dirname, '../src/theme/shell.css'), 'utf8');
+  expect(shell).not.toContain('header pagefind-modal-trigger:not(:defined)');
+  expect(shell).toMatch(/@media \(scripting: none\) \{\s*header pagefind-modal-trigger,/);
+  expect(shell).toContain('pagefind-modal:not(:defined)');
+});
+
+test('client enhancements memoize labels, throttle scroll work and scope observers', async () => {
+  const source = await readFile(join(import.meta.dirname, '../src/client/index.ts'), 'utf8');
+  expect(source).toContain('new WeakMap<HTMLElement, LayoutLabels>()');
+  expect(source).toContain('JSON.parse(source)');
+  expect(source).toContain('requestAnimationFrame');
+  expect(source).toContain('getBoundingClientRect().top + scrollY');
+  expect(source).not.toContain('.observe(document.body');
+  expect(source).toContain('body > header[data-header]');
+  expect(source).toContain('modalObservers');
+});
+
+test('font preload and Pagefind pipelines share reads and batch independent work', async () => {
+  const preload = await readFile(
+    join(import.meta.dirname, '../src/application/preload-fonts.ts'),
+    'utf8',
+  );
+  expect(preload).toContain('new Map<string, Promise<string>>()');
+  expect(preload).toContain('stylesheetReads.get(path)');
+  const search = await readFile(join(import.meta.dirname, '../src/search.js'), 'utf8');
+  expect(search).toContain('const sources = [...paths]');
+  expect(search).toContain('Promise.all(sources.map((sourcePath) => read(sourcePath)))');
+  expect(search).toContain(
+    'Promise.all([...files].map(([name, data]) => emit(output, name, data)))',
+  );
+});

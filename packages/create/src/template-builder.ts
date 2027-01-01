@@ -141,10 +141,9 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   ['app/components/my-counter.tsx.tmpl', 'app/components/my-counter.tsx'],
   ['app/components/my-counter.css', 'app/components/my-counter.css'],
   ['app/components/live-timer.tsx.tmpl', 'app/components/live-timer.tsx'],
-  ['app/components/live-timer.css', 'app/components/live-timer.css'],
-  // The auto-registered layout (the app/layout.tsx
-  // convention): owns the shared site chrome every page renders inside.
-  ['app/layout.tsx.tmpl', 'app/layout.tsx'],
+  // The shared static site shell: a plain server component imported by each
+  // page (zero sidecar, zero client JavaScript).
+  ['app/components/site-shell.tsx.tmpl', 'app/components/site-shell.tsx'],
 ];
 
 /**

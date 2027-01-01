@@ -72,6 +72,8 @@ export type ClaimNodeWalk = (
  * from the family modules. Each entry is the family function with the bound
  * `ClaimNodeWalk` already injected, so the walk itself never imports a family.
  */
+export const NO_OP_ADOPT = (): void => {};
+
 export interface ClaimNodeHandlers {
   readonly condition: (
     state: EmitState,

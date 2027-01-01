@@ -9,21 +9,16 @@
  * flat #f7f7f7 / #0e0e0e, near-black ink, hairline world. This file keeps only
  * the structures CSS cannot express in markup:
  * self-hosted fonts, the document base, the theme icon fallback for no-JS
- * readers, X-Ray visibility states, the source expand state, the search dialog
+ * readers, X-Ray state rules, the source expand state, the search dialog
  * and the small code-copy control.
  */
 @import "tailwindcss";
-@import "basecoat-css/base/base.css";
-@import "basecoat-css/components/button.css";
-@import "basecoat-css/components/badge.css";
-@import "basecoat-css/components/card.css";
-@import "basecoat-css/components/kbd.css";
-@import "basecoat-css/components/input.css";
-@import "basecoat-css/components/tabs.css";
 @import "./basecoat-nova.css";
 @import "./docs-prose.css";
 @import "./oe-tokens.css";
-@import "@openelement/oros/highlight.css";
+@import "./highlight.css";
+
+@custom-variant dark (&:is(html.dark *));
 
 /* Self-hosted Inter + JetBrains Mono (both preloaded in <head>).
  * `font-display: optional` avoids a late swap/reflow when the preloaded face
@@ -68,12 +63,23 @@
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
-    text-rendering: optimizeLegibility;
     background: var(--site-ground);
     scroll-behavior: smooth;
     scrollbar-color: color-mix(in srgb, var(--site-muted) 45%, transparent) transparent;
+  }
+
+  h1,
+  h2 {
+    text-rendering: optimizeLegibility;
   }
 
   /* Anchor targets clear the sticky header with their own scroll-margin.
@@ -91,6 +97,7 @@
     background: var(--site-ground);
     color: var(--site-ink);
     line-height: 1.7;
+    overscroll-behavior: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     caret-color: var(--site-ink);
@@ -131,6 +138,18 @@
 }
 
 @layer components {
+  .btn:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .oe-why-section,
+  .oe-next,
+  .oe-ref-entry {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+  }
+
   /* Single responsive docs sidebar: a native <details open> disclosure that
    * is always expanded on desktop (summary hidden, body forced visible) and
    * collapsible on narrow screens without JavaScript. */
@@ -171,11 +190,20 @@
     cursor: pointer;
   }
 
+  /* The shared quote scope contributes no box of its own to the lane grid. */
+  oe-quote-scope {
+    display: contents;
+  }
+
   /* Code-block copy button added by the deferred site script (no-JS keeps the plain block). */
+  .oe-code-wrap {
+    position: relative;
+  }
+
   .oe-code-copy {
     position: absolute;
     top: 0.55rem;
-    right: 0.55rem;
+    inset-inline-end: 0.55rem;
     z-index: 1;
     display: inline-flex;
     align-items: center;
@@ -400,6 +428,20 @@
     html {
       scroll-behavior: auto;
     }
+
+    [class*='transition-'],
+    .btn,
+    .badge,
+    .oe-code-copy,
+    .oe-search-close,
+    .xray-tab-label {
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+
+    .btn:active:not([aria-haspopup]) {
+      transform: none !important;
+    }
   }
 }
 
@@ -452,28 +494,121 @@
   display: block;
 }
 
-/* X-Ray progressive enhancement: the pre-paint theme script writes html[data-js] in the
- * head before first paint. With JS the interactive Basecoat tabs reserve
- * their final layout from the first frame (no :not(:defined) -> defined
- * reflow); without JS the static snapshot replaces the toolbar and tabs. */
-html:not([data-js]) .xray-toolbar,
-html:not([data-js]) .xray-tabs {
-  display: none;
+/* X-Ray inspector: pure HTML/CSS controls (0 B JS). The radio inputs and the
+ * snapshot checkbox stay sr-only (never display:none) so Tab, arrow keys and
+ * Space/Enter work natively with or without JavaScript. The sibling labels
+ * carry the active underline and focus ring. */
+.xray-fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-html:not([data-js]) .xray-snapshot {
+.xray-tablist {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 0;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.xray-tab-label {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease-out;
+}
+
+.xray-tab-label:hover {
+  color: var(--foreground);
+}
+
+.xray-tab-input:checked + .xray-tab-label {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.xray-tab-input:checked + .xray-tab-label::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  border-block-end: 2px solid currentColor;
+}
+
+/* WebKit moves :focus (without :focus-visible) on Arrow-key radio navigation,
+ * so pair :focus with :focus-visible to guarantee WCAG 2.4.7 in Safari too. */
+.xray-tab-input:focus + .xray-tab-label,
+.xray-tab-input:focus-visible + .xray-tab-label {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.xray-snapshot-input:focus-visible + .xray-snapshot-toggle {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.xray-snapshot-toggle {
+  cursor: pointer;
+}
+
+.xray-snapshot-input:checked + .xray-snapshot-toggle {
+  border-color: var(--site-hairline-strong, var(--border));
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.xray-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.xray-panel {
+  display: none;
+  min-width: 0;
+  padding-top: 0.25rem;
+}
+
+.xray-root:has(#xray-tab-source:checked) [data-xray-panel="source"],
+.xray-root:has(#xray-tab-ssr:checked) [data-xray-panel="ssr"],
+.xray-root:has(#xray-tab-dsd:checked) [data-xray-panel="dsd"],
+.xray-root:has(#xray-tab-js:checked) [data-xray-panel="js"] {
   display: block;
 }
 
-html[data-js] oe-xray-tabs:not([data-snapshot="true"]) .xray-snapshot {
+.xray-snapshot {
   display: none;
 }
 
-oe-xray-tabs[data-snapshot="true"] .xray-snapshot {
-  display: block;
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-snapshot {
+  display: grid;
 }
 
-oe-xray-tabs[data-snapshot="true"] .xray-tabs {
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-fieldset,
+.xray-root:has(#xray-snapshot-toggle:checked) .xray-panel {
   display: none;
 }
 
@@ -488,6 +623,36 @@ html:not([data-js]) [data-theme-demo],
 html:not([data-js]) [data-ref-filter],
 html:not([data-js]) [data-copy-target],
 html:not([data-js]) [data-source-toggle],
-oe-quote-lane:not(:defined) .oe-lane-controls {
+html:not([data-js]) oe-quote-lane .oe-lane-controls {
   display: none !important;
+}
+
+@media (scripting: none) {
+  oe-quote-lane .oe-lane-controls {
+    display: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn:focus-visible,
+  .input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .skip-link {
+    border: 2px solid CanvasText;
+  }
+
+  .xray-snapshot-input:checked + .xray-snapshot-toggle,
+  .oe-system-button[aria-pressed='true'] {
+    border: 2px solid Highlight;
+  }
+}
+
+.oe-copy-fallback {
+  position: fixed;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  pointer-events: none;
 }

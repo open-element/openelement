@@ -21,6 +21,7 @@ import {
 } from './emission-context.ts';
 import {
   CLAIM_SUFFIX,
+  INTERNAL_PREFIX,
   MOUNT_HOST,
   MOUNT_SUFFIX,
   SSR_SUFFIX,
@@ -35,7 +36,11 @@ import {
   EmissionHelpers,
 } from './runtime-imports.ts';
 import { analyzeMountGraph } from './instance-mount-cycle.ts';
-import { moduleUsesContext, moduleUsesStates } from './instance-capabilities.ts';
+import {
+  moduleUsesContext,
+  moduleUsesFormInternals,
+  moduleUsesStates,
+} from './instance-capabilities.ts';
 import { planRetention } from './instance-retention.ts';
 import { moduleUsesSharedClaimCursor } from './structure-claimability.ts';
 import { collectStaticClassCandidates } from './structure-class-candidates.ts';
@@ -446,8 +451,16 @@ export function generateLeafModule(
     `import { ${runtimeImports.join(', ')} } from ${JSON.stringify(GENERATED_LEAF_RUNTIME_SPECIFIER)};`,
     ...imports.map(({ code }) => code),
   ];
+  const bindingHelper = helpers.needsBindingRequire
+    ? [
+        `let ${INTERNAL_PREFIX}runtimeHost;`,
+        `function ${INTERNAL_PREFIX}requireBinding(name) { const value = ${INTERNAL_PREFIX}runtimeHost.bindings[name]; if (value === ${helpers.global('undefined')}) throw new ${helpers.global('Error')}("OEIR_LEAF_MISSING_VALUE: " + name); return value; }`,
+      ]
+    : [];
   helpers.appendAliases(headerLines);
   headerLines.push('');
+  headerLines.push(...bindingHelper);
+  if (helpers.needsBindingRequire) headerLines.push('');
   if (helpers.needsListMatching) {
     // Pop old positions in occurrence order. NaN never matches under ===.
     // The ordered prefix needs no index. On divergence, consume slots in a
@@ -550,6 +563,7 @@ export function generateLeafModule(
     hostFeatures: {
       context: moduleUsesContext({ componentByName }),
       states: moduleUsesStates({ componentByName }),
+      formInternals: moduleUsesFormInternals({ componentByName }),
       ledger: runtimeImports.includes('beginInstancePass'),
       rootClaim,
     },

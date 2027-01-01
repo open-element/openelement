@@ -19,4 +19,10 @@ export interface IrDiagnostic {
   readonly message: string;
   readonly span: SourceSpan;
   readonly origin: IrDiagnosticOrigin;
+  /** The why behind the diagnostic, when a producer separates it from the fix. */
+  readonly reason?: string;
+  /** The actionable fix, when the producer can name one. */
+  readonly fix?: string;
+  /** Structured source location matching the span. */
+  readonly loc?: { readonly file: string; readonly line: number; readonly column: number };
 }

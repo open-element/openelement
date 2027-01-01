@@ -18,6 +18,10 @@
     margin-top: 0;
   }
 
+  .docs-prose > .contents > :first-child {
+    margin-top: 0;
+  }
+
   .docs-prose :is(h2, h3, h4) {
     color: var(--site-ink);
     font-weight: 600;
@@ -225,12 +229,6 @@
     tab-size: 2;
   }
 
-  /* Reserve a strip for the JS-added copy button so it never covers the first
-   * line; without JavaScript the block keeps its compact padding. */
-  .docs-prose pre:not(.sample pre):has(> .oe-code-copy) {
-    padding-top: 2.6rem;
-  }
-
   .docs-prose pre code {
     font-family: var(--font-mono);
     font-size: inherit;
@@ -250,13 +248,22 @@
   }
 
   .docs-prose :is(table) {
-    display: block;
+    display: table;
     width: 100%;
     margin-block: 1.2em;
-    overflow-x: auto;
     border-collapse: collapse;
     font-size: 0.875rem;
     line-height: 1.55;
+  }
+
+  .docs-prose .oe-table-wrap {
+    max-width: 100%;
+    margin-block: 1.2em;
+    overflow-x: auto;
+  }
+
+  .docs-prose .oe-table-wrap > table {
+    margin-block: 0;
   }
 
   .docs-prose :is(th, td) {
@@ -314,6 +321,80 @@
 
   .docs-prose .oe-reference li {
     padding-inline-start: 0;
+  }
+
+  /* Anchored error guide: compact code entries with family summaries. */
+  .oe-error-guide .oe-error-entries {
+    margin-top: 1rem;
+  }
+
+  .oe-error-guide .oe-error-entry {
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--site-hairline);
+    scroll-margin-top: 6rem;
+  }
+
+  .oe-error-guide .oe-error-entry:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .oe-error-guide .oe-error-entry h3 {
+    margin: 0 0 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .oe-error-guide .oe-error-entry p {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.65;
+    color: var(--site-muted);
+  }
+
+  .oe-error-guide .oe-error-entry p + p {
+    margin-top: 0.25rem;
+  }
+
+  .oe-error-guide .oe-error-anchor {
+    color: var(--site-ink);
+    text-decoration: none;
+  }
+
+  .oe-error-guide .oe-error-anchor:hover {
+    text-decoration: underline;
+  }
+
+  .oe-error-guide .oe-error-diff {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+  }
+
+  @media (min-width: 768px) {
+    .oe-error-guide .oe-error-diff {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .oe-error-guide .oe-error-diff > div {
+    min-width: 0;
+  }
+
+  .oe-error-guide .oe-error-diff-label {
+    margin: 0 0 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--site-muted);
+  }
+
+  .oe-error-guide .oe-error-diff pre {
+    margin: 0;
   }
 
 }

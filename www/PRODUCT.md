@@ -7,7 +7,7 @@ web
 ## Users
 
 Developers evaluating or adopting openElement: first-time visitors who need to
-understand the three-package Beta 3 shape in one screen; returning users who
+understand the three-package Beta 4 authoring contract in one screen; returning users who
 read the Start, Core and Guides chapters and the generated API reference; and
 agents or maintainers who use `/llms.txt` and the repository contracts.
 

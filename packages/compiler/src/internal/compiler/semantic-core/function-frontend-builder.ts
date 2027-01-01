@@ -94,6 +94,8 @@ export class FunctionFrontendBuilder {
   declare buildLocalHelper: DeclarationMethods['buildLocalHelper'];
   declare buildDeclaration: DeclarationMethods['buildDeclaration'];
   declare useHostIntrinsicImport: DeclarationMethods['useHostIntrinsicImport'];
+  declare useFormInternalsIntrinsicImport: DeclarationMethods['useFormInternalsIntrinsicImport'];
+  declare buildFormInternalsAccess: DeclarationMethods['buildFormInternalsAccess'];
   declare buildHostAccess: DeclarationMethods['buildHostAccess'];
   declare buildRefHandle: DeclarationMethods['buildRefHandle'];
   declare buildBranch: NodeMethods['buildBranch'];

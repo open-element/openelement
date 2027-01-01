@@ -8,11 +8,13 @@
  * set with X-Powered-By removal.
  */
 import { expect, test } from 'vitest';
+import { OpenElementError } from '@openelement/protocol/errors';
 import {
   createCorsMiddleware,
   createLoggerMiddleware,
   createRequestIdMiddleware,
   createSecureHeadersMiddleware,
+  type CorsOptions,
 } from '../src/vite/internal/server-runtime/middleware.ts';
 import { withMutableHeaders } from '../src/vite/internal/server-runtime/response-channel.ts';
 import {
@@ -151,7 +153,29 @@ test('cors answers an OPTIONS preflight with 204 and the full allow set', async 
   expect(preflight.headers.get('Content-Type')).toEqual(null);
 });
 
-test('cors omits preflight credentials when no origin is allowed', async () => {
+test('cors rejects wildcard origins with credentials at construction', () => {
+  const cases: CorsOptions[] = [
+    { credentials: true },
+    { origin: '*', credentials: true },
+    { origin: ['https://allowed.test', '*'], credentials: true },
+  ];
+  for (const options of cases) {
+    let thrown: unknown;
+    try {
+      createCorsMiddleware(options);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown, JSON.stringify(options)).toBeInstanceOf(OpenElementError);
+    expect((thrown as OpenElementError).code, JSON.stringify(options)).toEqual(
+      'OE_CORS_CREDENTIALS_WILDCARD',
+    );
+  }
+  expect(() => createCorsMiddleware({ origin: '*', credentials: false })).not.toThrow();
+});
+
+test('cors delegates OPTIONS without Access-Control-Request-Method to the normal path', async () => {
+  let calls = 0;
   const app = appWith(
     (a) =>
       void a.use(
@@ -160,22 +184,113 @@ test('cors omits preflight credentials when no origin is allowed', async () => {
           origin: ['https://allowed.test'],
           allowMethods: ['GET', 'POST'],
           credentials: true,
+          maxAge: 600,
         }),
       ),
-    () => new Response('ok'),
+    () => {
+      calls += 1;
+      return new Response('downstream-options');
+    },
+  );
+  const response = await app.fetch(
+    new Request('https://app.test/', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://allowed.test',
+        'Access-Control-Request-Headers': 'x-custom',
+      },
+    }),
+  );
+  expect(calls).toEqual(1);
+  expect(response.status).toEqual(200);
+  await expect(response.text()).resolves.toEqual('downstream-options');
+  expect(response.headers.get('Access-Control-Allow-Origin')).toEqual('https://allowed.test');
+  expect(response.headers.get('Access-Control-Allow-Credentials')).toEqual('true');
+  expect(response.headers.get('Access-Control-Allow-Methods')).toEqual(null);
+  expect(response.headers.get('Access-Control-Allow-Headers')).toEqual(null);
+  expect(response.headers.get('Access-Control-Max-Age')).toEqual(null);
+  expect(response.headers.get('Vary')).toEqual('Origin');
+});
+
+test('cors rejects a disallowed preflight with 403 and does not echo request headers', async () => {
+  let calls = 0;
+  const app = appWith(
+    (a) =>
+      void a.use(
+        '*',
+        createCorsMiddleware({
+          origin: ['https://allowed.test'],
+          allowMethods: ['GET', 'POST'],
+          allowHeaders: ['Content-Type'],
+          credentials: true,
+          maxAge: 600,
+          exposeHeaders: ['X-Total'],
+        }),
+      ),
+    () => {
+      calls += 1;
+      return new Response('ok');
+    },
+  );
+  for (const origin of ['https://denied.test', null]) {
+    const headers: Record<string, string> = {
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'x-custom, authorization',
+    };
+    if (origin !== null) headers.origin = origin;
+    const preflight = await app.fetch(
+      new Request('https://app.test/', { method: 'OPTIONS', headers }),
+    );
+    expect(preflight.status, String(origin)).toEqual(403);
+    await expect(preflight.text()).resolves.toEqual('Forbidden');
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toEqual(null);
+    expect(preflight.headers.get('Access-Control-Allow-Headers')).toEqual(null);
+    expect(preflight.headers.get('Access-Control-Allow-Methods')).toEqual(null);
+    expect(preflight.headers.get('Access-Control-Allow-Credentials')).toEqual(null);
+    expect(preflight.headers.get('Access-Control-Max-Age')).toEqual(null);
+    expect(preflight.headers.get('Access-Control-Expose-Headers')).toEqual(null);
+    const vary = preflight.headers.get('Vary') ?? '';
+    expect(vary).toContain('Origin');
+    expect(vary).toContain('Access-Control-Request-Method');
+    expect(vary).toContain('Access-Control-Request-Headers');
+  }
+  expect(calls).toEqual(0);
+});
+
+test('cors keeps 204 preflight and reflects requested headers when allowHeaders is unset', async () => {
+  const app = appWith(
+    (a) =>
+      void a.use(
+        '*',
+        createCorsMiddleware({
+          origin: '*',
+          allowMethods: ['GET', 'POST'],
+          exposeHeaders: ['X-Total'],
+          maxAge: 600,
+        }),
+      ),
+    () => {
+      throw new Error('the preflight must short-circuit before the terminal');
+    },
   );
   const preflight = await app.fetch(
     new Request('https://app.test/', {
       method: 'OPTIONS',
       headers: {
-        origin: 'https://denied.test',
+        origin: 'https://allowed.test',
         'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'x-custom, content-type',
       },
     }),
   );
   expect(preflight.status).toEqual(204);
-  expect(preflight.headers.get('Access-Control-Allow-Origin')).toEqual(null);
+  expect(preflight.headers.get('Access-Control-Allow-Origin')).toEqual('*');
+  expect(preflight.headers.get('Access-Control-Allow-Methods')).toEqual('GET,POST');
+  expect(preflight.headers.get('Access-Control-Allow-Headers')).toEqual('x-custom, content-type');
+  expect(preflight.headers.get('Access-Control-Expose-Headers')).toEqual('X-Total');
+  expect(preflight.headers.get('Access-Control-Max-Age')).toEqual('600');
   expect(preflight.headers.get('Access-Control-Allow-Credentials')).toEqual(null);
+  expect(preflight.headers.get('Vary')).toEqual('Access-Control-Request-Headers');
 });
 
 test('secureHeaders set the security set post-response and strip X-Powered-By', async () => {

@@ -72,14 +72,54 @@ const SYNTAX_COMPILER_OPTIONS: ts.CompilerOptions = {
   noEmit: true,
 };
 
+let currentSyntacticFile: ts.SourceFile | undefined;
+
+/**
+ * One reusable virtual compiler host for syntax-only programs. It never calls
+ * `ts.createCompilerHost` or touches the filesystem: the single file being
+ * checked is handed in through `currentSyntacticFile`, and module resolution
+ * is disabled.
+ */
+const SYNTAX_HOST: ts.CompilerHost = {
+  getSourceFile: () => currentSyntacticFile,
+  getDefaultLibFileName: () => '',
+  writeFile: () => {},
+  getCurrentDirectory: () => '',
+  getCanonicalFileName: (fileName) => fileName,
+  useCaseSensitiveFileNames: () => true,
+  getNewLine: () => '\n',
+  fileExists: () => false,
+  readFile: () => undefined,
+  directoryExists: () => false,
+  getDirectories: () => [],
+  resolveModuleNameLiterals: (names) => names.map(() => ({ resolvedModule: undefined })),
+};
+
+interface SourceFileSyntacticInternals {
+  readonly parseDiagnostics?: readonly ts.Diagnostic[];
+}
+
 function syntacticDiagnosticsOf(sourceFile: ts.SourceFile): readonly ts.Diagnostic[] {
-  const host = ts.createCompilerHost(SYNTAX_COMPILER_OPTIONS);
-  host.getSourceFile = () => sourceFile;
-  // noResolve limits the graph but still asks the host to locate imports.
-  host.resolveModuleNameLiterals = (names) => names.map(() => ({ resolvedModule: undefined }));
-  return ts
-    .createProgram([sourceFile.fileName], SYNTAX_COMPILER_OPTIONS, host)
-    .getSyntacticDiagnostics(sourceFile);
+  // TypeScript source files carry their parser diagnostics on the AST and the
+  // syntactic program answer is just the sorted/deduplicated parse list. JS
+  // files additionally need TypeScript's JS-specific checks (for example
+  // type annotations in a `.js` module), so those keep the program path.
+  if ((sourceFile.flags & ts.NodeFlags.JavaScriptFile) === 0) {
+    const parseDiagnostics = (sourceFile as ts.SourceFile & SourceFileSyntacticInternals)
+      .parseDiagnostics;
+    if (parseDiagnostics !== undefined) {
+      return ts.sortAndDeduplicateDiagnostics(parseDiagnostics);
+    }
+  }
+  const previousFile = currentSyntacticFile;
+  currentSyntacticFile = sourceFile;
+  try {
+    return ts
+      .createProgram([sourceFile.fileName], SYNTAX_COMPILER_OPTIONS, SYNTAX_HOST)
+      .getSyntacticDiagnostics(sourceFile);
+  } finally {
+    currentSyntacticFile = previousFile;
+  }
 }
 
 /** The one TypeScript-backed `ParserPort` implementation. */

@@ -43,6 +43,7 @@ import {
   recipeIslandPlanEntries,
   type RecipeIslandPlan,
 } from '../vite/internal/recipe-island-plan.ts';
+import { layoutTagNames } from '../vite/internal/ssg/layout-plan.ts';
 import {
   deliveryTagsForLocal,
   deliveryTagsForPackage,
@@ -402,6 +403,7 @@ export async function prepareClientBuild(
     ctx.phase1.declaredElementTags,
     ctx,
     new Set(ctx.phase1.islandFiles),
+    layoutTagNames(ctx.phase3.layout, ctx.phase3.layouts),
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
   // identities: one derivation, so scan and delivery cannot disagree.

@@ -6,7 +6,7 @@ constants. Zero dependencies by charter — every module is importable inside th
 by the compiler, the runtime, and the build adapters without dragging any of them into the
 others' graphs.
 
-> **Private package — not published or installable in Beta 3.** `@openelement/protocol` is a
+> **Private package — not published or installable in Beta 4.** `@openelement/protocol` is a
 > workspace source package (`"private": true`). Since `1.0.0-beta.3` its compiled modules are
 > inlined into `@openelement/element` under `./internal/_protocol/*`
 > ([ADR-0205](../../docs/adr/ADR-0205-beta3-three-package-topology.md)). Do not add

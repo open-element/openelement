@@ -26,8 +26,13 @@ test('the deployment root is the finalized public tree without raw build artifac
   expect(existsSync(publicRoot)).toBe(true);
   expect(existsSync(legacyRoot)).toBe(true);
   const publicHtml = read('index.html');
-  expect(publicHtml).toContain('<style data-oe-static-styles');
-  expect(publicHtml).not.toMatch(/<link[^>]*data-oe-static-styles/);
+  const heroCss = /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[a-f0-9]+\.css)">/.exec(
+    publicHtml,
+  )?.[1];
+  expect(heroCss).toBeTruthy();
+  expect(publicHtml).not.toContain('href="/assets/oe-hero-island.css"');
+  expect(publicHtml).not.toContain('<style');
+  expect(existsSync(join(publicRoot, heroCss!.slice(1)))).toBe(true);
   const files = walk(publicRoot);
   expect(files, 'public private artifacts').not.toContain('publish-manifest.json');
   expect(files.some((file) => file.startsWith('client/.vite/'))).toBe(false);
@@ -103,17 +108,23 @@ test('404, robots and _headers ship in the public tree', () => {
   expect(headers).toMatch(/Content-Security-Policy:[\s\S]*frame-ancestors 'none'/);
   expect(headers).toContain("script-src 'self'");
   expect(headers).not.toContain("script-src 'self' 'unsafe-inline'");
-  expect(headers).toContain("style-src 'self' 'unsafe-inline'");
+  expect(headers).toContain("style-src 'self'");
+  expect(headers).not.toContain("style-src 'self' 'unsafe-inline'");
 });
 
-test('the published redirects file keeps no legacy Beta 2 rules', () => {
+test('the published redirects file keeps only the canonical /errors/ 301 aliases', () => {
   const source = read('_redirects');
   const rules = source
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => line.split(/\s+/));
-  expect(rules).toEqual([]);
+  expect(rules).toEqual([
+    ['/reference/errors', '/errors/', '301'],
+    ['/reference/errors/', '/errors/', '301'],
+    ['/zh/reference/errors', '/zh/errors/', '301'],
+    ['/zh/reference/errors/', '/zh/errors/', '301'],
+  ]);
   expect(source).not.toContain('/guide/');
   expect(source).not.toContain('/reference/compiler');
 });
@@ -146,7 +157,7 @@ test('social metadata, trailing-slash canonicals and hreflang are complete', () 
     expect(html, relative + ' color-scheme').toContain('name="color-scheme"');
   }
   expect(read('index.html')).toContain(
-    '<meta property="og:title" content="OpenElement — Build with the browser">',
+    '<meta property="og:title" content="openElement — Build with the browser">',
   );
   expect(read('core/components/index.html')).toContain(
     '<meta property="og:title" content="Components — openElement">',

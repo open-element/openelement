@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Frouter)](https://www.npmjs.com/package/@openelement/router) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/core/routing/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [Styling and DSD](https://openelement.org/guides/styling/) · [Deployment](https://openelement.org/guides/deployment/) · [API Reference](https://openelement.org/reference/router/)
+[Documentation](https://openelement.org/core/routing/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [Compare](https://openelement.org/guides/compare/) · [FAQ](https://openelement.org/guides/faq/) · [Styling and DSD](https://openelement.org/guides/styling/) · [Deployment](https://openelement.org/guides/deployment/) · [Error Guide](https://openelement.org/errors/) · [API Reference](https://openelement.org/reference/router/)
 
 - **0 B first-paint framework JS**: static routes prerender to complete HTML; browser JavaScript loads only for declared islands and enhanced forms.
 - **HTML-first native forms + `Form` enhancement + default CSRF**: plain `<form>` posts work with JavaScript disabled, while `Form`, `action`/`actions`, `fail` and `redirect` enhance them in place with same-origin CSRF protection on by default.
@@ -15,7 +15,7 @@
 
 | Mode | Subpaths | What it gives you |
 | --- | --- | --- |
-| **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
+| **Framework Mode** | `@openelement/router`, `./vite`, `oe` / `openelement` CLI (`dev`, `build`, `start`, `explain`, `doctor`, `cem`, `migrate beta4`) | File-based routes, loaders, actions, per-page island hydration, Vite 8 `buildApp` SSG/SSR |
 | **Explicit HTTP Mode** | `./http`, `./vite/http`, `./hono` | Standard WinterCG `(request, env?, platform?) => Response` handlers; Hono is a replaceable internal default |
 | **Route Mode (host-free)** | `./client`, `./http`, `./middleware` | No Hono/Vite/Nitro/Node-only host imports in the runtime module graph; shared Protocol helpers are inlined in the Element runtime dependency (`./client` is Element-free) |
 | **Lit T2 DSD SSR** | `./lit`, `./lit/hydrate` | Server-render Lit & Web Awesome components into Declarative Shadow DOM with optional external CSS (strict CSP); `lit` is an optional peer |
@@ -60,11 +60,43 @@ export default function HomePage() {
 ```
 
 The page function receives `PageProps` (`data`, `actionData`, `params`,
-`locale`). For an interactive island, default-export its function and declare
-the tag, root and behavior in a plain `openElement` sidecar object. A direct
-page composes that island by its registered tag. See
-[Routing](https://openelement.org/core/routing/) for both
-forms.
+`locale`). Components in `app/components` are plain TSX functions imported
+directly into pages and rendered as JSX. The compiler classifies each component
+at build time: static components erase to HTML (`0 B` JS), while live components
+become native Custom Elements (Light DOM by default) and hydrate at the
+call-site strategy — `hydrate="load"` is the default, with `idle`, `visible`
+and `only` as overrides. Shadow DOM is opted into by returning a native
+`<template shadowrootmode="open">` (or `"closed"`) root, styles use standard ESM
+imports (`import './counter.css'`), and `useFormInternals()` associates a
+component with its surrounding form:
+
+```tsx
+// app/components/counter.tsx
+import { signal } from '@openelement/element';
+import './counter.css';
+
+export default function Counter({ start = 0 }: { start?: number }) {
+  const count = signal(start);
+  return (
+    <button type="button" onClick={() => count.value++}>
+      {count.value} clicks
+    </button>
+  );
+}
+
+// app/routes/index.tsx
+import Counter from '../components/counter';
+
+export default function HomePage() {
+  return <Counter start={3} hydrate="visible" />;
+}
+```
+
+See [Components](https://openelement.org/core/components/) and
+[Routing](https://openelement.org/core/routing/) for pages, islands and
+call-site hydration. `defineElement` is the Layer-2 escape hatch for publishable
+component packages and explicit `tag` overrides, not something Router
+applications need.
 
 Use the Vite facade from `@openelement/router/vite` in `vite.config.ts` — one
 `openElement({ ... })` call holds the plugin and every framework option:
@@ -140,17 +172,35 @@ handlers can be passed directly to `createHonoAdapter`.
 
 ## Lifecycle CLI
 
-Generated applications build and serve through the `openelement` bin this
-package ships (`build` and `start` subcommands). The lifecycle commands are
-bin-only; they are not exported library subpaths. Tools that drive Router
-resolve the executable from this package's manifest `bin` map and run it as
-a Node subprocess, as Oros does for a Router application build or preview:
+Generated applications develop, build and serve through the `openelement` bin
+this package ships. The lifecycle commands are bin-only; they are not exported
+library subpaths. Tools that drive Router resolve the executable from this
+package's manifest `bin` map and run it as a Node subprocess, as Oros does for
+a Router application build or preview:
 
 ```bash
-openelement build          # production build (SSG + client)
-openelement start          # serve the verified public directory and request-time routes
-openelement publish --check # verify dist-public/ before uploading it
+openelement dev                        # Vite dev server with SSR + HMR
+openelement build                      # production build (SSG + client)
+openelement start                      # serve the verified public directory and request-time routes
+openelement publish --check            # verify dist-public/ before uploading it
+openelement explain [target] [--json]  # static/live verdict, trigger, tag, root, driver, bytes
+openelement doctor [--json] [--strict] # read-only project health and config checks
+openelement cem [--out <path>] [--json]# Custom Elements Manifest for live components
+openelement migrate beta4 [--dry-run] [--json] [paths...] # Beta 3 -> Beta 4 codemod
 ```
+
+The Beta 4 diagnostics commands are non-interactive and support `--json`.
+`oe explain` reports the static/live classification, trigger line, deterministic
+generated tag, root mode, default hydration, attached styles, driver tier and
+measured closure bytes (`openelement.explain/1`). `oe doctor` checks the Node
+floor, installed package alignment, optional peers, Vite config conventions,
+deprecated sidecars and scan diagnostics (`openelement.doctor/1`; `--strict`
+fails on warnings). `oe cem` emits a standard Custom Elements Manifest (schema
+`1.0.0`) for live components only. `oe migrate beta4` rewrites Beta 3 sidecars,
+hand-written live tags and redundant `globalThis.` prefixes through the
+TypeScript AST, idempotently; `--dry-run` prints unified diffs and `--json`
+emits one `openelement.migrate/1` report with TODO markers when a semantic
+cannot be encoded automatically.
 
 The package declares a second bin, the short alias `oe`, pointing at the
 same CLI entry — every command and flag answers identically under either
@@ -270,14 +320,30 @@ import type { ErrorBoundaryProps, PageProps } from '@openelement/router';
   `redirect()`, `notFound()`, and the fetch JSON action channel pass through
   first. A throwing subdirectory `_layout.tsx` goes to the parent boundary, and
   a throwing root layout or boundary falls back to the built-in 500 page.
-  Missing/invalid `_error.tsx` default exports report `OE-ROUTE-005`; missing
-  `staticPaths` reports `OE-ROUTE-007`, and duplicate `staticPaths` params
-  report `OE-ROUTE-008`.
-- `export const openElement = { tag?, root?, properties?, ssr?, dsd?, hydrate? }`
-  is the plain sidecar object declaring the component's element facts for
-  compiler admission and adapter scanning: the custom-element tag, its root,
-  the declared property table, and the optional island delivery policy. Check
-  it against the `IslandConfig` type exported from `@openelement/router`.
+  Missing or invalid `_error.tsx` default exports report
+  [OE-ROUTE-005](https://openelement.org/errors/#OE-ROUTE-005); missing
+  `staticPaths` reports
+  [OE-ROUTE-007](https://openelement.org/errors/#OE-ROUTE-007), and duplicate
+  `staticPaths` params report
+  [OE-ROUTE-008](https://openelement.org/errors/#OE-ROUTE-008).
+- Components in `app/components` are zero-config TSX functions imported
+  directly into pages (`import Counter from '../components/counter';
+  <Counter start={3} hydrate="visible" />`). The compiler infers static
+  (server HTML, `0 B` JS) vs live (native Custom Element) from source; live
+  components default to Light DOM and call-site hydration `'load'` (or `'idle'`,
+  `'visible'`, `'only'`). Opt into Shadow DOM with a native root
+  `<template shadowrootmode="open">` (or `"closed"`), declare styles with ESM
+  imports, and call `useFormInternals()` for form-associated components.
+  Deterministic tags are recorded in the build ledger and surfaced by
+  `oe explain`. `defineElement` from `@openelement/element` remains the Layer-2
+  escape hatch for publishable component packages and explicit `tag` overrides
+  only.
+- The Beta 3 `openElement` sidecar object is **deprecated in Beta 4**
+  and accepted with an `OEC9051` warning during the dual-track window until
+  Beta 5 / 1.0 RC. The `IslandConfig` type exported from `@openelement/router`
+  still describes legacy/package island metadata; run `oe migrate beta4` to
+  rewrite TSX sidecars and see the
+  [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md).
 - `fail(status, data)` / `redirect(location)` / `notFound(message)` implement
   the action protocol; `isActionFailure()` is the duck-typed guard.
   `redirect()` targets are allowlisted to root-relative paths (single leading
@@ -449,7 +515,7 @@ with `toHonoHandler` for a Hono route. The loader can return data or a complete
 the final view, resolved document and request context and returns the HTML
 body.
 
-`@openelement/router/internal/document` is an internal/transitional seam in Beta 3
+`@openelement/router/internal/document` is an internal/transitional seam in Beta 4
 rather than an author-facing entry point; it remains exported for the HTTP
 page runtime and hosts that assemble the same seams.
 

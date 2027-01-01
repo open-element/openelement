@@ -15,6 +15,7 @@ import type { EmissionSegment } from '../../semantic-core/source-map.ts';
 import type { LeafEmissionContext } from './emission-context.ts';
 import type { SharedBindingPlan } from './shared-bindings.ts';
 import type { SetupLocal } from './instance-retention.ts';
+import { MOUNT_HOST, MOUNT_SCOPE } from './emission-names.ts';
 
 /** One lowered-expression placement in the emitted module (compiler-private). */
 export interface ExpressionPlacement {
@@ -297,4 +298,54 @@ export interface RetentionPlan {
    * the ref-site host literals. False keeps the depth-1 bytes exactly.
    */
   readonly transaction: boolean;
+}
+
+/** A fresh nested mount/claim body state derived from its parent state. */
+export function createBinderState(state: EmitState): EmitState {
+  return {
+    ...state,
+    usesPropSelector: false,
+    lines: [],
+    physicalLine: 0,
+    indent: 1,
+    diagnostics: [],
+    requiredBindings: new Set(),
+    requiredProps: new Set(),
+    hostBindings: new Set(),
+    localResources: new Set(state.localResources),
+    counter: { value: 0 },
+    requiresPropsChanged: false,
+    segments: [],
+    placements: [],
+    segmentKeys: new Set(),
+    scopeVar: MOUNT_SCOPE,
+    hostVar: MOUNT_HOST,
+    recipeVars: new Map(),
+    refreshStack: [],
+    listDepth: 0,
+    recipeDepth: 0,
+    childrenRecipeVar: null,
+    ssrRecipeVars: new Map(),
+    ssrChildrenRenderVar: null,
+    claimCursorShared: false,
+    claimStyleLinkPrefix: false,
+    claimAdoptedVar: null,
+    claimActivationVar: null,
+    emitDirectoryMarkers: false,
+    emitTextBoundaries: state.emitTextBoundaries,
+    textOrdinals: new Map(),
+    claimEntry: null,
+    retention: null,
+    retainBody: false,
+    leafBody: false,
+    retainsChildren: false,
+    claimTimeRecipeDepth: 0,
+    crossModuleChildren: false,
+    projectionOwnState: false,
+    sharedBindSetup: false,
+    sharedBindPlan: null,
+    moduleLines: [],
+    moduleRequiredBindings: new Set(),
+    moduleRequiredProps: new Set(),
+  };
 }

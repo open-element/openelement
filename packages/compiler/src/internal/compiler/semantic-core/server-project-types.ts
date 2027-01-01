@@ -54,6 +54,10 @@ export function projectServerProps(
       if (field.name === null || field.kind !== 'property') {
         fail(annotation, 'OEC9032', 'the server props type needs statically named properties');
       }
+      if (field.name === 'children') {
+        fields.push({ name: 'children', type: 'string' });
+        continue;
+      }
       const authored = field.effectiveType;
       const type = authored === undefined ? undefined : boundedType(authored, checker);
       const carrier = type === undefined ? undefined : serverCarrier(type, checker);

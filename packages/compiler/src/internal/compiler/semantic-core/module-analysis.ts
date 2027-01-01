@@ -4,6 +4,13 @@ import ts from 'typescript';
 import { isValidTagName } from '@openelement/protocol/island';
 import { hasIslandPolicyStatement, islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
+import { unwrapExpression } from './scope-resolution-contract.ts';
+import {
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  type ComponentLivenessFact,
+} from './component-liveness.ts';
+import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import {
   createModuleIntrinsicBindings,
   resolveCanonicalBaseClass,
@@ -52,6 +59,19 @@ export interface ModuleSemanticFacts {
   compilerInteractionEvents: string[];
   /** True when the module carries the island/component policy sidecar statement. */
   hasGeneratedElementSidecar: boolean;
+  /**
+   * ADR-0207 §2: the per-component liveness classification of every exported
+   * component function in this module (default or named). Empty for modules
+   * with no exported JSX component. The classification is the same one the
+   * compiler admission and the Router scan read.
+   */
+  componentLiveness: readonly ComponentLivenessFact[];
+  /** Fail-closed liveness diagnostics (unprovable spread / dynamic tag). */
+  livenessDiagnostics: readonly CompilerDiagnostic[];
+  /** Non-fatal liveness/authoring warnings (including sidecar deprecation). */
+  livenessWarnings: readonly CompilerDiagnostic[];
+  /** Relative side-effect CSS imports (`import './hero.css'`). */
+  sideEffectStyleImports: readonly string[];
 }
 
 // The descriptor contracts are protocol-owned since #1557 (both the compiler
@@ -106,6 +126,42 @@ export function isCustomElementTag(value: string): boolean {
  */
 export function isIntrinsicElementTag(value: string): boolean {
   return /^[a-z][a-z0-9]*$/.test(value);
+}
+
+/**
+ * Whether the module's island sidecar declares the client-only delivery phase:
+ * explicit `ssr: false` or `hydrate: 'only'` (the same resolution
+ * `readIslandMetadata` applies to `openElement`). A client-only module has no
+ * SSR pass, so its setup and render expressions run only in the browser and
+ * may read the Tier 2 browser/DOM globals.
+ *
+ * This is a semantic fact of the module, not the authoritative sidecar
+ * validation: malformed or duplicate `ssr` values are refused by the
+ * generated-element site admission before this helper's answer matters.
+ */
+export function isClientOnlyModule(sourceFile: ts.SourceFile): boolean {
+  const policy = islandPolicyObjectLiteral(sourceFile);
+  if (policy === null) return false;
+  let ssr: boolean | undefined;
+  let hydrateOnly = false;
+  for (const property of policy.properties) {
+    if (!ts.isPropertyAssignment(property)) continue;
+    const name = property.name;
+    const key = ts.isIdentifier(name)
+      ? name.text
+      : ts.isStringLiteral(name) && name.text.length > 0
+        ? name.text
+        : null;
+    if (key === 'ssr') {
+      const initializer = unwrapExpression(property.initializer);
+      if (initializer.kind === ts.SyntaxKind.FalseKeyword) ssr = false;
+      else if (initializer.kind === ts.SyntaxKind.TrueKeyword) ssr = true;
+    } else if (key === 'hydrate') {
+      const initializer = unwrapExpression(property.initializer);
+      if (ts.isStringLiteral(initializer) && initializer.text === 'only') hydrateOnly = true;
+    }
+  }
+  return ssr === false || hydrateOnly;
 }
 
 // In HTML's "in body" insertion mode these start tags implicitly end a
@@ -377,6 +433,8 @@ function analyzeSourceModule(
   const referenced = new Set<string>();
   const interactionEvents = new Set<string>();
   const serverComponents = new Set<string>();
+  const liveness = analyzeSourceFileLiveness(sourceFile, { file: sourceFile.fileName });
+  const sideEffectStyleImports = collectSideEffectCssImports(sourceFile);
 
   // The server-function-component set is collected BEFORE the page-call
   // judgement so the pageComponentName fact is order-independent: a default
@@ -593,5 +651,9 @@ function analyzeSourceModule(
     referencedCustomElementTags: [...referenced].sort(),
     compilerInteractionEvents: [...interactionEvents].sort(),
     hasGeneratedElementSidecar: hasIslandPolicyStatement(sourceFile),
+    componentLiveness: liveness.components,
+    livenessDiagnostics: liveness.diagnostics,
+    livenessWarnings: liveness.warnings,
+    sideEffectStyleImports,
   };
 }

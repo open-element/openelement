@@ -22,6 +22,14 @@ import {
   unwrapServerExpression,
 } from './analyze-module.ts';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
+import { CompiledElementError } from './compiler-diagnostics.ts';
+import {
+  checkSerializablePropExpression,
+  COMPONENT_JSX_DIAGNOSTIC,
+  ISLAND_HYDRATE_ATTRIBUTE,
+  parseHydrateAttribute,
+} from './component-jsx.ts';
+import { locatedDiagnostic } from './diagnostics/index.ts';
 import {
   isCustomElementTag,
   isIntrinsicElementTag,
@@ -73,14 +81,19 @@ export const elementMethods = {
     path: number[],
     staticOnly = false,
   ): ProgramTreeNode {
-    const { tagName: tagNameNode, attributes } = ts.isJsxElement(sourceNode)
-      ? sourceNode.openingElement
-      : sourceNode;
+    const opening = ts.isJsxElement(sourceNode) ? sourceNode.openingElement : sourceNode;
+    const { tagName: tagNameNode, attributes } = opening;
     const children = ts.isJsxElement(sourceNode) ? sourceNode.children : [];
     const tag = intrinsicTagToken(tagNameNode.getText(this.sf));
     // Server function components (alpha15 server lane): an uppercase JSX tag
-    // calls an imported server function component directly.
+    // calls an imported server function component directly. An imported LIVE
+    // component lowers to its deterministic custom-element host tag instead
+    // (ADR-0207 §5).
     if (ts.isIdentifier(tagNameNode) && isComponentTag(tag)) {
+      const live = this.server.liveComponents?.get(tag);
+      if (live !== undefined) {
+        return this.lowerLiveComponentElement(tagNameNode, opening, children, path, live);
+      }
       return this.lowerComponentElement(tagNameNode, attributes, children, path);
     }
     const { elementId, isCustomHost } = this.admitElement(tagNameNode, tag);
@@ -110,7 +123,50 @@ export const elementMethods = {
       const name = this.normalizeAttributeName(prop.name.getText(this.sf));
       const init = prop.initializer;
       if (name === 'trustedHtml') continue;
+      if (isCustomHost && name === 'hydrate' && this.server.compiledTags.has(tag)) {
+        const read = parseHydrateAttribute(this.sf, prop);
+        if (read.kind !== 'valid') {
+          const diagnostic = locatedDiagnostic(
+            this.sf,
+            this.sf.fileName,
+            prop,
+            COMPONENT_JSX_DIAGNOSTIC.HYDRATE_INVALID,
+            `the call-site hydrate prop on <${tag}> must be one of "load", "idle", "visible" or "only", got ${read.valueText}`,
+            'write a static literal (`hydrate="load" | "idle" | "visible" | "only"`) or remove the attribute to use the island default',
+          );
+          throw new CompiledElementError([diagnostic]);
+        }
+        if (!attributeNames.has(ISLAND_HYDRATE_ATTRIBUTE)) {
+          attrs.push([ISLAND_HYDRATE_ATTRIBUTE, read.value]);
+          attributeNames.add(ISLAND_HYDRATE_ATTRIBUTE);
+        }
+        continue;
+      }
       if (/^on[A-Z]/.test(name)) {
+        if (
+          isCustomHost &&
+          this.server.compiledTags.has(tag) &&
+          init !== undefined &&
+          ts.isJsxExpression(init) &&
+          init.expression !== undefined
+        ) {
+          const expr = unwrapServerExpression(init.expression);
+          const result = checkSerializablePropExpression(expr, {
+            sourceFile: this.sf,
+            parameters: new Set([this.server.parameter]),
+          });
+          if (!result.serializable) {
+            const diagnostic = locatedDiagnostic(
+              this.sf,
+              this.sf.fileName,
+              prop,
+              COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+              `prop "${name}" on <${tag}> is not statically serializable across the server page/static parent → live island boundary: ${result.reason ?? 'non-serializable expression'}`,
+              'pass only primitives or plain JSON objects/arrays across the server → island boundary; callbacks belong inside a live component composing a live child in-memory',
+            );
+            throw new CompiledElementError([diagnostic]);
+          }
+        }
         this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
       }
       if (!isSafeAttributeName(name) && name !== 'innerHTML') {
@@ -261,6 +317,32 @@ export const elementMethods = {
           this.lowerDynamicAttribute(name, pureAnchor, tag, path, prop, elementId, false);
           continue;
         }
+        if (isCustomHost && this.server.compiledTags.has(tag)) {
+          const result = checkSerializablePropExpression(expr, {
+            sourceFile: this.sf,
+            parameters: new Set([this.server.parameter]),
+          });
+          if (!result.serializable) {
+            const diagnostic = locatedDiagnostic(
+              this.sf,
+              this.sf.fileName,
+              prop,
+              COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+              `prop "${name}" on <${tag}> is not statically serializable across the server page/static parent → live island boundary: ${result.reason ?? 'non-serializable expression'}`,
+              'pass only primitives or plain JSON objects/arrays across the server → island boundary; move callbacks/collections/Signals into a live parent component composing a live child in-memory',
+            );
+            throw new CompiledElementError([diagnostic]);
+          }
+          if (!(name === 'class' && ts.isConditionalExpression(expr))) {
+            const partIndex = this.addPart(
+              { k: 'prop', signal: `prop_${name}`, name, path },
+              path,
+              elementId,
+            );
+            this.serverAttributeReads.set(partIndex, expr.getText(this.sf));
+            continue;
+          }
+        }
         this.fail(
           prop,
           'OEC9011',
@@ -270,6 +352,15 @@ export const elementMethods = {
       }
       const text = primitiveText(literal);
       if (text === null) {
+        if (isCustomHost && this.server.compiledTags.has(tag)) {
+          const partIndex = this.addPart(
+            { k: 'prop', signal: `prop_${name}`, name, path },
+            path,
+            elementId,
+          );
+          this.serverAttributeReads.set(partIndex, expr.getText(this.sf));
+          continue;
+        }
         this.fail(
           prop,
           'OEC9011',

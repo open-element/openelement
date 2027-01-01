@@ -122,8 +122,17 @@ export function serverRenderedStyleEdgesPlugin(
    * yet still uses shadow-root utility classes that belong in the component
    * stylesheet).
    */
-  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  generatedElementSite?: (
+    moduleId: string,
+  ) => { readonly tag: string; readonly layout?: true } | null | undefined,
   isDirectPage?: (file: string) => boolean,
+  /**
+   * Whether this build compiles a component stylesheet from the statically
+   * admitted class candidates the walk registers. False with auto admission
+   * lets discovery stop after the declared-island edges (the scan owns the
+   * unadmitted-package report under auto admission); true keeps the full walk.
+   */
+  needsCandidates: boolean = true,
 ): Plugin {
   let admitted = false;
   /**
@@ -186,6 +195,7 @@ export function serverRenderedStyleEdgesPlugin(
           scanSources,
           generatedElementSite,
           isDirectPage,
+          needsCandidates,
         )
         .catch((error: unknown) => {
           // Preserve the same source diagnostics as the Compiler's transform
@@ -241,8 +251,11 @@ async function discoverServerRenderedModules(
   project?: CompilerProject,
   /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
   passSources?: ModuleScanSources,
-  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  generatedElementSite?: (
+    moduleId: string,
+  ) => { readonly tag: string; readonly layout?: true } | null | undefined,
   isDirectPage?: (file: string) => boolean,
+  needsCandidates: boolean = true,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -252,6 +265,11 @@ async function discoverServerRenderedModules(
   // generated island has no authored `.css` import, and a client-only island is
   // not an SSR entry import at all.
   const declaredEdges = registerDeclaredIslandStyleEdges(styleContext);
+  // No component stylesheet plan consumes the walk's class candidates, and in
+  // auto admission mode the scan owns the unadmitted-package report: resolving
+  // seeds and compiling every server page/component would have no consumer.
+  // Manual admission still walks to produce its package report.
+  if (!needsCandidates && manualPackages === undefined) return declaredEdges;
   // The generated-element lane's class candidates (deletion prerequisite P-1,
   // 2026-11-21): a generated island's static class tokens are what its COMPONENT
   // stylesheet compiles utilities from, and only the server function lane and
@@ -342,11 +360,18 @@ async function discoverServerRenderedModules(
     // composing island stayed unresolved and its class tokens never reached the
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
-    const fallbackTag =
-      generatedElementSite?.(compilerModuleId)?.tag ?? generatedElementSite?.(file)?.tag;
+    const generatedSite = generatedElementSite?.(compilerModuleId) ?? generatedElementSite?.(file);
+    const fallbackTag = generatedSite?.tag;
     const declared =
       generatedSites.get(file) ??
       readPageLocalGeneratedSite(source, file, passSources, fallbackTag);
+    if (declared === undefined && generatedSite?.layout === true) {
+      // A configured layout declaration the reader could not admit keeps its
+      // tag in the site provider; the transform reports the authored OEC
+      // diagnostic, so the style pass must not compile it through the server
+      // function lane and mask that code with its own refusal.
+      continue;
+    }
     if (declared !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
@@ -360,7 +385,10 @@ async function discoverServerRenderedModules(
         const recipeFacts = componentModules();
         const id = project === undefined && recipeFacts === null ? file : compilerModuleId;
         generated = compiler.compileGeneratedElement(source, id, file, {
-          site: { tag: declared.tagName },
+          site: {
+            tag: declared.tagName,
+            ...(generatedSite?.layout === true ? { layout: true } : {}),
+          },
           componentModules: recipeFacts,
         });
       } catch {
@@ -411,7 +439,11 @@ async function discoverServerRenderedModules(
       source,
       compilerModuleId,
       (specifier) =>
-        resolveViteServerComponentSource(specifier, (target) => resolver.resolve(target, file)),
+        resolveViteServerComponentSource(
+          specifier,
+          (target) => resolver.resolve(target, file),
+          passSources,
+        ),
     );
     const serverOptions = {
       ...(resolveModule === undefined ? {} : { resolveModule }),
@@ -491,7 +523,7 @@ function reportUnadmittedComponentPackages(
     if (packageName === undefined || admittedPackages.has(packageName)) continue;
     offenders.add(packageName);
   }
-  for (const packageName of [...offenders].sort()) {
+  for (const packageName of Array.from(offenders).toSorted()) {
     this.warn(
       `The component package "${packageName}" is imported by this app but not admitted: its ` +
         'components render as unknown elements (no declarative shadow root, no stylesheet link), ' +

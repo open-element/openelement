@@ -59,6 +59,7 @@ class FakeElement extends FakeNode {
   shadowRoot: FakeNode | null = null;
   /** Template content fragment (template[shadowrootmode] only). */
   content: FakeNode | null = null;
+  textContent = '';
   attrs = new Map<string, string>();
   constructor(public tagName: string) {
     super();
@@ -114,16 +115,42 @@ function makeHarness(
     islandIntact?: () => boolean;
   } = {},
 ) {
-  const incomingQueue: { title: string; body: FakeElement }[] = [];
+  const incomingQueue: {
+    title: string;
+    body: FakeElement;
+    head?: { querySelectorAll: () => unknown[] };
+  }[] = [];
   const instantiated: FakeNode[] = [];
-  const doc = { title: '', body: el('body') };
+  const scrollCalls: number[][] = [];
+  const restoredFocus: unknown[] = [];
+  const restoredScroll: unknown[] = [];
+  const captures = { focus: 0, scroll: 0 };
+  const doc = {
+    title: '',
+    body: el('body'),
+    head: { querySelectorAll: () => [] },
+    activeElement: null,
+  };
   const win = {
     CSS: { escape: (s: string) => s },
+    scrollX: 0,
+    scrollY: 0,
+    scrollTo: (x: number, y: number) => {
+      scrollCalls.push([x, y]);
+    },
     DOMParser: class {
-      parseFromString(): { title: string; body: FakeElement } {
+      parseFromString(): {
+        title: string;
+        body: FakeElement;
+        head: { querySelectorAll: () => unknown[] };
+      } {
         const next = incomingQueue.shift();
         if (!next) throw new Error('no incoming document queued');
-        return next;
+        return {
+          title: next.title,
+          body: next.body,
+          head: next.head ?? { querySelectorAll: () => [] },
+        };
       }
     },
   };
@@ -142,10 +169,36 @@ function makeHarness(
       islandIntact: options.islandIntact ?? (() => false),
       observeVisible: () => {},
     },
-    focus: { captureFocus: () => null, restoreFocus: () => {} },
-    scroll: { captureScroll: () => ({ x: 0, y: 0 }), restoreScroll: () => {} },
+    focus: {
+      captureFocus: () => {
+        captures.focus += 1;
+        return { snap: 'focus' };
+      },
+      restoreFocus: (snap: unknown) => {
+        restoredFocus.push(snap);
+      },
+    },
+    scroll: {
+      captureScroll: () => {
+        captures.scroll += 1;
+        return { x: 10, y: 20 };
+      },
+      restoreScroll: (pos: unknown) => {
+        restoredScroll.push(pos);
+      },
+    },
   });
-  return { align, doc, incomingQueue, instantiated };
+  return {
+    align,
+    doc,
+    win,
+    incomingQueue,
+    instantiated,
+    scrollCalls,
+    restoredFocus,
+    restoredScroll,
+    captures,
+  };
 }
 
 test('morph: a preserved slot-fallback layout receives the new route document', () => {
@@ -295,4 +348,227 @@ test('structural matches preserve sibling order without rescanning an incompatib
   expect(align.morphDocument('', null, null)).toBe(true);
   [...rows, ...prefix].forEach((item, i) => expect(doc.body.childNodes[i]).toBe(item));
   expect(reads).toBeLessThanOrEqual(size * 2);
+});
+
+test('cross-path redirect scrolls to top, focuses main and announces the new title', () => {
+  const { align, doc, incomingQueue, scrollCalls, restoredFocus, restoredScroll } = makeHarness();
+  const liveBody = doc.body;
+  const main = el('main');
+  const focusCalls: unknown[] = [];
+  (main as unknown as { focus: (options?: unknown) => void }).focus = (options?: unknown) =>
+    focusCalls.push(options);
+  const created: FakeElement[] = [];
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.querySelector = (selector: string) => (selector === 'main' ? main : null);
+  mutableDoc.getElementById = (id: string) =>
+    liveBody.childNodes.find((node) => node instanceof FakeElement && node.id === id) ?? null;
+  mutableDoc.createElement = (tag: string) => {
+    const node = el(tag);
+    created.push(node);
+    return node;
+  };
+  incomingQueue.push({ title: 'Done', body: el('body') });
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/done',
+      previousPathname: '/form',
+      hash: '',
+    }),
+  ).toBe(true);
+
+  expect(scrollCalls).toEqual([[0, 0]]);
+  expect(main.getAttribute('tabindex')).toEqual('-1');
+  expect(focusCalls).toEqual([{ preventScroll: true }]);
+  expect(restoredFocus).toEqual([]);
+  expect(restoredScroll).toEqual([]);
+  expect(doc.title).toEqual('Done');
+  expect(created).toHaveLength(1);
+  const announcer = created[0]!;
+  expect(announcer.getAttribute('role')).toEqual('status');
+  expect(announcer.getAttribute('aria-live')).toEqual('polite');
+  expect(announcer.getAttribute('aria-atomic')).toEqual('true');
+  expect(announcer.getAttribute('style')).toContain('position:absolute');
+  expect(announcer.textContent).toEqual('Done');
+  expect(liveBody.childNodes.includes(announcer)).toEqual(true);
+});
+
+test('cross-path redirect reuses one live region across repeated navigations', () => {
+  const { align, doc, incomingQueue, scrollCalls } = makeHarness();
+  const liveBody = doc.body;
+  const main = el('main');
+  (main as unknown as { focus: (options?: unknown) => void }).focus = () => {};
+  const created: FakeElement[] = [];
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.querySelector = (selector: string) => (selector === 'main' ? main : null);
+  mutableDoc.getElementById = (id: string) =>
+    liveBody.childNodes.find((node) => node instanceof FakeElement && node.id === id) ?? null;
+  mutableDoc.createElement = (tag: string) => {
+    const node = el(tag);
+    created.push(node);
+    return node;
+  };
+  incomingQueue.push({ title: 'First', body: el('body') }, { title: 'Second', body: el('body') });
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/first',
+      previousPathname: '/form',
+    }),
+  ).toBe(true);
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/second',
+      previousPathname: '/first',
+    }),
+  ).toBe(true);
+
+  expect(scrollCalls).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+  expect(created).toHaveLength(1);
+  expect(
+    liveBody.childNodes.filter(
+      (node) => node instanceof FakeElement && node.getAttribute('role') === 'status',
+    ),
+  ).toHaveLength(1);
+  expect(created[0]!.textContent).toEqual('Second');
+});
+
+test('cross-path redirect with a hash scrolls to the decoded fragment target', () => {
+  const { align, doc, incomingQueue, scrollCalls, restoredScroll } = makeHarness();
+  const section = el('section');
+  const scrollIntoViewCalls: unknown[] = [];
+  (section as unknown as { scrollIntoView: () => void }).scrollIntoView = () =>
+    scrollIntoViewCalls.push('section');
+  const requestedIds: string[] = [];
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.getElementById = (id: string) => {
+    requestedIds.push(id);
+    return id === 'a b' ? section : null;
+  };
+  mutableDoc.querySelector = () => null;
+  incomingQueue.push({ title: 'Details', body: el('body') });
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/details',
+      previousPathname: '/form',
+      hash: '#a%20b',
+    }),
+  ).toBe(true);
+
+  expect(requestedIds.filter((id) => id !== 'open-element-route-announcer')).toEqual(['a b']);
+  expect(scrollIntoViewCalls).toEqual(['section']);
+  expect(scrollCalls).toEqual([]);
+  expect(restoredScroll).toEqual([]);
+});
+
+test('cross-path redirect falls back to the top for a missing or malformed hash', () => {
+  const { align, doc, incomingQueue, scrollCalls } = makeHarness();
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  const requestedIds: string[] = [];
+  mutableDoc.getElementById = (id: string) => {
+    requestedIds.push(id);
+    return null;
+  };
+  mutableDoc.querySelector = () => null;
+  incomingQueue.push(
+    { title: 'Missing', body: el('body') },
+    { title: 'Malformed', body: el('body') },
+  );
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/missing',
+      previousPathname: '/form',
+      hash: '#nope',
+    }),
+  ).toBe(true);
+  expect(() =>
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/malformed',
+      previousPathname: '/missing',
+      hash: '#%E0%A4%A',
+    }),
+  ).not.toThrow();
+
+  expect(requestedIds.filter((id) => id !== 'open-element-route-announcer')).toEqual(['nope']);
+  expect(scrollCalls).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+});
+
+test('cross-path redirect falls back to h1 and retries focus without options', () => {
+  const { align, doc, incomingQueue } = makeHarness();
+  const heading = el('h1');
+  const focusCalls: unknown[] = [];
+  (heading as unknown as { focus: (options?: unknown) => void }).focus = (options?: unknown) => {
+    focusCalls.push(options);
+    if (options !== undefined) throw new TypeError('focus options unsupported');
+  };
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.querySelector = (selector: string) => (selector === 'h1' ? heading : null);
+  incomingQueue.push({ title: 'Fallback', body: el('body') });
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/fallback',
+      previousPathname: '/form',
+    }),
+  ).toBe(true);
+
+  expect(heading.getAttribute('tabindex')).toEqual('-1');
+  expect(focusCalls).toEqual([{ preventScroll: true }, undefined]);
+});
+
+test('same-page redirect still restores captured focus and scroll instead of navigating', () => {
+  const { align, doc, incomingQueue, scrollCalls, restoredFocus, restoredScroll, captures } =
+    makeHarness();
+  const main = el('main');
+  const focusCalls: unknown[] = [];
+  (main as unknown as { focus: (options?: unknown) => void }).focus = (options?: unknown) =>
+    focusCalls.push(options);
+  const created: FakeElement[] = [];
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.querySelector = (selector: string) => (selector === 'main' ? main : null);
+  mutableDoc.createElement = (tag: string) => {
+    const node = el(tag);
+    created.push(node);
+    return node;
+  };
+  incomingQueue.push(
+    { title: 'Same page', body: el('body') },
+    { title: 'Validation echo', body: el('body') },
+  );
+
+  expect(
+    align.morphDocument('<html></html>', null, null, true, false, {
+      pathname: '/form',
+      previousPathname: '/form',
+      hash: '',
+    }),
+  ).toBe(true);
+  // A 422 echo reaches morphDocument with redirected=false even when a
+  // destination object is supplied; it must keep the same-page restore path.
+  expect(
+    align.morphDocument('<html></html>', null, null, false, false, {
+      pathname: '/form',
+      previousPathname: '/form',
+      hash: '',
+    }),
+  ).toBe(true);
+
+  expect(captures.focus).toEqual(2);
+  expect(captures.scroll).toEqual(2);
+  expect(restoredFocus).toEqual([{ snap: 'focus' }, { snap: 'focus' }]);
+  expect(restoredScroll).toEqual([
+    { x: 10, y: 20 },
+    { x: 10, y: 20 },
+  ]);
+  expect(scrollCalls).toEqual([]);
+  expect(focusCalls).toEqual([]);
+  expect(created).toEqual([]);
 });

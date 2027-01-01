@@ -36,7 +36,7 @@ export function createDirectShadowElementClassWithProjectionBase(
   return ctor;
 }
 
-export function createDirectShadowClientLean(
+export function createDirectShadowProjectionClient(
   options: DirectShadowProjectionOptions,
 ): GeneratedElementConstructor {
   const resolved =

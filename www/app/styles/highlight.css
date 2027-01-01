@@ -1,0 +1,43 @@
+/*
+ * Shiki css-variables theme subset for the site's generated code blocks.
+ * Mirrors @openelement/oros/highlight.css, limited to the tokens the site's
+ * content actually emits (hc-c, hc-p, hc-n, hc-s, hc-x, hc-k, hc-f).
+ */
+:root {
+  --shiki-background: var(--surface-code);
+  --shiki-foreground: var(--surface-code-foreground);
+  --shiki-token-comment: light-dark(#57606a, #7d8590);
+  --shiki-token-punctuation: light-dark(#24292e, #e1e4e8);
+  --shiki-token-constant: light-dark(#005cc5, #79b8ff);
+  --shiki-token-string: light-dark(#032f62, #9ecbff);
+  --shiki-token-string-expression: light-dark(#032f62, #9ecbff);
+  --shiki-token-keyword: light-dark(#cb2431, #f97583);
+  --shiki-token-function: light-dark(#6f42c1, #b392f0);
+}
+
+:where(:root) pre.shiki.css-variables[tabindex] {
+  background-color: var(--shiki-background);
+  color: var(--shiki-foreground);
+}
+
+:where(:root) .shiki .hc-c {
+  color: var(--shiki-token-comment);
+}
+:where(:root) .shiki .hc-p {
+  color: var(--shiki-token-punctuation);
+}
+:where(:root) .shiki .hc-n {
+  color: var(--shiki-token-constant);
+}
+:where(:root) .shiki .hc-s {
+  color: var(--shiki-token-string);
+}
+:where(:root) .shiki .hc-x {
+  color: var(--shiki-token-string-expression);
+}
+:where(:root) .shiki .hc-k {
+  color: var(--shiki-token-keyword);
+}
+:where(:root) .shiki .hc-f {
+  color: var(--shiki-token-function);
+}

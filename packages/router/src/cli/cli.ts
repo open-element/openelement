@@ -11,6 +11,10 @@ import { isMainModule } from './is-main-module.ts';
  *   openelement dev              -> ./dev.ts (Vite dev server: SSR + HMR)
  *   openelement build            -> ./build.ts (buildApp: SSG + client phases)
  *   openelement start            -> ./start.ts (serve dist-public/ over node:http)
+ *   openelement explain [target] -> ./explain.ts (canonical component/route explain)
+ *   openelement doctor           -> ./doctor.ts (read-only project health checks)
+ *   openelement cem [--out path] -> ./cem.ts (Custom Elements Manifest export)
+ *   openelement migrate beta4    -> ./migrate.ts (Beta 3 → Beta 4 codemod)
  *   openelement publish --check  -> verify the static deployment snapshot
  *   openelement start --mode=preview
  *                                -> ./start.ts with the mode flag passed
@@ -59,6 +63,15 @@ const USAGE = [
   '                         diagnostics flags add a machine-readable report',
   '  start [--mode=preview] serve the built output; preview is static-only',
   '  publish --check        verify the public upload directory',
+  '  explain [target] [--json]',
+  '                         explain a component file, route file, route path or',
+  '                         the project (liveness, tag, root, driver, bytes)',
+  '  doctor [--json] [--strict]',
+  '                         run read-only project health and configuration checks',
+  '  cem [--out <path>] [--json]',
+  '                         export a Custom Elements Manifest for live components',
+  '  migrate beta4 [--dry-run] [--json] [paths...]',
+  '                         run the Beta 3 -> Beta 4 codemod',
   '  version                print the router package version',
   '',
   'Options:',
@@ -123,6 +136,26 @@ async function main(): Promise<void> {
       console.error(formatError(error));
       process.exit(1);
     }
+    return;
+  }
+  if (command === 'explain') {
+    const { runExplainCli } = await import('./explain.ts');
+    await runExplainCli(rest);
+    return;
+  }
+  if (command === 'doctor') {
+    const { runDoctorCli } = await import('./doctor.ts');
+    await runDoctorCli(rest);
+    return;
+  }
+  if (command === 'cem') {
+    const { runCemCli } = await import('./cem.ts');
+    await runCemCli(rest);
+    return;
+  }
+  if (command === 'migrate') {
+    const { runMigrateCli } = await import('./migrate.ts');
+    runMigrateCli(rest);
     return;
   }
   const top = parseArgs({

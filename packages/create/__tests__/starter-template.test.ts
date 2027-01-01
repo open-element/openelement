@@ -7,9 +7,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { createInstallCommand } from '../src/install-command.ts';
@@ -20,7 +22,7 @@ import {
   TEMPLATE_FILES,
 } from '../src/template-builder.ts';
 import { CREATE_VERSION, OROS_STARTER_VERSION, TAILWIND_STARTER_PIN } from '../src/version.ts';
-import { assertNodeManifests, packageDir } from './cli-fixture.ts';
+import { assertNodeManifests, packageDir, runCreateOk } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
   const logicalPath = join(packageDir, 'templates', path);
@@ -124,6 +126,16 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
 // never "the check stopped looking".
 
 const repoRoot = join(packageDir, '..', '..');
+const routerDir = join(repoRoot, 'packages', 'router');
+const executable = join(packageDir, 'src', 'cli.ts');
+const tscBin = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+const buildSmokeAvailable =
+  process.platform !== 'win32' &&
+  existsSync(tscBin) &&
+  existsSync(join(repoRoot, 'node_modules', 'vite')) &&
+  existsSync(join(routerDir, 'node_modules', 'tailwindcss')) &&
+  existsSync(join(routerDir, 'node_modules', '@tailwindcss', 'vite')) &&
+  existsSync(join(packageDir, 'node_modules', '@types', 'node'));
 
 /** The dependency blocks a published manifest can declare a package in. */
 const DEPENDENCY_FIELDS = [
@@ -277,11 +289,10 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'AGENTS.md',
     'README.md',
     'app/head.tsx',
-    'app/layout.tsx',
-    'app/components/live-timer.css',
     'app/components/live-timer.tsx',
     'app/components/my-counter.css',
     'app/components/my-counter.tsx',
+    'app/components/site-shell.tsx',
     'app/routes/404.tsx',
     'app/routes/about.tsx',
     'app/routes/api/ping.ts',
@@ -310,8 +321,15 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(manifest).not.toHaveProperty('resolutions');
   const home = templates['app/routes/index.tsx'];
   expect(home).toContain('Edit <code class="font-mono text-brand">app/routes/index.tsx</code>');
-  expect(home).toContain('<my-counter></my-counter>');
-  expect(home).toContain('<live-timer></live-timer>');
+  expect(home).toContain('import MyCounter from "../components/my-counter";');
+  expect(home).toContain('import LiveTimer from "../components/live-timer";');
+  expect(home).toContain('<MyCounter />');
+  expect(home).toContain('<LiveTimer hydrate="only" />');
+  expect(home).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
+  expect(home).toContain('id="counter-label"');
+  expect(home).toContain('aria-labelledby="counter-label"');
+  expect(home).toContain('role="group"');
+  expect(home).not.toMatch(/<(?:my-counter|live-timer)[\s>]/);
   const about = templates['app/routes/about.tsx'];
   expect(about).not.toMatch(/<(?:my-counter|live-timer)\b/);
   // The API route returns Response.json (WinterCG-shaped handler).
@@ -335,7 +353,7 @@ test('the starter manifest consumes the version-pin constants (S2-12)', async ()
   expect(rawTemplate).toContain('${v.tailwind}');
 });
 
-test('the showcase starter uses Beta 3 authoring conventions and no retired APIs', async () => {
+test('the showcase starter uses Beta 4 authoring conventions and no retired APIs', async () => {
   const templates = await buildTemplates(resolveVersions(), 'sample-app');
   const source = Object.values(templates).join('\n');
   for (const retired of [
@@ -344,15 +362,30 @@ test('the showcase starter uses Beta 3 authoring conventions and no retired APIs
     'openPipeline(',
     '@openelement/compiler',
     'app/islands',
+    'export const openElement',
+    'globalThis.',
+    'querySelector',
+    'defineElement(',
   ]) {
     expect(source, `starter must not contain ${retired}`).not.toContain(retired);
   }
   expect(templates['app/routes/index.tsx']).toContain('export default function HomePage');
   expect(templates['app/routes/index.tsx']).toContain('export const head =');
-  expect(templates['app/components/my-counter.tsx']).toContain('export const openElement =');
   expect(templates['app/head.tsx']).toContain('export default [{ meta');
-  expect(templates['app/layout.tsx']).toContain('tag: "app-layout"');
+  expect(templates['app/components/site-shell.tsx']).toContain('export default function SiteShell');
   expect(templates['vite.config.ts']).toContain('openElement({');
+  for (const path of ['README.md', 'AGENTS.md']) {
+    const doc = templates[path]!;
+    expect(doc, path).toContain('zero-config');
+    expect(doc, path).toContain('hydrate=');
+    expect(doc, path).toContain('oe explain');
+    expect(doc, path).toContain('oe doctor');
+    expect(doc, path).toContain('shadowrootmode="open"');
+    expect(doc, path).toContain('no sidecar');
+    expect(doc, path).toContain('globalThis');
+    expect(doc, path).not.toContain('export const openElement');
+    expect(doc, path).not.toContain('openElement sidecar');
+  }
 });
 
 const starterPages = {
@@ -361,11 +394,13 @@ const starterPages = {
   'app/routes/404.tsx': 'NotFoundPage',
 };
 
-test('each starter page declares its own server function and projects one heading into the layout', () => {
+test('each starter page declares its own server function and projects one heading into the shared shell', () => {
   for (const [path, name] of Object.entries(starterPages)) {
     const page = readTemplate(path);
     expect(page, path).toContain(`export default function ${name}()`);
     expect(page, path).toContain('export const head');
+    expect(page, path).toContain('import SiteShell from "../components/site-shell";');
+    expect(page, path).toContain('<SiteShell currentPath=');
     expect(page.includes('export const render = "dynamic"'), path).toBe(name === 'NotFoundPage');
     expect(page, path).not.toContain('import ' + name);
     expect(page, path).not.toMatch(/@element\(|defineElement|registerSignal/);
@@ -379,45 +414,79 @@ test('each starter page declares its own server function and projects one headin
   expect(readTemplate('gitignore.tmpl')).toContain('dist/');
 });
 
-test('the starter counter hydrates on idle and the timer runs while connected', () => {
+test('the starter counter is a Light DOM island with ref focus and native disabled Reset, and the timer runs in an effect', () => {
   const counter = readTemplate('app/components/my-counter.tsx');
   const timer = readTemplate('app/components/live-timer.tsx');
   for (const island of [counter, timer]) {
-    expect(island).toContain('export const openElement = {');
-    expect(island).toContain('root: "shadow"');
+    expect(island).not.toContain('export const openElement');
+    expect(island).not.toContain('defineElement');
+    expect(island).not.toContain('globalThis.');
+    expect(island).not.toContain('querySelector');
+    expect(island).not.toContain('shadowrootmode');
+    expect(island).not.toMatch(/root:\s*["']shadow/);
     expect(island).not.toMatch(/@element\(|extends OpenElement|static override styles|data-signal/);
   }
-  expect(counter).toContain('hydrate: "idle"');
-  expect(counter).toContain('styles: ["./my-counter.css"]');
+  expect(counter).toContain('import { ref, signal } from "@openelement/element";');
+  expect(counter).toContain('import "./my-counter.css";');
   expect(counter).toContain('const count = signal(0)');
+  expect(counter).toContain('const incBtn = ref<HTMLButtonElement>()');
+  expect(counter).toContain('ref={incBtn}');
+  expect(counter).toContain('disabled={count.value === 0}');
+  expect(counter).toContain('incBtn.current?.focus()');
   expect(counter).toContain('onClick={() => count.value--}');
   expect(counter).toContain('onClick={() => count.value++}');
   expect(counter).toContain('{count.value}');
+  expect(counter).toContain('aria-label="Decrease count"');
+  expect(counter).toContain('aria-label="Increase count"');
+  expect(counter).toContain('−');
+  expect(counter).not.toContain('Decrease count (-)');
+  expect(counter).not.toContain('Increase count (+)');
+  expect(counter).not.toContain('id="increment"');
 
   expect(timer).toContain('function LiveTimer()');
-  expect(timer).toContain('hydrate: "only"');
-  expect(timer).toContain('ssr: false');
-  expect(timer).toContain('styles: ["./live-timer.css"]');
+  expect(timer).toContain('import { effect, signal } from "@openelement/element";');
   expect(timer).toContain('const elapsed = signal(');
-  expect(timer).toContain('onConnect(');
+  expect(timer).toContain('effect(() => {');
+  expect(timer).toContain('const id = setInterval(() => {');
+  expect(timer).toContain('performance.now()');
+  expect(timer).toContain('return () => clearInterval(id);');
+  expect(timer).toContain('const paused = signal(false)');
+  expect(timer).toContain('paused.value ? "Resume" : "Pause"');
+  expect(timer).toContain('paused.value = !paused.value');
+  expect(timer).toContain('prefers-reduced-motion: reduce');
+  expect(timer).toContain('1000 : 100');
+  expect(timer).toContain('document.hidden');
+  expect(timer).toContain('addEventListener("visibilitychange"');
+  expect(timer).toContain('removeEventListener("visibilitychange"');
+  expect(timer).toContain('role="timer"');
+  expect(timer).toContain('aria-label="Time elapsed on this page"');
+  expect(timer).toContain('aria-live="off"');
+  expect(timer).not.toContain('onConnect');
+  expect(timer).not.toContain('ssr: false');
   expect(timer).not.toMatch(/connectedCallback|disconnectedCallback/);
-  // Infer the interval handle so the example works with both Node and DOM types.
-  expect(timer).toContain('globalThis.setInterval');
-  expect(timer).toContain('globalThis.clearInterval');
-  expect(timer).not.toMatch(/interval = 0|ReturnType<typeof/);
 });
 
-test('the layout owns all page chrome and shares the document stylesheet', () => {
-  const shell = readTemplate('app/layout.tsx');
-  expect(shell).toContain('tag: "app-layout"');
-  expect(shell).not.toMatch(/extends OpenElement|root:|styles:/);
-  expect(shell).toContain('<slot></slot>');
+test('the shared static shell owns all page chrome and imports no client code', () => {
+  const shell = readTemplate('app/components/site-shell.tsx');
+  expect(shell).toContain('export default function SiteShell');
+  expect(shell).toContain('props.currentPath');
+  expect(shell).toContain('{props.children}');
+  expect(shell).not.toContain('export const openElement');
+  expect(shell).not.toMatch(/extends OpenElement|root:|styles:|signal\(|effect\(|ref\(|on[A-Z]/);
   for (const target of ['href="/"', 'href="/about"', 'href="/api/ping"']) {
     expect(shell).toContain(target);
   }
   expect(shell).toContain('site-head');
   expect(shell).toContain('site-foot');
-  for (const path of ['app/layout.tsx', ...Object.keys(starterPages)]) {
+  expect(shell).toContain('tabindex="-1"');
+  expect(shell).toContain('focus:fixed');
+  expect(shell).toContain('focus:top-3');
+  expect(shell).toContain('focus:start-4');
+  expect(shell).toContain('focus:z-50');
+  expect(shell).toContain('focus:rounded-(--radius-l)');
+  expect(shell).toContain('focus:bg-brand');
+  expect(shell).toContain('focus:text-brand-ink');
+  for (const path of ['app/components/site-shell.tsx', ...Object.keys(starterPages)]) {
     expect(readTemplate(path), path).not.toMatch(/>[^<>{}\n]*'[a-z]/);
   }
 });
@@ -429,7 +498,7 @@ test('the document and counter use utilities from the starter theme', () => {
     ':root {',
     'body {',
     '::selection {',
-    '@media (prefers-color-scheme: dark)',
+    'color-scheme: light dark;',
     '--color-paper:',
     '--color-surface:',
     '--color-ink:',
@@ -439,15 +508,22 @@ test('the document and counter use utilities from the starter theme', () => {
     '--color-brand-ink:',
     '--color-brand-soft:',
     '--color-ok:',
-    'app-layout,',
-    'index-page,',
-    'about-page,',
-    'el-404 {',
+    'my-counter button {',
+    'live-timer:defined ~ .timer-note {',
+    '@media (scripting: none)',
+    'button:disabled',
+    'GrayText',
   ])
     expect(tokens).toContain(entry);
+  expect(tokens).not.toContain('my-counter:not(:defined)');
+  expect(tokens).not.toContain('@media (prefers-color-scheme: dark)');
   expect(readTemplate('vite.config.ts')).not.toContain('headFragments');
 
-  const markup = ['app/layout.tsx', ...Object.keys(starterPages), 'app/components/my-counter.tsx']
+  const markup = [
+    'app/components/site-shell.tsx',
+    ...Object.keys(starterPages),
+    'app/components/my-counter.tsx',
+  ]
     .map(readTemplate)
     .join('\n');
   for (const utility of [
@@ -462,21 +538,18 @@ test('the document and counter use utilities from the starter theme', () => {
     expect(markup).toContain(utility);
 });
 
-test('the client-only clock styles its display in its own shadow stylesheet (#1582)', () => {
+test('Light DOM component styles are imported without shadow selectors', () => {
   const sheet = (name: string) =>
     readTemplate(`app/components/${name}.css`)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .trim();
-  expect(sheet('my-counter')).toMatch(
-    /^:host\s*\{[^{}]*\}\s*:host\(:not\(:defined\)\) button\s*\{\s*display: none;\s*\}$/,
-  );
-  const timer = sheet('live-timer');
-  // No DSD link delivers utility classes into this client-created shadow root.
-  expect(timer).toMatch(/^:host\s*\{[^{}]*\}\s*#elapsed\s*\{[^{}]*\}$/);
-  expect(readTemplate('app/components/live-timer.tsx')).toContain('id="elapsed"');
-  const clock = timer.slice(timer.indexOf('#elapsed'));
-  expect(clock).toContain('color: var(--color-brand)');
-  expect(clock).toContain('font-variant-numeric: tabular-nums');
+  expect(sheet('my-counter')).toMatch(/^my-counter\s*\{[^{}]*display:\s*inline-block;[^{}]*\}$/);
+  expect(sheet('my-counter')).not.toContain(':host');
+  expect(readTemplate('app/components/my-counter.tsx')).toContain('import "./my-counter.css";');
+  const timer = readTemplate('app/components/live-timer.tsx');
+  expect(timer).toContain('tabular-nums');
+  expect(timer).toContain('text-brand');
+  expect(timer).not.toContain('.css');
 });
 
 test('starter shares light and dark ink and paper across the document and islands (#1582)', () => {
@@ -494,7 +567,7 @@ test('TypeScript starter sources are pack-safe template payloads', () => {
   for (const path of [
     'vite.config.ts',
     'app/head.tsx',
-    'app/layout.tsx',
+    'app/components/site-shell.tsx',
     'app/components/my-counter.tsx',
     'app/components/live-timer.tsx',
     'app/routes/index.tsx',
@@ -514,6 +587,131 @@ test('TypeScript starter sources are pack-safe template payloads', () => {
     ).toBeTruthy();
   }
 });
+
+test.skipIf(!buildSmokeAvailable)(
+  'the generated showcase starter typechecks, builds, and keeps static pages JavaScript-free',
+  async () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'open-create-showcase-build-'));
+    try {
+      await runCreateOk(executable, tmpRoot, 'showcase-build', '--no-install', '--no-git');
+      const appDir = join(tmpRoot, 'showcase-build');
+      const nodeModules = join(appDir, 'node_modules');
+      mkdirSync(join(nodeModules, '@openelement'), { recursive: true });
+      mkdirSync(join(nodeModules, '@types'), { recursive: true });
+      for (const pkg of ['router', 'element', 'compiler', 'protocol'] as const) {
+        symlinkSync(join(repoRoot, 'packages', pkg), join(nodeModules, '@openelement', pkg), 'dir');
+      }
+      symlinkSync(join(repoRoot, 'node_modules', 'vite'), join(nodeModules, 'vite'), 'dir');
+      symlinkSync(
+        join(repoRoot, 'node_modules', 'typescript'),
+        join(nodeModules, 'typescript'),
+        'dir',
+      );
+      symlinkSync(
+        join(routerDir, 'node_modules', 'tailwindcss'),
+        join(nodeModules, 'tailwindcss'),
+        'dir',
+      );
+      symlinkSync(
+        join(routerDir, 'node_modules', '@tailwindcss'),
+        join(nodeModules, '@tailwindcss'),
+        'dir',
+      );
+      symlinkSync(
+        join(packageDir, 'node_modules', '@types', 'node'),
+        join(nodeModules, '@types', 'node'),
+        'dir',
+      );
+
+      // Generated sources demonstrate Beta 4 authoring only: no sidecar,
+      // no globalThis boilerplate, and no imperative DOM queries.
+      for (const path of [
+        'app/components/my-counter.tsx',
+        'app/components/live-timer.tsx',
+        'app/components/site-shell.tsx',
+        'app/routes/index.tsx',
+        'app/routes/about.tsx',
+        'app/routes/404.tsx',
+      ]) {
+        const source = readFileSync(join(appDir, path), 'utf8');
+        expect(source, path).not.toContain('export const openElement');
+        expect(source, path).not.toContain('globalThis.');
+        expect(source, path).not.toContain('querySelector');
+      }
+
+      const tsc = spawnSync(process.execPath, [tscBin, '--noEmit'], {
+        cwd: appDir,
+        encoding: 'utf8',
+        timeout: 120_000,
+      });
+      expect(tsc.status, `showcase tsc --noEmit:\n${tsc.stdout}${tsc.stderr}`).toEqual(0);
+
+      const build = spawnSync(
+        process.execPath,
+        [join(routerDir, 'src', 'cli', 'cli.ts'), 'build'],
+        { cwd: appDir, encoding: 'utf8', timeout: 120_000 },
+      );
+      expect(build.status, `showcase oe build:\n${build.stdout}${build.stderr}`).toEqual(0);
+
+      const homeHtml = readFileSync(join(appDir, 'dist-public', 'index.html'), 'utf8');
+      expect(homeHtml).toMatch(/<my-counter\b[^>]*data-oe-light/);
+      expect(homeHtml).not.toContain('shadowrootmode');
+      expect(homeHtml).toMatch(/<output[^>]*><!--oe:t:0-->0<!--oe:\/t:0--><\/output>/);
+      expect(homeHtml).toMatch(/aria-label="Reset count"[^>]*disabled=""/);
+      expect(homeHtml).toMatch(/<main[^>]*id="content"[^>]*tabindex="-1"/);
+      expect(homeHtml).toContain('focus:not-sr-only focus:fixed');
+      expect(homeHtml).toContain('role="group"');
+      expect(homeHtml).toContain('aria-labelledby="counter-label"');
+      expect(homeHtml).toMatch(/<span id="counter-label"[^>]*>\s*Count\s*<\/span>/);
+      expect(homeHtml).toContain('aria-label="Decrease count"');
+      expect(homeHtml).toContain('aria-label="Increase count"');
+      expect(homeHtml).toContain('−');
+      expect(homeHtml).toContain('<live-timer data-island-activate="only"></live-timer>');
+      expect(homeHtml).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
+      expect(homeHtml).not.toContain('seconds on this page');
+      // The unified <MyCounter /> import carries no literal tag, so the route
+      // document head must still link its authored stylesheet.
+      const stylesheetHrefs = (html: string): string[] => {
+        const head = html.slice(0, html.indexOf('</head>'));
+        return [...head.matchAll(/<link\b[^>]*>/g)]
+          .map(([tag]) => tag)
+          .filter((tag) => /\brel="stylesheet"/.test(tag))
+          .map((tag) => tag.match(/\bhref="([^"]+)"/)?.[1])
+          .filter((href): href is string => typeof href === 'string');
+      };
+      const homeStylesheets = stylesheetHrefs(homeHtml);
+      const myCounterStylesheets = homeStylesheets.filter((href) => {
+        // The shared client CSS bundle is named client-<name>.css and may
+        // mention island selectors too; the island's authored sheet is the
+        // content-addressed file under /client/assets/.
+        if (!/^\/client\/assets\/(?!client-)[^/]+\.css$/.test(href)) return false;
+        const file = join(appDir, 'dist-public', href.replace(/^\//, ''));
+        return existsSync(file) && readFileSync(file, 'utf8').includes('my-counter');
+      });
+      expect(myCounterStylesheets, `home stylesheets: ${homeStylesheets.join(', ')}`).toHaveLength(
+        1,
+      );
+      const myCounterCss = readFileSync(
+        join(appDir, 'dist-public', myCounterStylesheets[0]!.replace(/^\//, '')),
+        'utf8',
+      );
+      expect(myCounterCss).toContain('my-counter');
+
+      const aboutHtml = readFileSync(join(appDir, 'dist-public', 'about', 'index.html'), 'utf8');
+      expect(aboutHtml).not.toMatch(
+        /<script\b|rel=["']modulepreload["']|data-open-island-prefetch|\.js\b/i,
+      );
+      expect(stylesheetHrefs(aboutHtml)).not.toContain(myCounterStylesheets[0]);
+      expect(aboutHtml).toContain('href="/about" aria-current="page"');
+      expect(aboutHtml).toContain('Static first, interactive where it counts');
+      expect(aboutHtml).toContain('site-head');
+      expect(aboutHtml).toContain('site-foot');
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  },
+  180_000,
+);
 
 // The template payload must survive the SAME toolchain the generated app
 // runs: the scaffold ships pre-formatted, so `npm run fmt` (oxfmt) and
@@ -620,6 +818,11 @@ test('generated README leads to the first edit and documents the lifecycle', asy
   ]) {
     expect(readme).toContain(entry);
   }
+  expect(readme).toContain('oe explain');
+  expect(readme).toContain('oe doctor');
+  expect(readme).toContain('shadowrootmode="open"');
+  expect(readme).toContain('hydrate="only"');
+  expect(readme).not.toContain('export const openElement');
   expect(readme).toContain('app-wide claim bootstrap');
 });
 

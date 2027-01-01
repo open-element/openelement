@@ -48,11 +48,90 @@ export function createIslandScheduler(deps: IslandSchedulerDeps): IslandSchedule
   });
 }
 
+const HYDRATE_MARKER_ATTRIBUTE = 'data-island-activate';
+const HYDRATE_RANK: Readonly<Record<string, number>> = {
+  load: 0,
+  only: 0,
+  visible: 1,
+  idle: 2,
+  media: 3,
+};
+
+function bucketTagStrategies(strategies: IslandSchedulerDeps['strategies']): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const name of ['load', 'idle', 'visible', 'media', 'only'] as const) {
+    for (const tag of strategies[name] ?? []) result.set(tag, name);
+  }
+  return result;
+}
+
+/**
+ * ADR-0207 §4: call-site `hydrate` overrides emit a host marker attribute.
+ * Resolve each tag's effective bucket from its on-page hosts so a call-site
+ * `visible`/`idle`/`only`/`load` override changes that island's activation
+ * strategy without leaking the reserved `hydrate` prop to the component.
+ */
+function effectiveHostStrategies(
+  deps: Pick<IslandSchedulerDeps, 'doc' | 'strategies'>,
+): IslandSchedulerDeps['strategies'] {
+  const { doc, strategies } = deps;
+  if (typeof doc.querySelector !== 'function') return strategies;
+  if (doc.querySelector(`[${HYDRATE_MARKER_ATTRIBUTE}]`) === null) return strategies;
+  const defaultBuckets = bucketTagStrategies(strategies);
+  const effective: Record<string, string[]> = {
+    load: [],
+    idle: [],
+    visible: [],
+    media: [],
+    only: [],
+  };
+  if (defaultBuckets.size > 0) {
+    // One document+shadow traversal for every declared tag: visitHosts builds
+    // a single comma-joined selector list (with literal dots escaped) and
+    // walks each open root once instead of rescanning the tree per tag.
+    const hostsByTag = new Map<string, Element[]>();
+    visitHosts(doc, [...defaultBuckets.keys()].join(','), (host) => {
+      if (!defaultBuckets.has(host.localName)) return false;
+      const hosts = hostsByTag.get(host.localName);
+      if (hosts) hosts.push(host);
+      else hostsByTag.set(host.localName, [host]);
+      return false;
+    });
+    for (const [tag, defaultBucket] of defaultBuckets) {
+      const hosts = hostsByTag.get(tag);
+      if (!hosts || hosts.length === 0) {
+        (effective[defaultBucket] ??= []).push(tag);
+        continue;
+      }
+      let chosen: string | null = null;
+      for (const host of hosts) {
+        const raw = host.getAttribute(HYDRATE_MARKER_ATTRIBUTE);
+        const required = raw !== null && raw in HYDRATE_RANK ? raw : defaultBucket;
+        if (chosen === null || (HYDRATE_RANK[required] ?? 99) < (HYDRATE_RANK[chosen] ?? 99)) {
+          chosen = required;
+        }
+      }
+      (effective[chosen ?? defaultBucket] ??= []).push(tag);
+    }
+  }
+  return {
+    ...strategies,
+    load: effective.load ?? [],
+    idle: effective.idle ?? [],
+    visible: effective.visible ?? [],
+    media: effective.media ?? [],
+    only: effective.only ?? [],
+  };
+}
+
 export function createIslandSchedulerWithStrategies(
   deps: IslandSchedulerDeps,
   optional: OptionalStrategies,
 ): IslandScheduler {
-  const { log, win, doc, map, strategies } = deps;
+  const { log, win, doc, map } = deps;
+  const strategies = effectiveHostStrategies(deps);
+  const effectiveDeps: IslandSchedulerDeps =
+    strategies === deps.strategies ? deps : { ...deps, strategies };
 
   const LATE_HOST_DELAYS_MS = [0, 25, 100, 250, 750, 1500];
   const LATE_HOST_WINDOW_MS = 3000;
@@ -110,8 +189,12 @@ export function createIslandSchedulerWithStrategies(
   }
   eager();
 
-  const observeVisible = optional.visible?.(deps, { load, startBucket, dispatchReady });
-  const media = optional.media?.(deps, { load, dispatchReady, armProbe });
+  const observeVisible = optional.visible?.(effectiveDeps, {
+    load,
+    startBucket,
+    dispatchReady,
+  });
+  const media = optional.media?.(effectiveDeps, { load, dispatchReady, armProbe });
 
   let idlePending = false;
   function scheduleIdle(): void {

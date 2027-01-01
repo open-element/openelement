@@ -59,6 +59,10 @@ export function normalizeHostAttributePairs(
       if (serialized !== '') attributes.push([name, serialized]);
       continue;
     }
+    if (typeof value === 'boolean' && key.startsWith('aria-')) {
+      attributes.push([name, value ? 'true' : 'false']);
+      continue;
+    }
     if (value === false || value === null || value === undefined) continue;
     if (value === true) {
       attributes.push([name, '']);

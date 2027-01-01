@@ -1,8 +1,13 @@
 import { expect, test, type Locator } from '@playwright/test';
 
-test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', async ({
+test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane sync', async ({
   page,
+  context,
+  browserName,
 }) => {
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  }
   const issues: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error' || /hydration|mismatch/i.test(message.text())) {
@@ -55,11 +60,11 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await pmNpm.click();
   await expect(command).toHaveText('npm create @openelement@latest my-app -- --template http');
 
-  // Validation: invalid name exposes role=alert, aria-describedby and '—' output.
+  // Validation: invalid name exposes an error description, aria-describedby and '—' output.
   await project.fill('Invalid Name!');
   await expect(project).toHaveAttribute('aria-invalid', 'true');
   await expect(project).toHaveAttribute('aria-describedby', 'hero-project-error');
-  const alert = hero.locator('[role="alert"]');
+  const alert = hero.locator('#hero-project-error');
   await expect(alert).toBeVisible();
   await expect(alert).toHaveAttribute('id', 'hero-project-error');
   await expect(alert).toContainText('1–40');
@@ -75,47 +80,67 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await heroCopy.click();
   await expect(heroCopy).toHaveText('Copied');
 
-  // Right: Basecoat tabs driven by a light-DOM oe element; four views.
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await expect(page.getByRole('tab', { name: /01 Source/ })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // Right: pure HTML/CSS Inspector (native radios + checkbox, 0 B JS); four views.
+  await expect(page.getByRole('group', { name: 'Rendering layers' })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(4);
+  await expect(page.locator('#xray-tab-source')).toBeChecked();
   await expect(page.locator('[data-xray-panel="source"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="source"]')).toContainText('oe-hero-island.tsx');
   await expect(page.locator('#hero-source-code .hc-k').first()).toBeVisible();
-  await page.getByRole('tab', { name: /02 SSR HTML/ }).click();
-  await expect(page.getByRole('tab', { name: /02 SSR HTML/ })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await page.locator('label[for="xray-tab-ssr"]').click();
+  await expect(page.locator('#xray-tab-ssr')).toBeChecked();
+  await expect(page.locator('#xray-tab-source')).not.toBeChecked();
   await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="source"]')).toBeHidden();
   await expect(page.locator('[data-xray-panel="ssr"]')).toContainText('<oe-hero-island');
   await expect(
     page.locator('[data-xray-panel="ssr"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="dsd"]')).toContainText('shadowrootmode="open"');
   await expect(
     page.locator('[data-xray-panel="dsd"] .shiki.css-variables .hc-k').first(),
   ).toBeVisible();
-  await page.getByRole('tab', { name: /04 Island JS/ }).click();
+  await page.locator('label[for="xray-tab-js"]').click();
+  await expect(page.locator('#xray-tab-js')).toBeChecked();
   await expect(page.locator('[data-xray-panel="js"] [data-island="oe-hero-island"]')).toBeVisible();
   await expect(page.locator('[data-xray-panel="js"]')).toContainText('gzip');
+  // The active label carries the bold weight and underline indicator.
+  const activeTabStyle = await page.locator('label[for="xray-tab-js"]').evaluate((element) => {
+    const after = getComputedStyle(element, '::after');
+    return {
+      fontWeight: getComputedStyle(element).fontWeight,
+      underlineHeight: after.borderBottomWidth,
+    };
+  });
+  expect(activeTabStyle.fontWeight).toBe('600');
+  expect(activeTabStyle.underlineHeight).toBe('2px');
+
+  // Keyboard: ArrowLeft moves selection and focus natively; focus ring follows label.
+  await page.locator('#xray-tab-js').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
+  const focusedLabelOutline = await page
+    .locator('label[for="xray-tab-dsd"]')
+    .evaluate((element) => getComputedStyle(element).outlineStyle);
+  expect(focusedLabelOutline).toBe('solid');
 
   // No-JS Snapshot switch swaps the tabs for the static snapshot and back.
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
+  const snapshotToggle = page.locator('label[for="xray-snapshot-toggle"]');
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).toBeChecked();
   await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
-  await expect(page.locator('[data-xray-panel="js"]')).toBeHidden();
-  await page.getByRole('button', { name: 'No-JS Snapshot' }).click();
-  await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeHidden();
+  await expect(page.locator('.xray-fieldset')).toBeHidden();
+  await snapshotToggle.click();
+  await expect(page.locator('#xray-snapshot-toggle')).not.toBeChecked();
+  await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
 
-  // Below the fold: two lanes share one CustomEvent and root design tokens.
+  // Below the fold: two lanes share one ancestor WCCG context signal and root tokens.
   await page.locator('#lanes').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const lit = document.querySelector('oe-lit-quote');
@@ -125,6 +150,7 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
       !lit.hasAttribute('defer-hydration')
     );
   });
+  await expect(page.locator('oe-quote-scope')).toHaveCSS('display', 'contents');
   const leftTotal = page.locator('oe-quote-lane [data-quote-total]');
   const rightTotal = page.locator('oe-lit-quote [data-lit-total]');
   const leftRange = page.locator('oe-quote-lane [data-quote-range]');
@@ -209,6 +235,67 @@ test('homepage: live DSD island, Basecoat X-Ray tabs, theme and two-lane sync', 
   await expect(page.getByRole('heading', { name: '环境要求' })).toBeVisible();
 });
 
+test('two independent oe-quote-scope instances stay isolated', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#lanes').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() =>
+    ['oe-quote-scope', 'oe-quote-lane', 'oe-lit-quote'].every((tag) =>
+      Boolean(customElements.get(tag)),
+    ),
+  );
+  await page.evaluate(() => {
+    const fixture = document.createElement('div');
+    fixture.id = 'isolation-fixture';
+    for (const id of ['scope-1', 'scope-2']) {
+      const scope = document.createElement('oe-quote-scope');
+      scope.id = id;
+      scope.className = 'contents';
+      const lane = document.createElement('oe-quote-lane');
+      lane.setAttribute('price', '24');
+      lane.setAttribute('lang', 'en');
+      const lit = document.createElement('oe-lit-quote');
+      lit.setAttribute('quantity', '3');
+      lit.setAttribute('price', '24');
+      lit.setAttribute('lang', 'en');
+      scope.append(lane, lit);
+      fixture.append(scope);
+    }
+    document.body.append(fixture);
+  });
+
+  const scopeOne = page.locator('#scope-1');
+  const scopeTwo = page.locator('#scope-2');
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$72');
+
+  // Instance 1: Element lane write reaches its Lit lane but never instance 2.
+  await scopeOne.locator('[data-quote-step="1"]').click();
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$96');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$72');
+
+  // Instance 2: Lit lane writes reach its Element lane; then a distinct value
+  // in instance 2 must leave instance 1 untouched.
+  await scopeTwo.locator('[data-lit-step="1"]').click();
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$96');
+  await scopeTwo.locator('[data-lit-step="1"]').click();
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$120');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$120');
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$96');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$96');
+
+  // Instance 1 changes again and instance 2 remains at its own value.
+  await scopeOne.locator('[data-quote-step="-1"]').click();
+  await expect(scopeOne.locator('[data-quote-total]')).toHaveText('$72');
+  await expect(scopeOne.locator('[data-lit-total]')).toHaveText('$72');
+  await expect(scopeTwo.locator('[data-quote-total]')).toHaveText('$120');
+  await expect(scopeTwo.locator('[data-lit-total]')).toHaveText('$120');
+});
+
 test('Lit runtime and island chunks are loaded on demand; docs never fetch Lit', async ({
   page,
 }) => {
@@ -253,8 +340,8 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Build with');
-    // The DSD shadow tree paints the live island; the static snapshot is the
-    // X-Ray fallback; the tabs and toggle stay hidden without JS.
+    // The DSD shadow tree paints the live island; the X-Ray Inspector is pure
+    // HTML/CSS, so its radios and checkbox work even with JavaScript disabled.
     await expect(page.locator('oe-hero-island h2')).toContainText('Interactive project scaffolder');
     await expect(page.locator('oe-hero-island output')).toHaveText(
       'npm create @openelement my-app',
@@ -262,9 +349,30 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
     await expect(page.locator('oe-hero-island .seg').first()).toBeHidden();
     await expect(page.locator('oe-hero-island input')).toHaveValue('my-app');
     await expect(page.locator('oe-hero-island input')).toBeHidden();
+    await expect(page.locator('.xray-tabs')).toBeVisible();
+    await expect(page.locator('#xray-tab-source')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="source"]')).toBeVisible();
+    await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
+    await page.locator('#xray-tab-source').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#xray-tab-ssr')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="ssr"]')).toBeVisible();
+    await expect(page.locator('[data-xray-panel="source"]')).toBeHidden();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#xray-tab-dsd')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
+    await page.locator('label[for="xray-tab-js"]').click();
+    await expect(page.locator('#xray-tab-js')).toBeChecked();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+    const snapshotToggle = page.locator('label[for="xray-snapshot-toggle"]');
+    await snapshotToggle.click();
+    await expect(page.locator('#xray-snapshot-toggle')).toBeChecked();
     await expect(page.locator('[data-nojs-snapshot]')).toBeVisible();
-    await expect(page.locator('.xray-tabs')).toBeHidden();
-    await expect(page.locator('[data-xray-toggle]')).toBeHidden();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeHidden();
+    await snapshotToggle.click();
+    await expect(page.locator('#xray-snapshot-toggle')).not.toBeChecked();
+    await expect(page.locator('[data-xray-panel="js"]')).toBeVisible();
+    await expect(page.locator('[data-nojs-snapshot]')).toBeHidden();
     await expect(page.locator('oe-quote-lane')).toContainText('Live configuration quote');
     await expect(page.locator('oe-lit-quote').locator('h3')).toContainText('Lit mirror lane');
     await page.getByRole('link', { name: '中文' }).click();
@@ -281,7 +389,7 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
       page.getByRole('heading', { name: 'Declare an interactive component' }),
     ).toBeVisible();
     await page.getByRole('link', { name: '中文' }).click();
-    await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '声明交互组件' })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -296,7 +404,7 @@ test('docs search and docs language switch work with JavaScript', async ({ page 
   await expect(page.locator('dialog')).not.toBeVisible();
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
-  await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '声明交互组件' })).toBeVisible();
 });
 
 test('saved dark preference is applied before first paint', async ({ page }) => {
@@ -509,7 +617,7 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
       'doc-search',
       '[data-theme-toggle]',
       '[data-theme-system]',
-      'a[aria-label="GitHub repository"]',
+      'a[aria-label^="GitHub repository"]',
       '.oe-site-menu',
     ];
     const all = [...element.querySelectorAll('*')];
@@ -541,7 +649,11 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
     'Changelog',
     'Contributing',
     'Roadmap',
+    'GitHub Discussions',
   ]);
+  await expect(
+    footer.locator('a[href="https://github.com/open-element/openelement/discussions"]'),
+  ).toBeVisible();
 });
 
 test('the old IA pages render and the docs sidebar has Project but no Blog group', async ({
@@ -603,6 +715,16 @@ test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
   await expect(page.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
   await expect(page.locator('.oe-lang')).toHaveAttribute('href', '/zh/');
+  // Both fallbacks are upgraded to triggers; the dialog modules (and their
+  // search inputs) are created lazily on first open.
+  await expect(page.locator('doc-search button.oe-search-trigger')).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
+  // The body's own search trigger opens its own dialog (still one at a time).
+  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
   // The two doc-search instances use distinct ids and each input points at its
   // own status/results nodes.
   const duplicateIds = await page.evaluate(() => {
@@ -623,13 +745,6 @@ test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly 
     expect(await page.locator('#' + item.controls).count()).toBe(1);
     expect(await page.locator('#' + item.describedby).count()).toBe(1);
   }
-  await page.keyboard.press('ControlOrMeta+k');
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
-  // The body's own search trigger opens its own dialog (still one at a time).
-  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
   // The 404 is noindex and never advertises a canonical or og:url.
@@ -669,10 +784,8 @@ test('320px pages do not overflow and the X-Ray window contains its own scrollin
     expect(headerOverflow, route + ' header overflow').toBeLessThanOrEqual(1);
   }
   await page.goto('/');
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   const contained = await page.evaluate(() => {
     const window = document.querySelector('.oe-window');
     const root = document.querySelector('.xray-root');
@@ -702,9 +815,10 @@ test('docs and error pages do not overflow at intermediate widths', async ({ pag
   const routes = [
     '/core/components/',
     '/errors/',
+    '/guides/compare/',
+    '/guides/faq/',
     '/guides/forms/',
     '/guides/security/',
-    '/reference/errors/',
   ];
   for (const width of [390, 600, 768, 800, 1024, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -731,4 +845,35 @@ test('the homepage Theme Sync proof has a local toggle that flips the same prefe
   await expect(page.locator('html')).toHaveClass(/dark/);
   await demo.click();
   await expect(page.locator('html')).not.toHaveClass(/dark/);
+});
+
+test('search results reject javascript: URLs and never create clickable unsafe links', async ({
+  page,
+}) => {
+  await page.route('**/pagefind/pagefind.js', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/javascript; charset=utf-8',
+      body: `export async function search() {
+        return {
+          results: [
+            {
+              data: async () => ({
+                url: 'javascript:alert(1)',
+                meta: { title: 'Unsafe result' },
+                excerpt: '<mark>Unsafe</mark> result',
+              }),
+            },
+          ],
+        };
+      }`,
+    }),
+  );
+  await page.goto('/core/components/');
+  await page.getByRole('button', { name: /^Search docs/ }).click();
+  await page.getByRole('searchbox').fill('routing');
+  const link = page.locator('dialog .oe-search-result a').first();
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  await expect(link).toHaveAttribute('href', '#');
+  expect(await link.getAttribute('href')).not.toMatch(/^javascript:/i);
 });

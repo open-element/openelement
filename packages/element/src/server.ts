@@ -122,6 +122,8 @@ export function __h(
     } else if (name === 'style') {
       serialized = styleValueOf(value);
       if (serialized === '') continue;
+    } else if (typeof value === 'boolean' && name.toLowerCase().startsWith('aria-')) {
+      serialized = value ? 'true' : 'false';
     } else {
       if (value === false || value === null || value === undefined) continue;
       if (value === true) {

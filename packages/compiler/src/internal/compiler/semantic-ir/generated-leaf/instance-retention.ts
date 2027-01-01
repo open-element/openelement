@@ -267,7 +267,10 @@ export function planRetention(
       component.propsPattern !== undefined ||
       component.resources.some(
         (resource) =>
-          (resource.kind === 'local' || resource.kind === 'ref' || resource.kind === 'context') &&
+          (resource.kind === 'local' ||
+            resource.kind === 'ref' ||
+            resource.kind === 'context' ||
+            resource.kind === 'internals') &&
           resource.recipeId === null,
       )
     ) {
@@ -355,7 +358,7 @@ export interface SetupLocal {
    * (`projectionOwnState`); the retained root/leaf factories keep creating
    * their binding resources through the record, never through this case.
    */
-  readonly kind: 'local' | 'ref' | 'context' | 'host' | 'signal' | 'computed';
+  readonly kind: 'local' | 'ref' | 'context' | 'host' | 'internals' | 'signal' | 'computed';
   /**
    * The record the factory evaluates for a `local`. For a `ref` this is the
    * OPTIONAL attach/detach notification callback (the same record the plain

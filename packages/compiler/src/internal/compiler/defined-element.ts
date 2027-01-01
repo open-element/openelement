@@ -12,6 +12,7 @@ import {
   DEFINED_ELEMENT_DIAGNOSTIC,
   exportedNamesOf,
   failAt,
+  failLocated,
   failStylesUnsupported,
   hasModifier,
   isDefaultExportStatement,
@@ -19,7 +20,6 @@ import {
   optionsLiteral,
   propsType,
   uniquePlaceholder,
-  unwrapDefinedElementExpression,
   validateDefinedElementOptions,
   type DefinedElementMerge,
   type DefinedElementSource,
@@ -29,7 +29,6 @@ import {
   collectSideEffectImports,
   defineElementCall,
   failForeignDefineElementCall,
-  findForeignDefineElementCalls,
   isNodeModulesModuleId,
   scanDefineElementImports,
   walkDefineElementCalls,
@@ -39,6 +38,14 @@ import {
   mergeDefinedElementModule,
   withSideEffectScripts,
 } from './defined-element-merge.ts';
+import {
+  analyzeSourceFileLiveness,
+  detectNativeDsdRoot,
+  type ComponentLivenessFact,
+} from './semantic-core/component-liveness.ts';
+import { deriveDeterministicTag } from './semantic-core/component-tag.ts';
+import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { unwrapExpression } from './semantic-core/scope-resolution-contract.ts';
 
 export { DEFINED_ELEMENT_DIAGNOSTIC, isNodeModulesModuleId, mergeDefinedElementModule };
 export type {
@@ -49,6 +56,15 @@ export type {
 } from './defined-element-options.ts';
 export type { MergedDefinedElement, MergeDefinedElementInput } from './defined-element-merge.ts';
 
+export interface NormalizeDefinedElementOptions {
+  /**
+   * Require the authored module to declare an explicit public `tag` option.
+   * Published component packages set this so the external custom-element name
+   * cannot drift with module paths or upgrades.
+   */
+  readonly requireTag?: boolean;
+}
+
 /** True when a default export statement points at the compiled element. */
 function isElementDefaultStatement(
   statement: ts.Statement,
@@ -56,7 +72,7 @@ function isElementDefaultStatement(
   bindingName: string | null,
 ): boolean {
   if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-    const expression = unwrapDefinedElementExpression(statement.expression);
+    const expression = unwrapExpression(statement.expression);
     return (
       ts.isIdentifier(expression) &&
       (expression.text === componentName || expression.text === bindingName)
@@ -79,14 +95,18 @@ function isElementDefaultStatement(
 }
 
 /** Translate the public declaration into the existing generated-element compiler contract. */
-export function normalizeDefinedElement(source: string, id: string): DefinedElementSource | null {
+export function normalizeDefinedElement(
+  source: string,
+  id: string,
+  normalizeOptions: NormalizeDefinedElementOptions = {},
+): DefinedElementSource | null {
   if (isNodeModulesModuleId(id)) return null;
   if (!source.includes('defineElement') || !/\.[cm]?[jt]sx?(?:\?|$)/.test(id)) return null;
   const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const importScan = scanDefineElementImports(file);
   const bindings = importScan.bindings;
-  const foreignCalls = findForeignDefineElementCalls(file, importScan);
-  if (foreignCalls.length > 0) failForeignDefineElementCall(file, foreignCalls);
+  const walkedCalls = walkDefineElementCalls(file, importScan);
+  if (walkedCalls.foreign.length > 0) failForeignDefineElementCall(file, walkedCalls.foreign);
   if (bindings.named.size === 0 && bindings.namespaces.size === 0) return null;
 
   interface DefineElementDeclaration {
@@ -127,7 +147,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
     }
   }
 
-  const allAliasCalls = walkDefineElementCalls(file, importScan).direct;
+  const allAliasCalls = walkedCalls.direct;
   if (declarations.length === 0) {
     if (allAliasCalls.length === 0) return null;
     failAt(
@@ -157,10 +177,8 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   }
   const { statement, call, declarator, bindingName, directDefault } = found;
   const [componentNode, rawOptionsNode] = call.arguments;
-  const component =
-    componentNode === undefined ? undefined : unwrapDefinedElementExpression(componentNode);
-  const optionsNode =
-    rawOptionsNode === undefined ? undefined : unwrapDefinedElementExpression(rawOptionsNode);
+  const component = componentNode === undefined ? undefined : unwrapExpression(componentNode);
+  const optionsNode = rawOptionsNode === undefined ? undefined : unwrapExpression(rawOptionsNode);
   if (!component || !ts.isIdentifier(component) || !optionsNode) {
     failAt(
       file,
@@ -198,6 +216,39 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   // post-condition for the typed options value the rest of the normalizer reads.
   if (Object.hasOwn(options, 'styles')) failStylesUnsupported(file, optionsNode);
   const validated = validateDefinedElementOptions(file, optionsNode, options);
+  if (normalizeOptions.requireTag === true && typeof options.tag !== 'string') {
+    failLocated(
+      file,
+      optionsNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.TAG_REQUIRED,
+      'a published live component module must declare an explicit public tag through defineElement(Component, { tag })',
+      "add a static tag such as { tag: 'acme-counter' } so consumer HTML, Vue and React tags never drift",
+    );
+  }
+  const nativeDsd = detectNativeDsdRoot(file, fn, id);
+  if (nativeDsd.kind === 'refused') {
+    throw new CompiledElementError([...nativeDsd.diagnostics]);
+  }
+  const nativeRootFamily: 'shadow' | 'closed' | undefined =
+    nativeDsd.kind === 'root'
+      ? nativeDsd.root.mode === 'closed'
+        ? 'closed'
+        : 'shadow'
+      : undefined;
+  const declaredRoot = Object.hasOwn(options, 'root') ? validated.root : undefined;
+  if (
+    nativeRootFamily !== undefined &&
+    declaredRoot !== undefined &&
+    declaredRoot !== nativeRootFamily
+  ) {
+    failLocated(
+      file,
+      optionsNode,
+      DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
+      `defineElement root: "${declaredRoot}" conflicts with the native <template shadowrootmode="${nativeDsd.kind === 'root' ? nativeDsd.root.mode : 'open'}"> root`,
+      'remove the deprecated root option and let <template shadowrootmode> declare the shadow root',
+    );
+  }
   const normalizedStem = basename(id.split('?')[0]!)
     .replace(/\.[^.]+$/, '')
     .toLowerCase()
@@ -219,7 +270,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
       DEFINED_ELEMENT_DIAGNOSTIC.TAG_INVALID,
       `Invalid custom element tag ${JSON.stringify(tag)}: use a lowercase ASCII custom-element name with at least one hyphen that is not a reserved or xml-prefixed name`,
     );
-  const root = validated.root;
+  const root = nativeRootFamily ?? validated.root;
   const propOptions = isPlainRecord(options.props)
     ? (options.props as Record<string, Record<string, unknown>>)
     : undefined;
@@ -263,6 +314,7 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   const policy = {
     tag,
     root,
+    ...(validated.hydrate === undefined ? {} : { hydrate: validated.hydrate }),
     ...(validated.delegatesFocus ? { delegatesFocus: true } : {}),
     ...(validated.formAssociated ? { formAssociated: true } : {}),
     ...(properties === undefined ? {} : { properties }),
@@ -509,10 +561,49 @@ export function normalizeDefinedElement(source: string, id: string): DefinedElem
   return {
     tag,
     root,
+    ...(validated.hydrate === undefined ? {} : { hydrate: validated.hydrate }),
     ...(named === undefined ? {} : { named }),
     ...(sideEffectImports === undefined ? {} : { sideEffectImports }),
     source: compileSource,
     ...(merge === undefined ? {} : { merge }),
+  };
+}
+
+/**
+ * Standalone zero-config admission: derive the site fact for a module that
+ * uses neither a sidecar nor `defineElement`. Its deterministic tag comes from
+ * the same B4-03 resolver the Router island scanner uses, and its root comes
+ * from the component's native `<template shadowrootmode>` (or Light DOM).
+ * Returns null for modules with no live exported component; those stay on the
+ * server component lane.
+ */
+export function normalizeZeroConfigStandaloneComponent(
+  source: string,
+  id: string,
+): DefinedElementSource | null {
+  if (isNodeModulesModuleId(id)) return null;
+  if (!/\.[cm]?[jt]sx?(?:\?|$)/.test(id) || !source.includes('<')) return null;
+  const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const liveness = analyzeSourceFileLiveness(file, { file: id });
+  if (liveness.components.length === 0) return null;
+  if (liveness.components.some((component) => component.sidecar)) return null;
+  const live = liveness.components.filter((component) => component.liveness === 'live');
+  if (live.length === 0) return null;
+  const rootComponent: ComponentLivenessFact =
+    live.find((component) => component.exportName === 'default') ?? live[0]!;
+  const root =
+    rootComponent.rootMode === 'shadow-open'
+      ? 'shadow'
+      : rootComponent.rootMode === 'shadow-closed'
+        ? 'closed'
+        : 'light';
+  const sideEffectImports = collectSideEffectImports(file, source);
+  return {
+    source,
+    tag: rootComponent.generatedTag ?? deriveDeterministicTag(id),
+    root,
+    ...(rootComponent.exportName === 'default' ? {} : { named: rootComponent.exportName }),
+    ...(sideEffectImports === undefined ? {} : { sideEffectImports }),
   };
 }
 

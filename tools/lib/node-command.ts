@@ -143,13 +143,10 @@ function mergedEnv(env: CommandOptions['env']): NodeJS.ProcessEnv | undefined {
 function timeoutSignal(
   timeoutMs: number | undefined,
   signal: AbortSignal | undefined,
-): { signal: AbortSignal | undefined; clear: () => void } {
-  if (timeoutMs === undefined) return { signal, clear: () => {} };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const combined =
-    signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
-  return { signal: combined, clear: () => clearTimeout(timer) };
+): AbortSignal | undefined {
+  if (timeoutMs === undefined) return signal;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
 }
 
 /**
@@ -191,37 +188,33 @@ export async function spawnCommand(
   options: CommandOptions = {},
 ): Promise<CommandResult> {
   const { timeoutMs, signal, stdout = 'piped', stderr = 'piped', ...childOptions } = options;
-  const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
-  try {
-    const child = spawnCommandChild(command, {
-      ...childOptions,
-      signal: effectiveSignal,
-      stdout,
-      stderr,
-    });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    if (stdout === 'piped' && child.stdout) {
-      child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-    }
-    if (stderr === 'piped' && child.stderr) {
-      child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-    }
-    const status = await new Promise<{ code: number | null; signal: string | null }>(
-      (resolve, reject) => {
-        child.on('error', (error: Error) => {
-          if (!effectiveSignal?.aborted) reject(error);
-        });
-        child.on('close', (code, sig) => resolve({ code, signal: sig }));
-      },
-    );
-    const result = exitStatus(status.code, status.signal);
-    return {
-      ...result,
-      stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
-      stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
-    };
-  } finally {
-    clear();
+  const effectiveSignal = timeoutSignal(timeoutMs, signal);
+  const child = spawnCommandChild(command, {
+    ...childOptions,
+    signal: effectiveSignal,
+    stdout,
+    stderr,
+  });
+  const stdoutChunks: Buffer[] = [];
+  const stderrChunks: Buffer[] = [];
+  if (stdout === 'piped' && child.stdout) {
+    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
   }
+  if (stderr === 'piped' && child.stderr) {
+    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+  }
+  const status = await new Promise<{ code: number | null; signal: string | null }>(
+    (resolve, reject) => {
+      child.on('error', (error: Error) => {
+        if (!effectiveSignal?.aborted) reject(error);
+      });
+      child.on('close', (code, sig) => resolve({ code, signal: sig }));
+    },
+  );
+  const result = exitStatus(status.code, status.signal);
+  return {
+    ...result,
+    stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
+    stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
+  };
 }

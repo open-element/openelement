@@ -877,3 +877,77 @@ test.each([false, true])(
     }
   },
 );
+
+test('root cache still refuses a private namespace that appears after the root was resolved', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-late-private-'));
+  try {
+    await writeFile(join(root, 'index.html'), '<h1>home</h1>');
+    // Prime the per-root cache while dist/server does not exist yet.
+    expect(await tryStatic(root, '/')!.text()).toEqual('<h1>home</h1>');
+    expect(tryStatic(root, '/leaked.js')).toEqual(null);
+
+    await mkdir(join(root, 'server'));
+    await writeFile(join(root, 'server', 'index.js'), 'PRIVATE_SERVER_INDEX');
+    await symlink(join(root, 'server', 'index.js'), join(root, 'leaked.js'));
+
+    expect(tryStatic(root, '/leaked.js')).toEqual(null);
+    expect(isPrivateArtifactRequest(root, '/leaked.js')).toBe(true);
+    expect(await tryStatic(root, '/')!.text()).toEqual('<h1>home</h1>');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('dispatchRequest HEAD without publicFiles keeps headers and pulls the file body on demand', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-head-lazy-'));
+  try {
+    await writeFile(join(root, 'index.html'), '<h1>home</h1>');
+    const head = await dispatchRequest(new Request('http://example.test/', { method: 'HEAD' }), {
+      distDir: root,
+      serverMod: null,
+    });
+    expect(head.status).toEqual(200);
+    expect(head.headers.get('content-type')).toEqual('text/html; charset=UTF-8');
+    expect(head.headers.get('cache-control')).toEqual('no-cache');
+    expect(await head.text()).toEqual('<h1>home</h1>');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('dispatchRequest HEAD still verifies publicFiles digests before serving', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-head-digest-'));
+  try {
+    const good = '<h1>verified</h1>';
+    const publicFiles = new Map([
+      [
+        'index.html',
+        {
+          path: 'index.html',
+          size: good.length,
+          sha256: publicFileDigest(Buffer.from(good)),
+          cacheControl: 'no-cache',
+        },
+      ],
+    ]);
+    await writeFile(join(root, 'index.html'), 'tampered');
+    const rejected = await dispatchRequest(
+      new Request('http://example.test/', { method: 'HEAD' }),
+      { distDir: root, publicFiles, serverMod: null },
+    );
+    expect(rejected.status).toEqual(404);
+    expect(await rejected.text()).toEqual('Not Found');
+
+    await writeFile(join(root, 'index.html'), good);
+    const head = await dispatchRequest(new Request('http://example.test/', { method: 'HEAD' }), {
+      distDir: root,
+      publicFiles,
+      serverMod: null,
+    });
+    expect(head.status).toEqual(200);
+    expect(head.headers.get('content-type')).toEqual('text/html; charset=UTF-8');
+    expect(await head.text()).toEqual(good);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

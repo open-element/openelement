@@ -3,20 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { cp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { isMainModule } from '../../tools/lib/is-main-module.ts';
 
-// Keep the import.meta.main fallback for Node releases that lack it. Mirror
-// the tools/lib/is-main-module.ts fallback, including a false result when
-// argv[1] is missing or cannot be resolved.
-function isMainModule(meta) {
-  if (typeof meta.main === 'boolean') return meta.main;
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(meta.url));
-  } catch {
-    return false;
-  }
-}
 const isMain = isMainModule(import.meta);
 import { build, transformWithOxc } from 'vite';
 

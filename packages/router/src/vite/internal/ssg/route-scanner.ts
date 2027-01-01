@@ -3,6 +3,7 @@ import {
   normalizePageAndFormSource,
   validateDirectPage,
   validateErrorBoundary,
+  type RouteExportFacts,
 } from '../page-source.ts';
 /**
  * route-scanner.ts - Route scanner
@@ -62,7 +63,8 @@ import {
 import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { readScannedSource } from '../scan-pass.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
-import { isSourceModulePath, SOURCE_MODULE_EXTENSIONS } from '../source-extensions.ts';
+import { isSourceModulePath } from '../source-extensions.ts';
+import { relativeSourceCandidates } from '../source-file-probe.ts';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import type { PageModuleCarrier, PageModuleFacts } from './page-classification.ts';
@@ -157,10 +159,7 @@ async function sourceTreeHasEnhancedForms(
   seen.add(filePath);
   const dir = dirname(filePath);
   for (const specifier of semantics.relativeImports) {
-    const candidates = [
-      specifier,
-      ...SOURCE_MODULE_EXTENSIONS.map((extension) => specifier + extension),
-    ];
+    const candidates = relativeSourceCandidates(specifier);
     for (const rel of candidates) {
       const candidate = join(dir, rel);
       const imported = await readScannedSource(sources, candidate);
@@ -172,6 +171,132 @@ async function sourceTreeHasEnhancedForms(
     }
   }
   return false;
+}
+
+interface RouteModuleAnalysis {
+  readonly source: string;
+  readonly hasPageMiddleware: boolean;
+  readonly usesExportedTagName: boolean;
+  readonly tagName: string | undefined;
+  readonly isPageDefinition: boolean;
+  readonly functionPageName: string | undefined;
+  readonly pageModule: PageModuleFacts | undefined;
+  readonly enhancedForms: boolean;
+}
+
+/**
+ * ONE analysis of a route module's authored source for both disk routes
+ * (`scanRoutes`) and adapter-provided routes (`buildAdapterRouteEntry`).
+ */
+async function analyzeRouteModuleSource(input: {
+  readonly source: string;
+  readonly moduleId: string;
+  readonly displayFile: string;
+  readonly routeType: 'page' | 'api';
+  readonly dynamic: boolean;
+  readonly sources?: ModuleScanSources;
+  readonly forceTransform?: boolean;
+  readonly requireDefault: boolean;
+  readonly adapter?: boolean;
+  readonly exportFacts?: RouteExportFacts;
+}): Promise<RouteModuleAnalysis> {
+  const exportFacts = input.exportFacts ?? analyzeRouteExports(input.source, input.moduleId);
+  if (input.routeType === 'api') {
+    if (!exportFacts.hasDefault && exportFacts.httpMethods.length === 0) {
+      throw buildError(
+        RouteAuthoringErrorCode.MISSING_API_METHOD,
+        `${RouteAuthoringErrorCode.MISSING_API_METHOD} ${input.moduleId}: API route must export ` +
+          `at least one HTTP method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS) ` +
+          `or a default export.`,
+      );
+    }
+    return {
+      source: input.source,
+      hasPageMiddleware: false,
+      usesExportedTagName: false,
+      tagName: undefined,
+      isPageDefinition: false,
+      functionPageName: undefined,
+      pageModule: undefined,
+      enhancedForms:
+        input.adapter === true
+          ? await sourceTreeHasEnhancedForms(
+              input.moduleId,
+              input.source,
+              0,
+              new Set(),
+              input.sources,
+            )
+          : false,
+    };
+  }
+  if (input.requireDefault && !exportFacts.hasDefault) {
+    const subject = input.adapter === true ? 'adapter page route module' : 'page route module';
+    throw buildError(
+      RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+      `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${input.moduleId}: ${subject} ` +
+        `must have a default export (export default function Page(...)).`,
+    );
+  }
+  validateDirectPage(input.source, input.moduleId, input.dynamic);
+  const transform = normalizePageAndFormSource(
+    input.source,
+    input.moduleId,
+    input.forceTransform === true ? { force: true } : undefined,
+  );
+  const source = transform.changed ? transform.code : input.source;
+  const semantics =
+    input.sources === undefined || transform.changed
+      ? analyzeModuleSemantics(source, input.moduleId, { vocabulary: ROUTER_MODULE_VOCABULARY })
+      : input.sources.analyzeRouterModule(source, input.moduleId);
+  const pageModule = buildPageModuleFacts({
+    source,
+    ...(input.sources?.sourceFile === undefined
+      ? {}
+      : {
+          sourceFile: input.sources.sourceFile(input.moduleId, source, ts.ScriptKind.TSX),
+        }),
+    filePath: normalizeSeparators(input.displayFile),
+    pageDefinition: semantics.pageDefinition,
+    compiledElement: semantics.compiledElementDecorator,
+    functionPage: semantics.pageComponentName,
+  });
+  const functionPageName = semantics.pageComponentName;
+  if (
+    semantics.pageDefinition &&
+    functionPageName === undefined &&
+    semantics.exportedTagName !== undefined &&
+    semantics.exportedTagName === fileToTagName(input.displayFile) &&
+    semantics.usesExportedTagName
+  ) {
+    const tail =
+      input.adapter === true
+        ? `which equals the route's fallback registration tag — rename it to a distinct tag (e.g. '${semantics.exportedTagName}-view').`
+        : `which equals the route's fallback registration tag — the content element ` +
+          `would shadow the page class (#952 rule) and the page render would be ` +
+          `bypassed (request/actionData context would not reach the page). ` +
+          `Rename the content element to a distinct tag (e.g. '${semantics.exportedTagName}-view').`;
+    throw buildError(
+      RouteScanErrorCode.TAG_SHADOW,
+      `Route module ${input.adapter === true ? input.moduleId : resolve(input.moduleId)} self-registers content element '${semantics.exportedTagName}', ${tail}`,
+    );
+  }
+  return {
+    source,
+    hasPageMiddleware: exportFacts.names.has('middleware'),
+    usesExportedTagName: semantics.usesExportedTagName,
+    tagName: semantics.exportedTagName,
+    isPageDefinition: semantics.pageDefinition,
+    functionPageName,
+    pageModule,
+    enhancedForms: await sourceTreeHasEnhancedForms(
+      input.moduleId,
+      source,
+      0,
+      new Set(),
+      input.sources,
+    ),
+  };
 }
 
 const log = createLogger('scanner');
@@ -328,11 +453,7 @@ function legacyIslandsProjectRoot(routesDir: string, root: string | undefined): 
 }
 
 /** OE-MIGRATE-001: legacy Beta 2 special files with explicit migration guidance. */
-function legacyMigrationMessage(
-  file: string,
-  baseDir: string,
-  fullPath: string,
-): string | undefined {
+function legacyMigrationMessage(file: string, fullPath: string): string | undefined {
   const stem = file.replace(/\.[^.]+$/, '');
   const code = RouteAuthoringErrorCode.MIGRATE_FILES;
   if (stem === '_middleware') {
@@ -425,7 +546,7 @@ export async function scanRoutes(
       entries.push(...subEntries);
     } else if (isSourceModulePath(file)) {
       if (options.skipMigrationChecks !== true) {
-        const migrationMessage = legacyMigrationMessage(file, baseDir, fullPath);
+        const migrationMessage = legacyMigrationMessage(file, fullPath);
         if (migrationMessage !== undefined) {
           throw buildError(RouteAuthoringErrorCode.MIGRATE_FILES, migrationMessage);
         }
@@ -501,6 +622,8 @@ export async function scanRoutes(
         // Regular route file
         const routePath = parseRouteFilePath(relativePath);
         let routeType = options.routeTypeOverride ?? getRouteType(relativePath);
+        let routeSource: string | undefined;
+        let probeFacts: RouteExportFacts | undefined;
         // Spec 01 file table: a non-underscore `.ts` route file is an HTTP method
         // module. Route it as `api` when it exports HTTP methods (or has no
         // default export, which then fails with OE-ROUTE-003 below). Legacy
@@ -513,8 +636,9 @@ export async function scanRoutes(
         ) {
           const tsSource = await readScannedSource(options.sources, fullPath);
           if (tsSource !== undefined) {
-            const probe = analyzeRouteExports(tsSource, fullPath);
-            if (!probe.hasDefault || probe.httpMethods.length > 0) routeType = 'api';
+            routeSource = tsSource;
+            probeFacts = analyzeRouteExports(tsSource, fullPath);
+            if (!probeFacts.hasDefault || probeFacts.httpMethods.length > 0) routeType = 'api';
           }
         }
         // Path utility: extracts [param] patterns
@@ -540,10 +664,11 @@ export async function scanRoutes(
         let functionPageName: string | undefined;
         let pageModule: PageModuleFacts | undefined;
         let hasPageMiddleware = false;
+        let enhancedForms = false;
         if (routeType === 'page') {
           // The compiler semantic core reads route meaning without executing the module.
-          source = await readScannedSource(options.sources, fullPath);
-          if (source === undefined) {
+          const pageSource = routeSource ?? (await readScannedSource(options.sources, fullPath));
+          if (pageSource === undefined) {
             // ENOENT between listing and read: race-tolerant, but reported.
             diagnostics.note(
               'warning',
@@ -552,51 +677,26 @@ export async function scanRoutes(
               `Unable to read route module; the route is not part of this scan's route tree.`,
             );
           } else {
-            const exportFacts = analyzeRouteExports(source, fullPath);
-            hasPageMiddleware = exportFacts.names.has('middleware');
-            if (
-              options.onlyFile === undefined &&
-              options.routeTypeOverride === undefined &&
-              /\.tsx$/i.test(file) &&
-              !exportFacts.hasDefault
-            ) {
-              throw buildError(
-                RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
-                `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${fullPath}: page route module ` +
-                  `must have a default export (export default function Page(...)).`,
-              );
-            }
-            validateDirectPage(source, fullPath, Boolean(params?.length));
-            const transform = normalizePageAndFormSource(source, fullPath);
-            const normalized = transform.changed ? transform.code : undefined;
-            if (normalized !== undefined) source = normalized;
-            const semantics =
-              options.sources === undefined || normalized !== undefined
-                ? analyzeModuleSemantics(source, fullPath, {
-                    vocabulary: ROUTER_MODULE_VOCABULARY,
-                  })
-                : options.sources.analyzeRouterModule(source, fullPath);
-            tagName = semantics.exportedTagName;
-            isPageDefinition = semantics.pageDefinition;
-            functionPageName = semantics.pageComponentName;
-            // M11-1: the build-only page facts. The classification itself runs
-            // in the entry descriptor, where the local island identities (the
-            // generated-element lane's owner evidence) are already scanned.
-            pageModule = buildPageModuleFacts({
-              source,
-              // DUP-02: the page-facts read is syntax-only and reuses the pass's
-              // ONE parse memo per (file, source, kind). A direct page's
-              // normalized source is the text the facts describe.
-              ...(options.sources?.sourceFile === undefined
-                ? {}
-                : {
-                    sourceFile: options.sources.sourceFile(fullPath, source, ts.ScriptKind.TSX),
-                  }),
-              filePath: normalizeSeparators(relativePath),
-              pageDefinition: semantics.pageDefinition,
-              compiledElement: semantics.compiledElementDecorator,
-              functionPage: semantics.pageComponentName,
+            const analysis = await analyzeRouteModuleSource({
+              source: pageSource,
+              moduleId: fullPath,
+              displayFile: relativePath,
+              routeType: 'page',
+              dynamic: Boolean(params?.length),
+              ...(options.sources === undefined ? {} : { sources: options.sources }),
+              requireDefault:
+                options.onlyFile === undefined &&
+                options.routeTypeOverride === undefined &&
+                /\.tsx$/i.test(file),
+              ...(probeFacts === undefined ? {} : { exportFacts: probeFacts }),
             });
+            source = analysis.source;
+            tagName = analysis.tagName;
+            isPageDefinition = analysis.isPageDefinition;
+            functionPageName = analysis.functionPageName;
+            pageModule = analysis.pageModule;
+            hasPageMiddleware = analysis.hasPageMiddleware;
+            enhancedForms = analysis.enhancedForms;
             if (tagName === undefined && !isPageDefinition) {
               // tagName not found is normal — not all page routes define one
               // (an advisory, severity 'info'; the human channel keeps it at
@@ -611,7 +711,7 @@ export async function scanRoutes(
             }
             // A page route's tagName export may name a content element, but a
             // direct page renders through its function; report an unused export once.
-            if (isPageDefinition && tagName !== undefined && !semantics.usesExportedTagName) {
+            if (isPageDefinition && tagName !== undefined && !analysis.usesExportedTagName) {
               const resolvedPath = resolve(fullPath);
               if (diagnostics.firstIgnoredTagName(resolvedPath)) {
                 log.info(
@@ -620,34 +720,9 @@ export async function scanRoutes(
                 );
               }
             }
-            // #971 (0.43, hard failure): a content element whose tag EQUALS
-            // the path-derived fallback tag shadows the page class (the #952
-            // ownership rule protects self-registrations), so the page
-            // render is bypassed — request/actionData context never reaches
-            // the page. This shape has never worked correctly; fail the build
-            // with the rename guidance instead of letting it ship silently.
-            // A server function page (alpha15) registers no page class at
-            // all, so there is nothing to shadow — the check stays scoped to
-            // routes that put a class under the fallback tag.
-            if (
-              isPageDefinition &&
-              functionPageName === undefined &&
-              tagName !== undefined &&
-              tagName === fileToTagName(relativePath) &&
-              semantics.usesExportedTagName
-            ) {
-              throw buildError(
-                RouteScanErrorCode.TAG_SHADOW,
-                `Route module ${resolve(fullPath)} self-registers content element '${tagName}', ` +
-                  `which equals the route's fallback registration tag — the content element ` +
-                  `would shadow the page class (#952 rule) and the page render would be ` +
-                  `bypassed (request/actionData context would not reach the page). ` +
-                  `Rename the content element to a distinct tag (e.g. '${tagName}-view').`,
-              );
-            }
           }
         } else {
-          const apiSource = await readScannedSource(options.sources, fullPath);
+          const apiSource = routeSource ?? (await readScannedSource(options.sources, fullPath));
           if (apiSource === undefined) {
             diagnostics.note(
               'warning',
@@ -656,15 +731,16 @@ export async function scanRoutes(
               `Unable to read route module; the route is not part of this scan's route tree.`,
             );
           } else {
-            const facts = analyzeRouteExports(apiSource, fullPath);
-            if (!facts.hasDefault && facts.httpMethods.length === 0) {
-              throw buildError(
-                RouteAuthoringErrorCode.MISSING_API_METHOD,
-                `${RouteAuthoringErrorCode.MISSING_API_METHOD} ${fullPath}: API route must export ` +
-                  `at least one HTTP method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS) ` +
-                  `or a default export.`,
-              );
-            }
+            await analyzeRouteModuleSource({
+              source: apiSource,
+              moduleId: fullPath,
+              displayFile: relativePath,
+              routeType: 'api',
+              dynamic: Boolean(params?.length),
+              ...(options.sources === undefined ? {} : { sources: options.sources }),
+              requireDefault: false,
+              ...(probeFacts === undefined ? {} : { exportFacts: probeFacts }),
+            });
           }
         }
         entries.push({
@@ -681,11 +757,10 @@ export async function scanRoutes(
           // requires attribute shape (= or >) so prose mentioning the
           // attribute (e.g. guide pages) does not pull the layer in. #577:
           // follow relative imports so forms inside shared components count.
-          ...(source !== undefined &&
-          (await sourceTreeHasEnhancedForms(fullPath, source, 0, new Set(), options.sources))
-            ? { hasEnhancedForms: true }
+          ...(routeType === 'page' && enhancedForms ? { hasEnhancedForms: true } : {}),
+          ...(options.includeSource && routeType === 'page' && source !== undefined
+            ? { source }
             : {}),
-          ...(options.includeSource && source !== undefined ? { source } : {}),
           ...(pageModule === undefined ? {} : { pageModule }),
           params,
         });
@@ -793,69 +868,18 @@ export async function buildAdapterRouteEntry(
 ): Promise<ScannedRouteEntry> {
   const id = input.moduleId;
   const { source } = input;
-  if (input.routeType === 'page') {
-    const exportFacts = analyzeRouteExports(source, id);
-    if (!exportFacts.hasDefault) {
-      throw buildError(
-        RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
-        `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: adapter page route module ` +
-          `must have a default export (export default function Page(...)).`,
-      );
-    }
-    const staticPaths = input.staticPaths;
-    validateDirectPage(source, id, input.params.length > 0 && staticPaths === undefined);
-  } else {
-    const facts = analyzeRouteExports(source, id);
-    if (!facts.hasDefault && facts.httpMethods.length === 0) {
-      throw buildError(
-        RouteAuthoringErrorCode.MISSING_API_METHOD,
-        `${RouteAuthoringErrorCode.MISSING_API_METHOD} ${id}: API route must export ` +
-          `at least one HTTP method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS) ` +
-          `or a default export.`,
-      );
-    }
-  }
-
-  let tagName: string | undefined;
-  let isPageDefinition = false;
-  let functionPageName: string | undefined;
-  let pageModule: PageModuleFacts | undefined;
-  let hasPageMiddleware = false;
-  let finalSource = source;
-  if (input.routeType === 'page') {
-    const exportFacts = analyzeRouteExports(source, id);
-    hasPageMiddleware = exportFacts.names.has('middleware');
-    const transform = normalizePageAndFormSource(source, id, { force: true });
-    const normalized = transform.changed ? transform.code : undefined;
-    if (normalized !== undefined) finalSource = normalized;
-    const semantics =
-      input.sources === undefined || normalized !== undefined
-        ? analyzeModuleSemantics(finalSource, id, { vocabulary: ROUTER_MODULE_VOCABULARY })
-        : input.sources.analyzeRouterModule(finalSource, id);
-    tagName = semantics.exportedTagName;
-    isPageDefinition = semantics.pageDefinition;
-    functionPageName = semantics.pageComponentName;
-    pageModule = buildPageModuleFacts({
-      source: finalSource,
-      filePath: normalizeSeparators(input.filePath),
-      pageDefinition: semantics.pageDefinition,
-      compiledElement: semantics.compiledElementDecorator,
-      functionPage: semantics.pageComponentName,
-    });
-    if (
-      isPageDefinition &&
-      functionPageName === undefined &&
-      tagName !== undefined &&
-      tagName === fileToTagName(input.filePath) &&
-      semantics.usesExportedTagName
-    ) {
-      throw buildError(
-        RouteScanErrorCode.TAG_SHADOW,
-        `Route module ${id} self-registers content element '${tagName}', ` +
-          `which equals the route's fallback registration tag — rename it to a distinct tag (e.g. '${tagName}-view').`,
-      );
-    }
-  }
+  const analysis = await analyzeRouteModuleSource({
+    source,
+    moduleId: id,
+    displayFile: input.filePath,
+    routeType: input.routeType,
+    dynamic:
+      input.routeType === 'page' && input.params.length > 0 && input.staticPaths === undefined,
+    ...(input.sources === undefined ? {} : { sources: input.sources }),
+    forceTransform: input.routeType === 'page',
+    requireDefault: input.routeType === 'page',
+    adapter: true,
+  });
 
   return {
     path: input.declarationPath,
@@ -865,15 +889,13 @@ export async function buildAdapterRouteEntry(
     adapterModuleId: input.moduleId,
     type: input.routeType,
     varName: input.varName,
-    tagName,
-    ...(isPageDefinition ? { pageDefinition: true } : {}),
-    ...(hasPageMiddleware ? { hasPageMiddleware: true } : {}),
-    ...(functionPageName === undefined ? {} : { functionPage: functionPageName }),
-    ...((await sourceTreeHasEnhancedForms(id, finalSource, 0, new Set(), input.sources))
-      ? { hasEnhancedForms: true }
-      : {}),
-    ...(input.includeSource && input.routeType === 'page' ? { source: finalSource } : {}),
-    ...(pageModule === undefined ? {} : { pageModule }),
+    tagName: analysis.tagName,
+    ...(analysis.isPageDefinition ? { pageDefinition: true } : {}),
+    ...(analysis.hasPageMiddleware ? { hasPageMiddleware: true } : {}),
+    ...(analysis.functionPageName === undefined ? {} : { functionPage: analysis.functionPageName }),
+    ...(analysis.enhancedForms ? { hasEnhancedForms: true } : {}),
+    ...(input.includeSource && input.routeType === 'page' ? { source: analysis.source } : {}),
+    ...(analysis.pageModule === undefined ? {} : { pageModule: analysis.pageModule }),
     params: [...input.params],
     ...(input.staticPaths === undefined ? {} : { adapterStaticPaths: input.staticPaths }),
   } as ScannedRouteEntry & { adapterStaticPaths?: readonly Record<string, string>[] };

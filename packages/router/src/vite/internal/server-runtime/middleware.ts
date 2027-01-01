@@ -7,6 +7,7 @@
  * and opaque (`Response.error()`, status 0) answers are preserved.
  */
 
+import { OpenElementError } from '@openelement/protocol/errors';
 import { withMutableHeaders } from './response-channel.ts';
 import { boundRequestScope } from './wintercg.ts';
 import type { WinterCgFetchMiddleware } from './wintercg.ts';
@@ -119,9 +120,26 @@ function appendVary(headers: Headers, ...tokens: readonly string[]): void {
   if (merged.length) headers.set('Vary', merged.join(', '));
 }
 
-/** CORS middleware: reflects allowed origins, answers OPTIONS preflights with 204, appends Vary. */
+/**
+ * CORS middleware: reflects allowed origins, answers preflight OPTIONS with
+ * 204 (403 for disallowed origins), delegates non-preflight OPTIONS, and
+ * appends Vary. Credentials with a wildcard origin throw at construction.
+ */
 export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMiddleware {
   const originOption = options.origin ?? '*';
+  const wildcardOrigin =
+    originOption === '*' || (Array.isArray(originOption) && originOption.includes('*'));
+  if (options.credentials && wildcardOrigin) {
+    throw new OpenElementError(
+      'Credentialed CORS requires explicit origins and cannot use wildcard "*"',
+      {
+        code: 'OE_CORS_CREDENTIALS_WILDCARD',
+        phase: 'validation',
+        severity: 'error',
+        recoverable: false,
+      },
+    );
+  }
   const allowMethods = (
     options.allowMethods ?? ['GET', 'HEAD', 'PUT', 'POST', 'DELETE', 'PATCH']
   ).join(',');
@@ -142,9 +160,19 @@ export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMi
   return async (request, next) => {
     const originHeader = request.headers.get('origin');
     const allowOrigin = resolveAllowOrigin(originHeader);
-    const isPreflight = request.method === 'OPTIONS';
+    const isPreflight =
+      request.method.toUpperCase() === 'OPTIONS' &&
+      request.headers.has('Access-Control-Request-Method');
 
     if (isPreflight) {
+      if (allowOrigin === undefined) {
+        return new Response('Forbidden', {
+          status: 403,
+          headers: {
+            Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers',
+          },
+        });
+      }
       const headers = new Headers();
       if (allowOrigin) headers.set('Access-Control-Allow-Origin', allowOrigin);
       headers.set('Access-Control-Allow-Methods', allowMethods);

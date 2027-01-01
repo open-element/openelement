@@ -30,6 +30,8 @@ npx oe publish --check
 
 该命令会核对 `dist-public/` 是否与 `dist/publish-manifest.json` 中记录的文件清单、大小和 SHA-256 摘要一致，以及记录是否完整、是否属于当前项目。缺失、过期、外来或不完整的快照都会 fail closed 并以非零状态退出；请重新 `oe build`，不要上传未校验目录。
 
+构建前先运行 `oe doctor`，检查 Node 版本下限、包版本一致性、目录约定、可选 peer 与已弃用的 Beta 3 写法；`oe build --diagnostics=json` 会为 CI 写出机器可读的诊断报告；`oe explain <file-or-route>` 可以解释组件的 static/live 判定、生成标签、水合策略以及构建账本中测得的闭包字节数。任何诊断代码都可以在[错误代码](/zh/errors/)中查找。
+
 构建会把静态缓存策略记录进发布清单，`oe start` 与静态 preview 也按同一套值响应：
 
 | 文件类别 | `Cache-Control` |
@@ -51,7 +53,7 @@ npx oe publish --check
 
 纯静态输出不会经过 `app/middleware.ts` 或请求时内置安全响应头，因此响应头要在宿主层配置：Cloudflare Pages 与 Netlify 支持 `_headers` 文件，nginx、Fastly 或 CDN 规则同理。至少配置你需要的完整策略和响应头，尤其是带 `frame-ancestors` 的 `Content-Security-Policy`、`Strict-Transport-Security`、`X-Content-Type-Options: nosniff`、`Referrer-Policy` 和防嵌入策略。
 
-也可以在构建时给预渲染 HTML 写入 `<meta http-equiv="Content-Security-Policy">`：在 `openElement()` 里设置 `middleware.csp.policy` 即可。`<meta>` 形式无法执行 `frame-ancestors`、`report-uri`、`report-to` 与 `sandbox`，`reportOnly` 也没有对应的 meta 形式，因此这类配置会让构建以 `OE_SSG_CSP_META_UNSUPPORTED` 失败；`nonce` 在静态输出中会被忽略并给出警告。纯静态部署优先在宿主响应头里配置完整策略；详细信息见[安全](/zh/guides/security/)。
+也可以在构建时给预渲染 HTML 写入 `<meta http-equiv="Content-Security-Policy">`：在 `openElement()` 里设置 `middleware.csp.policy` 即可。`<meta>` 形式无法执行 `frame-ancestors`、`report-uri`、`report-to` 与 `sandbox`，`reportOnly` 也没有对应的 meta 形式，因此这类配置会让构建以 [OE_SSG_CSP_META_UNSUPPORTED](/zh/errors/#OE_SSG_CSP_META_UNSUPPORTED) 失败；`nonce` 在静态输出中会被忽略并给出警告。纯静态部署优先在宿主响应头里配置完整策略；详细信息见[安全](/zh/guides/security/)。
 
 本地验证纯静态构建可以使用：
 
@@ -229,13 +231,14 @@ export default await createHonoAdapter((request, env, platform) =>
 );
 ```
 
-如果无法解析 `hono`，适配器会抛出可分类的 `OpenElementError`，错误码 `OE_ADAPTER_HONO_MISSING` 并给出重装提示；如果依赖能解析但在加载时抛错，则报 `OE_ADAPTER_HONO_LOAD_FAILED`。两者都会把原始失败保留在 `cause` 上。
+如果无法解析 `hono`，适配器会抛出可分类的 `OpenElementError`，错误码 [OE_ADAPTER_HONO_MISSING](/zh/errors/#OE_ADAPTER_HONO_MISSING) 并给出重装提示；如果依赖能解析但在加载时抛错，则报 [OE_ADAPTER_HONO_LOAD_FAILED](/zh/errors/#OE_ADAPTER_HONO_LOAD_FAILED)。两者都会把原始失败保留在 `cause` 上。
 
 ## 缓存、反向代理与部署检查清单
 
 上线前按这张清单检查：
 
-- **校验快照：** 运行 `oe build` 与 `npx oe publish --check`；只上传 `dist-public/`，有请求时路由或 action 时把 `dist/server/` 私有部署。
+- **校验快照：** 先运行 `oe doctor`，再运行 `oe build` 与 `npx oe publish --check`；只上传 `dist-public/`，有请求时路由或 action 时把 `dist/server/` 私有部署。
+- **检查并记录组件：** 用 `oe explain <file-or-route>` 确认组件的 static/live 判定、生成标签、根模式、水合策略与测得的闭包字节数；用 `oe cem --out custom-elements.json` 为 live 组件生成标准 Custom Elements Manifest。任何诊断代码都可以在[错误代码](/zh/errors/)中查找。
 - **保持缓存划分：** 哈希命名的 `/client/assets/*` 与 `/client/islands/*` 文件缓存一年不可变；HTML 与稳定公开文件是 `no-cache`。不要把 HTML 的 TTL 设成与哈希资源一样长。
 - **一起部署 HTML 与服务端：** 新 HTML 可能引用新的哈希分块和匹配的 `dist/server/entry.js`；先上传资源，再切换文档与服务端，并在回滚窗口内保留上一代产物供已打开的标签页使用。
 - **在可信代理处终止 TLS：** 设置 `OPEN_ELEMENT_HOST=127.0.0.1`，让代理监听公网接口，并配置 `OPEN_ELEMENT_PUBLIC_ORIGIN`（优先）或仅在代理是访问该端口的唯一路径时设置 `OPEN_ELEMENT_TRUST_PROXY=1`。绝不要在可直接访问的端口上开启代理信任。
@@ -245,4 +248,4 @@ export default await createHonoAdapter((request, env, platform) =>
 - **健康检查与日志：** 暴露轻量的静态或 API 健康路径，监控进程输出（CLI 会打印可操作的启动与请求错误），启动失败诊断时可加 `--debug` 查看原始堆栈。
 - **错误文档与 404：** 让 `404.html` 作为 404 响应处理，不要做单页应用回退，也不要把未知路径重写到 `index.html`。
 
-来源策略细节见[安全](/zh/guides/security/)，全部 CLI 参数与配置选项见 [CLI、配置与测试](/zh/guides/cli-and-config/)，部署中包含 Lit 或独立组件时见[Lit 与独立互操作](/zh/guides/interop/)。
+来源策略细节见[安全](/zh/guides/security/)，全部 CLI 参数与配置选项见 [CLI、配置与测试](/zh/guides/cli-and-config/)，部署中包含 Lit 或独立组件时见[Lit 与独立互操作](/zh/guides/interop/)，架构取舍见[与其他框架对比](/zh/guides/compare/)，常见部署问题见 [FAQ](/zh/guides/faq/)。

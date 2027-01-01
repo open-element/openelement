@@ -66,7 +66,7 @@ export async function indexSite(root, base = '/') {
     base,
   );
   await checkOutput(output, files.keys());
-  for (const [name, data] of files) await emit(output, name, data);
+  await Promise.all([...files].map(([name, data]) => emit(output, name, data)));
   for (const path of await readdir(output, { recursive: true })) {
     const key = path.replaceAll('\\', '/');
     if ((ui.test(key) || stale.test(key)) && !files.has(key)) await rm(join(output, path));
@@ -81,8 +81,10 @@ export async function searchFiles(paths, read, base = '/') {
   const { index, errors } = await createIndex();
   try {
     if (!index) throw Error('Pagefind: ' + errors.join(', '));
-    for (const sourcePath of paths) {
-      const html = await read(sourcePath);
+    const sources = [...paths];
+    const htmls = await Promise.all(sources.map((sourcePath) => read(sourcePath)));
+    for (const [position, sourcePath] of sources.entries()) {
+      const html = htmls[position];
       embedded ||= html.includes('<pagefind-modal-trigger');
       const content = separateAdjacentText(html.replace(/<\/?template[^>]*>/g, ''));
       // A separately hosted index can name a content prefix. Co-located sites

@@ -24,6 +24,7 @@ import {
   deliveredIslandStyleTags,
   routeDocumentStyleLinks,
   setRouteDocumentStyleLinks,
+  type IslandStyleMetaMap,
   type RouteDocumentStyleLinks,
 } from './internal/ssg/route-style-links.ts';
 import { setEntryDescriptorRouteDocumentStyleLinks } from './internal/ssg/entry-descriptor.ts';
@@ -36,6 +37,7 @@ import {
 } from './plugin-scan-phase1.ts';
 import { syncEntryDescriptor } from './plugin-entry.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
+import { scanComponentCallSitesInto } from './internal/component-call-sites.ts';
 
 /**
  * #1028: dev-only route rescan. buildStart() scans the routes dir once, so a
@@ -84,6 +86,7 @@ export async function rescanRoutes(
   // declaration it carried — the SAME read also owns the page-local sheet
   // facts, so the next step carries those too.
   const transientModules = await scanDeclaredTagsInto(state, routes, sources);
+  await scanComponentCallSitesInto(state, routes, sources);
   // #1827: a component the rescan could not read/compile this pass (the write ->
   // break -> revert edit sequence) keeps its last-known static-component host
   // pairing, exactly like the declared-tag carrier below. Dropping the host
@@ -199,6 +202,7 @@ export async function rescanIslands(
   // page-local component the route graph now reaches) has to replace the stale
   // map, exactly as `islandMeta` is replaced.
   await scanDeclaredTagsInto(state, state.ctx.phase1.cachedRoutes || [], sources);
+  await scanComponentCallSitesInto(state, state.ctx.phase1.cachedRoutes || [], sources);
   // The island ENTRY set changed, so the cross-module recipe graph rooted at
   // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
   await scanRecipeModuleGraphInto(state, sources);
@@ -272,10 +276,7 @@ async function deriveRouteDocumentStyleLinks(
 ): Promise<RouteDocumentStyleLinks> {
   const declarations = islandStyleDeclarations(state.ctx);
   if (declarations.length === 0) return {};
-  const islandMeta = state.ctx.phase1.islandMeta as Record<
-    string,
-    { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-  >;
+  const islandMeta = state.ctx.phase1.islandMeta as IslandStyleMetaMap;
   const tags = deliveredIslandStyleTags(declarations, islandMeta);
   if (tags.light.size === 0) return {};
   // The base the DEV document's links must carry. Dev never populates
@@ -331,6 +332,8 @@ async function deriveRouteDocumentStyleLinks(
     lightIslandTags: tags.light,
     sources,
     islandStyleUrls,
+    lightIslandDeclarations: declarations,
+    islandMeta,
     // Only when the app really has one: the helper's absent-map branch is the
     // "no page-declared sheet" path, so an app without one keeps its exact
     // previous route facts.

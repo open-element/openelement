@@ -50,6 +50,8 @@ export interface GeneratedLeafModule {
   readonly hostFeatures: {
     readonly context: boolean;
     readonly states: boolean;
+    /** ADR-0207 §3: any component declares `useFormInternals()`. */
+    readonly formInternals: boolean;
     readonly ledger: boolean;
     readonly rootClaim: boolean;
   } | null;

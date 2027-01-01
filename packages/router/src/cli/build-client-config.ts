@@ -44,6 +44,34 @@ export const clientRuntimeDefines = {
   OE_RUNTIME_PROBE: 'false',
 };
 
+/**
+ * Element runtime modules that stay outside the shared `element-runtime` chunk
+ * (lazy claim recovery, optional feature modules, and per-island drivers).
+ * Single owner shared with `tools/repo/check-island-budget.ts`.
+ */
+export const ELEMENT_RUNTIME_EXCLUDED_PATTERNS = [
+  '/generated-element/claim-recovery.',
+  '/generated-element/context.',
+  '/generated-element/direct-shadow.',
+  '/generated-element/direct-shadow-root.',
+  '/generated-element/direct-driver.',
+  '/generated-element/direct-common.',
+  '/runtime/claim-pass.',
+  '/generated-element/direct-projection.',
+  '/generated-element/driver-ownership.',
+  '/generated-element/direct-shadow-recipe.',
+  '/generated-element/direct-light-recipe.',
+  '/generated-element/direct-recipe.',
+  '/compiled/first-error.',
+  '/generated-element/direct-styles.',
+  '/generated-element/direct-sync.',
+  '/runtime/dom-write-optional.',
+  '/runtime/dom-write-ns.',
+  '/runtime/context.',
+  '/internal/core/signal-context.',
+  '/runtime/each-reconcile.',
+] as const;
+
 /** Build the inline client Vite config from the prepared build state. */
 export function createClientBuildConfig(
   state: ClientBuildState,
@@ -58,6 +86,7 @@ export function createClientBuildConfig(
     seeds,
     scanSources,
     styleAssetEmission,
+    stylePlan,
     candidateRegistry,
     recipeModuleGraph,
     recipeModuleWorkspaceRoot,
@@ -228,33 +257,7 @@ export function createClientBuildConfig(
                 // runtime, claim helpers and delivery guards, and lazy island
                 // closures depend on one small runtime file.
                 name(id: string) {
-                  if (
-                    id.includes('/generated-element/claim-recovery.') ||
-                    id.includes('/generated-element/context.') ||
-                    id.includes('/generated-element/direct-shadow.') ||
-                    id.includes('/generated-element/direct-shadow-root.') ||
-                    id.includes('/generated-element/direct-driver.') ||
-                    id.includes('/generated-element/direct-common.') ||
-                    id.includes('/runtime/claim-pass.') ||
-                    id.includes('/generated-element/direct-light.') ||
-                    id.includes('/generated-element/direct-projection.') ||
-                    id.includes('/generated-element/driver-ownership.') ||
-                    id.includes('/generated-element/direct-shadow-recipe.') ||
-                    id.includes('/generated-element/direct-light-recipe.') ||
-                    id.includes('/generated-element/direct-recipe.') ||
-                    id.includes('/generated-element/direct-scalar-shadow-root.') ||
-                    id.includes('/generated-element/direct-scalar-light.') ||
-                    id.includes('/compiled/first-error.') ||
-                    id.includes('/generated-element/direct-scalar-shadow.') ||
-                    id.includes('/generated-element/direct-styles.') ||
-                    id.includes('/generated-element/direct-sync.') ||
-                    id.includes('/runtime/dom-write-optional.') ||
-                    id.includes('/runtime/dom-write-ns.') ||
-                    id.includes('/runtime/claim-when-markers.') ||
-                    id.includes('/runtime/context.') ||
-                    id.includes('/internal/core/signal-context.') ||
-                    id.includes('/runtime/each-reconcile.')
-                  ) {
+                  if (ELEMENT_RUNTIME_EXCLUDED_PATTERNS.some((part) => id.includes(part))) {
                     return null;
                   }
                   return isElementRuntimeModule(id, runtimeState.identity)
@@ -478,6 +481,7 @@ export function createClientBuildConfig(
         scanSources,
         generatedElementSite,
         (file) => isDirectPageFile(file, root, ctx.phase3.routesDir),
+        stylePlan !== undefined,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

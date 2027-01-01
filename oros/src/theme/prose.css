@@ -122,7 +122,18 @@
   }
 
   main table {
-    @apply my-5 block max-w-full overflow-auto border-collapse;
+    @apply my-5 w-full border-collapse;
+    display: table;
+  }
+
+  /* Tables keep their native semantics; the wrapper owns horizontal scroll
+     and keyboard focus, so Safari/VoiceOver still expose table/row/cell. */
+  .oros-table-wrap {
+    @apply my-5 max-w-full overflow-x-auto;
+  }
+
+  .oros-table-wrap > table {
+    @apply my-0;
   }
 
   main th,

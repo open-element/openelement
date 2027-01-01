@@ -143,6 +143,7 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
     expect(files['page.ts']).not.toContain('toHonoHandler');
     expect(files['page.ts']).toContain('export const pageHandler');
     expect(files['render.ts']).toContain('renderDocument');
+    expect(files['render.ts']).toContain('<meta name="color-scheme" content="light dark" />');
     // The explicit HTTP starter must stay compiler-free: its Vite facade comes
     // from the dedicated ./vite/http subpath, not the compiler-carrying ./vite.
     expect(files['vite.config.ts']).toContain(
@@ -153,6 +154,12 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
     expect(files['vite.config.ts']).toContain('server: "server.ts"');
     expect(files['vite.config.ts']).toContain('prerender: ["/"]');
     expect(files['public/app.css']).toContain('--brand');
+    expect(files['public/app.css']).toContain(':focus-visible');
+    expect(files['public/app.css']).toContain('outline: 2px solid var(--brand)');
+    expect(files['public/app.css']).toContain('overflow-wrap: anywhere');
+    expect(files['public/app.css']).toContain('margin-inline: auto');
+    expect(files['public/app.css']).toContain('padding-block: 4rem');
+    expect(files['public/app.css']).toContain('padding-inline: 1.5rem');
     expect(files['tests/render.test.ts']).toContain('renderDocument');
     expect(files['tests/render.test.ts']).toContain('escapeHtml');
     for (const expected of ['wintercg', 'hono', 'fetch', '--template http', '--http=<mode>']) {

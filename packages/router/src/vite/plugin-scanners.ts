@@ -17,6 +17,8 @@ import {
   scanIslandsIntoCtx,
   scanRoutesAndStaticComponents,
 } from './plugin-scan-phase1.ts';
+import { scanComponentCallSitesInto } from './internal/component-call-sites.ts';
+import { CompiledElementError } from '@openelement/compiler';
 import { syncEntryDescriptor } from './plugin-entry.ts';
 import { deriveDevRouteDocumentStyleLinks } from './plugin-rescans.ts';
 import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
@@ -56,6 +58,10 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // after the island scan so its seeds include the island files, and
         // before any transform can ask the resolver for a site fact.
         await scanDeclaredTagsInto(state, routes, sources);
+        // ADR-0207 §4/§5 (B4-03): unified live-component JSX call-site scan —
+        // deterministic tags, call-site hydrate overrides, props contracts and
+        // fail-closed tiered props validation.
+        await scanComponentCallSitesInto(state, routes, sources);
 
         // ADR-0185 D-1/D-2 (PR2 B4): the dev host's authoritative cross-module
         // recipe graph. After the declared-tag scan (its root-kind facts read
@@ -162,8 +168,11 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
             ? err.code
             : undefined;
         if (
-          code !== undefined &&
-          (code.startsWith('OE-ROUTE-') || code.startsWith('OE-MIGRATE-'))
+          err instanceof CompiledElementError ||
+          (code !== undefined &&
+            (code.startsWith('OE-ROUTE-') ||
+              code.startsWith('OE-MIGRATE-') ||
+              code.startsWith('OEC')))
         ) {
           throw err;
         }

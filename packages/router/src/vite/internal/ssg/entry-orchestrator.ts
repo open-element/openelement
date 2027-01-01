@@ -63,7 +63,7 @@ import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.t
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import { assertNativeRenderer, NATIVE_PAGE_RUNTIME_LINES } from './renderer-adapter.ts';
 import { resolveGeneratedHostProducers } from './entry-host-producers.ts';
-import { renderSsrRegistrations } from './entry-ssr-registration.ts';
+import { generatedTagIdentifierSuffix, renderSsrRegistrations } from './entry-ssr-registration.ts';
 
 /**
  * One module import the generated entry embeds: `import * as $v from <q>`.
@@ -223,7 +223,7 @@ export function renderEntry(desc: EntryDescriptor, pageClient?: string): string 
       // producer, so the entry must pair it like an island. A lost export is a
       // bundler BUILD error, never a silent runtime miss.
       lines.push(
-        `import { ${layoutModule.hostExport} as __layouthost_${layoutModule.tagName.replace(/-/g, '_')} } from ${quoteGeneratedJavaScriptValue(
+        `import { ${layoutModule.hostExport} as __layouthost_${generatedTagIdentifierSuffix(layoutModule.tagName)} } from ${quoteGeneratedJavaScriptValue(
           layoutModule.importPath,
         )};`,
       );

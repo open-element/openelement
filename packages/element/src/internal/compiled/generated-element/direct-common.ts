@@ -1,30 +1,10 @@
 /** Shared direct-element driver skeleton and compile-time option shapes. */
-import type { WritableSignal } from '@openelement/protocol/signal';
 import { frameworkError, RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import type { RecoveryFunction } from './driver-ownership.ts';
 import type { RecoveringRegionOutcome, RegionState } from './driver-ownership.ts';
 
 type Bindings = Readonly<Record<string, unknown>>;
-
-/**
- * Optional scalar-property runtime supplied by the production scalar factories.
- * Keeping it behind this interface lets the lean direct driver stay free of the
- * scalar descriptor/property-conversion modules when an island declares no
- * props.
- */
-export interface DirectPropertySupport {
-  readonly attributes: readonly string[];
-  attach(element: HTMLElement): void;
-  install(constructor: { prototype: HTMLElement }): void;
-  applyAttribute(element: HTMLElement, name: string, value: string | null): void;
-  reconcile(element: HTMLElement): void;
-  channels(element: HTMLElement): {
-    readonly props: Bindings;
-    readonly version: WritableSignal<number>;
-    readonly propDepsFor: unknown;
-  };
-}
 
 export interface DirectInstanceHost {
   readonly props: Bindings;
@@ -58,7 +38,6 @@ export interface DirectDriverOptions {
   readonly createInstance?: (owner: LifetimeScope, host?: DirectInstanceHost) => Bindings;
   readonly recoverClaim?: RecoveryFunction;
   readonly loadClaimRecovery?: () => Promise<RecoveryFunction>;
-  readonly propertySupport?: DirectPropertySupport;
   readonly styleSupport?: DirectStyleSupport;
   readonly themeSupport?: DirectThemeSupport;
 }
@@ -90,7 +69,7 @@ export interface DirectLeafHost {
 }
 
 export interface DirectShadowProjectionOptions extends DirectDriverOptions {
-  readonly source: string;
+  readonly source?: string;
   readonly mount: (owner: LifetimeScope, props: Bindings, host: DirectLeafHost) => Node[];
   readonly claim: (
     owner: LifetimeScope,
@@ -103,7 +82,7 @@ export interface DirectShadowProjectionOptions extends DirectDriverOptions {
 export const emptyProps: Bindings = Object.freeze(Object.create(null));
 
 export type DirectRoot<R> = {
-  readonly kind: 'light' | 'open';
+  readonly kind?: 'light' | 'open';
   readonly root: R;
   readonly created: boolean;
 };

@@ -5,7 +5,8 @@
  */
 import ts from 'typescript';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
-import { diagnosticAt } from './semantic-core/diagnostics/index.ts';
+import { diagnosticAt, locatedDiagnostic } from './semantic-core/diagnostics/index.ts';
+import { unwrapExpression } from './semantic-core/scope-resolution-contract.ts';
 
 /** Compiler diagnostics for the public `defineElement` adapter. */
 export const DEFINED_ELEMENT_DIAGNOSTIC = {
@@ -31,6 +32,12 @@ export const DEFINED_ELEMENT_DIAGNOSTIC = {
    * placeholder at execution time.
    */
   IMPORT_INVALID: 'OEIR_DEFINED_ELEMENT_IMPORT_INVALID',
+  /**
+   * A published component-package module omitted the explicit public `tag`.
+   * Component-package tags are the external Web Component contract and must
+   * never drift with module paths or upgrades, so the producer fails closed.
+   */
+  TAG_REQUIRED: 'OEIR_DEFINED_ELEMENT_TAG_REQUIRED',
 } as const;
 
 export interface DefinedElementMerge {
@@ -55,6 +62,7 @@ export interface DefinedElementSource {
   readonly source: string;
   readonly tag: string;
   readonly root: 'light' | 'shadow' | 'closed';
+  readonly hydrate?: 'load' | 'idle' | 'visible' | 'only';
   readonly named?: string;
   /** Present when the module also carries a default export or extra exports. */
   readonly merge?: DefinedElementMerge;
@@ -94,6 +102,17 @@ export function failAt(file: ts.SourceFile, node: ts.Node, code: string, message
   throw new CompiledElementError([diagnosticAt(file, node, code, message)]);
 }
 
+/** Fail closed with the complete `{ code, loc, reason, fix }` diagnostic record. */
+export function failLocated(
+  file: ts.SourceFile,
+  node: ts.Node,
+  code: string,
+  reason: string,
+  fix: string,
+): never {
+  throw new CompiledElementError([locatedDiagnostic(file, file.fileName, node, code, reason, fix)]);
+}
+
 export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   if (!ts.canHaveModifiers(node)) return false;
   return ts.getModifiers(node)?.some((modifier) => modifier.kind === kind) === true;
@@ -103,7 +122,7 @@ function propertyName(node: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node))
     return node.text;
   if (ts.isComputedPropertyName(node)) {
-    const expression = unwrapDefinedElementExpression(node.expression);
+    const expression = unwrapExpression(node.expression);
     if (ts.isStringLiteralLike(expression) || ts.isNumericLiteral(expression))
       return expression.text;
   }
@@ -125,6 +144,7 @@ const STYLES_UNSUPPORTED_MESSAGE =
 
 const DEFINE_ELEMENT_OPTION_KEYS: ReadonlySet<string> = new Set([
   'tag',
+  'hydrate',
   'root',
   'formAssociated',
   'island',
@@ -158,7 +178,7 @@ export function failStylesUnsupported(file: ts.SourceFile, node: ts.Node, reason
  * `OPTIONS_INVALID` diagnostic.
  */
 export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record<string, unknown> {
-  const options = unwrapDefinedElementExpression(node);
+  const options = unwrapExpression(node);
   if (!ts.isObjectLiteralExpression(options)) {
     failAt(
       file,
@@ -198,7 +218,7 @@ export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record
           file,
           property.name,
           DEFINED_ELEMENT_DIAGNOSTIC.OPTIONS_INVALID,
-          `defineElement option "${name}" is not supported; use one of tag, root, formAssociated, island or props`,
+          `defineElement option "${name}" is not supported; use one of tag, hydrate, root, formAssociated, island or props`,
         );
       }
       result[name] = literal(property.initializer, file);
@@ -231,7 +251,7 @@ export function optionsLiteral(node: ts.Expression, file: ts.SourceFile): Record
 }
 
 function literal(node: ts.Expression, file: ts.SourceFile): unknown {
-  node = unwrapDefinedElementExpression(node);
+  node = unwrapExpression(node);
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -270,6 +290,7 @@ function literal(node: ts.Expression, file: ts.SourceFile): unknown {
 
 export interface ValidatedDefineElementOptions {
   readonly root: 'light' | 'shadow' | 'closed';
+  readonly hydrate: 'load' | 'idle' | 'visible' | 'only' | undefined;
   readonly delegatesFocus: boolean;
   readonly formAssociated: boolean;
 }
@@ -291,6 +312,18 @@ export function validateDefinedElementOptions(
   const has = (key: string): boolean => Object.hasOwn(options, key);
   if (has('tag') && typeof options.tag !== 'string') {
     invalidOptions(file, node, 'defineElement tag must be a string literal');
+  }
+  let hydrate: 'load' | 'idle' | 'visible' | 'only' | undefined;
+  if (has('hydrate')) {
+    const value = options.hydrate;
+    if (value !== 'load' && value !== 'idle' && value !== 'visible' && value !== 'only') {
+      invalidOptions(
+        file,
+        node,
+        'defineElement hydrate must be "load", "idle", "visible" or "only"',
+      );
+    }
+    hydrate = value;
   }
   if (has('formAssociated') && typeof options.formAssociated !== 'boolean') {
     invalidOptions(file, node, 'defineElement formAssociated must be a boolean literal');
@@ -347,6 +380,7 @@ export function validateDefinedElementOptions(
   }
   return {
     root,
+    hydrate,
     delegatesFocus: false,
     formAssociated: options.formAssociated === true,
   };
@@ -494,7 +528,7 @@ export interface TextEdit {
 }
 
 export function applyEdits(text: string, edits: readonly TextEdit[]): string {
-  const sorted = [...edits].sort((left, right) => right.start - left.start || right.end - left.end);
+  const sorted = edits.toSorted((left, right) => right.start - left.start || right.end - left.end);
   let output = text;
   for (const edit of sorted) {
     output = output.slice(0, edit.start) + edit.value + output.slice(edit.end);
@@ -506,18 +540,4 @@ export function uniquePlaceholder(source: string): string {
   let placeholder = '__oe_defined_element';
   while (source.includes(placeholder)) placeholder += '_';
   return placeholder;
-}
-
-export function unwrapDefinedElementExpression(node: ts.Expression): ts.Expression {
-  let current = node;
-  while (
-    ts.isParenthesizedExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isSatisfiesExpression(current) ||
-    ts.isNonNullExpression(current) ||
-    ts.isTypeAssertionExpression(current)
-  ) {
-    current = current.expression;
-  }
-  return current;
 }

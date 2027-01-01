@@ -37,6 +37,7 @@ export function directElementFactory(
   leaf: GeneratedLeafModule,
   options: GenerateElementModuleOptions,
   hasClientStyles: boolean,
+  declaresStyles = false,
 ):
   | 'createDirectLightElementClass'
   | 'createDirectShadowElementClassWithProjection'
@@ -44,6 +45,7 @@ export function directElementFactory(
   | 'createDirectShadowClientLean'
   | 'createDirectScalarShadowClient'
   | 'createDirectScalarLightElementClass'
+  | 'createDirectLightClient'
   | null {
   const light = options.root === undefined || options.root === 'light';
   const shadow = options.root === 'shadow-open';
@@ -69,6 +71,10 @@ export function directElementFactory(
         property.parameterDefault !== true,
     );
   const allowShadowSlot = shadow && production;
+  // B4-17: JSX `ref` attributes and setup `ref()` handles share the generated
+  // leaf's ref channel (install/cleanup on the projection scope), so they stay
+  // on the direct lane; only the `html` channel remains outside it. Top-level
+  // `effect()` is a zero-argument connect hook and is admitted below.
   function isDirectNode(node: FunctionModelNode): boolean {
     switch (node.kind) {
       case 'text':
@@ -88,9 +94,7 @@ export function directElementFactory(
           !node.tag.includes('-') &&
           (allowShadowSlot || node.tag !== 'slot') &&
           node.attributes.every(
-            (attribute) =>
-              attribute.kind === 'static' ||
-              (attribute.channel !== 'ref' && attribute.channel !== 'html'),
+            (attribute) => attribute.kind === 'static' || attribute.channel !== 'html',
           ) &&
           node.children.every(isDirectNode)
         );
@@ -104,7 +108,7 @@ export function directElementFactory(
     component.recipes.length !== 0 ||
     component.contextProviders.length !== 0 ||
     component.resources.some(
-      ({ kind }) => kind !== 'signal' && kind !== 'computed' && kind !== 'local',
+      ({ kind }) => kind !== 'signal' && kind !== 'computed' && kind !== 'local' && kind !== 'ref',
     ) ||
     component.lifecycle.some(
       (hook) => hook.kind !== 'connect' || (hook.receivesEnv && (!production || hook.usesStates)),
@@ -137,18 +141,22 @@ export function directElementFactory(
     return null;
   }
   if (light) {
-    if (!production || options.clientOnly !== true) return null;
-    return 'createDirectLightElementClass';
+    if (!production) return null;
+    if (options.clientOnly === true) return 'createDirectLightElementClass';
+    return leaf.hostFeatures.rootClaim ? 'createDirectLightClient' : null;
   }
   if (!shadow || !leaf.hostFeatures.rootClaim) return null;
   // Dev may attach live sheets after registration. Only production can omit this capability.
   if (production && !hasClientStyles) {
-    // Env-lifecycle production islands were previously outside the direct
-    // lane, so they use the lean unthemed factory (matching the full shell's
-    // own no-theme-mirror behavior when no style feature is injected).
-    return component.lifecycle.some((hook) => hook.receivesEnv)
-      ? 'createDirectShadowClientLean'
-      : 'createDirectShadowClient';
+    // Scoped shadow roots keep the full open-root registry path. Unstyled
+    // islands need no document-theme mirroring (the same rule the production
+    // full shell already applies when no style feature is injected), so they
+    // use the lean unthemed factory. Styled islands keep the themed factory.
+    if (options.scoped === true) return 'createDirectShadowClient';
+    if (component.lifecycle.some((hook) => hook.receivesEnv)) {
+      return 'createDirectShadowClientLean';
+    }
+    return declaresStyles ? 'createDirectShadowClient' : 'createDirectShadowClientLean';
   }
   return 'createDirectShadowElementClassWithProjection';
 }

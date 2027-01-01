@@ -1,15 +1,25 @@
 /**
  * One package's pack run: the staged vp pack, its coordinator post-processing, and the git-ref/sha256 helpers needed to bind and receipt the tarball.
  */
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { mkdirSync, readFileSync } from 'node:fs';
+import {
+  closeSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import ts from 'typescript';
 import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
 import { formatJson } from '@openelement/element/internal/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
+import { parseTypeScript } from '../lib/typescript-ast.ts';
 import {
   createDeterministicTarGz,
   readTreeEntries,
@@ -175,6 +185,114 @@ export function applyPackedDependencyPolicy(
   pkgJson.dependencies = packedDependencies;
 }
 
+/**
+ * Optional peers of Element's inlined Compiler capability live at these
+ * lazy-adapter paths inside the packed `_compiler` tree.
+ */
+const OPTIONAL_PEER_ADAPTERS: Readonly<Record<string, string>> = {
+  typescript: 'internal/optional-typescript.js',
+  postcss: 'internal/postcss.js',
+};
+
+/** Adapter modules are the lazy-loading boundary and must not rewrite themselves. */
+const OPTIONAL_PEER_RUNTIME_FILES = new Set([
+  '_compiler/internal/typescript.js',
+  '_compiler/internal/optional-typescript.js',
+  '_compiler/internal/postcss.js',
+]);
+
+function walkJavaScriptFiles(root: string, prefix = ''): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      found.push(...walkJavaScriptFiles(`${root}/${entry.name}`, relative));
+    } else if (entry.isFile() && entry.name.endsWith('.js')) {
+      found.push(relative);
+    }
+  }
+  return found;
+}
+
+/**
+ * B4-12/ADR-0207 closure: the inlined Compiler tree ships with `typescript`
+ * and `postcss` as optional peers of Element, not hard runtime dependencies.
+ * Every emitted compiler module that imports one of those peers directly is
+ * routed through Element's lazy adapter module, so importing a build-time
+ * entry (or the pure runtime package) never triggers eager resolution of an
+ * absent optional peer; the adapter fails closed with an actionable error
+ * only when a build operation actually needs the compiler API.
+ */
+export function rewriteOptionalPeerRuntimeImports(pkgRoot: string): number {
+  const srcRoot = `${pkgRoot}/src`;
+  let rewrittenFiles = 0;
+  for (const relative of walkJavaScriptFiles(srcRoot)) {
+    if (OPTIONAL_PEER_RUNTIME_FILES.has(relative)) continue;
+    const path = `${srcRoot}/${relative}`;
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes('typescript') && !text.includes('postcss')) continue;
+    const source = parseTypeScript(text, relative);
+    const edits: Array<{ readonly start: number; readonly end: number; readonly value: string }> =
+      [];
+    const addEdit = (specifier: string, node: ts.Expression): void => {
+      if (!ts.isStringLiteralLike(node) || !Object.hasOwn(OPTIONAL_PEER_ADAPTERS, specifier)) {
+        return;
+      }
+      const adapter = `_compiler/${OPTIONAL_PEER_ADAPTERS[specifier]}`;
+      const target = posix.relative(posix.dirname(relative), adapter);
+      const rewritten = target.startsWith('.') ? target : `./${target}`;
+      edits.push({
+        start: node.getStart(source),
+        end: node.end,
+        value: JSON.stringify(rewritten),
+      });
+    };
+    const visit = (node: ts.Node): void => {
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier !== undefined &&
+        ts.isStringLiteralLike(node.moduleSpecifier)
+      ) {
+        addEdit(node.moduleSpecifier.text, node.moduleSpecifier);
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments[0] !== undefined &&
+        ts.isStringLiteralLike(node.arguments[0])
+      ) {
+        addEdit(node.arguments[0].text, node.arguments[0]);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (edits.length === 0) continue;
+    let rewritten = text;
+    for (const edit of edits.sort((left, right) => right.start - left.start)) {
+      rewritten = rewritten.slice(0, edit.start) + edit.value + rewritten.slice(edit.end);
+    }
+    if (rewritten !== text) {
+      writeFileSync(path, rewritten);
+      rewrittenFiles += 1;
+    }
+  }
+  // The packed `internal/typescript` entry stays declaration-compatible with
+  // its source (consumers type `ts.Node` etc. through it) while its runtime
+  // implementation delegates to the lazy adapter when TypeScript is optional.
+  const typescriptEntry = `${srcRoot}/_compiler/internal/typescript.js`;
+  let fd: number | undefined;
+  try {
+    fd = openSync(typescriptEntry, 'r+');
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, 'export { default } from "./optional-typescript.js";\n');
+    rewrittenFiles += 1;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  return rewrittenFiles;
+}
+
 export async function packPackage(
   pkg: PackageInfo,
   dependencies: Record<string, string>,
@@ -234,6 +352,9 @@ export async function packPackage(
     }
     if (pkg.name === '@openelement/element' || pkg.name === '@openelement/router') {
       rewritePrivateSpecifiers(pkg.name, pkgRoot, privatePackages);
+    }
+    if (pkg.name === '@openelement/element') {
+      rewriteOptionalPeerRuntimeImports(pkgRoot);
     }
     await writePackedGeneratedElements(pkg, pkgRoot);
     if (pkg.name === '@openelement/create') {

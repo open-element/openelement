@@ -18,6 +18,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'pathe';
 import { isJsxModuleId, type ResolvedServerComponentSource } from '@openelement/compiler';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
+import type { ModuleScanSources } from './scan-module-sources.ts';
 import {
   isSourceModulePath,
   SOURCE_MODULE_EXTENSIONS,
@@ -46,6 +47,7 @@ export type ServerComponentModuleResolver = (
 export async function resolveViteServerComponentSource(
   specifier: string,
   resolve: ModuleWalkResolver['resolve'],
+  sources?: ModuleScanSources,
 ): Promise<ResolvedServerComponentSource | undefined> {
   try {
     const resolved = await resolve(specifier);
@@ -53,6 +55,11 @@ export async function resolveViteServerComponentSource(
     const fileName = resolved.id;
     if (!isAbsolute(fileName) || fileName.includes('?') || !isJsxModuleId(fileName)) {
       return undefined;
+    }
+    if (sources?.readSource !== undefined) {
+      const source = await sources.readSource(fileName);
+      if (source === undefined) return undefined;
+      return { fileName, source };
     }
     return { fileName, source: await readFile(fileName, 'utf8') };
   } catch {

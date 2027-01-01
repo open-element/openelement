@@ -374,7 +374,7 @@ test('production direct graph omits the shell class and tracked-properties runti
   expect(modules.some((id) => id.endsWith('/generated-element/shell-class.ts'))).toBe(false);
   expect(modules.some((id) => id.endsWith('/runtime/props.ts'))).toBe(false);
   expect(modules.some((id) => id.endsWith('/generated-element/direct-scalar.ts'))).toBe(true);
-  expect(modules.some((id) => id.endsWith('/generated-element/direct-shadow.ts'))).toBe(true);
+  expect(modules.some((id) => id.endsWith('/generated-element/direct-leaf-driver.ts'))).toBe(true);
   expect(client.entryCode).toContain('createDirectScalarShadowClient');
   expect(client.entryCode).toContain('createDirectShadowClientLean');
   expect(client.entryCode).not.toContain('shell-class');

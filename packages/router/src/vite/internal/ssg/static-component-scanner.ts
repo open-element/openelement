@@ -446,7 +446,7 @@ export async function scanStaticComponents(
     }
   }
 
-  const declarations = [...byTag.values()].sort(
+  const declarations = Array.from(byTag.values()).toSorted(
     (a, b) => a.tagName.localeCompare(b.tagName) || a.modulePath.localeCompare(b.modulePath),
   );
   return { declarations, styleDeclarations, notes };

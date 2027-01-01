@@ -11,15 +11,29 @@
  */
 
 import ts from 'typescript';
+import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
+import { CompiledElementError } from './compiler-diagnostics.ts';
+import {
+  checkSerializablePropExpression,
+  COMPONENT_JSX_DIAGNOSTIC,
+  ISLAND_HYDRATE_ATTRIBUTE,
+  parseHydrateAttribute,
+  type ComponentCallSiteFact,
+  type ComponentCallSitePropFact,
+} from './component-jsx.ts';
+import type { LiveComponentBinding } from './lower-program-support.ts';
 import {
   conditionalClassReadsProp,
+  isSafeAttributeName,
   literalValue,
+  unsafeAttributeNameRefusal,
   unwrapServerExpression,
 } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
-import { diagnosticAt } from './diagnostics/index.ts';
+import { diagnosticAt, locatedDiagnostic } from './diagnostics/index.ts';
 import {
+  pureServerExpressionAnchor,
   serverAwaitRefusal,
   serverEventHandlerRefusal,
   serverLocalRoot,
@@ -27,6 +41,238 @@ import {
 import type { Lowering } from './lower-program-core.ts';
 
 export const componentMethods = {
+  /**
+   * ADR-0207 §4/§5 — lower an imported live component call site to its
+   * deterministic custom-element host tag, validate tiered props and forward
+   * call-site `hydrate` overrides without leaking the reserved prop.
+   */
+  lowerLiveComponentElement(
+    this: Lowering,
+    tagNameNode: ts.JsxTagNameExpression,
+    opening: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
+    children: readonly ts.JsxChild[],
+    path: number[],
+    live: LiveComponentBinding,
+  ): ProgramTreeNode {
+    const sourceFile = this.sf;
+    const file = sourceFile.fileName;
+    const componentName = ts.isIdentifier(tagNameNode)
+      ? tagNameNode.text
+      : tagNameNode.getText(sourceFile);
+    const tag = live.tag;
+    const elementId = this.nextElementId();
+    const attrs: Array<[string, string]> = [];
+    const attributeNames = new Set<string>();
+    const props: ComponentCallSitePropFact[] = [];
+    const parameters = new Set([this.server.parameter]);
+    let hydrate: string | undefined;
+    let hydrateExplicit = false;
+    let hydrateSlotPresent = false;
+    const attributes = opening.attributes;
+    const failLocated = (node: ts.Node, code: string, reason: string, fix: string): never => {
+      throw new CompiledElementError([
+        locatedDiagnostic(sourceFile, file, node, code, reason, fix),
+      ]);
+    };
+    for (const prop of attributes.properties) {
+      if (ts.isJsxSpreadAttribute(prop)) {
+        const result = checkSerializablePropExpression(prop.expression, {
+          sourceFile,
+          parameters,
+        });
+        if (!result.serializable) {
+          failLocated(
+            prop,
+            COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+            `spread prop ${prop.expression.getText(sourceFile)} on <${componentName}> is not statically serializable across the server → live island boundary: ${result.reason ?? 'unproven value'}`,
+            'pass explicit primitives or plain JSON objects/arrays; callbacks/collections/Signals only cross a live-to-live parent boundary',
+          );
+        }
+        failLocated(
+          prop,
+          'OEC9011',
+          'spread attributes on a live component call site are not supported by the server component grammar',
+          'write each prop explicitly on the live component call site',
+        );
+        continue;
+      }
+      if (!ts.isJsxAttribute(prop)) continue;
+      const name = this.normalizeAttributeName(prop.name.getText(sourceFile));
+      if (/^on[A-Z]/.test(name)) {
+        const init = prop.initializer;
+        if (init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined) {
+          const expr = unwrapServerExpression(init.expression);
+          const result = checkSerializablePropExpression(expr, { sourceFile, parameters });
+          if (!result.serializable) {
+            return failLocated(
+              prop,
+              COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+              `prop "${name}" on <${componentName}> is not statically serializable across the server page/static parent → live island boundary: ${result.reason ?? 'non-serializable expression'}`,
+              'pass only primitives or plain JSON objects/arrays across the server → island boundary; callbacks belong inside a live component composing a live child in-memory',
+            );
+          }
+        }
+        return failLocated(
+          prop,
+          'OEC9031',
+          serverEventHandlerRefusal(name),
+          'remove the event handler from the server component call site or move it into a live component',
+        );
+      }
+      if (name === 'innerHTML') {
+        return failLocated(
+          prop,
+          'OEC9011',
+          'attribute name "innerHTML" is unsafe as a static attribute — innerHTML opens only ' +
+            'through the trusted-HTML sink: bind an Object-typed trustedHtml(...) property and ' +
+            'carry the literal trustedHtml marker',
+          'remove innerHTML from the server component call site',
+        );
+      }
+      if (!isSafeAttributeName(name)) {
+        return failLocated(
+          prop,
+          'OEC9011',
+          unsafeAttributeNameRefusal(name),
+          'rename the attribute or remove it from the call site',
+        );
+      }
+      const propSinkReason = forbiddenSinkReason('prop', name);
+      if (propSinkReason !== null) {
+        return failLocated(
+          prop,
+          'OEC9011',
+          `property sink name "${name}" is unsafe — prototype-pollution primitives are on the ` +
+            'shared deny list on every boundary; rename the attribute',
+          'rename the prop to a domain-specific name',
+        );
+      }
+      if (name === 'hydrate') {
+        const read = parseHydrateAttribute(sourceFile, prop);
+        if (read.kind !== 'valid') {
+          failLocated(
+            prop,
+            COMPONENT_JSX_DIAGNOSTIC.HYDRATE_INVALID,
+            `the call-site hydrate prop on <${componentName}> must be one of "load", "idle", "visible" or "only", got ${read.valueText}`,
+            'write a static literal (`hydrate="load" | "idle" | "visible" | "only"`) or remove the attribute to use the island default',
+          );
+        }
+        if (read.kind === 'valid') {
+          hydrate = read.value;
+          hydrateExplicit = true;
+          hydrateSlotPresent = true;
+        }
+        continue;
+      }
+      if (name === 'key') continue;
+      const init = prop.initializer;
+      if (init === undefined) {
+        attrs.push([name, '']);
+        attributeNames.add(name.toLowerCase());
+        props.push({ name, kind: 'primitive', serializable: true });
+        continue;
+      }
+      if (ts.isStringLiteral(init)) {
+        if (!attributeNames.has(name.toLowerCase())) {
+          attrs.push([name, init.text]);
+          attributeNames.add(name.toLowerCase());
+        }
+        if (name === 'class') this.collectClassCandidates(init.text);
+        props.push({ name, kind: 'primitive', serializable: true });
+        continue;
+      }
+      if (!ts.isJsxExpression(init) || init.expression === undefined) {
+        return failLocated(
+          prop,
+          'OEC9011',
+          `prop "${name}" on <${componentName}> must be a literal or a serializable expression`,
+          'pass a primitive literal, plain object/array literal or declared prop read',
+        );
+      }
+      const expr = unwrapServerExpression(init.expression);
+      if (name === 'ref') {
+        return failLocated(
+          prop,
+          'OEC9031',
+          'refs are a client-only construct — a server function component renders static HTML and may not carry a ref. Move the ref to a client island.',
+          'remove the ref from the server page call site or move it into a live component',
+        );
+      }
+      const result = checkSerializablePropExpression(expr, {
+        sourceFile,
+        parameters,
+      });
+      props.push({
+        name,
+        kind: result.kind,
+        serializable: result.serializable,
+        ...(result.reason === undefined ? {} : { reason: result.reason }),
+      });
+      if (!result.serializable) {
+        return failLocated(
+          prop,
+          COMPONENT_JSX_DIAGNOSTIC.NON_SERIALIZABLE_PROP,
+          `prop "${name}" on <${componentName}> is not statically serializable across the server page/static parent → live island boundary: ${result.reason ?? 'non-serializable expression'}`,
+          'pass only primitives or plain JSON objects/arrays across the server → island boundary; move callbacks/collections/Signals into a live parent component composing a live child in-memory',
+        );
+      }
+      if (this.expressionContainsAwait(expr)) {
+        if (!ts.isAwaitExpression(expr)) {
+          return failLocated(
+            prop,
+            'OEC9032',
+            `a live component prop "${name}" admits one whole-value await only`,
+            `bind the awaited value to a const first or write ${name}={await load()}`,
+          );
+        }
+        // Whole-value await crosses as a resolved serializable runtime value.
+        const awaited = this.serverAwaitExpression(expr as ts.AwaitExpression);
+        const partIndex = this.addPart(
+          { k: 'prop', signal: `prop_${name}`, name, path },
+          path,
+          elementId,
+        );
+        this.serverAttributeReads.set(partIndex, awaited);
+        continue;
+      }
+      const valueText = `(${expr.getText(sourceFile)})`;
+      const partIndex = this.addPart(
+        { k: 'prop', signal: `prop_${name}`, name, path },
+        path,
+        elementId,
+      );
+      this.serverAttributeReads.set(partIndex, valueText);
+    }
+    if (hydrateSlotPresent) {
+      attrs.push([ISLAND_HYDRATE_ATTRIBUTE, hydrate!]);
+    }
+    const clientOnly =
+      live.clientOnly === true || live.defaultHydrate === 'only' || hydrate === 'only';
+    if (!clientOnly) this.ssrCalls.add(elementId);
+    const lowered = hydrate === 'only' ? [] : this.lowerChildren(children, false, path);
+    const fact: ComponentCallSiteFact = {
+      file,
+      line: (() => {
+        const pos = sourceFile.getLineAndCharacterOfPosition(opening.getStart(sourceFile));
+        return pos.line + 1;
+      })(),
+      column: (() => {
+        const pos = sourceFile.getLineAndCharacterOfPosition(opening.getStart(sourceFile));
+        return pos.character + 1;
+      })(),
+      start: opening.getStart(sourceFile),
+      end: opening.getEnd(),
+      component: componentName,
+      tag,
+      boundary: 'server-to-island',
+      ...(hydrate === undefined ? {} : { hydrate: hydrate as ComponentCallSiteFact['hydrate'] }),
+      hydrateExplicit,
+      props,
+    };
+    this.server.liveCallSites?.push(fact);
+    return this.addElement(elementId, tag, attrs, lowered);
+  },
+
   /**
    * Server function components: one uppercase JSX tag — a nested server
    * function component reference. The call composes by DIRECT function call
@@ -106,6 +352,19 @@ export const componentMethods = {
       const field = this.fieldAccess(expr);
       if (field !== null) {
         propsEntries.push([propName, `${this.server.parameter}.${field}`]);
+        continue;
+      }
+      if (
+        serverLocalRoot(expr, this.server.localBindings) !== null ||
+        pureServerExpressionAnchor(expr, {
+          parameter: this.server.parameter,
+          fieldNames: this.fieldNames,
+          localBindings: this.server.localBindings,
+          promiseFields: this.server.promiseFields,
+          allowNestedProps: true,
+        }) !== null
+      ) {
+        propsEntries.push([propName, expr.getText(this.sf)]);
         continue;
       }
       if (ts.isAwaitExpression(expr)) {

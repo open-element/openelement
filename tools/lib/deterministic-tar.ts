@@ -113,7 +113,7 @@ export function createDeterministicTar(
   options: DeterministicTarOptions = {},
 ): Uint8Array {
   const executable = new Set(options.executablePaths ?? []);
-  const sorted = [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const sorted = entries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const seen = new Set<string>();
   let size = 0;
   for (const entry of sorted) {

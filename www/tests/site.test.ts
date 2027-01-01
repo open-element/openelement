@@ -15,6 +15,24 @@ const output = fileURLToPath(new URL('../dist-public/', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(join(output, path), 'utf8');
 const readJson = <T = unknown>(path: string): T => JSON.parse(read(path)) as T;
+const siteCssHref = () =>
+  /<link rel="stylesheet" href="(\/assets\/site\.[a-f0-9]+\.css)" \/>/.exec(
+    read('index.html'),
+  )?.[1];
+const readSiteCss = () => {
+  const href = siteCssHref();
+  if (!href) throw new Error('index.html is missing the hashed site.css link');
+  return read(href.slice(1));
+};
+const heroCssHref = () =>
+  /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[a-f0-9]+\.css)">/.exec(
+    read('index.html'),
+  )?.[1];
+const readHeroCss = () => {
+  const href = heroCssHref();
+  if (!href) throw new Error('index.html is missing the hashed hero CSS link');
+  return read(href.slice(1));
+};
 
 interface IslandMetric {
   tag: string;
@@ -185,16 +203,30 @@ test('the examples showcase and /examples/ pages are removed', () => {
 });
 
 test('public reference and search artifacts are generated', () => {
-  const index = readJson<{ errorCodes: string[]; entries: { entry: string }[] }>(
-    'reference-index.json',
-  );
+  const index = readJson<{
+    errorCodes: string[];
+    entries: { entry: string; symbols: { name: string }[] }[];
+  }>('reference-index.json');
   expect(index.errorCodes).toContain('OE-ROUTE-006');
+  expect(index.errorCodes).toContain('OE_CSRF_INVALID_ALLOWED_ORIGIN');
+  expect(index.errorCodes).toContain('OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED');
+  expect(index.errorCodes).toContain('OE_MIGRATE_SIDECAR_INVALID');
+  for (const code of ['OEC9043', 'OEC9050', 'OEC9051', 'OEC9058']) {
+    expect(index.errorCodes, code).toContain(code);
+  }
   expect(index.entries.some((entry) => entry.entry === '@openelement/element')).toBe(true);
+  expect(
+    index.entries
+      .find((entry) => entry.entry === '@openelement/element')
+      ?.symbols.some((symbol) => symbol.name === 'useFormInternals'),
+  ).toBe(true);
   for (const file of ['pagefind/pagefind.js', 'sitemap.xml', 'llms.txt', 'assets/inter.woff2']) {
     expect(existsSync(join(output, file)), file).toBe(true);
   }
-  expect(read('reference/errors/index.html')).toContain('OE-ROUTE-006');
-  expect(read('reference/errors/index.html')).toContain('data-pagefind-body');
+  expect(read('errors/index.html')).toContain('OE-ROUTE-006');
+  expect(read('errors/index.html')).toContain('data-pagefind-body');
+  expect(existsSync(join(output, 'reference/errors'))).toBe(false);
+  expect(existsSync(join(output, 'zh/reference/errors'))).toBe(false);
 });
 
 test('current guides have no unresolved content placeholders', () => {
@@ -209,6 +241,8 @@ test('current guides have no unresolved content placeholders', () => {
     'guides/deployment',
     'guides/interop',
     'guides/cli-and-config',
+    'guides/compare',
+    'guides/faq',
   ]) {
     for (const prefix of ['', 'zh/']) {
       const html = read(prefix + path + '/index.html');
@@ -231,10 +265,10 @@ test('documentation code samples are highlighted Shiki figures with captions', (
     );
     expect(html, page).toMatch(/class="hc-[a-z]+"/);
   }
-  expect(read('site.css')).toContain('.hc-k');
+  expect(readSiteCss()).toContain('.hc-k');
 });
 
-test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', () => {
+test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane proof', () => {
   const en = read('index.html');
   const zh = read('zh/index.html');
   expect(en).toContain('<span class="block">Build with</span>');
@@ -253,7 +287,8 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   expect(en).toContain('npm create @openelement my-app');
   expect(en).toContain('Requires Node.js 22.12+.');
   expect(en).toContain('oe-release badge');
-  expect(en).toContain('oe-gloss');
+  expect(en).not.toContain('oe-gloss');
+  expect(zh).not.toContain('oe-gloss');
   expect(en).toContain('oe-evidence-grid');
   expect(en).toContain('From source to browser');
   expect(en).toContain('Two lanes, one DOM.');
@@ -283,14 +318,32 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   expect(zh).toContain('href="/zh/start/tutorial/"');
   for (const html of [en, zh]) {
     expect(html).toContain('<oe-hero-island');
-    expect(html).toContain('<oe-xray-tabs');
+    expect(html).not.toContain('oe-xray-tabs');
     expect(html).toContain(html === en ? '01 Source' : '01 源码');
     expect(html).toContain('02 SSR HTML');
     expect(html).toContain('03 DSD');
     expect(html).toContain('04 Island JS');
     expect(html).toContain(html === en ? 'No-JS snapshot' : 'No-JS 快照');
+    expect(html).toContain(html === en ? 'No-JS Snapshot' : 'No-JS 快照');
+    expect(html).toContain(html === en ? 'Rendering layers' : '渲染层视图');
+    expect(html).toContain('class="xray-root');
+    expect(html).toContain('<fieldset class="xray-fieldset">');
+    expect(html).toContain('<legend class="sr-only">');
+    expect(html).toContain('type="radio"');
+    expect(html).toContain('name="xray-tab"');
+    expect(html).toMatch(/id="xray-tab-source"[^>]*checked/);
+    expect(html).toContain('for="xray-tab-source"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('id="xray-snapshot-toggle"');
+    expect(html).toContain('for="xray-snapshot-toggle"');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain('aria-selected');
+    expect(html).toContain('<oe-quote-scope data-island-activate="load">');
+    expect(html).toContain('<template shadowrootmode="open"><slot></slot></template>');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
+    expect(html).not.toContain('oe-quote-change');
     expect(html).toContain('data-lit-range');
     expect(html).toContain('defer-hydration');
     expect(html).not.toContain('data-pagefind-body');
@@ -305,15 +358,13 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
     expect(html).toContain('id="hero-project"');
     expect(html).toContain('value="my-app"');
     expect(html).toContain('aria-invalid="false"');
-    expect(html).toContain('<output aria-live="polite">');
+    expect(html).toContain('<output aria-live="polite" tabindex="0">');
     // Basecoat components carry the UI: badges, buttons, cards and tabs.
     expect(html).toContain('badge ');
     expect(html).toContain('btn ');
     expect(html).toContain('card ');
     expect(html).toContain('tabs ');
     expect(html).toContain('data-variant="line"');
-    // The mobile order puts the product window before the glossary in the DOM.
-    expect(html.indexOf('id="home-live-demo"')).toBeLessThan(html.indexOf('oe-gloss'));
   }
   expect(en).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
   expect(zh).toContain('Lit Adapter 默认不启用：没有 Lit 岛的页面加载 0 字节。');
@@ -334,7 +385,7 @@ test('homepage ships the bilingual hero, live X-Ray tabs and two-lane proof', ()
   ).trimEnd();
   const heroSourceLines = heroSource.split('\n').length;
   expect(heroSourceLines).toBeGreaterThanOrEqual(55);
-  expect(heroSourceLines).toBeLessThanOrEqual(68);
+  expect(heroSourceLines).toBeLessThanOrEqual(100);
   expect(en).toContain(`Expand · ${heroSourceLines} lines`);
   expect(zh).toContain(`展开 · ${heroSourceLines} 行`);
 });
@@ -405,8 +456,8 @@ test('homepage metrics come from the same production build and the measured chun
   expect(en).toContain(`data-element-bytes="${metrics.lanes.element.closureRawBytes}"`);
   expect(en).toContain(`data-lit-bytes="${metrics.lanes.lit.closureRawBytes}"`);
   const laneCost = en.slice(en.indexOf('data-lane-cost'), en.indexOf('data-lane-cost') + 2000);
-  const elementBar = /data-lane="element"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
-  const litBar = /data-lane="lit"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
+  const elementBar = /data-lane="element"[\s\S]*?<rect width="(\d+)"/.exec(laneCost)?.[1];
+  const litBar = /data-lane="lit"[\s\S]*?<rect width="(\d+)"/.exec(laneCost)?.[1];
   expect(Number(elementBar)).toBeGreaterThan(0);
   expect(Number(litBar)).toBe(100);
   expect(Number(elementBar)).toBeLessThan(Number(litBar));
@@ -423,13 +474,46 @@ test('homepage metrics come from the same production build and the measured chun
     true,
   );
   const litClosureGzip = metrics.lanes.lit.closureGzipBytes;
-  for (const tag of ['oe-hero-island', 'oe-quote-lane', 'oe-xray-tabs']) {
+  for (const tag of ['oe-hero-island', 'oe-quote-lane']) {
     const island = metrics.islands.find((item) => item.tag === tag);
     expect(island, tag).toBeTruthy();
     expect(island!.closureGzipBytes, `${tag} closure below Lit`).toBeLessThan(litClosureGzip);
   }
+  expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')).toBeUndefined();
+  expect(
+    metrics.islands.filter((island) => island.strategy === 'load').map((island) => island.tag),
+  ).toEqual(['oe-hero-island', 'oe-quote-scope']);
+  for (const file of fileNames(join(output, 'client'))) {
+    if (!file.endsWith('.js')) continue;
+    expect(read(file), file).not.toContain('oe-xray-tabs');
+  }
   expect(metrics.islands.find((island) => island.tag === 'oe-hero-island')!.strategy).toBe('load');
-  expect(metrics.islands.find((island) => island.tag === 'oe-xray-tabs')!.strategy).toBe('load');
+});
+
+test('the quote lanes share an ancestor WCCG context with no DOM event bus', () => {
+  const lane = readFileSync(join(repo, 'www/components/oe-quote-lane.tsx'), 'utf8');
+  const scope = readFileSync(join(repo, 'www/components/oe-quote-scope.tsx'), 'utf8');
+  const widget = readFileSync(join(repo, 'www/lit/quote-widget.ts'), 'utf8');
+  for (const [name, source] of [
+    ['oe-quote-lane.tsx', lane],
+    ['oe-quote-scope.tsx', scope],
+  ] as const) {
+    expect(source, name).not.toMatch(/querySelector(?:All)?|addEventListener/);
+  }
+  expect(lane).not.toMatch(/globalThis\.(?:Number|Math)/);
+  expect(lane).not.toContain('oe-quote-change');
+  expect(widget).not.toContain('oe-quote-change');
+  expect(widget).not.toContain('document.addEventListener');
+  expect(widget).not.toMatch(/source\s*===?\s*['"]lit['"]/);
+  expect(scope).toContain('attachContextProvider');
+  expect(lane).toContain('context-request');
+  expect(widget).toContain('LitContextController');
+  expect(read('index.html')).toContain('<oe-quote-scope data-island-activate="load">');
+  expect(read('index.html')).toContain('<template shadowrootmode="open"><slot></slot></template>');
+  for (const file of fileNames(join(output, 'client'))) {
+    if (!file.endsWith('.js')) continue;
+    expect(read(file), file).not.toContain('oe-quote-change');
+  }
 });
 
 test('hero SSR markup and DSD are the real emitted markup', () => {
@@ -445,7 +529,7 @@ test('hero SSR markup and DSD are the real emitted markup', () => {
   expect(metrics.hero.en.dsdHtml).toContain('id="hero-project"');
   expect(metrics.hero.en.dsdHtml).toContain('value="my-app"');
   expect(metrics.hero.en.dsdHtml).toContain('aria-invalid="false"');
-  expect(metrics.hero.en.dsdHtml).toContain('<output aria-live="polite">');
+  expect(metrics.hero.en.dsdHtml).toContain('<output aria-live="polite" tabindex="0">');
   expect(metrics.hero.en.dsdHtml).toContain('npm create @openelement my-app');
   expect(metrics.hero.en.dsdHtml).toContain('HTTP API');
   expect(metrics.hero.en.dsdHtml).toContain('pnpm');
@@ -460,7 +544,14 @@ test('hero scaffolder keeps accessible source and exact command matrix', () => {
   expect(source).toContain('aria-pressed=');
   expect(source).toContain('aria-invalid=');
   expect(source).toContain('aria-describedby=');
-  expect(source).toContain("role='alert'");
+  expect(source).not.toContain("role='alert'");
+  expect(source).toContain("role='group'");
+  expect(source).toContain("role='status'");
+  expect(source).toContain("aria-live='polite'");
+  expect(source).toContain("tabindex='0'");
+  expect(source).toContain('autocomplete=');
+  expect(source).toContain('autocapitalize=');
+  expect(source).toContain('spellcheck={false}');
   expect(source).toContain('<output aria-live=');
   expect(source).toContain('aria-labelledby=');
   expect(source).not.toContain('localStorage');
@@ -483,7 +574,7 @@ test('hero scaffolder keeps accessible source and exact command matrix', () => {
   expect(heroCopy.zh.copied).toBe('已复制');
 });
 
-test('blog and beta3 architecture spec quote the verified build metrics', () => {
+test('blog posts quote the verified build metrics', () => {
   const blogEn = readFileSync(
     join(repo, 'www/content/blog/why-build-a-new-web-components-framework.md'),
     'utf8',
@@ -492,28 +583,30 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
     join(repo, 'www/content/blog/why-build-a-new-web-components-framework.zh.md'),
     'utf8',
   );
-  const spec = readFileSync(join(repo, 'docs/architecture/beta3-spec.md'), 'utf8');
   const comma = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const kb = (value: number) => (value / 1000).toFixed(1) + ' kB';
   const island = (tag: string) => metrics.islands.find((item) => item.tag === tag)!;
   const hero = island('oe-hero-island');
   const lane = island('oe-quote-lane');
-  const xray = island('oe-xray-tabs');
   const lit = island('oe-lit-quote');
   for (const doc of [blogEn, blogZh]) {
-    for (const item of [hero, lane, xray, lit]) {
+    for (const item of [hero, lane, lit]) {
       expect(doc).toContain(`**${comma(item.closureRawBytes)} B**`);
       expect(doc).toContain(`**${comma(item.closureGzipBytes)} B**`);
       expect(doc).toContain(kb(item.closureRawBytes));
       expect(doc).toContain(kb(item.closureGzipBytes));
     }
+    expect(doc).not.toContain('oe-xray-tabs');
     expect(doc).toContain(`**${comma(metrics.homepage.javascriptBytes)} B**`);
     expect(doc).toContain(`**${comma(metrics.homepage.gzipBytes)} B**`);
     expect(doc).toContain(`**${comma(metrics.homepageJs.rawBytes)} B**`);
     expect(doc).toContain(`**${comma(metrics.homepageJs.gzipBytes)} B**`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandRawBytes)} B`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandGzipBytes)} B`);
-    expect(doc).toContain('12,808 B');
+    expect(doc).toContain('1,029 B');
+    expect(doc).toContain('643 B');
+    expect(doc).toContain('5,651 B');
+    expect(doc).toContain('2,351 B');
     expect(doc).toContain('434 B');
     expect(doc).not.toMatch(/\bKB\b/);
     expect(doc).toContain('export default function SeatPicker({ price = 24, max = 12 }');
@@ -524,8 +617,28 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
   }
   expect(blogEn).toContain('client-only Lit');
   expect(blogZh).toContain('纯客户端 Lit');
-  for (const doc of [blogEn, blogZh, spec]) {
+  for (const doc of [blogEn, blogZh]) {
     for (const stale of [
+      '24,302',
+      '9,953',
+      '25,593',
+      '10,425',
+      '28,388',
+      '10,992',
+      '38,426',
+      '15,411',
+      '48,666',
+      '19,857',
+      '12,808',
+      '4,635',
+      '13,793',
+      '5,032',
+      '9,169',
+      '3,854',
+      '10,240',
+      '4,446',
+      '4,086',
+      '1,039',
       '25,632',
       '10,439',
       '25,282',
@@ -543,20 +656,38 @@ test('blog and beta3 architecture spec quote the verified build metrics', () => 
       '22,800',
       '17,786',
       '7,220',
+      '25,644',
+      '10,447',
+      '25,677',
+      '10,357',
+      '23,742',
+      '9,718',
+      '56,844',
+      '23,039',
+      '18,218',
+      '7,459',
+      '38,626',
+      '15,580',
+      '23,688',
+      '9,679',
+      '25,590',
+      '10,420',
+      '27,352',
+      '10,538',
+      '38,329',
+      '15,390',
+      '47,498',
+      '19,237',
+      '13,155',
+      '5,363',
+      '14,071',
+      '5,054',
+      '3,664',
+      '3,847',
     ]) {
       expect(doc, `stale metric ${stale}`).not.toContain(stale);
     }
   }
-  expect(spec).toContain(
-    `oe-hero-island\` **${comma(hero.rawBytes)} B raw / ${comma(hero.gzipBytes)} B gzip（closure ${comma(hero.closureRawBytes)} / ${comma(hero.closureGzipBytes)}）**`,
-  );
-  expect(spec).toContain(
-    `\`homepageJs\` 总计 ${comma(metrics.homepageJs.rawBytes)} / ${comma(metrics.homepageJs.gzipBytes)}`,
-  );
-  expect(spec).toContain(
-    `首页初始 JS 为 **${comma(metrics.homepage.javascriptBytes)} B raw / ${comma(metrics.homepage.gzipBytes)} B gzip -9**`,
-  );
-  expect(spec).not.toMatch(/\bKB\b/);
 });
 
 test('homepage code regions are pre-highlighted Shiki blocks', () => {
@@ -586,7 +717,7 @@ test('homepage code regions are pre-highlighted Shiki blocks', () => {
   expect(metrics.highlights.zh.hostHtml).toContain('hc-k');
   expect(metrics.highlights.heroSource).toContain('hc-k');
   expect(metrics.highlights.interopCode).toContain('hc-k');
-  expect(read('site.css')).not.toMatch(/\.shiki[^}]*span[^}]*color/);
+  expect(readSiteCss()).not.toMatch(/\.shiki[^}]*span[^}]*color/);
 });
 
 test('island JS and snapshot formatters select the locale homepage metrics', () => {
@@ -613,24 +744,28 @@ test('island JS and snapshot formatters select the locale homepage metrics', () 
   expect(snapshotZh).not.toContain('1,111 B');
 });
 
-test('DSD carries only thin component CSS — no document Tailwind or Basecoat sheet', () => {
+test('DSD links only thin component CSS — no inline style, Tailwind or Basecoat sheet', () => {
   const dsd = metrics.hero.en.dsdHtml;
-  expect(dsd).toContain('<style data-oe-static-styles>');
+  expect(dsd).toMatch(/<link rel="stylesheet" href="\/assets\/oe-hero-island\.[a-f0-9]+\.css">/);
+  expect(dsd).not.toContain('<style');
   expect(dsd).not.toContain('--tw-');
   expect(dsd).not.toContain('tailwindcss');
-  expect(dsd).not.toMatch(/<link[^>]*data-oe-static-styles/);
-  const styles = [...dsd.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]!);
-  expect(styles.length).toBeGreaterThan(0);
-  const inlineCss = styles.join('\n');
+  const inlineCss = readHeroCss();
   expect(inlineCss).toContain(':host');
   expect(Buffer.byteLength(inlineCss)).toBeLessThan(10_000);
   expect(inlineCss).not.toContain('tailwindcss');
   expect(inlineCss).not.toContain('basecoat');
   expect(inlineCss).not.toContain('--tw-');
-  // The duplicate document-level static-style links are removed after inlining.
-  expect(read('index.html')).not.toMatch(/<link[^>]*data-oe-static-styles/);
-  expect(read('site.css')).toContain('tailwindcss');
-  expect(read('site.css')).toContain('--oe-brand');
+  for (const page of ['index.html', 'zh/index.html']) {
+    expect(read(page)).toContain(`<link rel="preload" as="style" href="${heroCssHref()}" />`);
+  }
+  expect(read('core/components/index.html')).not.toContain('oe-hero-island.');
+  // Both DSD islands use external stylesheets; no document carries inline CSS.
+  const home = read('index.html');
+  expect(home).toContain('<link rel="stylesheet" href="/assets/lit-quote.');
+  expect(home).not.toContain('<style');
+  expect(readSiteCss()).toContain('tailwindcss');
+  expect(readSiteCss()).toContain('--oe-brand');
 });
 
 test('first-screen and docs never load Lit; docs have no islands and no Lit chunks', () => {
@@ -686,7 +821,7 @@ test('first-screen and docs never load Lit; docs have no islands and no Lit chun
     'oe-hero-island',
     'oe-lit-quote',
     'oe-quote-lane',
-    'oe-xray-tabs',
+    'oe-quote-scope',
   ]);
 });
 
@@ -707,7 +842,7 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
     ).toEqual([]);
     expect(html).not.toMatch(/<link[^>]*href="[^"]*basecoat/i);
   }
-  const css = read('site.css');
+  const css = readSiteCss();
   expect(css).toContain('.btn');
   expect(css).toContain('.card');
   expect(css).toContain('.tabs');
@@ -730,7 +865,10 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
 test('no page ships inline executable scripts and every page preloads the font', () => {
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
-    expect(inlineScriptTags(html), page.path + ' inline script').toEqual([]);
+    const executableInline = inlineScriptTags(html).filter(
+      (script) => !script.text.trim().startsWith('{"@context":"https://schema.org"'),
+    );
+    expect(executableInline, page.path + ' inline script').toEqual([]);
     expect(
       scriptTags(html).some(
         (script) =>
@@ -755,13 +893,18 @@ test('no page ships inline executable scripts and every page preloads the font',
     expect(html, page.path + ' charset first').toMatch(
       /<head>\s*<meta charset="UTF-8">\s*<meta name="viewport"/,
     );
-    const cssAt = html.indexOf('<link rel="stylesheet" href="/site.css" />');
+    const cssHref = siteCssHref();
+    expect(cssHref, page.path + ' hashed site.css link').toBeTruthy();
+    const cssTag = `<link rel="stylesheet" href="${cssHref}" />`;
+    const cssAt = html.indexOf(cssTag);
+    expect(cssAt, page.path + ' site.css link present').toBeGreaterThan(-1);
     const preferenceAt = html.search(
       /<script src="\/assets\/preference\.[a-f0-9]+\.js"><\/script>/,
     );
     expect(html.indexOf(interPreload), page.path + ' Inter preload before CSS').toBeLessThan(cssAt);
     expect(html.indexOf(monoPreload), page.path + ' Mono preload before CSS').toBeLessThan(cssAt);
-    expect(cssAt, page.path + ' CSS before preference').toBeLessThan(preferenceAt);
+    expect(preferenceAt, page.path + ' preference before CSS').toBeGreaterThan(-1);
+    expect(preferenceAt, page.path + ' preference before CSS').toBeLessThan(cssAt);
   }
 });
 
@@ -868,7 +1011,7 @@ test('theme preference runs before first paint and all internal links resolve', 
   }
 });
 
-test('the old site chrome is restored: Docs/Blog header, locale→search→theme→GitHub→menu, old footer', () => {
+test('the old site chrome is restored: Docs/Blog header, locale→search→theme→GitHub→menu, footer with Discussions', () => {
   const home = read('index.html');
   const header = home.slice(home.indexOf('<header'), home.indexOf('</header>'));
   expect(header).toContain('class="oe-header');
@@ -890,7 +1033,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
     '<doc-search',
     'data-theme-toggle',
     'data-theme-system',
-    'aria-label="GitHub repository"',
+    'aria-label="GitHub repository (opens in new tab)"',
     'oe-site-menu',
   ].map((needle) => header.indexOf(needle));
   for (const position of order) expect(position).toBeGreaterThan(-1);
@@ -914,14 +1057,16 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
     expect(footer, href).toContain('href="' + href + '"');
   }
   expect(footer).toContain('MIT License');
-  // The new project links (GitHub, examples, llms.txt) moved out of the old
-  // footer; /docs/ carries them instead.
-  expect(footer).not.toContain('GitHub');
+  expect(footer).toContain('href="https://github.com/open-element/openelement/discussions"');
+  expect(footer).toContain('GitHub Discussions');
+  // The old footer keeps its compact link set; /docs/ carries examples and
+  // llms.txt instead.
   expect(footer).not.toContain('Agent contract');
   expect(footer).not.toContain('llms.txt');
   expect(footer).not.toContain('Oros 0.2.2');
   const docsHub = read('docs/index.html');
   expect(docsHub).toContain('https://github.com/open-element/openelement');
+  expect(docsHub).toContain('https://github.com/open-element/openelement/discussions');
   expect(docsHub).toContain('Examples in the repository');
   expect(docsHub).not.toContain('href="/examples/"');
   expect(docsHub).toContain('llms.txt');
@@ -938,7 +1083,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
   expect(home).toContain('oe-release badge');
   expect(home).toContain('oe-hero-title');
   expect(home).toContain('id="home-install-command"');
-  expect(home).toContain('oe-gloss');
+  expect(home).not.toContain('oe-gloss');
   expect(home).toContain('oe-window');
   expect(home).toContain('oe-evidence');
   expect(home).toContain('oe-steps');
@@ -951,12 +1096,18 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
   // JS-only controls are revealed by html[data-js] from preference.js on the
   // first paint, never by a deferred `hidden` toggle in search.js.
   expect(home).not.toMatch(/data-copy-target="home-install-command"[^>]*hidden/);
-  const homeCss = read('site.css');
+  const homeCss = readSiteCss();
   expect(homeCss).toContain('html:not([data-js]) [data-copy-target]');
   expect(homeCss).toContain('html:not([data-js]) [data-source-toggle]');
   expect(homeCss).toContain('html:not([data-js]) [data-ref-filter]');
-  expect(homeCss).toContain('html[data-js] oe-xray-tabs:not([data-snapshot=true]) .xray-snapshot');
-  expect(homeCss).not.toContain('oe-xray-tabs:not(:defined)');
+  expect(homeCss).not.toContain('oe-xray-tabs');
+  expect(homeCss).toContain('.xray-tab-input:checked+.xray-tab-label');
+  expect(homeCss).toContain('.xray-tab-input:focus-visible+.xray-tab-label');
+  expect(homeCss).toContain('.xray-root:has(#xray-tab-source:checked) [data-xray-panel=source]');
+  expect(homeCss).toContain(
+    '.xray-root:has(#xray-snapshot-toggle:checked) .xray-snapshot{display:grid}',
+  );
+  expect(homeCss).not.toContain('html:not([data-js]) .xray-tabs');
   expect(homeCss).toContain('font-family:Inter Fallback');
   expect(homeCss).toContain('font-family:JetBrains Mono Fallback');
   expect(homeCss).toContain('size-adjust:107.12%');
@@ -967,7 +1118,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
 test('the zh locale switch stays short on narrow screens and links to the mirrored page', () => {
   // English pages keep 中文; Chinese pages carry the full label plus the short
   // EN label shown by the mobile media rule.
-  expect(read('index.html')).toContain('>中文</a>');
+  expect(read('index.html')).toContain('<span>中文</span></a>');
   const zhHome = read('zh/index.html');
   expect(zhHome).toContain(
     '<span class="oe-locale-full">English</span><span class="oe-locale-short">EN</span>',
@@ -1022,6 +1173,12 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(zhDoc).toContain('浏览文档');
   expect(zhDoc).toContain('项目');
   expect(zhDoc).toContain('aria-label="导航菜单"');
+  expect(doc).toContain('Composition guidance');
+  expect(doc).toContain('Pure HTML/CSS zero-JS controls first');
+  expect(doc).toContain('controllers are an escape hatch');
+  expect(zhDoc).toContain('组合指南');
+  expect(zhDoc).toContain('优先使用纯 HTML/CSS 零 JS 控件');
+  expect(zhDoc).toContain('逃生舱');
   const groupLinks = (html: string, label: string): string[] => {
     const nav = /<nav class="oe-doc-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     const start = nav.indexOf('>' + label + '</p>');
@@ -1038,6 +1195,8 @@ test('docs and reference use the old three-column reading shell with a rail and 
     '/guides/deployment/',
     '/guides/interop/',
     '/guides/cli-and-config/',
+    '/guides/compare/',
+    '/guides/faq/',
   ]);
   expect(groupLinks(doc, 'Reference')).toEqual([
     '/reference/',
@@ -1061,14 +1220,23 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(reference).toContain('data-ref-filter');
   expect(reference).toContain('data-ref-input');
   expect(reference).toContain('class="oe-ref-jumps');
-  expect(reference).toContain('class="oe-ref-entry');
+  expect(reference).toContain('class="oe-ref-topic');
   expect(reference).toContain('id="api-element"');
+  expect(reference).toContain('id="api-element-reactivity"');
   expect(reference).toContain('data-symbol="defineelement"');
   expect(reference).toContain('data-symbol="emit"');
   expect(reference).toContain('data-symbol="emitoptions"');
   expect(reference).toContain('>EmitOptions<');
   expect(reference).toContain('class="oe-reference-list');
-  expect(reference).toContain('href="#api-element"');
+  expect(reference).toContain('href="#api-element-reactivity"');
+  for (const topic of ['reactivity', 'lifecycle', 'context-forms', 'html', 'layer2']) {
+    expect(reference, topic).toContain(`data-ref-topic="${topic}"`);
+  }
+  expect(reference).toContain('Reactivity &amp; Signals');
+  expect(reference).toContain('See guide →');
+  expect(reference).toContain('href="/core/components/"');
+  expect(reference).toContain('href="/guides/forms/"');
+  expect(reference).toContain('href="/guides/interop/"');
   // The seven previously missing public entries are listed.
   for (const entry of [
     '@openelement/element/css-modules',
@@ -1102,14 +1270,80 @@ test('docs and reference use the old three-column reading shell with a rail and 
   ]) {
     expect(routerReference, symbol).toContain('>' + symbol + '<');
   }
+  for (const topic of ['config', 'routing', 'forms', 'ssr', 'cli']) {
+    expect(routerReference, topic).toContain(`data-ref-topic="${topic}"`);
+  }
+  expect(routerReference).toContain('Configuration &amp; Plugins');
+  expect(routerReference).toContain('SSR &amp; Adapters (Lit)');
+  expect(routerReference).toContain('href="/guides/cli-and-config/"');
+  expect(routerReference).toContain('href="/errors/"');
+  const zhReference = read('zh/reference/element/index.html');
+  expect(zhReference).toContain('响应式与 Signal');
+  expect(zhReference).toContain('创建 Element 暴露的带品牌标记的可写 signal。');
+  expect(zhReference).toContain('href="/zh/core/components/"');
+  expect(zhReference).toContain('查看指南 →');
+  expect(zhReference).not.toContain('Create a branded derived signal.');
+  expect(zhReference).not.toContain('Provide a plain protocol value');
+  expect(zhReference).not.toContain('Publish multiple writes as one reactive transaction.');
+  expect(zhReference).not.toContain('Compiler-recognized EVENT-DISPATCH intrinsic');
+  const zhRouterReference = read('zh/reference/router/index.html');
+  expect(zhRouterReference).toContain('配置与插件');
+  expect(zhRouterReference).toContain('创建完整的 OpenElement Vite 插件集合');
+  expect(zhRouterReference).toContain('href="/zh/guides/cli-and-config/"');
+  expect(zhRouterReference).not.toContain('Options for the `openElement()` unified Vite entry');
+  expect(zhRouterReference).not.toContain('Stable diagnostic identifiers exposed by Router.');
   const llms = read('llms.txt');
   for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead', 'EmitOptions']) {
     expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
   }
-  const errors = read('reference/errors/index.html');
-  expect(errors).toContain('class="oe-error-list');
+  expect(llms).toContain('https://openelement.org/guides/compare/');
+  expect(llms).toContain('https://openelement.org/guides/faq/');
+  expect(llms).toContain('https://openelement.org/errors/');
+  expect(llms).not.toContain('/reference/errors');
+  expect(llms).toContain('- OEC9043');
+  expect(llms).toContain('- OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED');
+  const errors = read('errors/index.html');
+  expect(errors).toContain('class="oe-error-guide"');
+  expect(errors).toContain('data-error-family="compiler"');
   expect(errors).toContain('OE-ROUTE-006');
-  expect(errors).toContain('href="#errors-oe-route"');
+  for (const code of [
+    'OEC9043',
+    'OEC9050',
+    'OEC9051',
+    'OEC9052',
+    'OEC9053',
+    'OEC9054',
+    'OEC9055',
+    'OEC9056',
+    'OEC9057',
+    'OEC9058',
+    'OE-ROUTE-001',
+    'OE-ROUTE-006',
+    'OE-ROUTE-010',
+    'OE-MIGRATE-001',
+    'OE-MIGRATE-002',
+    'OE_MIGRATE_SIDECAR_INVALID',
+    'OE_CSRF_INVALID_ALLOWED_ORIGIN',
+    'OE_FORM_UNCOMPILED',
+    'OE_SSG_CSP_META_UNSUPPORTED',
+    'OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED',
+  ]) {
+    expect(errors, code).toContain(`id="${code}"`);
+    expect(errors, code).toContain(`href="#${code}"`);
+  }
+  expect(errors).toContain('Cause');
+  expect(errors).toContain('Fix');
+  expect(errors).toContain('Before');
+  expect(errors).toContain('After');
+  expect(errors).toContain('class="oe-error-diff');
+  const zhErrors = read('zh/errors/index.html');
+  expect(zhErrors).toContain('原因');
+  expect(zhErrors).toContain('修复');
+  expect(zhErrors).toContain('修复前');
+  expect(zhErrors).toContain('修复后');
+  expect(zhErrors).toContain('id="OEC9043"');
+  expect(zhErrors).toContain('id="OE_CSRF_INVALID_ALLOWED_ORIGIN"');
+  expect(zhErrors).toContain('class="oe-error-diff');
   // Reference descriptions/signatures stay at a readable measure.
   expect(reference).toContain('max-w-[70ch]');
 });
@@ -1145,6 +1379,15 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     'href="/blog/why-build-a-new-web-components-framework/"',
   );
   const docs = read('docs/index.html');
+  expect(docs).toContain('>Glossary<');
+  for (const term of ['Island', 'Declarative Shadow DOM (DSD)', 'Hydration']) {
+    expect(docs, 'glossary ' + term).toContain(term);
+  }
+  const zhDocsPage = read('zh/docs/index.html');
+  expect(zhDocsPage).toContain('术语表');
+  for (const term of ['交互岛', '声明式 Shadow DOM', '水合']) {
+    expect(zhDocsPage, 'zh glossary ' + term).toContain(term);
+  }
   for (const href of [
     '/start/getting-started/',
     '/start/tutorial/',
@@ -1156,13 +1399,19 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     '/guides/deployment/',
     '/guides/interop/',
     '/guides/cli-and-config/',
+    '/guides/compare/',
+    '/guides/faq/',
     '/reference/',
     '/errors/',
   ]) {
     expect(docs, href).toContain('href="' + href + '"');
   }
   expect(docs).not.toContain('href="/examples/"');
+  expect(docs).toContain('https://github.com/open-element/openelement/discussions');
   expect(read('zh/docs/index.html')).not.toContain('href="/zh/examples/"');
+  expect(read('zh/docs/index.html')).toContain(
+    'https://github.com/open-element/openelement/discussions',
+  );
   for (const [route, section] of [
     ['blog', '/blog/'],
     ['changelog', '/changelog/'],
@@ -1189,6 +1438,10 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   const contributing = read('contributing/index.html');
   expect(contributing).toContain('pnpm install --frozen-lockfile');
   expect(contributing).toContain('git commit -s');
+  expect(contributing).toContain('https://github.com/open-element/openelement/discussions');
+  expect(read('zh/contributing/index.html')).toContain(
+    'https://github.com/open-element/openelement/discussions',
+  );
   const roadmap = read('roadmap/index.html');
   expect(roadmap).not.toMatch(
     /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/,
@@ -1200,6 +1453,123 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   expect(referenceIndex).toContain('href="/errors/"');
   const errorHub = read('errors/index.html');
   expect(errorHub).toContain('OE-ROUTE-006');
+  expect(errorHub).not.toContain('href="/reference/errors');
+  expect(read('zh/errors/index.html')).not.toContain('href="/zh/reference/errors');
+});
+
+test('compare and FAQ guides ship in both locales through the docs sidebar, docs page and sitemap', () => {
+  const expectations = [
+    [
+      'guides/compare/index.html',
+      [
+        'Compare openElement',
+        'Astro',
+        'SvelteKit',
+        'Remix / React Router',
+        'Lit',
+        'When to choose openElement',
+        'When to choose Astro instead',
+        'When to choose Lit instead',
+      ],
+      [],
+    ],
+    [
+      'zh/guides/compare/index.html',
+      [
+        '对比 openElement',
+        'Astro',
+        'SvelteKit',
+        'Remix / React Router',
+        'Lit',
+        '何时选择 openElement',
+        '何时改选 Astro',
+        '何时改选 Lit',
+      ],
+      [],
+    ],
+    [
+      'guides/faq/index.html',
+      [
+        'FAQ',
+        'Why Web Components?',
+        'Light DOM vs Shadow DOM?',
+        'Do I need',
+        'How big is the runtime?',
+        'Beta 4 → 1.0',
+        'Where do I ask questions',
+        'defineElement',
+      ],
+      [],
+    ],
+    [
+      'zh/guides/faq/index.html',
+      [
+        '常见问题',
+        '为什么选择 Web Components',
+        '用 Light DOM 还是 Shadow DOM',
+        'defineElement',
+        '运行时有多大',
+        'Beta 4 → 1.0',
+        'GitHub Discussions',
+      ],
+      [],
+    ],
+  ] as const;
+  for (const [file, required, optional] of expectations) {
+    const html = read(file);
+    for (const text of required) expect(html, `${file} contains ${text}`).toContain(text);
+    for (const text of optional) expect(html, `${file} contains ${text}`).toContain(text);
+    expect(html, file + ' topic/faq content').toMatch(/<h2/);
+  }
+  const sitemap = read('sitemap.xml');
+  for (const path of [
+    '/guides/compare/',
+    '/guides/faq/',
+    '/zh/guides/compare/',
+    '/zh/guides/faq/',
+  ]) {
+    expect(sitemap, path).toContain(path);
+  }
+  for (const [file, prefix] of [
+    ['docs/index.html', ''],
+    ['zh/docs/index.html', '/zh'],
+  ] as const) {
+    const html = read(file);
+    expect(html, file).toContain(`href="${prefix}/guides/compare/"`);
+    expect(html, file).toContain(`href="${prefix}/guides/faq/"`);
+  }
+  const zhDocs = read('zh/docs/index.html');
+  expect(zhDocs).toContain('href="/zh/guides/compare/"');
+  expect(zhDocs).toContain('href="/zh/guides/faq/"');
+});
+
+test('doc pages link to their exact GitHub source and synthetic pages link to their generator', () => {
+  const doc = read('core/components/index.html');
+  expect(doc).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/core/components.md"',
+  );
+  expect(doc).toContain('Edit this page on GitHub');
+  const zhDoc = read('zh/core/components/index.html');
+  expect(zhDoc).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/core/components.zh.md"',
+  );
+  expect(zhDoc).toContain('在 GitHub 上编辑此页');
+  expect(read('reference/element/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/reference.ts"',
+  );
+  expect(read('errors/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/error-guide.ts"',
+  );
+  expect(read('zh/errors/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/error-guide.ts"',
+  );
+  expect(read('contributing/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/components/site-pages.tsx"',
+  );
+  expect(read('guides/compare/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/guides/compare.md"',
+  );
+  expect(read('404.html')).not.toContain('Edit this page on GitHub');
 });
 
 test('every page carries page-specific Open Graph, Twitter, canonical, hreflang and unique titles', () => {
@@ -1209,7 +1579,11 @@ test('every page carries page-specific Open Graph, Twitter, canonical, hreflang 
     ['core/components/index.html', 'https://openelement.org/core/components/', 'en'],
     ['zh/core/components/index.html', 'https://openelement.org/zh/core/components/', 'zh-CN'],
     ['reference/element/index.html', 'https://openelement.org/reference/element/', 'en'],
-    ['reference/errors/index.html', 'https://openelement.org/reference/errors/', 'en'],
+    ['guides/compare/index.html', 'https://openelement.org/guides/compare/', 'en'],
+    ['guides/faq/index.html', 'https://openelement.org/guides/faq/', 'en'],
+    ['zh/guides/compare/index.html', 'https://openelement.org/zh/guides/compare/', 'zh-CN'],
+    ['zh/guides/faq/index.html', 'https://openelement.org/zh/guides/faq/', 'zh-CN'],
+    ['zh/errors/index.html', 'https://openelement.org/zh/errors/', 'zh-CN'],
     ['docs/index.html', 'https://openelement.org/docs/', 'en'],
     [
       'blog/why-build-a-new-web-components-framework/index.html',
@@ -1321,7 +1695,7 @@ test('internal links use the canonical trailing-slash form, resolve, and every h
   }
 });
 
-test('_headers covers immutable assets, brand caching and security; no legacy redirects remain', () => {
+test('_headers covers immutable assets, brand caching and security; error aliases redirect 301', () => {
   const headers = read('_headers');
   expect(headers).toMatch(/\/assets\/\*\s*\n\s+Cache-Control: public, max-age=31536000, immutable/);
   expect(headers).toMatch(/\/brand\/\*\s*\n\s+Cache-Control: public, max-age=604800/);
@@ -1329,25 +1703,35 @@ test('_headers covers immutable assets, brand caching and security; no legacy re
   expect(headers).not.toContain('/preference.js');
   expect(headers).not.toContain('/search.js');
   const redirects = read('_redirects');
-  expect(
-    redirects
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#')),
-  ).toEqual([]);
+  const rules = redirects
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/));
+  expect(rules).toEqual([
+    ['/reference/errors', '/errors/', '301'],
+    ['/reference/errors/', '/errors/', '301'],
+    ['/zh/reference/errors', '/zh/errors/', '301'],
+    ['/zh/reference/errors/', '/zh/errors/', '301'],
+  ]);
 });
 
-test('preference and search ship minified, content-hashed assets split into first-frame boot and deferred controls', () => {
+test('site scripts split into first-frame boot, deferred controls and a sub-1 KB lazy search trigger', () => {
   const home = read('index.html');
   const preferenceSrc = /<script src="(\/assets\/preference\.[a-f0-9]+\.js)"><\/script>/.exec(
+    home,
+  )?.[1];
+  const controlsSrc = /<script defer src="(\/assets\/controls\.[a-f0-9]+\.js)"><\/script>/.exec(
     home,
   )?.[1];
   const searchSrc = /<script defer src="(\/assets\/search\.[a-f0-9]+\.js)"><\/script>/.exec(
     home,
   )?.[1];
   expect(preferenceSrc).toBeTruthy();
+  expect(controlsSrc).toBeTruthy();
   expect(searchSrc).toBeTruthy();
   const preference = read(preferenceSrc!.slice(1));
+  const controls = read(controlsSrc!.slice(1));
   const search = read(searchSrc!.slice(1));
   // The blocking script is only the first-frame theme sync and stays tiny.
   expect(Buffer.byteLength(preference)).toBeLessThan(600);
@@ -1357,27 +1741,43 @@ test('preference and search ship minified, content-hashed assets split into firs
   expect(preference).not.toContain('addEventListener');
   expect(preference).not.toContain('DOMContentLoaded');
   expect(preference).not.toContain('data-theme-toggle');
-  // Deferred controls own click wiring, storage/system listeners and search.
-  expect(search).toContain('open-theme');
-  expect(search).not.toContain('/*');
-  expect(search).toContain('data-theme-toggle');
-  expect(search).toContain('data-theme-system');
+  // Deferred controls own theme wiring, copy buttons, rail and reference filter.
+  expect(controls).toContain('open-theme');
+  expect(controls).not.toContain('/*');
+  expect(controls).toContain('data-theme-toggle');
+  expect(controls).toContain('data-theme-system');
+  expect(controls).toContain('data-copy-target');
+  expect(controls).toContain('data-ref-filter');
+  // The eager trigger is under 1 KB and lazy-imports the hashed dialog module.
   expect(search).toContain('doc-search');
-  expect(search.length).toBeLessThan(14_000);
+  expect(search).toContain('search-dialog.');
+  expect(Buffer.byteLength(search)).toBeLessThanOrEqual(1100);
+  const dialogSrc = /\/assets\/(search-dialog\.[a-f0-9]+\.js)/.exec(search)?.[1];
+  expect(dialogSrc).toBeTruthy();
+  const dialog = read('assets/' + dialogSrc!);
+  expect(dialog).toContain('oe-search-dialog');
+  expect(dialog).toContain('pagefind');
+  expect(dialog).toContain('aria-live');
+  expect(dialog.length).toBeLessThan(10_000);
+  expect(home).not.toContain('<script defer src="/assets/search-dialog.');
+  expect(search).toContain('doc-search');
   // Raw commented sources never ship from public/.
   expect(existsSync(join(output, 'preference.js'))).toBe(false);
+  expect(existsSync(join(output, 'controls.js'))).toBe(false);
   expect(existsSync(join(output, 'search.js'))).toBe(false);
+  expect(existsSync(join(output, 'search-dialog.js'))).toBe(false);
   expect(read('_headers')).toMatch(
     /\/assets\/\*\s*\n\s+Cache-Control: public, max-age=31536000, immutable/,
   );
   // The 404 document uses the exact same hashed asset URLs.
   const notFound = read('404.html');
   expect(notFound).toContain('<script src="' + preferenceSrc + '"></script>');
+  expect(notFound).toContain('<script defer src="' + controlsSrc + '"></script>');
   expect(notFound).toContain('<script defer src="' + searchSrc + '"></script>');
 });
 
 test('heading anchors, dialog scroll containment and no-JS control hiding ship in site.css', () => {
-  const css = read('site.css');
+  const css = readSiteCss();
   expect(css).toMatch(/\.docs-prose \.heading-anchor\{[^}]*min-width:1\.5rem/);
   expect(css).toMatch(/\.docs-prose \.heading-anchor:after\{content:"#";content:"#" \/ ""/);
   expect(css).toContain('.docs-prose .sample figcaption:before{content:"</>";content:"</>" / ""');
@@ -1392,15 +1792,23 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overscroll-behavior:contain/);
   expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
   expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
+  const heroCss = readHeroCss();
+  expect(heroCss).toContain('@media (scripting: none)');
+  expect(heroCss).not.toContain(':host(:not(:defined))');
+  expect(heroCss).toContain('display: none;');
+  expect(heroCss).toContain("content: '$' / '';");
+  expect(heroCss).toContain('@media (forced-colors: active)');
   expect(read('index.html')).toMatch(
-    /:host\(:not\(:defined\)\) \.seg,:host\(:not\(:defined\)\) label,:host\(:not\(:defined\)\) input,:host\(:not\(:defined\)\) \.error,:host\(:not\(:defined\)\) \.bar button\{display:none\}/,
+    /<link rel="stylesheet" href="\/assets\/oe-hero-island\.[a-f0-9]+\.css">/,
   );
-  expect(read('index.html')).not.toContain('scripting:none');
+  expect(read('index.html')).not.toContain('href="/assets/oe-hero-island.css"');
+  expect(css).toMatch(/@media \(scripting:\s*none\)/);
+  expect(css).not.toContain('oe-quote-lane:not(:defined)');
   const litChunks = readdirSync(join(output, 'client', 'islands'))
     .filter((file) => /^lit-.*\.js$/.test(file))
     .map((file) => read('client/islands/' + file))
     .join('\n');
   expect(litChunks).toMatch(
-    /:host\(:not\(:defined\)\) \.lit-actions,\s*:host\(\[defer-hydration\]\) \.lit-actions\s*\{\s*display: none;/,
+    /@media\s*\(scripting:\s*none\)\s*\{\s*\.lit-actions\s*\{\s*display:\s*none/,
   );
 });

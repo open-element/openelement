@@ -218,7 +218,7 @@ export async function deriveAdmittedPackages(
   // and a real transport failure fail closed.
   const manifests: OpenElementPackageManifest[] = [];
   const manifestVersions = new Map<string, string>();
-  for (const packageName of [...staticOwners].sort()) {
+  for (const packageName of Array.from(staticOwners).toSorted()) {
     const load = await loadPackageManifest(packageName, {
       from: root,
       packageRoot: packageRoots.get(packageName),
@@ -346,7 +346,7 @@ export async function deriveAdmittedPackages(
     manifests,
     manifestVersions,
     manifestLess,
-    dynamicUnproven: dynamicUnproven.sort(
+    dynamicUnproven: dynamicUnproven.toSorted(
       (a, b) =>
         a.packageName.localeCompare(b.packageName) || a.specifier.localeCompare(b.specifier),
     ),
@@ -442,7 +442,7 @@ export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): Merg
       continue;
     }
     if (declarations.length) manifests.push({ ...manifest, declarations });
-    const tags = [...lost].sort();
+    const tags = Array.from(lost).toSorted();
     yielded.push({ packageName, tags });
     log.info(
       `Package "${packageName}" yields <${tags.join('>, <')}> to the explicitly declared owner(s).`,
@@ -451,7 +451,9 @@ export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): Merg
 
   // Keep the diagnostic deterministic without sorting every delivered tag.
   if (firstConflict !== undefined) {
-    const names = [...(tagOwners.get(firstConflict) ?? [])].sort().join('", "');
+    const names = Array.from(tagOwners.get(firstConflict) ?? [])
+      .toSorted()
+      .join('", "');
     // Reported through the scan-phase fatal seam (#1616): the bundler's
     // buildStart error surface does not carry the thrown message to the CLI
     // on rolldown-vite 8 (pre-existing; verified on the alpha15 baseline).
@@ -465,7 +467,7 @@ export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): Merg
   }
 
   return {
-    manifests: manifests.sort((a, b) => a.packageName.localeCompare(b.packageName)),
+    manifests: manifests.toSorted((a, b) => a.packageName.localeCompare(b.packageName)),
     yielded,
   };
 }

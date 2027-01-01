@@ -22,6 +22,7 @@ import {
   finalizeDefinedElementModule,
   isNodeModulesModuleId,
   normalizeDefinedElement,
+  normalizeZeroConfigStandaloneComponent,
   resolveDefinedElementBaseSource,
 } from './defined-element.ts';
 import { stableModuleId } from './vite-module-path.ts';
@@ -29,6 +30,7 @@ import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
 import type { PrecomputedProjectFrontend } from './project-module-cache.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { assertTypeScriptAvailable } from '../optional-typescript.ts';
 import { compileParsedFunctionModule } from './semantic-core/function-frontend.ts';
 import type { ModuleVocabularyDescriptor } from './semantic-core/module-analysis.ts';
 import {
@@ -211,6 +213,7 @@ export interface CompiledElementPluginOptions {
  * plain standalone build) omit them and those lanes stay inert.
  */
 export function compiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
+  assertTypeScriptAvailable();
   return createCompiledElementPlugin(options);
 }
 
@@ -422,6 +425,13 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         ));
       try {
         definition = isNodeModulesModuleId(id) ? null : normalizeDefinedElement(code, moduleId);
+        // Standalone zero-config components (`element()` with no host site
+        // resolver): infer liveness through the same B4-03 classifier and
+        // derive the same deterministic tag Router uses, then emit the
+        // self-registering generated element module.
+        if (definition === null && options.generatedElementSite === undefined) {
+          definition = normalizeZeroConfigStandaloneComponent(code, moduleId);
+        }
         if (definition) code = definition.source;
         const clientBundle = options.clientBundle === true;
         // Host-resolved islands are generated components; recipe modules run before

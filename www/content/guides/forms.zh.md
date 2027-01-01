@@ -119,7 +119,7 @@ export default function Guestbook({ data, actionData }: PageProps<typeof loader,
 | `class` | `string` | 原生表单上的 class 属性。 |
 | `children` | `unknown` | 表单控件与标记。 |
 
-其他属性应放在原生控件上。没有经过构建插件编译就调用 `Form` 会抛出 `OE_FORM_UNCOMPILED`，因此路由模块必须由 Vite 插件处理。
+其他属性应放在原生控件上。没有经过构建插件编译就调用 `Form` 会抛出 [`OE_FORM_UNCOMPILED`](/zh/errors/#OE_FORM_UNCOMPILED)，因此路由模块必须由 Vite 插件处理。
 
 脚本可用时，增强层只拦截符合条件的提交：
 
@@ -234,9 +234,9 @@ export default function Guestbook({
 }
 ```
 
-- `action` 与 `actions` 不能同时导出（`OE-ROUTE-002`）。
+- `action` 与 `actions` 不能同时导出（[`OE-ROUTE-002`](/zh/errors/#OE-ROUTE-002)）。
 - `?/name` 从查询串里第一个以 `/` 开头的参数键读取，参数值被忽略，因此普通查询参数可以排在它前面。成功 action 如果回退到当前 URL 作为 PRG 目标（返回普通数据而不是显式 `redirect()`），框架会去掉 `?/name` 标记并保留其他查询参数；显式 `redirect()` 会原样使用自己的目标。未知 action 返回 404（fetch 通道是 `application/problem+json`，原生通道是状态页）。
-- 字面量 `<Form action="?/save">` 会在构建时核对 `actions` 是否声明了 `save`，缺失时直接报 `OE-ROUTE-004`；动态拼出的 `?/name` 在请求时检查。
+- 字面量 `<Form action="?/save">` 会在构建时核对 `actions` 是否声明了 `save`，缺失时直接报 [`OE-ROUTE-004`](/zh/errors/#OE-ROUTE-004)；动态拼出的 `?/name` 在请求时检查。
 - `PageProps<typeof loader, typeof actions>` 会把 `actionData` 推导为各具名 action 失败 payload 的联合类型，所以示例先收窄再读取 `error` 与 `note`。
 
 ## Multipart 上传
@@ -274,11 +274,41 @@ export async function action({ formData }: ActionContext) {
 - 页面 action 的 POST 请求体上限是 10 MiB。超出时返回 `413`（`Payload Too Large`）：原生表单通道是纯文本，JSON/fetch 通道是 `application/problem+json`。更大的上传应放在带明确限制和流式/校验处理的 API 路由里，而不是页面 action。
 - 服务端必须校验文件类型与大小，自行生成存储键，并处理写入中断。CSRF 对 multipart 上传同样生效。
 
+## 表单关联自定义元素
+
+编译组件调用 `useFormInternals()` 后会自动成为表单关联自定义元素：
+
+```tsx
+// app/components/quantity-stepper.tsx
+import { signal, useFormInternals } from '@openelement/element';
+
+export default function QuantityStepper() {
+  const internals = useFormInternals();
+  const quantity = signal(1);
+  const update = (next: number) => {
+    quantity.value = next;
+    internals.setFormValue(String(next));
+    if (next < 1) internals.setValidity({ rangeUnderflow: true }, '请选择 1 个或更多');
+    else internals.setValidity({});
+  };
+
+  return (
+    <template shadowrootmode="open">
+      <button type="button" aria-label="减少数量" onClick={() => update(quantity.value - 1)}>−</button>
+      <output aria-live="polite">{quantity.value}</output>
+      <button type="button" aria-label="增加数量" onClick={() => update(quantity.value + 1)}>+</button>
+    </template>
+  );
+}
+```
+
+`const internals = useFormInternals()` 返回平台 `ElementInternals`，并自动为生成的自定义元素输出 `static formAssociated = true`，无需额外包装声明。调用 `internals.setFormValue(...)` 参与表单提交，调用 `internals.setValidity(...)` 暴露约束校验状态。依赖 `ElementInternals` 的控件在脚本加载前无法关联表单，因此表单必须在禁用 JavaScript 时也能可靠提交时，请把 `<form>` 和原生输入留在 Light DOM；参见[组件](/zh/core/components/)与[样式与 DSD](/zh/guides/styling/)。`<Form>` 增强层会扫描开放的 shadow root，因此开放 shadow 组件里的 `<Form>` 同样会被增强，同时原生提交始终是回退路径。
+
 ## 静态托管与 CSRF
 
 GET 可以静态生成，POST 始终需要服务端。带 action 的页面在构建时仍会输出静态 HTML，同时生成 `dist/server/index.js`；部署时必须带上这个请求时入口。纯静态托管只上传 `dist-public/`，无法处理提交。若表单需要跨页保留状态，用请求时页面（`render = 'dynamic'`）或读取 cookie 的 loader。
 
-CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。浏览器表单（原生或增强）都会发送检查所需的请求头；`curl` 或服务端测试等脚本客户端需要带上同源 `Origin` 头、`Sec-Fetch-Site: same-origin`，或使用路由豁免。跨域合作方需要加入可信来源时，在 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })` 中配置；格式错误的条目会以 `OE_CSRF_INVALID_ALLOWED_ORIGIN` 失败。`csrf: false` 与 `OPEN_ELEMENT_DISABLE_CSRF=1` 是显式的写保护豁免，只有在应用自己在每个写入口校验凭据时才应使用。框架选项只有一处归属：`vite.config.ts` 里同一次 `openElement({ ... })` 调用。代理、来源与豁免细节见[安全](/zh/guides/security/)。
+CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页面 action 做同源检查：校验 `Origin`，缺失时回退到 `Sec-Fetch-Site` 与 `Referer`，均无法证明同源就返回 403。浏览器表单（原生或增强）都会发送检查所需的请求头；`curl` 或服务端测试等脚本客户端需要带上同源 `Origin` 头、`Sec-Fetch-Site: same-origin`，或使用路由豁免。跨域合作方需要加入可信来源时，在 `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })` 中配置；格式错误的条目会以 [`OE_CSRF_INVALID_ALLOWED_ORIGIN`](/zh/errors/#OE_CSRF_INVALID_ALLOWED_ORIGIN) 失败。`csrf: false` 与 `OPEN_ELEMENT_DISABLE_CSRF=1` 是显式的写保护豁免，只有在应用自己在每个写入口校验凭据时才应使用。框架选项只有一处归属：`vite.config.ts` 里同一次 `openElement({ ... })` 调用。代理、来源与豁免细节见[安全](/zh/guides/security/)。
 
 ## 测试表单
 
@@ -290,4 +320,4 @@ CSRF 不需要隐藏字段。Router 默认对所有非 GET/HEAD/OPTIONS 的页�
 4. 用开发工具删除 `name` 或改坏数值，确认服务端仍然拒绝。
 5. 运行 `npm run build && npm start`，在生产构建上再走一遍；静态预览与请求时 POST 路径不同，并确认 `dist/server/index.js` 与 `dist-public/` 一起部署。
 
-[教程](/zh/start/tutorial/)完整走了一遍这套表单流程，[CLI、配置与测试](/zh/guides/cli-and-config/)给出了页面、action 与禁用 JavaScript 检查的可运行测试模式。
+[教程](/zh/start/tutorial/)完整走了一遍这套表单流程，[CLI、配置与测试](/zh/guides/cli-and-config/)给出了页面、action 与禁用 JavaScript 检查的可运行测试模式。来源策略见[安全](/zh/guides/security/)，技术取舍与常见疑问见[对比](/zh/guides/compare/)与 [FAQ](/zh/guides/faq/)，全部诊断见[错误代码](/zh/errors/)。

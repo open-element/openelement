@@ -162,7 +162,7 @@ export async function scanPackageComponentBoundary(
     }
   }
   const packageComponents = new Map<string, PackageComponentModuleFact>(
-    [...packageFacts].sort(([left], [right]) => left.localeCompare(right)),
+    Array.from(packageFacts).toSorted(([left], [right]) => left.localeCompare(right)),
   );
   const packageConsumerKindsOrdered = new Map<string, readonly RecipeRootKind[]>();
   for (const moduleId of packageComponents.keys()) {

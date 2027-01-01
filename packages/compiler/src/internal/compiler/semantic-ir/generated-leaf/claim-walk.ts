@@ -49,7 +49,7 @@ import {
   emitPhase2Steps,
   prepareClaimSlot,
 } from './claim-cursor.ts';
-import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
+import { type ClaimNodeHandlers, NO_OP_ADOPT } from './claim-walk-contract.ts';
 import {
   claimedLocalName,
   emitClaimOwnNamespace,
@@ -410,8 +410,8 @@ export function emitClaimInto(
           here,
           records,
           saved !== null ? childPhase2 : phase2,
-          () => {},
-          () => {},
+          NO_OP_ADOPT,
+          NO_OP_ADOPT,
           name,
           false,
           childContext(current, node.tag),

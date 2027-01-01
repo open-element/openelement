@@ -10,15 +10,31 @@
  * inherited from Oros's fixed standalone shell.
  */
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
 import { buildArticles, indexSite, type Article } from '@openelement/oros/generator';
-import { isZhLang, publicUrlPath, SECTIONS, sectionHref, type PagerLink } from './navigation.ts';
-import { pageHead } from './head.ts';
-import { renderDocShell } from './site-html.ts';
-import { navGroups, writeHtmlPageModule } from './site-module.ts';
+import { rssXml } from '../oros/src/application/feed.ts';
+import {
+  editPageHref,
+  headerNavItems,
+  isZhLang,
+  publicUrlPath,
+  railItems,
+  SECTIONS,
+  sectionHref,
+  type PagerLink,
+} from './navigation.ts';
+import { pageHead, SITE_NAME, SITE_ORIGIN } from './head.ts';
+import { RELEASES, SITE_RELEASE } from './releases.ts';
+import {
+  moduleSpecifier,
+  navGroups,
+  propsSource,
+  SITE_HTML,
+  writeServerPageModule,
+} from './site-module.ts';
 import { classifySitePath, mapSitePath, siteNavigation } from './site.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
@@ -48,6 +64,16 @@ function knownSiteRoutes(): Set<string> {
   for (const lang of ['en', 'zh'] as const)
     for (const item of siteNavigation()[lang] ?? []) routes.add(publicUrlPath(item.href));
   return routes;
+}
+
+/** Wrap each rendered Markdown table in a keyboard-scrollable group wrapper. */
+function wrapArticleTables(html: string, lang: string): string {
+  const label = isZhLang(lang) ? '可横向滚动的表格' : 'Scrollable table';
+  return html.replace(
+    /<table\b[\s\S]*?<\/table>/gi,
+    (table) =>
+      `<div class="oe-table-wrap" tabindex="0" role="group" aria-label="${label}">${table}</div>`,
+  );
 }
 
 /**
@@ -158,7 +184,6 @@ export function siteDocs(): OpenElementAdapter {
 
       const folder = join(root, '.openElement', 'site-docs', 'routes');
       await mkdir(folder, { recursive: true });
-      const groupsByLang = new Map(['en', 'zh'].map((lang) => [lang, navGroups(lang)]));
       const routes = [];
       for (const article of articles) {
         const routePath = mapSitePath(article.path, article.lang);
@@ -167,7 +192,7 @@ export function siteDocs(): OpenElementAdapter {
         const alternate = paths.get(article.path.replace(/\.zh$/, '') + '|' + other);
         const name = createHash('sha256').update(article.path).digest('hex').slice(0, 20);
         const moduleId = join(folder, name + '.tsx');
-        const groups = groupsByLang.get(article.lang) ?? navGroups(article.lang);
+        const groups = navGroups(article.lang, path);
         const { group } = classifySitePath(article.path);
         const section = SECTIONS.find((item) => item.key === group.toLowerCase());
         // The manual landing is the root of the documentation itself, not a
@@ -192,29 +217,87 @@ export function siteDocs(): OpenElementAdapter {
           typeof article.metadata.lede === 'string' && article.metadata.lede.trim()
             ? article.metadata.lede.trim()
             : undefined;
-        const metaLine = isZhLang(article.lang) ? '版本 1.0.0-beta.3' : 'Version 1.0.0-beta.3';
+        const zh = isZhLang(article.lang);
+        const metaLine = zh ? `版本 ${SITE_RELEASE}` : `Version ${SITE_RELEASE}`;
+        const isBlogArticle = group === 'Blog';
+        const canonical = SITE_ORIGIN + path;
+        const structuredData = isBlogArticle
+          ? [
+              {
+                '@context': 'https://schema.org',
+                '@type': 'TechArticle',
+                headline: article.title,
+                description: article.description || article.title,
+                inLanguage: zh ? 'zh-CN' : 'en',
+                url: canonical,
+                mainEntityOfPage: canonical,
+                datePublished:
+                  typeof article.metadata.date === 'string'
+                    ? article.metadata.date
+                    : RELEASES.verifiedAt,
+                dateModified:
+                  typeof article.metadata.date === 'string'
+                    ? article.metadata.date
+                    : RELEASES.verifiedAt,
+                author: { '@type': 'Organization', name: SITE_NAME },
+                publisher: { '@type': 'Organization', name: SITE_NAME },
+              },
+              {
+                '@context': 'https://schema.org',
+                '@type': 'BreadcrumbList',
+                itemListElement: [
+                  {
+                    '@type': 'ListItem',
+                    position: 1,
+                    name: zh ? '博客' : 'Blog',
+                    item: SITE_ORIGIN + sectionHref('/blog/', article.lang),
+                  },
+                  { '@type': 'ListItem', position: 2, name: article.title, item: canonical },
+                ],
+              },
+            ]
+          : undefined;
+        const outline = article.outline;
+        const rail = railItems(outline, article.lang);
         const head = pageHead({
           title: article.title,
           lang: article.lang,
           description: article.description || article.title,
           path,
+          ...(isBlogArticle ? { ogType: 'article' as const } : {}),
+          ...(structuredData === undefined ? {} : { structuredData }),
         });
-        const body = renderDocShell({
-          lang: article.lang,
-          path,
-          alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh/'),
-          title: article.title,
-          ...(lede ? { lede } : {}),
-          metaLine,
-          sectionLabel,
-          sectionHref: sectionLink,
-          navGroups: groups,
-          html: article.html,
-          outline: article.outline,
-          ...(pager.prev ? { prev: pager.prev } : {}),
-          ...(pager.next ? { next: pager.next } : {}),
+        const props = propsSource(
+          {
+            lang: article.lang,
+            path,
+            alternate: alternate ?? (article.lang === 'zh' ? '/' : '/zh/'),
+            title: article.title,
+            ...(lede ? { lede } : {}),
+            metaLine,
+            sectionLabel,
+            sectionHref: sectionLink,
+            navGroups: groups,
+            headerItems: headerNavItems(article.lang, path),
+            rail,
+            showRail: outline.length > 0,
+            showPager: Boolean(pager.prev || pager.next),
+            editHref: editPageHref('www/content/' + article.path.replace(/^\//, '') + '.md'),
+            ...(pager.prev ? { prevHref: pager.prev.href, prevLabel: pager.prev.label } : {}),
+            ...(pager.next ? { nextHref: pager.next.href, nextLabel: pager.next.label } : {}),
+          },
+          { body: wrapArticleTables(article.html, article.lang) },
+        );
+        await writeServerPageModule(moduleId, {
+          componentName: 'DocumentPage',
+          imports: [
+            "import { trustedHtml } from '@openelement/element';",
+            `import DocShell from ${JSON.stringify(moduleSpecifier(moduleId, SITE_HTML))};`,
+          ],
+          head,
+          propsSource: props,
+          render: '<DocShell {...props} />',
         });
-        await writeHtmlPageModule(moduleId, body, head, 'DocumentPage');
         routes.push({ path: routePath, moduleId });
       }
       return routes;
@@ -223,6 +306,31 @@ export function siteDocs(): OpenElementAdapter {
       // Pass 1 of a two-pass build only measures the site; the final pass
       // indexes the finished dist-public tree once.
       if (process.env.OE_SITE_SKIP_INDEX === '1') return;
+      const blog = articles.filter((article) => classifySitePath(article.path).group === 'Blog');
+      if (blog.length > 0) {
+        const feed = rssXml({
+          title: 'openElement Blog',
+          description:
+            'Notes on building openElement: browser-native pages, islands and the site itself.',
+          siteUrl: SITE_ORIGIN + '/blog/',
+          feedUrl: SITE_ORIGIN + '/blog/rss.xml',
+          items: blog.map((article) => ({
+            title: article.title,
+            link: SITE_ORIGIN + publicUrlPath(mapSitePath(article.path, article.lang)),
+            description:
+              typeof article.metadata.lede === 'string' && article.metadata.lede.trim()
+                ? article.metadata.lede.trim()
+                : article.description || article.title,
+            date:
+              typeof article.metadata.date === 'string'
+                ? article.metadata.date
+                : RELEASES.verifiedAt,
+            tags: [article.lang === 'zh' ? 'zh' : 'en'],
+          })),
+        });
+        await mkdir(join(outDir, 'blog'), { recursive: true });
+        await writeFile(join(outDir, 'blog/rss.xml'), feed);
+      }
       await indexSite(outDir);
     },
   };

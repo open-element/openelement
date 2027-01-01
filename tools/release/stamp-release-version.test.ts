@@ -231,9 +231,23 @@ describe('fail closed', () => {
 
   test('a missing stamped file fails closed', async () => {
     const root = await makeRoot({ 'www/package.json': undefined });
-    await expect(stampReleaseVersion(root, TARGET, { write: true })).rejects.toThrow(
-      /www\/package\.json: missing required file/,
+    const error = await stampReleaseVersion(root, TARGET, { write: true }).catch(
+      (caught: unknown) => caught,
     );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/www\/package\.json: missing required file/);
+    expect(((error as Error).cause as NodeJS.ErrnoException).code).toBe('ENOENT');
+    expect((await readJson(root, 'packages/router/package.json')).version).toBe(CURRENT);
+  });
+
+  test('invalid JSON fails closed and keeps the SyntaxError as cause', async () => {
+    const root = await makeRoot({ 'www/package.json': '{"name":"www"\n' });
+    const error = await stampReleaseVersion(root, TARGET, { write: true }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/www\/package\.json: invalid JSON/);
+    expect((error as Error).cause).toBeInstanceOf(SyntaxError);
     expect((await readJson(root, 'packages/router/package.json')).version).toBe(CURRENT);
   });
 

@@ -7,6 +7,14 @@ export interface FormProps {
   action?: string;
   enctype?: string;
   enhance?: boolean;
+  id?: string;
+  name?: string;
+  novalidate?: boolean;
+  autocomplete?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
+  'aria-busy'?: boolean | 'true' | 'false';
   class?: string;
   children?: unknown;
 }

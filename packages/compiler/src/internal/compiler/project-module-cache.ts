@@ -137,6 +137,15 @@ function freezeGraphFacts(facts: ModuleGraphFacts): StableModuleGraphFacts {
   Object.freeze(facts.definedCustomElementTags);
   Object.freeze(facts.referencedCustomElementTags);
   Object.freeze(facts.compilerInteractionEvents);
+  for (const fact of facts.componentLiveness) {
+    Object.freeze(fact.triggerLoc);
+    if (fact.dsd !== undefined) Object.freeze(fact.dsd);
+    Object.freeze(fact);
+  }
+  Object.freeze(facts.componentLiveness);
+  Object.freeze(facts.livenessDiagnostics);
+  Object.freeze(facts.livenessWarnings);
+  Object.freeze(facts.sideEffectStyleImports);
   Object.freeze(facts.dynamicImportSpecifiers);
   Object.freeze(facts);
   return facts;

@@ -19,7 +19,11 @@ import { join } from 'pathe';
 import type { ComponentLayer } from '../../framework.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { buildError, ClientAssetErrorCode } from '../../../internal/error-codes.ts';
-import { generateIslandManifests, writeIslandManifests } from './island-manifest.ts';
+import {
+  generateIslandManifests,
+  writeIslandManifests,
+  type IslandManifestLivenessOptions,
+} from './island-manifest.ts';
 import { type ClientIslandDeliveryEntry, resolveIslandDeliveryTags } from './delivery.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
 /** Client delivery facts and output location for the per-page manifests. */
@@ -31,6 +35,8 @@ export interface BuildContextView {
   islands: readonly Pick<ClientIslandDeliveryEntry, 'tagName' | 'tags' | 'tagNames' | 'ssr'>[];
   /** The Phase 2 client build's asset manifest (null when no client bundle shipped). */
   clientAssetManifest?: ClientAssetManifest | null;
+  /** ADR-0207 liveness facts for the per-page island manifests. */
+  liveness?: IslandManifestLivenessOptions;
 }
 
 /**
@@ -94,7 +100,7 @@ export async function postProcessClientIslandBuild(
       layerMap[tag] = ssr === false ? 'pure-island' : 'dsd-interactive';
     }
   }
-  const tags = Object.keys(layerMap).sort();
+  const tags = Object.keys(layerMap).toSorted();
   const chunkMap = islandChunkMapFromAssetManifest(ctx.clientAssetManifest, tags);
   const strategyMap = Object.fromEntries(
     Object.entries(ctx.clientAssetManifest?.islands ?? {}).map(([tag, asset]) => [
@@ -113,6 +119,7 @@ export async function postProcessClientIslandBuild(
     layerMap,
     runtimePreloads ?? new Map(),
     publicFiles,
+    ctx.liveness,
   );
   return await writeIslandManifests(outputDir, pageManifests, publicFiles);
 }

@@ -99,6 +99,7 @@ function makeFakeDoc() {
     title: '',
     activeElement: null,
     body: null,
+    head: { querySelectorAll: () => [] },
     listeners: new Map<string, ((e: unknown) => void)[]>(),
     addEventListener(type: string, fn: (e: unknown) => void): void {
       const list = this.listeners.get(type) ?? [];
@@ -127,6 +128,8 @@ function makeHarness(
     responseStatus?: number;
     responseType?: string;
     responseHtml?: string;
+    responseUrl?: string;
+    responseRedirected?: boolean;
     /** Take over fetch entirely (e.g. manually-resolved deferred responses). */
     fetchFn?: (url: string, init: FetchCall['init']) => Promise<unknown>;
   } = {},
@@ -152,6 +155,8 @@ function makeHarness(
     },
     pageXOffset: 0,
     pageYOffset: 0,
+    scrollX: 0,
+    scrollY: 0,
     scrollTo: () => {},
     addEventListener: () => {},
     setTimeout: (fn: () => void) => fn(),
@@ -174,7 +179,8 @@ function makeHarness(
       if (options.fetchFn) return options.fetchFn(url, init);
       return Promise.resolve({
         text: () => Promise.resolve(options.responseHtml ?? '<html></html>'),
-        url,
+        url: options.responseUrl ?? url,
+        redirected: options.responseRedirected ?? false,
         status: options.responseStatus ?? 500,
         headers: { get: () => options.responseType ?? 'text/plain' },
       });
@@ -199,7 +205,7 @@ function makeHarness(
     for (const listener of listeners) listener(event);
     return event;
   };
-  return { client, fetches, win, fireSubmit, navigations };
+  return { client, fetches, win, doc, fireSubmit, navigations };
 }
 
 function submitEvent(
@@ -308,6 +314,62 @@ test('#564: a second submit while one in flight is ignored', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   fireSubmit(form); // response settled: allowed again
   expect(fetches.length).toEqual(2);
+});
+
+test('aria-busy is set while an enhanced submission is in flight and cleared on settle', async () => {
+  let finish!: (value: unknown) => void;
+  const { fetches, fireSubmit } = makeHarness({
+    fetchFn: () => new Promise((resolve) => (finish = resolve)),
+  });
+  const form = enhancedForm('post');
+  fireSubmit(form);
+  expect(fetches.length).toEqual(1);
+  expect(form.getAttribute('aria-busy')).toEqual('true');
+  fireSubmit(form); // duplicate in-flight submit does not disturb the state
+  expect(fetches.length).toEqual(1);
+  expect(form.getAttribute('aria-busy')).toEqual('true');
+  finish({
+    text: () => Promise.resolve('failure'),
+    url: 'https://fixture.local/form',
+    status: 500,
+    headers: { get: () => 'text/plain' },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(form.hasAttribute('aria-busy')).toEqual(false);
+  expect(form.getAttribute('aria-busy')).toEqual(null);
+});
+
+test('aria-busy is cleared when an enhanced submission rejects', async () => {
+  let fail!: (reason: unknown) => void;
+  const { fireSubmit } = makeHarness({
+    fetchFn: () => new Promise((_resolve, reject) => (fail = reject)),
+  });
+  const form = enhancedForm('post');
+  fireSubmit(form);
+  expect(form.getAttribute('aria-busy')).toEqual('true');
+  fail(new Error('network down'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(form.hasAttribute('aria-busy')).toEqual(false);
+});
+
+test('aria-busy is cleared even when a late response belongs to an exited page', async () => {
+  let finish!: (value: unknown) => void;
+  const { win, fireSubmit, navigations } = makeHarness({
+    fetchFn: () => new Promise((resolve) => (finish = resolve)),
+  });
+  const form = enhancedForm('post');
+  fireSubmit(form);
+  expect(form.getAttribute('aria-busy')).toEqual('true');
+  win.location.href = 'https://fixture.local/new-page';
+  finish({
+    text: () => Promise.resolve('old failure'),
+    url: 'https://fixture.local/form',
+    status: 500,
+    headers: { get: () => 'text/plain' },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(navigations).toEqual([]);
+  expect(form.hasAttribute('aria-busy')).toEqual(false);
 });
 
 test('#599: concurrent submits on different forms never drop a response (per-form sequence)', async () => {
@@ -580,4 +642,125 @@ test('fragment changes retain the pending form result', async () => {
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(navigations).toEqual(['https://fixture.local/form']);
+});
+
+class FakeDomElement {
+  nodeType = 1;
+  tagName: string;
+  parentNode: FakeDomElement | null = null;
+  childNodes: FakeDomElement[] = [];
+  attrs = new Map<string, string>();
+  shadowRoot: FakeDomElement | null = null;
+  content: null = null;
+  textContent = '';
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+  get id(): string {
+    return this.attrs.get('id') ?? '';
+  }
+  set id(value: string) {
+    this.attrs.set('id', value);
+  }
+  get firstChild(): FakeDomElement | null {
+    return this.childNodes[0] ?? null;
+  }
+  get nextSibling(): FakeDomElement | null {
+    if (!this.parentNode) return null;
+    const siblings = this.parentNode.childNodes;
+    const index = siblings.indexOf(this);
+    return index >= 0 ? (siblings[index + 1] ?? null) : null;
+  }
+  get attributes(): { name: string; value: string }[] {
+    return [...this.attrs].map(([name, value]) => ({ name, value }));
+  }
+  hasAttribute(name: string): boolean {
+    return this.attrs.has(name);
+  }
+  getAttribute(name: string): string | null {
+    return this.attrs.get(name) ?? null;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attrs.set(name, value);
+  }
+  removeAttribute(name: string): void {
+    this.attrs.delete(name);
+  }
+  appendChild(node: FakeDomElement): FakeDomElement {
+    return this.insertBefore(node, null);
+  }
+  insertBefore(node: FakeDomElement, ref: FakeDomElement | null): FakeDomElement {
+    node.remove();
+    node.parentNode = this;
+    const index = ref ? this.childNodes.indexOf(ref) : -1;
+    if (index >= 0) this.childNodes.splice(index, 0, node);
+    else this.childNodes.push(node);
+    return node;
+  }
+  remove(): void {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.childNodes;
+    const index = siblings.indexOf(this);
+    if (index >= 0) siblings.splice(index, 1);
+    this.parentNode = null;
+  }
+  replaceWith(node: FakeDomElement): void {
+    const parent = this.parentNode;
+    if (!parent) return;
+    parent.insertBefore(node, this);
+    this.remove();
+  }
+}
+
+test('cross-path PRG redirect resets scroll/focus and announces the new page title', async () => {
+  const scrollCalls: number[][] = [];
+  const pushCalls: string[] = [];
+  const { win, doc, fireSubmit } = makeHarness({
+    responseStatus: 200,
+    responseType: 'text/html; charset=utf-8',
+    responseHtml: '<!DOCTYPE html><html><body><main>Done</main></body></html>',
+    responseUrl: 'https://fixture.local/done',
+    responseRedirected: true,
+  });
+  const liveBody = new FakeDomElement('body');
+  const main = new FakeDomElement('main');
+  const focusCalls: unknown[] = [];
+  main.focus = (options?: unknown) => {
+    focusCalls.push(options);
+  };
+  const mutableDoc = doc as unknown as Record<string, unknown>;
+  mutableDoc.body = liveBody;
+  mutableDoc.querySelector = (selector: string) => (selector === 'main' ? main : null);
+  mutableDoc.createElement = (tag: string) => new FakeDomElement(tag);
+  mutableDoc.getElementById = (id: string) =>
+    liveBody.childNodes.find((node) => node.id === id) ?? null;
+  const mutableWin = win as unknown as Record<string, unknown>;
+  mutableWin.scrollTo = (x: number, y: number) => scrollCalls.push([x, y]);
+  mutableWin.DOMParser = class {
+    parseFromString() {
+      return {
+        title: 'Done',
+        head: { querySelectorAll: () => [] },
+        body: new FakeDomElement('body'),
+      };
+    }
+  };
+  mutableWin.history = {
+    pushState: (_state: unknown, _title: string, url: string) => pushCalls.push(url),
+  };
+  const form = enhancedForm('post', { action: '/done' });
+  fireSubmit(form);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(scrollCalls).toEqual([[0, 0]]);
+  expect(main.getAttribute('tabindex')).toEqual('-1');
+  expect(focusCalls).toEqual([{ preventScroll: true }]);
+  expect(doc.title).toEqual('Done');
+  expect(pushCalls).toEqual(['https://fixture.local/done']);
+  const announcer = liveBody.childNodes.find((node) => node.getAttribute('role') === 'status');
+  expect(announcer).toBeDefined();
+  expect(announcer!.getAttribute('aria-live')).toEqual('polite');
+  expect(announcer!.getAttribute('aria-atomic')).toEqual('true');
+  expect(announcer!.getAttribute('style')).toContain('position:absolute');
+  expect(announcer!.textContent).toEqual('Done');
+  expect(form.hasAttribute('aria-busy')).toEqual(false);
 });

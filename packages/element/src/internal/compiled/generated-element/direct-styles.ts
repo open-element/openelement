@@ -16,7 +16,7 @@ import type {
   DirectThemeSupport,
 } from './direct-common.ts';
 import { createDirectLightElementClassBase } from './direct-light-recipe.ts';
-import { createDirectShadowClientLean } from './direct-shadow.ts';
+import { createDirectShadowProjectionClient } from './direct-shadow.ts';
 import type { GeneratedElementConstructor } from './shell-state.ts';
 
 export const themeSupport: DirectThemeSupport = {
@@ -61,7 +61,7 @@ export function createDirectShadowClient(
   options: DirectShadowProjectionOptions & DirectStyledOptions,
 ): GeneratedElementConstructor {
   const { styles: _styles, ...rest } = options;
-  return createDirectShadowClientLean({
+  return createDirectShadowProjectionClient({
     ...rest,
     loadClaimRecovery: loadGeneratedClaimRecovery,
     themeSupport,

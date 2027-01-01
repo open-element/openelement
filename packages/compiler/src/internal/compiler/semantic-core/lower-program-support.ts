@@ -14,8 +14,22 @@ import type {
   ProgramTreeNode,
 } from '@openelement/protocol/part-program';
 import { literalValue, primitiveText, unwrapServerExpression } from './analyze-module.ts';
+import type { ComponentCallSiteFact } from './component-jsx.ts';
 
 /** Props and composition facts for one server function component. */
+/** Host/compiler-resolved live component binding for one imported JSX tag. */
+export interface LiveComponentBinding {
+  /** Deterministic short tag the island registers under. */
+  readonly tag: string;
+  /** The resolved component export (default or named). */
+  readonly exportName?: string;
+  readonly defaultHydrate?: string;
+  readonly rootMode?: string;
+  /** True when the component is client-only (ssr:false / hydrate:only). */
+  readonly clientOnly?: boolean;
+  readonly file?: string;
+}
+
 export interface ServerComponentBindings {
   /** The component function's single parameter (fixed `props` by admission). */
   readonly parameter: string;
@@ -27,6 +41,10 @@ export interface ServerComponentBindings {
   readonly projectComponent?: (tag: ts.JsxTagNameExpression) => string | undefined;
   /** JSX identifier tag → the local binding the generated call targets. */
   readonly components: ReadonlyMap<string, string>;
+  /** Imported live island components lowered to their deterministic host tag. */
+  readonly liveComponents?: ReadonlyMap<string, LiveComponentBinding>;
+  /** Call-site facts recorded while lowering (hydrate overrides / props). */
+  readonly liveCallSites?: ComponentCallSiteFact[];
   /** Custom-element host tags the build admitted as compiled components (`__ssr`). */
   readonly compiledTags: ReadonlySet<string>;
   /**

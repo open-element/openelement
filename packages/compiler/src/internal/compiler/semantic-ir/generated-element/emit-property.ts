@@ -5,6 +5,7 @@
 
 import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import type { GeneratedElementDefaultGraph, GeneratedElementPlatformProperty } from './contract.ts';
+import type { EmittedDescriptorProperty } from './emit-contract.ts';
 
 /** Render one admitted literal default graph as JavaScript source. */
 function renderDefaultGraph(graph: GeneratedElementDefaultGraph): string {
@@ -29,6 +30,8 @@ interface PropertyEmission {
   readonly factoryLines: readonly string[];
   /** The descriptor row lines, including the trailing `,` on each row. */
   readonly rowLines: readonly string[];
+  /** Structured descriptor rows mirroring `rowLines`. */
+  readonly properties: readonly EmittedDescriptorProperty[];
   /** New module-scope identifiers the factory lines declare. */
   readonly identifiers: readonly string[];
   /** True when at least one non-primitive row needs the SSR props resolver. */
@@ -72,6 +75,7 @@ export function buildPropertyEmission(
     return {
       factoryLines: [],
       rowLines: ['  properties: [],'],
+      properties: [],
       identifiers: [],
       usesPropsResolver: false,
       hasAttributeRows: false,
@@ -80,6 +84,7 @@ export function buildPropertyEmission(
   }
   const factoryLines: string[] = [];
   const identifiers: string[] = [];
+  const structured: EmittedDescriptorProperty[] = [];
   let usesPropsResolver = false;
   const rows = properties.map((property, index) => {
     const attribute = property.attribute === null ? 'null' : JSON.stringify(property.attribute);
@@ -100,6 +105,13 @@ export function buildPropertyEmission(
     } else {
       defaultValue = quoteGeneratedJavaScriptValue(property.default);
     }
+    structured.push({
+      name: property.name,
+      attribute: property.attribute === null ? false : property.attribute,
+      reflect: property.reflect,
+      type: property.type,
+      defaultText: defaultValue,
+    });
     return (
       `    { name: ${JSON.stringify(property.name)}, attribute: ${attribute}, ` +
       `type: ${JSON.stringify(property.type)}, reflect: ${String(property.reflect)}, ` +
@@ -109,6 +121,7 @@ export function buildPropertyEmission(
   return {
     factoryLines,
     rowLines: ['  properties: [', ...rows, '  ],'],
+    properties: structured,
     identifiers,
     usesPropsResolver,
     hasAttributeRows: properties.some((property) => property.attribute !== null),

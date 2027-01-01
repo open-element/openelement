@@ -16,9 +16,9 @@ lede: '文件路径决定 URL，具名导出决定数据与渲染方式：路由
 | `app/routes/_layout.tsx` | 包裹所在目录子树的布局 |
 | `app/routes/**/_error.tsx` | 最近的错误边界 |
 | `app/routes/404.tsx` | 未匹配路径的动态 404 页面 |
-| `app/layout.tsx` | 自动注册为 `app-layout` 的根外壳 |
+| `app/layout.tsx` | 可选的根外壳，自动注册为 `app-layout` |
 
-静态段优先于参数段，参数段优先于通配段。页面与 API 声明同一路径，或同一路径同时存在 `.tsx` 与 `.ts` 时，构建会以 `OE-ROUTE-006` 失败，而不是按文件系统顺序猜测。其他下划线开头的文件是私有模块，不参与路由；历史命名 `_app`、`_404`、`_500`、`_middleware` 会触发 `OE-MIGRATE-001` 并给出替代写法。路由树里导出 HTTP 方法（或没有默认导出）的 `.ts` 模块会按 API 路由处理；`.tsx` 模块是页面。
+静态段优先于参数段，参数段优先于通配段。每个页面模块都必须默认导出页面组件；缺少默认导出或名称接近的导出会以 [`OE-ROUTE-001`](/zh/errors/#OE-ROUTE-001) 失败。页面与 API 声明同一路径，或同一路径同时存在 `.tsx` 与 `.ts` 时，构建会以 [`OE-ROUTE-006`](/zh/errors/#OE-ROUTE-006) 失败，而不是按文件系统顺序猜测。其他下划线开头的文件是私有模块，不参与路由；历史命名 `_app`、`_404`、`_500`、`_middleware` 会触发 [`OE-MIGRATE-001`](/zh/errors/#OE-MIGRATE-001) 并给出替代写法，历史 `app/islands/` 目录会触发 [`OE-MIGRATE-002`](/zh/errors/#OE-MIGRATE-002)（请把组件移到 `app/components/`）。路由树里导出 HTTP 方法（或没有默认导出）的 `.ts` 模块会按 API 路由处理，未导出任何 HTTP 方法的 `.ts` API 路由会以 [`OE-ROUTE-003`](/zh/errors/#OE-ROUTE-003) 失败；`.tsx` 模块是页面。
 
 ## 静态与请求时渲染
 
@@ -41,13 +41,13 @@ export default function Post({ data }: PageProps<typeof loader>) {
 }
 ```
 
-`render` 必须在路由模块内本地声明（`export const render = 'dynamic'` 或 `'static'`）；从其他模块 re-export（含 `export { render as render } from './mode'` 等别名形式）会让构建报带文件位置的 `OE-ROUTE-010`。`head` 可以从其他模块 re-export；`export *` 不会被解析为 `render` 声明。
+`render` 必须在路由模块内本地声明（`export const render = 'dynamic'` 或 `'static'`）；从其他模块 re-export（含 `export { render as render } from './mode'` 等别名形式）会让构建报带文件位置的 [`OE-ROUTE-010`](/zh/errors/#OE-ROUTE-010)。`head` 可以从其他模块 re-export；`export *` 不会被解析为 `render` 声明。
 
-带参数的路由默认是静态路由，必须导出 `staticPaths()` 返回参数对象数组，为每个参数生成一个页面；缺少时构建报 `OE-ROUTE-007`，返回重复参数集报 `OE-ROUTE-008`。如果参数空间无法在构建时枚举，改成 `render = 'dynamic'` 并删掉 `staticPaths`，此时 `loader` 会对每次 GET 执行。
+带参数的路由默认是静态路由，必须导出 `staticPaths()` 返回参数对象数组，为每个参数生成一个页面；缺少时构建报 [`OE-ROUTE-007`](/zh/errors/#OE-ROUTE-007)，返回重复参数集报 [`OE-ROUTE-008`](/zh/errors/#OE-ROUTE-008)。如果参数空间无法在构建时枚举，改成 `render = 'dynamic'` 并删掉 `staticPaths`，此时 `loader` 会对每次 GET 执行。
 
 `loader` 可以 `return redirect(...)` / `throw redirect(...)`，或 `throw notFound(...)` 来短路渲染。GET loader 返回原始 `301`/`302`/`303`/`307`/`308` `Response` 时也会短路，并经过与 `redirect()` 相同的 `Location` 安全校验；其他返回的 `Response` 不会短路，而是作为 loader 数据传给页面。
 
-静态路由仍可以导出 `action`：GET 在构建时生成，POST 在请求时由服务端处理。因此这种混合页面会让构建输出 `dist/server/index.js`，只部署静态文件无法处理表单提交。静态页面导出 `middleware` 会报 `OE-ROUTE-009`，因为静态文件直接由托管服务返回，不经过请求链。
+静态路由仍可以导出 `action`：GET 在构建时生成，POST 在请求时由服务端处理。因此这种混合页面会让构建输出 `dist/server/index.js`，只部署静态文件无法处理表单提交。静态页面导出 `middleware` 会报 [`OE-ROUTE-009`](/zh/errors/#OE-ROUTE-009)，因为静态文件直接由托管服务返回，不经过请求链。
 
 ## loader、action 与 PageProps
 
@@ -76,11 +76,11 @@ export function loader({ params, searchParams }: LoaderContext) {
 
 页面函数从 `PageProps` 读取四个字段：`data`（loader 返回值）、`actionData`（失败 action 返回的数据）、`params` 和 `locale`。泛型通常不用手写，写成 `PageProps<typeof loader>` 或 `PageProps<typeof loader, typeof action>` 即可。辅助类型 `LoaderData<L>` 与 `ActionData<A>` 用于提取这些值：`LoaderData` 从 loader 返回类型中剔除 `Response` 短路分支，`ActionData` 解开 `fail(status, data)` 的 payload（具名 action 会合并成联合类型）。根入口还复导出线路类型 `Loader`、`Action`、`ActionResult`、`ProblemDetails`、`ServerRouteContext`、`ServerRouteMetadata`。
 
-`action` 与 `actions` 不能同时导出，否则报 `OE-ROUTE-002`；具名 action 和表单细节见[表单](/zh/guides/forms/)。
+`action` 与 `actions` 不能同时导出，否则报 [`OE-ROUTE-002`](/zh/errors/#OE-ROUTE-002)；具名 action 和表单细节见[表单](/zh/guides/forms/)。
 
 ## 布局与 head
 
-`app/layout.tsx` 是所有页面共用的外壳，由框架自动注册为 `app-layout`。起步模板把它写成带 `currentPath` 属性、用 `<slot>` 投影页面内容的元素，因此导航高亮能跟随当前路由。删除 `app/layout.tsx` 也受支持，框架会回退到内置文档外壳。
+`app/layout.tsx` 是可选的根外壳约定：存在时会自动注册为 `app-layout` 元素，接收 `currentPath`（属性或 property），并在以元素布局编写时用 `<slot>` 投影页面内容，因此导航高亮能跟随当前路由。showcase 起步模板不包含 `app/layout.tsx`，而是使用每个页面导入的共享静态 `SiteShell` 组件。layout 约定与共享静态外壳都受支持；删除 `app/layout.tsx` 时框架会回退到内置文档外壳。
 
 如果页面树里还需要分区包裹，在对应目录放 `_layout.tsx`，默认导出接收 `children`（已渲染 HTML 字符串）的函数：
 
@@ -147,13 +147,13 @@ export function head(context: {
 | `structuredData` | 纯 JSON-LD 文档数组（`readonly Record<string, unknown>[]`），每份文档输出为一个 `<script type="application/ld+json">`。只接受 JSON 数据：函数、`undefined`、非有限数字、非普通对象和循环引用都会让渲染失败。 |
 | `dangerouslyHeadFragments` | 原始 head 片段字符串数组。只允许顶层 `<meta>`、`<link>`、`<style>` 元素和空白；脚本（包括格式正确的 `ld+json` 字符串）、事件属性和 `meta refresh` 都会被拒绝。优先使用上面的结构化字段；`PageHead` 没有 `link` 字段。 |
 
-站点级的结构性 head 内容放在 `app/head.tsx`。它默认导出条目数组（或返回数组的函数），每个条目只能包含以下之一：
+站点级的结构性 head 内容放在 `app/head.tsx`。该模块默认导出条目数组（或返回数组的函数），每个条目只能包含以下之一：
 
 - `{ meta: { ... } }`：一个 `<meta>` 元素，属性值都是字符串。
 - `{ link: { rel: '...', href: '...', ... } }`：一个 `<link>` 元素，必须提供 `rel` 与 `href`，`href` 会做安全 URL 校验。
 - `{ style: 'css text' }`：一个内联 `<style>` 元素，CSS 必须是非空字符串（不允许脚本、`@import` 或 `javascript:` URL）。
 
-该模块会在构建期编译进应用的模块图，因此可以导入本地辅助模块或 `?inline` CSS，但运行时不得使用宿主 API。`app/head.tsx` 用来放 `{ meta: { name: 'color-scheme', content: 'light dark' } }`、预加载提示、图标和 feed 链接等结构内容。共享的 `title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts` 属于 `vite.config.ts` 中 `openElement({ head })` 的 `head` 选项；详见 [CLI、配置与测试](/zh/guides/cli-and-config/)。
+该模块会在构建期编译进应用的模块图，因此可以导入本地辅助模块或 `?inline` CSS，但运行时不得使用宿主 API。`app/head.tsx` 用来放 `{ meta: { name: 'color-scheme', content: 'light dark' } }`、预加载提示、图标和 feed 链接等结构内容。共享的 `title`、`description`、`lang`、`favicon`、`ogImage`、`stylesheets`、`scripts` 属于 `vite.config.ts` 中 `openElement({ head })` 调用的 `head` 选项；详见 [CLI、配置与测试](/zh/guides/cli-and-config/)。
 
 ## API 路由
 
@@ -198,7 +198,7 @@ export async function POST(request: Request) {
 
 ## 中间件与组合路由
 
-在文件路由里，作者中间件只有两个位置：全局的 `app/middleware.ts`，以及路由或 `_layout.tsx` 上导出的 `middleware` 数组。它们都使用 WinterCG 形状 `(request, next) => Promise<Response>`，按“全局 → 外层布局 → 内层布局 → 页面 → 处理器”的顺序包裹；返回响应而不调用 `next()` 即可短路。路由级中间件只允许出现在请求时路由上，静态页面导出 `middleware` 会报 `OE-ROUTE-009`。布局中间件遵循同样的实际约束：它只会包裹请求时页面处理器，因此只有静态页面的子树永远不会执行它（也不会为此报错）。
+在文件路由里，作者中间件只有两个位置：全局的 `app/middleware.ts`，以及路由或 `_layout.tsx` 上导出的 `middleware` 数组。它们都使用 WinterCG 形状 `(request, next) => Promise<Response>`，按“全局 → 外层布局 → 内层布局 → 页面 → 处理器”的顺序包裹；返回响应而不调用 `next()` 即可短路。路由级中间件只允许出现在请求时路由上，静态页面导出 `middleware` 会报 [`OE-ROUTE-009`](/zh/errors/#OE-ROUTE-009)。布局中间件遵循同样的实际约束：它只会包裹请求时页面处理器，因此只有静态页面的子树永远不会执行它（也不会为此报错）。
 
 ```ts
 // app/middleware.ts
@@ -235,7 +235,7 @@ export default function RouteError({ status }: ErrorBoundaryProps) {
 }
 ```
 
-边界按目录就近匹配，嵌套目录的边界优先于根边界。布局抛错时由上一级边界处理；根布局或根边界自身抛错时回退到内置 500 页面。`_error.tsx` 缺少默认导出或默认导出非法时构建报 `OE-ROUTE-005`。`redirect()`、`notFound()` 不进入错误边界。带 `x-openelement-action: true` 的 JSON action 通道上，`fail()` 返回 `application/json` 的 `{ type: 'failure', status, data }`，协议错误（CSRF、未知 action、畸形请求体）与未捕获的 action 异常返回 `application/problem+json`；两条路径都不会切换成 HTML 错误页。
+边界按目录就近匹配，嵌套目录的边界优先于根边界。布局抛错时由上一级边界处理；根布局或根边界自身抛错时回退到内置 500 页面。`_error.tsx` 缺少默认导出或默认导出非法时构建报 [`OE-ROUTE-005`](/zh/errors/#OE-ROUTE-005)。`redirect()`、`notFound()` 不进入错误边界。带 `x-openelement-action: true` 的 JSON action 通道上，`fail()` 返回 `application/json` 的 `{ type: 'failure', status, data }`，协议错误（CSRF、未知 action、畸形请求体）与未捕获的 action 异常返回 `application/problem+json`；两条路径都不会切换成 HTML 错误页。
 
 存在 `app/routes/404.tsx` 时，未匹配任何路由的路径由它渲染并带上 404 状态；没有该文件时使用内置 404 页面。起步模板把 404 页面标记为动态，以便在请求时渲染：
 
@@ -277,5 +277,9 @@ return json({ items: [] }, { status: 200 });
 ```
 
 库还导出 `isActionFailure`、`isOpenElementRedirect`、`isOpenElementNotFound` 守卫与 `classifyActionResult` 分类器，供需要自行检查 action 结果的宿主使用。重定向目标来自用户输入时，请在业务代码里做白名单校验；辅助函数只校验目标形状，不判断业务上是否该跳转。
+
+## 检查路由与组件
+
+运行 `oe explain <file-or-route> [--json]` 可以查看某个路由或组件是静态还是实时（live）、生成的标签、水合策略、驱动与实测字节数。`oe doctor [--strict]` 检查项目配置与健康状态，`oe cem` 为实时组件导出 Custom Elements Manifest。完整命令参考（包括 Beta 3 → Beta 4 迁移的 `oe migrate beta4`）见 [CLI、配置与测试](/zh/guides/cli-and-config/)，更完整的模型说明见[常见问题](/zh/guides/faq/)与[对比](/zh/guides/compare/)。
 
 更多签名见 [Router API](/zh/reference/router/)；表单与 CSRF 背景见[表单](/zh/guides/forms/)和[安全](/zh/guides/security/)。

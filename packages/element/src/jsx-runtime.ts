@@ -25,6 +25,13 @@ export function Fragment(_props?: unknown): JSX.Element {
   return jsxOutsideCompiler();
 }
 
+/**
+ * ADR-0207 §4 — call-site hydration override on live island JSX call sites.
+ * `hydrate` is compiler-reserved: it is consumed at compile time and never
+ * leaked to the component's own props record.
+ */
+export type IslandHydrateStrategy = 'load' | 'idle' | 'visible' | 'only';
+
 /** JSX type interface consumed by TypeScript's automatic JSX transform. */
 export declare namespace JSX {
   /**
@@ -40,13 +47,38 @@ export declare namespace JSX {
     render(): unknown;
   }
 
+  /**
+   * Native Declarative Shadow DOM `<template>` attributes (ADR-0207 §3):
+   * `shadowrootmode` is the opt-in and the standard DSD flags are forwarded
+   * natively. Ordinary `<template>` elements without `shadowrootmode` keep
+   * their platform HTML semantics.
+   */
+  interface TemplateAttributes {
+    shadowrootmode?: 'open' | 'closed';
+    shadowrootdelegatesfocus?: boolean;
+    shadowrootclonable?: boolean;
+    shadowrootserializable?: boolean;
+    [attribute: string]: unknown;
+  }
+
   interface IntrinsicElements {
+    template: TemplateAttributes & { children?: unknown };
     [elemName: string]: Record<string, unknown>;
   }
 
   interface IntrinsicAttributes {
     key?: string | number;
     ref?: (el: globalThis.Element) => void;
+    /**
+     * Call-site hydration strategy (ADR-0207 §4). Accepted on every JSX
+     * component call without widening the component's own props contract.
+     */
+    hydrate?: IslandHydrateStrategy;
+    /**
+     * Slotted / projected children (e.g. a shadow DSD `<slot />` host with no
+     * declared JS props). Accepted without widening the component's own props.
+     */
+    children?: unknown;
   }
 
   interface ElementAttributesProperty {

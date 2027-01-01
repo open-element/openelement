@@ -163,11 +163,21 @@ export function createGeneratedElementSiteResolver(
    * the pure path-convention behavior.
    */
   pathOwnedIslandFiles?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined),
+  /**
+   * The configured layout host tags. A module resolved under one of these
+   * tags carries the layout site fact, so a static zero-sidecar layout module
+   * is admitted as a generated host (the layout plan renders it through its
+   * tag) instead of declining as a server-only component.
+   */
+  layoutTags?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined),
 ): GeneratedElementSiteResolver {
   const normalizedIslandsDir = normalizeSeparators(islandsDir);
   const readPackageSites = typeof packageSites === 'function' ? packageSites : () => packageSites;
   const readDeclaredSites =
     typeof declaredSites === 'function' ? declaredSites : () => declaredSites;
+  const readLayoutTags = typeof layoutTags === 'function' ? layoutTags : () => layoutTags;
+  const withLayout = (site: GeneratedElementSite): GeneratedElementSite =>
+    readLayoutTags()?.has(site.tag) === true ? { ...site, layout: true } : site;
   const readPathOwnedIslandFiles = () => {
     if (pathOwnedIslandFiles === undefined) return undefined;
     return typeof pathOwnedIslandFiles === 'function'
@@ -176,9 +186,9 @@ export function createGeneratedElementSiteResolver(
   };
   return (moduleId: string) => {
     const packageTag = readPackageSites()?.get(moduleId);
-    if (packageTag !== undefined) return { tag: packageTag };
+    if (packageTag !== undefined) return withLayout({ tag: packageTag });
     const declaredTag = readDeclaredSites()?.get(moduleId);
-    if (declaredTag !== undefined) return { tag: declaredTag };
+    if (declaredTag !== undefined) return withLayout({ tag: declaredTag });
     // The island transform is the authority for admission AND tag: it strips
     // query/hash, rejects non-script paths, anchors the islands segment on its
     // last occurrence and derives the tag with `pathToTagName`. Calling it with
@@ -207,18 +217,21 @@ export function createGeneratedElementSiteResolver(
     // keeps the pre-P-1 light assumption, so a module with no declaration is
     // admitted exactly as before.
     const declaration = islandStyleDeclarationFor(styleContext, moduleId);
-    return declaration === undefined
-      ? { tag: island.tagName }
-      : {
-          tag: island.tagName,
-          // Three states survive to the site fact (F16): a closed root must not
-          // arrive at the compiler spelled as an open one.
-          root:
-            declaration.root === 'closed'
-              ? 'closed'
-              : declaration.root === 'shadow'
-                ? 'shadow'
-                : 'light',
-        };
+    return withLayout(
+      declaration === undefined
+        ? { tag: island.tagName }
+        : {
+            tag: island.tagName,
+            // Three states survive to the site fact (F16): a closed root must not
+            // arrive at the compiler spelled as an open one.
+            root:
+              declaration.root === 'closed'
+                ? 'closed'
+                : declaration.root === 'shadow'
+                  ? 'shadow'
+                  : 'light',
+            ...(declaration.specifiers.length === 0 ? {} : { styles: declaration.specifiers }),
+          },
+    );
   };
 }

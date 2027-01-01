@@ -25,6 +25,7 @@ import { islandStyleDeclarations } from '../vite/internal/island-style-declarati
 import {
   buildRouteDocumentStyleLinks,
   deliveredIslandStyleTags,
+  type IslandStyleMetaMap,
   type RouteDocumentStyleLinks,
 } from '../vite/internal/ssg/route-style-links.ts';
 import { buildEntryDescriptor } from '../vite/internal/ssg/entry-descriptor.ts';
@@ -99,13 +100,8 @@ export async function deriveRouteDocumentStyleLinks(input: {
 }): Promise<RouteDocumentStyleLinks> {
   const declarations = islandStyleDeclarations(input.ctx);
   if (declarations.length === 0) return {};
-  const tags = deliveredIslandStyleTags(
-    declarations,
-    input.islandMeta as Record<
-      string,
-      { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-    >,
-  );
+  const islandMeta = input.islandMeta as IslandStyleMetaMap;
+  const tags = deliveredIslandStyleTags(declarations, islandMeta);
   if (tags.light.size === 0) return {};
   if (input.resolve === undefined) {
     throw buildError(
@@ -143,6 +139,8 @@ export async function deriveRouteDocumentStyleLinks(input: {
     sources: scanSourcesForProject(input.project),
     lightIslandTags: tags.light,
     islandStyleUrls: clientIslandStyleAssets(input.ctx),
+    lightIslandDeclarations: declarations,
+    islandMeta,
     ...(pageModuleStyleUrls.size === 0 ? {} : { pageModuleStyleUrls }),
   });
   for (const note of result.notes) {

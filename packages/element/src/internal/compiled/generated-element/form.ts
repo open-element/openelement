@@ -14,13 +14,6 @@ import type {
 import type { GeneratedElementFeatureHooks } from './feature-hooks.ts';
 import { stateOf } from './shell-state.ts';
 
-const FORM_RESERVED_PROPERTY_NAMES: ReadonlySet<string> = new Set([
-  'formAssociatedCallback',
-  'formResetCallback',
-  'formStateRestoreCallback',
-  'formDisabledCallback',
-]);
-
 function normalizeGeneratedForm(
   descriptor: GeneratedElementDescriptor,
   properties: readonly NormalizedProperty[],
@@ -30,53 +23,44 @@ function normalizeGeneratedForm(
     descriptorError(verbose && 'formAssociated must be a boolean when present');
   }
   for (const property of properties) {
-    if (FORM_RESERVED_PROPERTY_NAMES.has(property.name)) {
+    if (/^form(?:Associated|Reset|StateRestore|Disabled)Callback$/.test(property.name)) {
       descriptorError(
         verbose && `property name "${property.name}" collides with the element lifecycle surface`,
       );
     }
   }
-  if (formAssociated !== true) return null;
-  const byName = new Map(properties.map((property) => [property.name, property]));
-  const value = byName.get('value');
-  const required = byName.get('required');
-  const disabled = byName.get('disabled');
-  const type = byName.get('type');
-  if (required !== undefined && required.type !== 'boolean') {
+  if (!formAssociated) return null;
+  const find = (name: string) => properties.find((property) => property.name === name);
+  const value = find('value');
+  const required = find('required');
+  const disabled = find('disabled');
+  const type = find('type');
+  if (
+    (required && required.type !== 'boolean') ||
+    (disabled && disabled.type !== 'boolean') ||
+    (!value
+      ? required
+      : value.type !== 'string' || (disabled?.reflect && disabled.attribute !== 'disabled'))
+  ) {
     descriptorError(
-      verbose && `the optional form property "required" must be boolean, got ${required.type}`,
+      verbose &&
+        (required && required.type !== 'boolean'
+          ? `the optional form property "required" must be boolean, got ${required.type}`
+          : disabled && disabled.type !== 'boolean'
+            ? `the optional form property "disabled" must be boolean, got ${disabled.type}`
+            : !value
+              ? 'the optional form property "required" mirrors valueMissing on the declared form value; ' +
+                'a form-associated descriptor without a "value" property publishes no form value'
+              : value.type !== 'string'
+                ? `the form value property "value" must be a string, got ${value.type}`
+                : 'the form property "disabled" can only reflect to the native disabled attribute'),
     );
-  }
-  if (disabled !== undefined && disabled.type !== 'boolean') {
-    descriptorError(
-      verbose && `the optional form property "disabled" must be boolean, got ${disabled.type}`,
-    );
-  }
-  if (value === undefined) {
-    if (required !== undefined) {
-      descriptorError(
-        verbose &&
-          'the optional form property "required" mirrors valueMissing on the declared form value; ' +
-            'a form-associated descriptor without a "value" property publishes no form value',
-      );
-    }
-  } else {
-    if (value.type !== 'string') {
-      descriptorError(
-        verbose && `the form value property "value" must be a string, got ${value.type}`,
-      );
-    }
-    if (disabled?.reflect && disabled.attribute !== 'disabled') {
-      descriptorError(
-        verbose && 'the form property "disabled" can only reflect to the native disabled attribute',
-      );
-    }
   }
   return {
     value: value ?? null,
-    ...(required === undefined ? {} : { required }),
-    ...(disabled === undefined ? {} : { disabled }),
-    ...(type?.type === 'string' && value !== undefined ? { type } : {}),
+    ...(required ? { required } : {}),
+    ...(disabled ? { disabled } : {}),
+    ...(type?.type === 'string' && value ? { type } : {}),
   };
 }
 
@@ -131,7 +115,8 @@ export class GeneratedElementForm {
   readonly #controller = new ElementFormController();
   #effectiveDisabled = false;
   #disabledLink: { control: HTMLAnchorElement; href: string } | null = null;
-  #emailValidator?: HTMLInputElement;
+  #validator?: HTMLInputElement;
+  #touched = false;
   readonly #element: HTMLElement;
   readonly #mapping: FormMapping;
   readonly #host: FormHost;
@@ -140,6 +125,12 @@ export class GeneratedElementForm {
     this.#element = element;
     this.#mapping = mapping;
     this.#host = host;
+    const touch = (): void => {
+      this.#touched = true;
+      this.#syncValidity();
+    };
+    element.addEventListener?.('input', touch);
+    element.addEventListener?.('invalid', touch);
   }
 
   attach(): void {
@@ -148,53 +139,67 @@ export class GeneratedElementForm {
 
   #value(): string {
     const row = this.#mapping.value;
-    const value = row === null ? undefined : this.#host.readProperty(row.name);
+    const value = row ? this.#host.readProperty(row.name) : undefined;
     return typeof value === 'string' ? value : '';
   }
 
   #syncValidity(): void {
     // The button shape leaves form.checkValidity() at the platform default.
-    if (this.#mapping.value === null) return;
+    if (!this.#mapping.value) return;
     const internals = this.#controller.internals;
-    if (internals === undefined) return;
+    if (!internals) return;
     const { required: requiredRow, type: typeRow } = this.#mapping;
     const value = this.#value();
-    const required =
-      requiredRow !== undefined && this.#host.readProperty(requiredRow.name) === true;
-    const type = typeRow === undefined ? '' : this.#host.readProperty(typeRow.name);
+    const required = requiredRow ? this.#host.readProperty(requiredRow.name) === true : false;
+    const type = typeRow ? this.#host.readProperty(typeRow.name) : '';
     let valueMissing = required && value === '';
     let typeMismatch = false;
     let message = valueMissing ? 'Please fill out this field.' : '';
-    if (
-      typeof type === 'string' &&
-      type.toLowerCase() === 'email' &&
-      this.#host.getValidationRoot()?.querySelector('input[data-form-validation="email"]')
-    ) {
-      // Use the platform's email grammar, sanitization, and localized message.
-      // This control stays outside the rendered tree and the outer form.
-      const input = (this.#emailValidator ??= this.#element.ownerDocument.createElement('input'));
-      input.type = 'email';
-      input.required = required;
-      input.value = value;
-      valueMissing = input.validity.valueMissing;
-      typeMismatch = input.validity.typeMismatch;
-      message = input.validationMessage;
+    const root = this.#host.getValidationRoot();
+    const emailControl =
+      typeof type === 'string' && type.toLowerCase() === 'email'
+        ? root?.querySelector<HTMLElement>('input[data-form-validation="email"]')
+        : null;
+    if (emailControl || valueMissing) {
+      const input = (this.#validator ??= this.#element.ownerDocument?.createElement?.('input'));
+      if (input && emailControl) {
+        // Use the platform's email grammar, sanitization, and localized message.
+        // This control stays outside the rendered tree and the outer form.
+        input.type = 'email';
+        input.required = required;
+        input.value = value;
+        valueMissing = input.validity.valueMissing;
+        typeMismatch = input.validity.typeMismatch;
+        message = input.validationMessage || message;
+      }
+      if (input && valueMissing) {
+        // Use the platform's localized required message from a detached input.
+        input.required = true;
+        input.value = '';
+        message = input.validationMessage || message;
+      }
     }
-    internals.setValidity({ valueMissing, typeMismatch }, message);
-    if (valueMissing || typeMismatch) internals.states?.add('invalid');
-    else internals.states?.delete('invalid');
+    const invalid = valueMissing || typeMismatch;
+    internals.setValidity(
+      { valueMissing, typeMismatch },
+      message,
+      invalid
+        ? (emailControl ?? root?.querySelector<HTMLElement>('input,select,textarea') ?? undefined)
+        : undefined,
+    );
+    internals.states?.[invalid && this.#touched ? 'add' : 'delete']('invalid');
   }
 
   #syncControlDisabled(disabled: boolean): void {
-    if (this.#mapping.disabled === undefined) return;
+    if (!this.#mapping.disabled) return;
     const control = this.#host
       .getValidationRoot()
       ?.querySelector<HTMLInputElement | HTMLButtonElement | HTMLAnchorElement>(
-        'input[data-form-disabled],button[data-form-disabled],a[data-form-disabled]',
+        ':is(input,button,a)[data-form-disabled]',
       );
     if (!control || 'disabled' in control) {
       this.#disabledLink = null;
-      if (control && control.disabled !== disabled) control.disabled = disabled;
+      if (control) control.disabled = disabled;
       return;
     }
     // Keep the URL already rendered by the checked attribute sink. An
@@ -219,8 +224,7 @@ export class GeneratedElementForm {
 
   #effectiveDisabledState(): boolean {
     const { disabled } = this.#mapping;
-    const authorDisabled =
-      disabled !== undefined && this.#host.readProperty(disabled.name) === true;
+    const authorDisabled = disabled ? this.#host.readProperty(disabled.name) === true : false;
     return authorDisabled || this.#effectiveDisabled;
   }
 
@@ -228,19 +232,14 @@ export class GeneratedElementForm {
     const states = this.#controller.internals?.states;
     const effective = this.#effectiveDisabledState();
     this.#syncControlDisabled(effective);
-    if (states === undefined) return;
-    if (effective) {
-      states.delete('enabled');
-      states.add('disabled');
-    } else {
-      states.delete('disabled');
-      states.add('enabled');
-    }
+    if (!states) return;
+    states[effective ? 'delete' : 'add']('enabled');
+    states[effective ? 'add' : 'delete']('disabled');
   }
 
   #syncValue(): void {
     // The button shape contributes no FormData entry.
-    if (this.#mapping.value !== null) this.#controller.setFormValue(this.#value());
+    if (this.#mapping.value) this.#controller.setFormValue(this.#value());
     this.#syncValidity();
   }
 
@@ -250,13 +249,13 @@ export class GeneratedElementForm {
   }
 
   syncProperty(property: NormalizedProperty): void {
-    if (this.#controller.internals === undefined) return;
+    if (!this.#controller.internals) return;
     const { value, required, type, disabled } = this.#mapping;
-    if (property.name === disabled?.name) {
+    if (property === disabled) {
       this.#syncStates();
       return;
     }
-    if (property.name === value?.name) this.#syncValue();
+    if (property === value) this.#syncValue();
     else if (property === required || property === type) this.#syncValidity();
     // Any declared-property write can refresh the projection and replace the
     // marked control (for example a branch on href, type or a variant). Apply
@@ -268,7 +267,7 @@ export class GeneratedElementForm {
   revalidateAfterProjection(firstClaim = false): void {
     // Claim can preserve an edit made before upgrade without firing an input
     // event. Publish that draft before any queued submission is replayed.
-    if (firstClaim && this.#mapping.value !== null) {
+    if (firstClaim && this.#mapping.value) {
       const input = this.#host
         .getValidationRoot()
         ?.querySelector<HTMLInputElement>('input[data-form-value]');
@@ -277,15 +276,16 @@ export class GeneratedElementForm {
       }
     }
     this.#syncControlDisabled(this.#effectiveDisabledState());
-    if (this.#mapping.type !== undefined) this.#syncValidity();
+    if (this.#mapping.type) this.#syncValidity();
   }
 
   reset(): void {
     this.attach();
     const { value } = this.#mapping;
-    if (value === null) return;
-    this.#host.writeValue(String(value.defaultValue));
-    this.syncAll();
+    if (value) {
+      this.#host.writeValue(String(value.defaultValue));
+      this.syncAll();
+    }
   }
 
   restore(restored: File | string | FormData | null): void {

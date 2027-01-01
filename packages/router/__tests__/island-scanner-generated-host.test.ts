@@ -563,3 +563,15 @@ test('the post-recipe-scan refresh upgrades a composing island carried as lane-r
     state.ctx.phase1.declaredElementHostExports.get('app/components/probe-page-root.tsx'),
   ).toBe('ProbePageRoot__ssrHost');
 });
+
+test('non-tsx native custom elements with side-effect CSS imports stay admitted without openElement.styles', async () => {
+  const { meta } = await scanProject({
+    'app/components/subpage-native.css': 'subpage-native { display: block; }\n',
+    'app/components/subpage-native.ts': `import './subpage-native.css';
+export const openElement = ({ hydrate: 'only', ssr: false });
+export class SubpageNative extends HTMLElement {}
+`,
+  });
+  expect(meta['subpage-native']).toBeDefined();
+  expect(meta['subpage-native']?.styles ?? []).toEqual([]);
+});

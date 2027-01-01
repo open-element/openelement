@@ -20,7 +20,7 @@ export interface MorphScrollRestore {
 
 export function createMorphScrollRestore(deps: ScrollRestoreDeps): MorphScrollRestore {
   function captureScroll(): ScrollPosition {
-    return { x: deps.win.pageXOffset, y: deps.win.pageYOffset };
+    return { x: deps.win.scrollX, y: deps.win.scrollY };
   }
 
   function restoreScroll(pos: ScrollPosition): void {

@@ -14,8 +14,9 @@ import type { RouteEntry } from './framework.ts';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { projectRoot } from './internal/project-root.ts';
-import { fileToTagName, scanRoutes } from './internal/ssg/route-scanner.ts';
+import { scanRoutes } from './internal/ssg/route-scanner.ts';
 import { scanStaticComponents } from './internal/ssg/static-component-scanner.ts';
+import { layoutModuleFallbackTags } from './internal/ssg/layout-plan.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import {
   DeclaredElementTagScanCode,
@@ -43,6 +44,7 @@ import { createLogger } from '@openelement/element/internal/logger';
 import { SOURCE_MODULE_EXTENSIONS } from './internal/source-extensions.ts';
 import { safeStat } from './internal/ssg/route-scanner-fs.ts';
 import { stableModuleId } from '@openelement/compiler';
+import { setComponentLivenessLedger } from './internal/liveness-ledger.ts';
 
 const log = createLogger('router-vite');
 
@@ -253,13 +255,12 @@ export async function scanDeclaredTagsInto(
   for (const file of state.ctx.phase1.islandFiles) {
     seeds.push(join(root, islandsDir, file));
   }
-  for (const shell of [
+  const fallbackTags = layoutModuleFallbackTags(
+    root,
     state.resolvedOptions.layout,
-    ...Object.values(state.resolvedOptions.layouts ?? {}),
-  ]) {
-    if (!shell || typeof shell !== 'object' || typeof shell.import !== 'string') continue;
-    seeds.push(join(root, shell.import));
-  }
+    state.resolvedOptions.layouts,
+  );
+  seeds.push(...fallbackTags.keys());
   if (resolve === undefined) {
     // The scan is resolver-driven (alias/imports/package specifiers are the
     // bundler's answers). Rescan paths that never captured one keep the map
@@ -279,14 +280,31 @@ export async function scanDeclaredTagsInto(
     workspaceRoot: state.workspaceRoot,
     resolve,
     seeds,
+    fallbackTags,
     sources,
   });
   for (const note of scanned.notes) reportScanWarning(log, note);
+  // ADR-0207 §5: the island scan owns the deterministic short tag for active
+  // zero-sidecar live components. Merge those tags into the declared-tag
+  // provider (keyed by the compiler's stable module id) so transforms and the
+  // generated-element site resolver agree with the island scan; recipe-only
+  // child modules stay out of this map and keep their recipe role.
+  const islandTags = new Map<string, string>();
+  for (const [tagName, meta] of Object.entries(state.ctx.phase1.islandMeta)) {
+    const filePath = (meta as { filePath?: string }).filePath;
+    if (filePath === undefined) continue;
+    const stable = stableModuleId(join(root, islandsDir, filePath), root, state.workspaceRoot);
+    islandTags.set(stable, tagName);
+  }
+  const scannedWithIslandTags =
+    islandTags.size === 0
+      ? scanned
+      : { ...scanned, tags: new Map([...islandTags, ...scanned.tags]) };
   // A DEV RESCAN may run while the author is mid-edit and a module cannot be
   // read or compiled; the last known declaration of exactly those modules is
   // carried forward instead of being erased (see the helper). Every usable
   // module's fresh answer still replaces its old fact.
-  const merged = carryForwardLastKnownDeclarations(state, scanned, root);
+  const merged = carryForwardLastKnownDeclarations(state, scannedWithIslandTags, root);
   state.ctx.phase1.declaredElementTags = merged.tags;
   state.ctx.phase1.declaredElementHostExports = merged.hostExports;
   setPhase1GeneratedHostFacts(state.ctx.phase1, {
@@ -294,7 +312,7 @@ export async function scanDeclaredTagsInto(
     declaredHostRefusals: merged.hostRefusals,
   });
   if (merged.tags.size > 0) {
-    log.info(`Declared element tags: ${[...merged.tags.values()].sort().join(', ')}`);
+    log.info(`Declared element tags: ${Array.from(merged.tags.values()).toSorted().join(', ')}`);
   }
   return merged.transientModuleIds;
 }
@@ -442,6 +460,7 @@ export async function scanIslandsIntoCtx(
   // The compiler identity anchor is the actual Vite root (configResolved's
   // `cfg.root`), not an assumption that the process cwd is the project root;
   // the cwd fallback only serves hosts that never resolved a Vite config.
+  const livenessLedger: import('@openelement/compiler').ComponentLivenessFact[] = [];
   const islandMeta = await scanIslandMeta(
     islandsRoot,
     islandFiles,
@@ -449,16 +468,21 @@ export async function scanIslandsIntoCtx(
     state.compilerProject?.compileGeneratedElement,
     sources,
     state.ctx,
-    { deferComposingShadowStyles: state.resolveModule !== undefined },
+    {
+      deferComposingShadowStyles: state.resolveModule !== undefined,
+      livenessLedger,
+    },
   );
+  setComponentLivenessLedger(state.ctx, livenessLedger);
   // `app/components/` is the single component directory: modules whose
   // sidecar pins an authored (non-path) tag are generated components, not
   // path-addressed islands. Only modules the scan actually recorded as islands
   // enter the island file/tag lists (keeping the two arrays index-aligned).
-  const activeIslandFiles = islandFiles.filter(
-    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  const tagByFile = new Map(
+    Object.values(islandMeta).map((meta) => [meta.filePath, meta.tagName] as const),
   );
-  state.ctx.phase1.islandTagNames = activeIslandFiles.map((f) => fileToTagName(f));
+  const activeIslandFiles = islandFiles.filter((file) => tagByFile.has(file));
+  state.ctx.phase1.islandTagNames = activeIslandFiles.map((file) => tagByFile.get(file)!);
   state.ctx.phase1.islandFiles = activeIslandFiles;
   state.ctx.phase1.islandMeta = islandMeta;
   state.ctx.phase1.islandsScanned = true;

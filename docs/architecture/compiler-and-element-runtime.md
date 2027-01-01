@@ -27,6 +27,38 @@ The generated element's `onError` reports synchronous connect, claim, refresh an
 
 During an SSR render, the render-level `onNestedFailure` option reports an admitted nested expansion's failure. A caller that supplies a reporter can supply literal fallback children for the existing host identity. The generated client claims that fallback under the same identity. With the reporter omitted, the original throw propagates. [Fallback and recovery decision](../adr/ADR-0190-generated-component-capabilities.md#amendment-2026-11-25-16b-eb-fallback-and-recovery)
 
+### Direct driver capability boundary and generic fallback
+
+`directElementFactory` selects one of six lightweight drivers before the generated element tail falls back to the generic shell (`createGeneratedElementClassWithFeatures` / `createGeneratedLightElementClassWithFeatures`). Direct drivers skip tracked host props and the generic feature shell; the projection-backed drivers also skip recipe construction (the client-only light recipe driver keeps its lightweight recipe envelope). The generated leaf mount/claim body owns ref attachment and cleanup on the same projection scope.
+
+Setup `ref<T>()` handles, `ref<T>(callback)` notifications and JSX `ref` attributes are admitted on the direct lane, including inside static and conditional subtrees (a ref inside a list entry template is refused by the leaf generator itself). A top-level `effect(fn)` is lowered to a zero-argument connect hook and stays direct; connect hooks are replayed from the retained `createInstance` setup record by every direct driver. Reading `ref.current` in an event handler works and remains non-reactive.
+
+| Selection fact | Direct factory |
+| --- | --- |
+| Open shadow root, production client bundle, no client styles, no declared props/props parameter, env-receiving connect hook | `createDirectShadowClientLean` |
+| Open shadow root, production client bundle, no client styles, no declared props/props parameter, no env connect hook | `createDirectShadowClient` |
+| Open shadow root, production client bundle, no client styles, scalar-property shortcut, unscoped | `createDirectScalarShadowClient` |
+| Open shadow root, any other admitted rowless shape (dev/non-client-bundle, or client-only shadow with client styles) | `createDirectShadowElementClassWithProjection` |
+| Light root (or absent root), production client-only island (`ssr: false`), rowless | `createDirectLightElementClass` |
+| Light root, production client bundle, SSR-enabled (`clientOnly` false), scalar-property shortcut, unscoped | `createDirectScalarLightElementClass` |
+| Anything else | Generic generated-element shell |
+
+The scalar-property shortcut requires `clientBundle: true`, no client styles, a named props parameter (not destructured), no `propsPattern`, and every declared property to be a scalar (string/number/boolean) with an attribute, no reflection and no parameter default. The rowless lane requires no declared properties, no props parameter or pattern, no required props and no `requiresPropsChanged`. A non-production component with an authored props parameter is rejected by `allowDirectDriver` before factory selection.
+
+| Component fact | Why the component falls back to the generic driver |
+| --- | --- |
+| `formAssociated: true` | Form association needs `GeneratedElementForm` and `ElementInternals`. |
+| Module has more than one component | Direct drivers admit one module root component. |
+| `provideContext` / `useContext` (`hostFeatures.context` or context resources/providers) | Context needs the context host channel and retained owner scope. |
+| Retained instance ledger/composition (`hostFeatures.ledger`) | The direct lane has no ledger feature hooks. |
+| Reusable JSX values (`component.recipes.length > 0`) | Reusable recipes need recipe insertion and children handling. |
+| `useContext` / `useHost` or any resource outside `signal`, `computed`, `local`, `ref` | Only those setup resources are carried by the direct instance record. |
+| Lifecycle hooks other than connect (`onDispose`, `onPropertyChange`, `onError`); env-receiving connect hook outside production client bundles or reading `env.states` | Direct drivers carry only the zero-argument connect replay and production env hooks without states. |
+| Root tree contains a component reference, insertion site, children projection, custom-element tag (`-`), or `<slot>` outside a production open-shadow root | Direct leaf projection admits intrinsic elements only, with slots limited to production shadow roots. |
+| Dynamic `html` channel (`innerHTML`) | Direct admission fails closed; the function frontend also rejects `innerHTML` sinks with `OEC9044` before selection. |
+| `reflect: true`, property-only/non-scalar properties, props-parameter defaults, destructured props, scoped scalar island, or client styles on the scalar lane | Direct drivers omit tracked/reflected properties and generic property rows; only the scalar-property shortcut is supported. |
+| Closed shadow root (`shadow-closed`) or no generated claim (`rootClaim` false) for a shadow/scalar island | Direct roots support open shadow/light only and claimable shadow roots. |
+
 ## Render and claim a host
 
 - The component's sidecar declares its root, property channels and styles. TypeScript supplies property names and types. The compiler checks the declarations against the root function and emits a descriptor for the custom-element shell. Package islands publish the corresponding compiler facts in the package manifest. The generic Custom Elements Manifest describes their public platform surface.

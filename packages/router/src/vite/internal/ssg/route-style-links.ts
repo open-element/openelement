@@ -18,11 +18,17 @@ import type { ModuleScanSources } from '../scan-module-sources.ts';
 import type { RouteEntry } from '../../framework.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { resolveIslandDeliveryTags } from './delivery.ts';
+import { realPathKey } from '../real-path-key.ts';
 import {
   walkModuleGraph,
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from '../module-graph-walk.ts';
+
+/** Per-island delivery metadata that expands primary tags through aliases. */
+export type IslandStyleMetaMap = Readonly<
+  Record<string, { tags?: readonly string[]; tagNames?: readonly string[] } | undefined>
+>;
 
 /** The per-root delivered tag sets a styled generated island declares. */
 export interface GeneratedIslandStyleTags {
@@ -38,9 +44,7 @@ export interface GeneratedIslandStyleTags {
  */
 export function deliveredIslandStyleTags(
   declarations: readonly IslandStyleDeclaration[],
-  islandMeta: Readonly<
-    Record<string, { tags?: readonly string[]; tagNames?: readonly string[] } | undefined>
-  >,
+  islandMeta: IslandStyleMetaMap,
 ): GeneratedIslandStyleTags {
   const light = new Set<string>();
   const shadow = new Set<string>();
@@ -173,6 +177,15 @@ export interface BuildRouteDocumentStyleLinksInput {
   pageModuleStyleUrls?: ReadonlyMap<string, readonly string[]>;
   /** Delivered tag → emitted, base-joined stylesheet URLs from Phase 2. */
   islandStyleUrls: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The styled light-root island declarations (P-2 style carrier). Their
+   * modules are linked into the route head when any module in the route's
+   * static closure IMPORTS them — the Beta 4 unified JSX import path that
+   * carries no literal `<tag>` reference.
+   */
+  lightIslandDeclarations?: readonly IslandStyleDeclaration[];
+  /** Delivery aliases for `lightIslandDeclarations`, keyed by primary tag. */
+  islandMeta?: IslandStyleMetaMap;
   /** The walk's module bound (production default when omitted). */
   maxModules?: number;
   sources?: ModuleScanSources;
@@ -227,6 +240,7 @@ export async function buildRouteDocumentStyleLinks(
     );
   }
   const { edges, referencedTags } = walk.graph;
+  const styledModuleTags = lightIslandModuleTags(input);
   const notes: ModuleWalkDiagnostic[] = [];
   if (walk.truncated) {
     notes.push({
@@ -250,7 +264,13 @@ export async function buildRouteDocumentStyleLinks(
 
   for (const route of pageRoutes) {
     const seed = resolve(routeRoot, route.filePath);
-    const tags = referencedLightTags(seed, edges, referencedTags, input.lightIslandTags);
+    const tags = referencedLightTags(
+      seed,
+      edges,
+      referencedTags,
+      styledModuleTags,
+      input.lightIslandTags,
+    );
     const pageModuleUrls = input.pageModuleStyleUrls?.get(route.path) ?? [];
     if (tags.length === 0 && pageModuleUrls.length === 0) continue;
     const urls: string[] = [];
@@ -287,11 +307,51 @@ export async function buildRouteDocumentStyleLinks(
   return { links, notes, incomplete: notes.length > 0 };
 }
 
+/**
+ * Styled light-root island module -> delivered tags, keyed by the file's real
+ * path so the walk's resolved ids and the scan's absolute/relative spellings
+ * converge on one key (the same identity rule as the client build's join).
+ */
+function lightIslandModuleTags(
+  input: BuildRouteDocumentStyleLinksInput,
+): ReadonlyMap<string, readonly string[]> {
+  const modules = new Map<string, Set<string>>();
+  if (input.lightIslandDeclarations === undefined) return new Map();
+  for (const declaration of input.lightIslandDeclarations) {
+    if (
+      declaration.root !== 'light' ||
+      declaration.specifiers.length === 0 ||
+      // A page module's own sheet is document-wide and joined by route path.
+      declaration.scopeTag === null
+    ) {
+      continue;
+    }
+    const meta = input.islandMeta?.[declaration.tagName];
+    const tags = resolveIslandDeliveryTags(
+      declaration.tagName,
+      meta?.tags,
+      meta?.tagNames,
+      declaration.tagName,
+    );
+    const file = realPathKey(resolve(declaration.islandsDir, declaration.filePath));
+    let entry = modules.get(file);
+    if (entry === undefined) {
+      entry = new Set();
+      modules.set(file, entry);
+    }
+    for (const tag of tags) {
+      if (input.lightIslandTags.has(tag)) entry.add(tag);
+    }
+  }
+  return new Map([...modules].map(([file, tags]) => [file, [...tags]] as const));
+}
+
 /** The light-root island tags a route's static module closure references. */
 function referencedLightTags(
   seed: string,
   edges: ReadonlyMap<string, readonly string[]>,
   referencedTags: ReadonlyMap<string, readonly string[]>,
+  styledModuleTags: ReadonlyMap<string, readonly string[]>,
   lightIslandTags: ReadonlySet<string>,
 ): string[] {
   const found = new Set<string>();
@@ -301,14 +361,18 @@ function referencedLightTags(
     const file = stack.pop()!;
     if (visited.has(file)) continue;
     visited.add(file);
-    for (const tag of referencedTags.get(file) ?? []) {
-      if (lightIslandTags.has(tag)) found.add(tag);
-    }
+    const consume = (tags: readonly string[] | undefined): void => {
+      for (const tag of tags ?? []) {
+        if (lightIslandTags.has(tag)) found.add(tag);
+      }
+    };
+    consume(referencedTags.get(file));
+    if (styledModuleTags.size > 0) consume(styledModuleTags.get(realPathKey(file)));
     for (const edge of edges.get(file) ?? []) {
       if (!visited.has(edge)) stack.push(edge);
     }
   }
-  return [...found].sort();
+  return Array.from(found).toSorted();
 }
 
 const EMPTY_LINKS: RouteDocumentStyleLinks = Object.freeze({});

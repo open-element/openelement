@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
  * The E2E server applies the shipped `_headers` file, so these tests exercise
  * the real CSP and cache policy in a browser rather than a permissive local
  * default. A CSP violation is a hard failure: the site ships no inline script
- * and only the DSD inline styles the policy explicitly allows.
+ * and no inline styles; DSD stylesheets are external same-origin links.
  */
 test('the shipped CSP and security headers hold on every page without violations', async ({
   page,
@@ -28,7 +28,8 @@ test('the shipped CSP and security headers hold on every page without violations
   const headers = response!.headers();
   expect(headers['content-security-policy']).toContain("default-src 'self'");
   expect(headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval'");
-  expect(headers['content-security-policy']).toContain("style-src 'self' 'unsafe-inline'");
+  expect(headers['content-security-policy']).toContain("style-src 'self'");
+  expect(headers['content-security-policy']).not.toContain("style-src 'self' 'unsafe-inline'");
   expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(headers['content-security-policy']).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(headers['x-content-type-options']).toBe('nosniff');
@@ -44,10 +45,8 @@ test('the shipped CSP and security headers hold on every page without violations
   await expect(page.locator('oe-hero-island output')).toHaveText(
     'pnpm create @openelement docs-site --template http',
   );
-  await page.waitForFunction(
-    () => document.querySelector('oe-xray-tabs')?.getAttribute('data-xray-wired') === 'true',
-  );
-  await page.getByRole('tab', { name: /03 DSD/ }).click();
+  await page.locator('label[for="xray-tab-dsd"]').click();
+  await expect(page.locator('#xray-tab-dsd')).toBeChecked();
   await expect(page.locator('[data-xray-panel="dsd"]')).toBeVisible();
   await page.locator('[data-theme-toggle]').click();
   await expect(page.locator('html')).toHaveClass(/dark/);
@@ -87,8 +86,22 @@ test('Pagefind search works under the shipped CSP and cache rules are per asset 
   const home = await request.get('/');
   expect(home.headers()['cache-control'] ?? '').not.toContain('immutable');
   const homeHtml = await home.text();
-  const css = await request.get('/site.css');
-  expect(css.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
+  const cssSrc = /<link rel="stylesheet" href="(\/assets\/site\.[^"]+\.css)" \/>/.exec(
+    homeHtml,
+  )?.[1];
+  expect(cssSrc).toBeTruthy();
+  const css = await request.get(cssSrc!);
+  expect(css.status()).toBe(200);
+  expect(css.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect((await request.get('/site.css')).status()).toBe(404);
+  const heroCssSrc = /<link rel="stylesheet" href="(\/assets\/oe-hero-island\.[^"]+\.css)">/.exec(
+    homeHtml,
+  )?.[1];
+  expect(heroCssSrc).toBeTruthy();
+  const heroCss = await request.get(heroCssSrc!);
+  expect(heroCss.status()).toBe(200);
+  expect(heroCss.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect((await request.get('/assets/oe-hero-island.css')).status()).toBe(404);
   const searchSrc = /<script[^>]+src="(\/assets\/search\.[^"]+\.js)"/.exec(homeHtml)?.[1];
   expect(searchSrc).toBeTruthy();
   const script = await request.get(searchSrc!);

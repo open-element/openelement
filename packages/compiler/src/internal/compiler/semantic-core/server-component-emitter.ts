@@ -152,6 +152,11 @@ export class ConstructorEmitter {
       }
       if (part.k === 'each') {
         const signal = this.identifier(part.signal, 'the list sink');
+        const nestedReceiver = this.lowering.serverListReceivers?.get(node.index);
+        if (nestedReceiver !== undefined) {
+          const item = this.node(part.item[0], true);
+          return `(${nestedReceiver}.map((item) => ${item}).join(''))`;
+        }
         // The mapper body is a constructor expression emitted from the lowered
         // item tree. Its literal boundary is covered by server-component-codegen-boundary.
         const chain = this.lowering.optionalListCalls?.get(node.index);

@@ -118,7 +118,7 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
     // existing `ref` channel, which does the attaching.
     for (const body of ['RefCard__mount', 'RefCard__claim']) {
       const text = functionText(module, body);
-      expect(text, body).toContain('__oe_requireRootSetup("field")');
+      expect(text, body).toContain('__oe_requireBinding("field")');
       expect(text, body).toContain('const __oe_refHandler');
     }
     // Exactly one construction site: a reconnect must not rebuild the handle.

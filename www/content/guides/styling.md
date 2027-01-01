@@ -60,7 +60,7 @@ Without Tailwind, design tokens follow the `app/styles/tokens.css` convention an
 
 ## Plain CSS, CSS modules and Shadow Root styles
 
-Light DOM pages and server components can import CSS directly; Vite processes it and adds it to the document stylesheet:
+Light DOM pages and static components import CSS directly; Vite processes it and adds it to the document stylesheet:
 
 ```tsx
 // app/components/price-note.tsx
@@ -71,18 +71,20 @@ export default function PriceNote(props: { price: number }) {
 }
 ```
 
-A Shadow Root does not inherit document stylesheets. Declare its CSS in the sidecar's `styles`, with paths relative to the component module:
+A Shadow Root does not inherit document stylesheets. Shadow DOM is opted in with standard HTML Declarative Shadow DOM syntax: return `<template shadowrootmode="open">` (or `"closed"`) as the component's root JSX, and import its CSS with a normal side-effect import in the same module:
 
 ```tsx
 // app/components/my-counter.tsx
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'idle',
-  styles: ['./my-counter.css'],
-};
+import { signal } from '@openelement/element';
+import './my-counter.css';
 
 export default function MyCounter() {
-  // ...
+  const count = signal(0);
+  return (
+    <template shadowrootmode="open">
+      <button type="button" onClick={() => count.value++}>Clicked {count.value} times</button>
+    </template>
+  );
 }
 ```
 
@@ -97,13 +99,15 @@ export default function MyCounter() {
 }
 ```
 
-`styles` must be a static array of `.css` paths; concatenated strings and spread expressions are rejected. A server-rendered shadow component delivers its sheets with the Declarative Shadow DOM template. A client-only shadow component (`ssr: false` or `hydrate: 'only'`) imports them with its module and applies them to its root. A light-root component may also declare `styles`, in which case its sheet reaches the document wrapped in `@scope (<tag>)`; plain CSS imports from pages and server components are unscoped document CSS.
+The compiler attaches side-effect CSS imports of a Shadow DOM component to that component's shadow root: server output carries them as marked external links (`<link rel="stylesheet" href="..." data-oe-static-styles />`) inside the DSD template, and client-only or fresh roots adopt the same sheet with `CSSStyleSheet`. They never pollute the document head. Light DOM components keep their side-effect CSS imports in the document stylesheet, where you can scope rules with distinct class names, CSS modules or native `@scope`. Standard DSD attributes (`shadowrootdelegatesfocus`, `shadowrootclonable`, `shadowrootserializable`) are forwarded natively, and only the root `<template shadowrootmode>` triggers Shadow DOM; an ordinary `<template>` without `shadowrootmode` stays a normal HTML template.
 
-For standalone `defineElement` modules (outside Router), `styles` is not an option. Import the stylesheet as a side-effect in the module (`import './counter.css'`) and the compiler inlines and adopts it into the element root. The `@openelement/element/css-modules` export is a **types-only** ambient declaration for `*.css`: it declares that the default export of an imported stylesheet is a `StyleSheetLike` (the browser `CSSStyleSheet` or the SSR stylesheet shim). Load it through tsconfig `compilerOptions.types` when TypeScript should use that sheet shape; it resolves no runtime module and emits nothing to the bundle.
+For standalone `defineElement` modules (outside Router, including published component packages), `styles` is not an option. Import the stylesheet as a side effect in the module (`import './counter.css'`) and the compiler inlines and adopts it into the element root. The `@openelement/element/css-modules` export is a **types-only** ambient declaration for `*.css`: it declares that the default export of an imported stylesheet is a `StyleSheetLike` (the browser `CSSStyleSheet` or the SSR stylesheet shim). Load it through tsconfig `compilerOptions.types` when TypeScript should use that sheet shape; it resolves no runtime module and emits nothing to the bundle.
+
+> **Upgrading from Beta 3:** the `export const openElement = { styles: [...] }` sidecar array is deprecated in Beta 4 and still accepted with an [`OEC9051`](/errors/#OEC9051) warning until Beta 5 / 1.0 RC. Run `oe migrate beta4` to replace it with `import './x.css'`, native `<template shadowrootmode>` roots and call-site `hydrate` attributes; see the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md).
 
 ## DSD first-paint inlining
 
-With `root: 'shadow'` (open), server rendering uses Declarative Shadow DOM by default, so the server places the component markup and styles in a `<template shadowrootmode="open">`; `root: 'closed'` emits the same structure with `shadowrootmode="closed"`. `ssr: true` and `dsd: true` are redundant for a shadow root; set `ssr: false` (or `hydrate: 'only'`) for a client-only component, or `dsd: false` to opt out of DSD. The browser builds the shadow tree while parsing the HTML, so the first screen paints before the island script loads. For a server-rendered shadow component, Router emits its declared sheets inside the template as marked external links:
+With a root `<template shadowrootmode="open">` component (or `shadowrootmode="closed"`), server rendering uses Declarative Shadow DOM by default: the server places the component markup and its imported styles inside `<template shadowrootmode="open">` (or `"closed"`). The browser builds the shadow tree while parsing the HTML, so the first screen paints before the island script loads. Router emits the component's declared sheets inside the template as marked external links:
 
 ```html
 <template shadowrootmode="open">
@@ -121,7 +125,17 @@ The `data-oe-static-styles` marker identifies the framework's canonical style-de
 </template>
 ```
 
-This site's own build performs that post-pass for first-screen DSD hosts (see the coverage in [Getting started](/start/getting-started/) for what ships without JavaScript). In your application, inline only small component sheets that are on the first screen; larger sheets benefit from the content-hashed external link and long-lived caching, and the publish manifest already marks hashed `/client/assets/*` files immutable. Inline `<style>` also needs `style-src` allowance in a strict Content Security Policy; external links work with a normal stylesheet policy. Standalone `defineElement` shadow modules have no host stylesheet URL resolver, so their SSR output writes the imported CSS inline as `<style data-oe-static-styles>` directly.
+This site's own build keeps a strict `style-src 'self'` CSP, so first-screen DSD hosts link their thin component stylesheet as an external asset (for example `/assets/oe-hero-island.css`) inside the template instead of inlining it (see the coverage in [Getting started](/start/getting-started/) for what ships without JavaScript). In your application, inline only small component sheets that are on the first screen; larger sheets benefit from the content-hashed external link and long-lived caching, and the publish manifest already marks hashed `/client/assets/*` files immutable. Inline `<style>` also needs a `style-src` allowance (or nonce) in a strict Content Security Policy; external links work with a normal stylesheet policy. Standalone `defineElement` shadow modules have no host stylesheet URL resolver, so their SSR output writes the imported CSS inline as `<style data-oe-static-styles>` directly.
+
+When an island module loads is controlled at the JSX call site rather than in the component: `hydrate="load"` is the default, `hydrate="idle"` waits for browser idle time, `hydrate="visible"` waits for the viewport, and `hydrate="only"` is client-only and skips server-rendered markup. Static components emit `0 B` of JavaScript and never hydrate.
+
+```tsx
+import MyCounter from '../components/my-counter';
+
+export default function Page() {
+  return <MyCounter hydrate="visible" />;
+}
+```
 
 ## `:root` custom properties and `::part()`
 
@@ -152,7 +166,7 @@ return <article part="card"><slot></slot></article>;
 ```
 
 ```css
-/* In the document, for /open and closed shadow roots */
+/* In the document, for open and closed shadow roots */
 info-card::part(card) {
   border-radius: var(--radius-l);
 }
@@ -207,13 +221,38 @@ Place `theme-init.js` in `public/`; it reads stored preference and sets `data-th
 
 ## DSD, SSR and form boundaries
 
-With `root: 'shadow'`, server rendering and Declarative Shadow DOM are the defaults, so the server places content and styles in a Declarative Shadow DOM template. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. `hydrate` only decides when the script loads: `idle` waits for browser idle time, `visible` waits for the viewport, `load` loads with the page, `media` waits for a media query, and `none` emits no client chunk. With `ssr: false` or `hydrate: 'only'`, the server emits no component content and `styles` arrives from the client module; `dsd` only applies to shadow roots and already defaults to true when SSR is active. A closed shadow root still receives DSD markup and `::part()` styling; only its `shadowRoot` property is hidden from script.
+With a `<template shadowrootmode="open">` (or `"closed"`) root, server rendering and Declarative Shadow DOM are the defaults for a Shadow DOM component. The browser builds the shadow tree while parsing HTML and shows the first render before scripts run; when the module arrives, the component claims the existing DOM instead of clearing and rebuilding it. Call-site `hydrate` only decides when the script loads. Static components ship `0 B` of JavaScript; `hydrate="only"` is client-only and skips server-rendered markup, with styles arriving from the client module. A closed shadow root still receives DSD markup and `::part()` styling; only its `shadowRoot` property is hidden from script.
 
-Forms need separate attention. When a complete `<form>` and its native controls live inside the same Shadow Root, the declarative template still submits natively without JavaScript. But if a Light DOM `<form>` surrounds a custom element whose control is inside its shadow root, the value will not join that form automatically: the component must declare `formAssociated: true` and implement value participation through `ElementInternals` after upgrade. In the sidecar, `formAssociated: true` makes the generated host form-associated; the form value is the declared string property named `value`, and optional boolean `required` and `disabled` properties mirror validation and the fieldset disabled state. An `ElementInternals` control cannot associate before its script loads. When a form must submit reliably without JavaScript, keep the `<form>` and native inputs in the Light DOM. `<Form>` note: the enhancement layer scans open shadow roots, so forms inside open shadow components are enhanced too, while native submission remains the fallback.
+Forms need separate attention. When a complete `<form>` and its native controls live inside the same Shadow Root, the declarative template still submits natively without JavaScript. But if a Light DOM `<form>` surrounds a custom element whose control is inside its shadow root, the value will not join that form automatically. Calling `useFormInternals()` inside a component marks it live and automatically emits `static formAssociated = true` on the generated Custom Element class; it returns the platform `ElementInternals` instance so the component can call `internals.setFormValue(...)` and `internals.setValidity(...)`:
+
+```tsx
+// app/components/quantity-field.tsx
+import { signal, useFormInternals } from '@openelement/element';
+
+export default function QuantityField() {
+  const internals = useFormInternals();
+  const quantity = signal(1);
+  return (
+    <template shadowrootmode="open">
+      <button
+        type="button"
+        onClick={() => {
+          quantity.value += 1;
+          internals.setFormValue(String(quantity.value));
+        }}
+      >
+        Quantity: {quantity.value}
+      </button>
+    </template>
+  );
+}
+```
+
+An `ElementInternals` control cannot associate before its script loads. When a form must submit reliably without JavaScript, keep the `<form>` and native inputs in the Light DOM. `<Form>` note: the enhancement layer scans open shadow roots, so forms inside open shadow components are enhanced too, while native submission remains the fallback. See [Components](/core/components/), [Forms](/guides/forms/) and [Error codes](/errors/) for the component model, form checklist and diagnostic codes.
 
 ## No JavaScript and progressive enhancement
 
-What a reader sees without JavaScript is whatever the server already emitted. Static pages and server-rendered shadow components have complete HTML and styles: the document stylesheet is linked in `<head>` and the DSD template carries its own shadow styles. Do not hide the whole page with a script and wait for it to reveal content, and do not put essential content only in a client component.
+What a reader sees without JavaScript is whatever the server already emitted. Static pages and server-rendered Shadow DOM components have complete HTML and styles: the document stylesheet is linked in `<head>` and the DSD template carries its own shadow styles. Do not hide the whole page with a script and wait for it to reveal content, and do not put essential content only in a client component.
 
 Progressive enhancement can be expressed with selectors: `:host(:not(:defined))` matches before the element upgrades and can hide controls that are not yet interactive or keep read-only text; `:defined` matches after upgrade; `@media (scripting: none)` can hide a loading message; `@media (prefers-reduced-motion: reduce)` should disable non-essential motion. The starter's `my-counter.css` uses `:host(:not(:defined))` to hide its buttons until hydration, while the server-rendered count remains visible. The starter's `theme.css` also uses `@media (scripting: none)` and `live-timer:defined` to keep the timer's explanatory note readable without scripts.
 

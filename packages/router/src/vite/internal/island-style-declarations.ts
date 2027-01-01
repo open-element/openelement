@@ -148,10 +148,15 @@ export function islandStyleDeclarationFor(
   const normalized = normalizeModuleId(moduleId);
   const direct = declarations.get(normalized);
   if (direct !== undefined) return direct;
-  const real = realPathOf(normalized);
-  if (real === undefined) return undefined;
+  let real: string | undefined;
+  let realResolved = false;
   for (const declaration of declarations.values()) {
     if (!normalized.endsWith(`/${declaration.filePath}`)) continue;
+    if (!realResolved) {
+      real = realPathOf(normalized);
+      realResolved = true;
+      if (real === undefined) return undefined;
+    }
     if (realPathOf(declaration.moduleId) === real) return declaration;
   }
   return undefined;

@@ -18,13 +18,23 @@
 import type { CompileGeneratedInProject } from '../compiler-project.ts';
 import { createLogger } from '@openelement/element/internal/logger';
 import process from 'node:process';
-import { join } from 'pathe';
-import { stableModuleId } from '@openelement/compiler';
+import { dirname, join, normalize } from 'pathe';
+import {
+  analyzeModuleLiveness,
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  deriveComponentTag,
+  stableModuleId,
+  tagCollisionDiagnostic,
+  type ComponentLivenessFact,
+  type ModuleLivenessAnalysis,
+} from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import { isSourceModulePath } from '../source-extensions.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { readScannedSource } from '../scan-pass.ts';
+import { probeRelativeSourceFile } from '../source-file-probe.ts';
 import { resetIslandStyleDeclarations } from '../island-style-declarations.ts';
 import {
   buildError,
@@ -38,9 +48,14 @@ import {
 } from './generated-element-host-metadata.ts';
 import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { resolveIslandSsrDsd, type IslandDeliveryStrategy } from './delivery.ts';
-import { readIslandConfig } from './island-sidecar-config.ts';
-import { isPathOwnedIslandConfig, sidecarSourceFile } from '../component-declaration.ts';
+import { readIslandConfig, type StaticIslandConfig } from './island-sidecar-config.ts';
+import {
+  isPathOwnedIslandConfig,
+  mayDeclareComponent,
+  sidecarSourceFile,
+} from '../component-declaration.ts';
 import { admitIslandStyles, isCrossModuleCompositionRefusal } from './island-style-admission.ts';
+import { formatDiagnosticLine } from '../build-diagnostics.ts';
 
 const log = createLogger('island-scan');
 
@@ -179,6 +194,22 @@ export interface LocalIslandMeta {
   /** Named constructor exports keyed by delivered tag. */
   exportNames?: Record<string, string>;
   reason?: string;
+  /** ADR-0207: the explainable liveness verdict for this island module. */
+  liveness?: ComponentLivenessFact;
+  /** ADR-0207 §5: deterministic short tag derived for an in-app live component. */
+  generatedTag?: string;
+  /** ADR-0207: structured sidecar deprecation warnings for this module. */
+  deprecationWarnings?: readonly {
+    readonly code: string;
+    readonly severity: 'warning';
+    readonly message: string;
+    readonly file: string;
+    readonly line: number;
+    readonly column: number;
+    readonly loc: { readonly file: string; readonly line: number; readonly column: number };
+    readonly reason?: string;
+    readonly fix?: string;
+  }[];
 }
 
 /** Island metadata stored in the build context. */
@@ -292,7 +323,11 @@ export async function scanIslandMeta(
    */
   sources?: ModuleScanSources,
   styleContext: object = {},
-  options: { readonly deferComposingShadowStyles?: boolean } = {},
+  options: {
+    readonly deferComposingShadowStyles?: boolean;
+    /** ADR-0207: collect every classification decision (live and static). */
+    readonly livenessLedger?: ComponentLivenessFact[];
+  } = {},
 ): Promise<Record<string, StoredIslandMeta>> {
   const meta: Record<string, LocalIslandMeta> = {};
   /** tag -> the island file that first wrote it (islandsDir-relative). */
@@ -306,34 +341,198 @@ export async function scanIslandMeta(
   // No routes dir: this scanner walks the ISLANDS directory, and an `.mdx` route is not
   // one of its inputs — the build/dev resolvers answer that virtual id.
   const generatedElementSite = createGeneratedElementSiteResolver(normalizeSeparators(islandsDir));
-
+  // ONE read per island file (the pass memo serves the same bytes to every
+  // later stage) and one static scan of local imports to identify components
+  // that another component composes as a function child: those are recipe
+  // modules, not standalone Custom Element islands.
+  const sourceByFile = new Map<string, string>();
   for (const filePath of islandFiles) {
-    const tagName = pathToTagName(filePath);
     const fullPath = join(islandsDir, filePath);
-
     const source = await readScannedSource(sources, fullPath);
     if (source === undefined) {
       log.debug(`Unable to read island module for metadata: ${fullPath}`);
       continue;
     }
+    sourceByFile.set(filePath, source);
+  }
+  const importedByComponent = new Set<string>();
+  const knownFiles = new Set(sourceByFile.keys());
+  const relativeByAbsolute = new Map<string, string>();
+  for (const filePath of knownFiles) {
+    relativeByAbsolute.set(normalize(join(islandsDir, filePath)), filePath);
+  }
+  for (const [filePath, source] of sourceByFile) {
+    if (!source.includes(' import') && !/^import\b/m.test(source)) continue;
+    const absoluteFile = normalize(join(islandsDir, filePath));
+    for (const match of source.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)) {
+      const specifier = match[1]!;
+      if (!specifier.startsWith('.')) continue;
+      const base = normalize(join(dirname(absoluteFile), specifier));
+      const candidate = probeRelativeSourceFile(base, (path) => relativeByAbsolute.has(path));
+      const target = candidate === undefined ? undefined : relativeByAbsolute.get(candidate);
+      if (target !== undefined && target !== filePath) {
+        importedByComponent.add(target);
+      }
+    }
+  }
+  // First-pass per-module liveness for transitive composition: a module that
+  // composes an imported live component (resolved through the local import
+  // graph) is itself live. The main pass re-runs with the callback so the
+  // recorded trigger location points at the composition site.
+  const liveExportsByAbsolute = new Map<string, ReadonlySet<string>>();
+  for (const [filePath, source] of sourceByFile) {
+    const fullPath = join(islandsDir, filePath);
+    if (!source.includes('openElement') && !mayDeclareComponent(source)) continue;
+    const analysis = analyzeSourceFileLiveness(sidecarSourceFile(source, fullPath, sources), {
+      file: fullPath,
+    });
+    const liveExports = new Set<string>();
+    for (const fact of analysis.components) {
+      if (fact.liveness !== 'live' && !fact.sidecar) continue;
+      liveExports.add(fact.exportName);
+      liveExports.add(fact.name);
+    }
+    liveExportsByAbsolute.set(normalize(fullPath), liveExports);
+  }
+  const composeLiveExports = new Set(liveExportsByAbsolute.keys());
+  const liveExportsOfImport = (
+    specifier: string,
+    importedName: string,
+    fromFile?: string,
+  ): boolean | undefined => {
+    if (fromFile === undefined || !specifier.startsWith('.')) return undefined;
+    const sourcePath = normalize(fromFile);
+    const base = normalize(join(dirname(sourcePath), specifier));
+    const candidate = probeRelativeSourceFile(base, (path) => composeLiveExports.has(path));
+    if (candidate === undefined) return undefined;
+    return liveExportsByAbsolute.get(candidate)?.has(importedName) === true ? true : undefined;
+  };
 
-    // The unified `app/components/` directory also holds plain components; a
-    // module without the `openElement` token cannot carry island metadata, so
-    // skip the parse entirely.
-    if (!source.includes('openElement')) continue;
-    // DUP-06: the scan pass's ONE parse of this module backs the sidecar read;
-    // the declared-tag scan and the walks that parse the same module later in
-    // this pass hit the same AST memo.
-    const islandConfig = readIslandConfig(source, sidecarSourceFile(source, fullPath, sources));
-    if (!islandConfig) continue;
-
-    // Beta 3 unifies components and islands in `app/components/`. A sidecar
-    // with an authored (non-path) tag, or one that pins the derived tag without
-    // any delivery keys, identifies a component, not a path-addressed island:
-    // static-component discovery and the generated-element site resolver own
-    // it. Path-owned island sidecars enter island delivery.
-    if (!isPathOwnedIslandConfig(islandConfig, tagName)) {
+  const zeroSidecarClaimants = new Set<string>();
+  for (const filePath of islandFiles) {
+    let tagName = pathToTagName(filePath);
+    const fullPath = join(islandsDir, filePath);
+    const source = sourceByFile.get(filePath);
+    if (source === undefined) {
       continue;
+    }
+    const hasSidecarToken = source.includes('openElement');
+    let generatedTag: string | undefined;
+    let liveness: ModuleLivenessAnalysis;
+    let parsedSourceFile: ReturnType<typeof sidecarSourceFile> | undefined;
+    if (!hasSidecarToken) {
+      if (!source.includes('<')) continue;
+      if (!mayDeclareComponent(source)) {
+        // A static component has no live trigger token: classify it for the
+        // ledger without touching the syntax parse memo (DUP-02 keeps the
+        // stage's parse count stable for modules with no sidecar/trigger).
+        const staticLiveness = analyzeModuleLiveness(source, fullPath);
+        for (const fact of staticLiveness.components) options.livenessLedger?.push(fact);
+        continue;
+      }
+      parsedSourceFile = sidecarSourceFile(source, fullPath, sources);
+      liveness = analyzeSourceFileLiveness(parsedSourceFile, {
+        file: fullPath,
+        isImportedComponentLive: liveExportsOfImport,
+      });
+    } else {
+      // DUP-06: the scan pass's ONE parse of this module backs the sidecar read;
+      // the declared-tag scan and the walks that parse the same module later in
+      // this pass hit the same AST memo.
+      parsedSourceFile = sidecarSourceFile(source, fullPath, sources);
+      liveness = analyzeSourceFileLiveness(parsedSourceFile, { file: fullPath });
+    }
+    const livenessWarnings = liveness.warnings.filter((warning) => warning.severity === 'warning');
+    for (const warning of livenessWarnings) {
+      log.warn(
+        formatDiagnosticLine({
+          code: warning.code,
+          severity: 'warning',
+          phase: 'build',
+          message: warning.message,
+          file: warning.file,
+          line: warning.line,
+          column: warning.character,
+          ...(warning.fix === undefined ? {} : { hint: warning.fix }),
+        }),
+      );
+    }
+    let islandConfig: StaticIslandConfig | null | undefined;
+    let livenessFact: ComponentLivenessFact | undefined;
+    if (hasSidecarToken) {
+      islandConfig = readIslandConfig(source, parsedSourceFile);
+      if (!islandConfig) continue;
+      // Beta 3 unifies components and islands in `app/components/`. A sidecar
+      // with an authored (non-path) tag, or one that pins the derived tag without
+      // any delivery keys, identifies a component, not a path-addressed island:
+      // static-component discovery and the generated-element site resolver own
+      // it. Path-owned island sidecars enter island delivery.
+      if (!isPathOwnedIslandConfig(islandConfig, tagName)) {
+        const sidecarModule = liveness.components.find(
+          (component) => component.exportName === 'default',
+        );
+        if (sidecarModule !== undefined) {
+          const staticFact: ComponentLivenessFact = {
+            ...sidecarModule,
+            liveness: 'live',
+            reason:
+              sidecarModule.liveness === 'live'
+                ? sidecarModule.reason
+                : 'legacy openElement sidecar (deprecated in Beta 4)',
+          };
+          options.livenessLedger?.push(staticFact);
+        }
+        continue;
+      }
+      const sidecarRoot =
+        liveness.components.find((component) => component.exportName === 'default') ??
+        liveness.components[0];
+      if (sidecarRoot !== undefined) {
+        livenessFact =
+          sidecarRoot.liveness === 'live'
+            ? sidecarRoot
+            : { ...sidecarRoot, liveness: 'live', reason: 'legacy openElement sidecar' };
+        options.livenessLedger?.push(livenessFact);
+      }
+    } else {
+      // ADR-0207 §1/§2: a module in app/components without a sidecar is a live
+      // Custom Element island when the shared classifier proves a live trigger;
+      // a static component stays a pure server component (0 B JS, no host tag).
+      for (const fact of liveness.components) options.livenessLedger?.push(fact);
+      // A component composed as a function child by another component module
+      // is the recipe lane's content leaf, not a standalone island entry.
+      if (importedByComponent.has(filePath)) continue;
+      const live = liveness.components.filter((component) => component.liveness === 'live');
+      if (live.length === 0) continue;
+      const root = live.find((component) => component.exportName === 'default') ?? live[0]!;
+      livenessFact = root;
+      generatedTag = root.generatedTag ?? deriveComponentTag(filePath);
+      tagName = generatedTag;
+      zeroSidecarClaimants.add(filePath);
+      const rootFamily =
+        root.rootMode === 'shadow-open'
+          ? 'shadow'
+          : root.rootMode === 'shadow-closed'
+            ? 'closed'
+            : 'light';
+      islandConfig = {
+        root: rootFamily,
+        hydrate: 'load',
+      } as StaticIslandConfig;
+    }
+    if (
+      parsedSourceFile !== undefined &&
+      livenessFact !== undefined &&
+      /\.[tj]sx$/i.test(filePath)
+    ) {
+      const cssImports = collectSideEffectCssImports(parsedSourceFile);
+      if (cssImports.length > 0) {
+        const styles = [...(islandConfig.styles ?? [])];
+        for (const specifier of cssImports) {
+          if (!styles.includes(specifier)) styles.push(specifier);
+        }
+        islandConfig = { ...islandConfig, styles };
+      }
     }
 
     // readIslandConfig() already rejects unsupported hydrate values.
@@ -348,6 +547,21 @@ export async function scanIslandMeta(
 
     const claimant = tagClaimants.get(tagName);
     if (claimant !== undefined) {
+      if (zeroSidecarClaimants.has(filePath) || zeroSidecarClaimants.has(claimant)) {
+        const diagnostic = tagCollisionDiagnostic({
+          tag: tagName,
+          first: { tag: tagName, file: claimant },
+          second: { tag: tagName, file: filePath, loc: { file: filePath, line: 1, column: 1 } },
+        });
+        const error = buildError(diagnostic.code, `${diagnostic.code}: ${diagnostic.message}`);
+        throw Object.assign(error, {
+          file: diagnostic.loc?.file ?? filePath,
+          loc: diagnostic.loc,
+          reason: diagnostic.reason,
+          fix: diagnostic.fix,
+          diagnostics: [diagnostic],
+        });
+      }
       throw buildError(
         ClientAssetErrorCode.ISLAND_TAG_DUPLICATE,
         `Derived tag "${tagName}" is claimed by two island files: "${claimant}" and ` +
@@ -361,6 +575,9 @@ export async function scanIslandMeta(
     // segment.
     const absoluteModuleId = normalizeSeparators(fullPath);
     const moduleId = stableModuleId(absoluteModuleId, projectRoot);
+    const resolvedSite = generatedElementSite(absoluteModuleId);
+    const site =
+      generatedTag === undefined ? resolvedSite : { ...(resolvedSite ?? {}), tag: tagName };
     const generatedElementHost = resolveGeneratedElementHost({
       source,
       moduleId,
@@ -370,7 +587,7 @@ export async function scanIslandMeta(
       root: islandConfig.root,
       // The same host-side site fact the compiler transform resolves for this
       // module path (M09-1b); null means this host never admits the module.
-      site: generatedElementSite(absoluteModuleId),
+      site,
     });
     // The generated-island `styles` declaration (GH issue #1800 / B2-05):
     // when a recipe refresh follows this scan, defer composing server-rendered
@@ -442,6 +659,27 @@ export async function scanIslandMeta(
       ...(islandConfig.tags === undefined ? {} : { tags: islandConfig.tags }),
       ...(islandConfig.tagNames === undefined ? {} : { tagNames: islandConfig.tagNames }),
       ...(islandConfig.exportNames === undefined ? {} : { exportNames: islandConfig.exportNames }),
+      ...(livenessFact === undefined ? {} : { liveness: livenessFact }),
+      ...(generatedTag === undefined ? {} : { generatedTag }),
+      ...(livenessWarnings.length === 0
+        ? {}
+        : {
+            deprecationWarnings: livenessWarnings.map((warning) => ({
+              code: warning.code,
+              severity: 'warning' as const,
+              message: warning.message,
+              file: warning.file,
+              line: warning.line,
+              column: warning.character,
+              loc: warning.loc ?? {
+                file: warning.file,
+                line: warning.line,
+                column: warning.character,
+              },
+              ...(warning.reason === undefined ? {} : { reason: warning.reason }),
+              ...(warning.fix === undefined ? {} : { fix: warning.fix }),
+            })),
+          }),
       reason:
         hydrate === 'only'
           ? 'local island exports openElement.hydrate=only'

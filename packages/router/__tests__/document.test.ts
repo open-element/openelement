@@ -222,6 +222,38 @@ test.each(['"ReFrEsH"', 'refr&#101sh', '"&#x52;EFRESH"', '"&Tab;refresh&NewLine;
   },
 );
 
+test.each(['content-security-policy', 'set-cookie', 'location', '&#114;efresh', 'ref&#114;esh'])(
+  'resolvePageDocument: rejects blocked http-equiv pragmas in route-resolved fragments (%s)',
+  (value) => {
+    const error = assertThrowsIncludes(
+      () =>
+        resolvePageDocument(
+          { dangerouslyHeadFragments: [`<meta http-equiv="${value}" content="x">`] },
+          ctx(),
+        ),
+      OpenElementError,
+      'route-resolved head fragment',
+      value,
+    );
+    expect(error.code).toBe('UNSAFE_HEAD_INJECTION');
+  },
+);
+
+test.each([
+  ['http-equiv', 'refresh'],
+  ['http-equiv', 'content-security-policy'],
+  ['http-equiv', 'set-cookie'],
+  ['http-equiv', 'location'],
+  ['HTTP-EQUIV', '  Location '],
+])('resolvePageDocument: rejects blocked head.meta http-equiv (%s=%s)', (key, value) => {
+  assertThrowsIncludes(
+    () => resolvePageDocument({ meta: [{ [key]: value }] }, ctx()),
+    OpenElementError,
+    'head.meta cannot set http-equiv=',
+    `${key}=${value}`,
+  );
+});
+
 test.each(['</style/>', '</style title=">">'])(
   'resolvePageDocument: rejects malformed style end tag %s',
   (endTag) => {

@@ -179,6 +179,53 @@ describe('@openelement/router/lit — T2 DSD SSR adapter', () => {
     expect(dsdFallback.html).toBe('<x-plain>T0</x-plain>');
   });
 
+  test('renderElement serializes boolean aria-* attributes as "true"/"false" and preserves non-aria booleans', async () => {
+    const stubRuntime: LitSsrRuntime = {
+      render(template) {
+        return [String(template)];
+      },
+      collectResult(chunks) {
+        return Promise.resolve([...chunks].join(''));
+      },
+      unsafeHTML(value) {
+        return value;
+      },
+    };
+    const adapter = createLitSsrAdapter({ runtime: stubRuntime });
+
+    const res = await adapter.renderElement('oe-lit-t2-probe', {
+      'aria-expanded': true,
+      'aria-hidden': true,
+      'aria-pressed': false,
+      'aria-busy': 'true',
+      'aria-label': 'A "quoted" & <tag>',
+      'ARIA-DESCRIBEDBY': 'hint',
+      'data-flag': true,
+      hidden: false,
+      ignored: undefined,
+    });
+
+    expect(res.html).toContain('aria-expanded="true"');
+    expect(res.html).toContain('aria-hidden="true"');
+    expect(res.html).toContain('aria-pressed="false"');
+    expect(res.html).toContain('aria-busy="true"');
+    expect(res.html).toContain('aria-label="A &quot;quoted&quot; &amp; &lt;tag&gt;"');
+    expect(res.html).toContain('ARIA-DESCRIBEDBY="hint"');
+    expect(res.html).toContain('data-flag');
+    expect(res.html).not.toContain('data-flag=');
+    expect(res.html).not.toMatch(/\shidden(?:\s|=|>)/);
+    expect(res.html).not.toContain('ignored');
+
+    const collapsed = await adapter.renderElement('oe-lit-t2-probe', {
+      'aria-expanded': false,
+    });
+    expect(collapsed.html).toBe('<oe-lit-t2-probe aria-expanded="false"></oe-lit-t2-probe>');
+
+    await expect(adapter.renderElement('oe-lit-t2-probe', { onclick: true })).rejects.toThrow(
+      /invalid or unsafe attribute name/i,
+    );
+  });
+
   test('degrades explicitly to T0 when runtime fails and fallback is supplied', async () => {
     const brokenRuntime: LitSsrRuntime = {
       render() {

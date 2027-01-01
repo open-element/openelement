@@ -323,13 +323,15 @@ export function writePublishOutput(
   rmSync(manifest, { force: true });
   const stage = mkdtempSync(`${publicDir}-stage-`);
   try {
-    const files = [...new Set(publicPaths)].sort().map((path) => {
-      const { entry, bytes, mode } = readPublishFile(source, path, options.stable);
-      const target = join(stage, entry.path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes, { flag: 'wx', mode });
-      return entry;
-    });
+    const files = Array.from(new Set(publicPaths))
+      .toSorted()
+      .map((path) => {
+        const { entry, bytes, mode } = readPublishFile(source, path, options.stable);
+        const target = join(stage, entry.path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, bytes, { flag: 'wx', mode });
+        return entry;
+      });
     const expected = serialize(complete, files, owner, base, corsOriginConfigured);
     if (
       serialize(

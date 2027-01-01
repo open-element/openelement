@@ -12,7 +12,7 @@ import type { WritableSignal } from '@openelement/protocol/signal';
 import { frameworkError, RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
 import { signal } from '../../signal/preact-engine.ts';
 import type { GeneratedElementProperty } from './descriptor-contract.ts';
-import type { DirectPropertySupport, DirectShadowProjectionOptions } from './direct-common.ts';
+import type { DirectShadowProjectionOptions } from './direct-common.ts';
 
 type ScalarType = 'string' | 'number' | 'boolean';
 
@@ -41,9 +41,22 @@ function valueOf(field: Field, value: unknown, fromAttr: boolean): unknown {
   return fromAttr || typeof value === 'string' ? value : String(value);
 }
 
+/** Compact scalar-property support consumed by the leaf-based scalar driver. */
+export interface CompactScalarPropertySupport {
+  readonly a: readonly string[];
+  b(element: HTMLElement): void;
+  i(constructor: { prototype: HTMLElement }): void;
+  f(element: HTMLElement, name: string, value: string | null): void;
+  r(element: HTMLElement): void;
+  c(element: HTMLElement): {
+    readonly p: Readonly<Record<string, unknown>>;
+    readonly v: WritableSignal<number>;
+  };
+}
+
 export function createScalarPropertySupport(
   rows: readonly GeneratedElementProperty[],
-): DirectPropertySupport {
+): CompactScalarPropertySupport {
   const fields: Field[] = rows.map((row) => {
     const t = row.type as ScalarType;
     const zero: string | number | boolean = t === 'boolean' ? false : t === 'number' ? 0 : '';
@@ -135,8 +148,6 @@ export function createScalarPropertySupport(
     state.r = true;
   }
 
-  // The compact runtime uses single-letter internal keys; the exported
-  // interface spelling is preserved for ABI compatibility.
   return {
     a: fields.map((field) => field.a),
     b: attach,
@@ -147,7 +158,7 @@ export function createScalarPropertySupport(
       const state = stateOf(element);
       return { p: state.p, v: state.v };
     },
-  } as unknown as DirectPropertySupport;
+  };
 }
 
 /** Options shared by the production scalar direct client factories. */
@@ -158,13 +169,13 @@ export interface DirectScalarFactoryOptions {
 /** Production shadow-open scalar island driver options. */
 export type DirectScalarShadowOptions = Omit<
   DirectShadowProjectionOptions,
-  'styleSupport' | 'themeSupport' | 'propertySupport'
+  'styleSupport' | 'themeSupport'
 > &
   DirectScalarFactoryOptions;
 
 /** Production light-root scalar island driver options. */
 export type DirectScalarLightOptions = Omit<
   DirectShadowProjectionOptions,
-  'styleSupport' | 'themeSupport' | 'propertySupport'
+  'styleSupport' | 'themeSupport'
 > &
   DirectScalarFactoryOptions;

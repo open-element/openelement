@@ -69,7 +69,8 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     expect(existsSync(join(appDir, 'app', 'routes', 'contact.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'app', 'styles', 'theme.css'))).toBeTruthy();
     expect(existsSync(join(appDir, 'README.md'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'app', 'layout.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'components', 'site-shell.tsx'))).toBeTruthy();
+    expect(existsSync(join(appDir, 'app', 'layout.tsx'))).toBeFalsy();
     expect(existsSync(join(appDir, 'pnpm-workspace.yaml'))).toBe(false);
     expect('packageManager' in manifest).toBeFalsy();
     // The boxed handoff names the next commands, the docs, and the generator

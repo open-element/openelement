@@ -56,6 +56,7 @@ import { componentClaimable, type ClaimContext } from '../generated-leaf/structu
 import { toCompilerDiagnostic } from './compile.ts';
 import { moduleDiagnostic } from './emit-support.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
+import { rewriteLiveComponentCallProps } from './live-component-props.ts';
 import { exportedFunctionBindings, resolveExternalComponents } from './component-modules.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
@@ -405,7 +406,11 @@ export function compileGeneratedRecipeModuleInProject(
   if (frontend.module === null) {
     throw new CompiledElementError([...frontend.diagnostics]);
   }
-  const module = frontend.module;
+  const rawModule = frontend.module;
+  const records = new Map(
+    rawModule.expressions.expressions.map((record) => [record.id, record] as const),
+  );
+  const module = rewriteLiveComponentCallProps(rawModule, records);
   // ADR-0185 D-1/D-6 depth-2: resolve THIS module's imported JSX tags through
   // the same host capability the island lane consumes, BEFORE admission, so a
   // refusal lands at the authored tag and no partially composed module can
@@ -434,9 +439,6 @@ export function compileGeneratedRecipeModuleInProject(
     stack: new Set(),
     ...(externalComponents === undefined ? {} : { externalComponents }),
   };
-  const records = new Map(
-    module.expressions.expressions.map((record) => [record.id, record] as const),
-  );
   // The caller-owned children channel is only offered to recipes compiled
   // in the same build. Those builds also own the reachable local bodies.
   const inBuild = options.crossModuleChildren === true;

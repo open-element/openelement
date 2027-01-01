@@ -44,7 +44,7 @@ test('published pages expose complete social metadata and canonical URLs', async
   );
 });
 
-test('legacy Beta 2 paths are gone and the published redirects file stays empty', async ({
+test('legacy Beta 2 paths return 404 and /reference/errors redirects 301 to /errors/', async ({
   request,
 }) => {
   const source = readFileSync(
@@ -56,7 +56,22 @@ test('legacy Beta 2 paths are gone and the published redirects file stays empty'
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => line.split(/\s+/));
-  expect(rules).toEqual([]);
+  expect(rules).toEqual([
+    ['/reference/errors', '/errors/', '301'],
+    ['/reference/errors/', '/errors/', '301'],
+    ['/zh/reference/errors', '/zh/errors/', '301'],
+    ['/zh/reference/errors/', '/zh/errors/', '301'],
+  ]);
+  for (const [from, to] of [
+    ['/reference/errors', '/errors/'],
+    ['/reference/errors/', '/errors/'],
+    ['/zh/reference/errors', '/zh/errors/'],
+    ['/zh/reference/errors/', '/zh/errors/'],
+  ]) {
+    const response = await request.get(from, { maxRedirects: 0 });
+    expect(response.status(), from).toBe(301);
+    expect(response.headers()['location'], from).toBe(to);
+  }
   for (const legacy of [
     '/guides/migration/',
     '/reference/compiler/',

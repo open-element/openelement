@@ -7,7 +7,18 @@
 import ts from 'typescript';
 import type { RootMode } from '@openelement/protocol/part-program';
 import { type SourceSpan } from '../../semantic-core/scope-resolution.ts';
+import { unwrapExpression } from '../../semantic-core/scope-resolution-contract.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
+import {
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  COMPONENT_LIVENESS_DIAGNOSTIC,
+  detectNativeDsdRoot,
+  type ComponentLivenessFact,
+  type ModuleLivenessAnalysis,
+  type NativeDsdRootFacts,
+} from '../../semantic-core/component-liveness.ts';
+import type { CompilerDiagnostic } from '../../semantic-core/diagnostics/index.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { GeneratedLeafModule } from '../generated-leaf/generate.ts';
 import {
@@ -27,6 +38,8 @@ export interface LocalFunctionDefaultExport {
   readonly name: string;
   readonly node: ts.FunctionLikeDeclaration;
   readonly span: SourceSpan;
+  /** The module export name (`default` or the named export spelling). */
+  readonly exportName?: string;
 }
 
 /**
@@ -54,6 +67,8 @@ export interface GeneratedElementSiteAdmission {
    * declaration a local island scan records.
    */
   readonly styles: readonly string[];
+  /** Authored side-effect CSS imports (`import './hero.css'`) in source order. */
+  readonly cssImports: readonly string[];
   readonly componentName: string;
   /** The default-export node, used for source-located refusals. */
   readonly defaultExportSpan: SourceSpan;
@@ -67,6 +82,12 @@ export interface GeneratedElementSiteAdmission {
    * still owns the tag.
    */
   readonly root: RootMode | undefined;
+  /** Native root `<template shadowrootmode>` / DSD options the site declared. */
+  readonly dsdOptions?: {
+    readonly delegatesFocus: boolean;
+    readonly clonable: boolean;
+    readonly serializable: boolean;
+  };
   /**
    * The sidecar's client-only delivery fact (2026-11-20): explicit
    * `ssr: false`, or `hydrate: 'only'` — the same phase resolution the router
@@ -115,6 +136,8 @@ export interface GeneratedElementSiteAdmission {
    * `function Profile({ label })` with no attribute channel.
    */
   readonly propsParameter: string | null;
+  /** ADR-0207 liveness fact for the admitted root component. */
+  readonly liveness: ComponentLivenessFact | undefined;
 }
 
 export type GeneratedElementSiteAdmissionResult =
@@ -150,12 +173,117 @@ function localFunctionFact(
   sourceFile: ts.SourceFile,
   name: string,
   node: ts.FunctionLikeDeclaration,
+  exportName: string = 'default',
 ): LocalFunctionDefaultExport {
   return {
     kind: 'local-function',
     name,
     node,
     span: spanOf(sourceFile, node),
+    exportName,
+  };
+}
+
+function isJsxLikeExpression(expression: ts.Expression): boolean {
+  const value = unwrapExpression(expression);
+  if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value)) {
+    return true;
+  }
+  if (ts.isConditionalExpression(value)) {
+    return isJsxLikeExpression(value.whenTrue) || isJsxLikeExpression(value.whenFalse);
+  }
+  return false;
+}
+
+function blockReturnsJsx(statements: readonly ts.Statement[]): boolean {
+  for (const statement of statements) {
+    if (ts.isReturnStatement(statement)) {
+      if (statement.expression !== undefined && isJsxLikeExpression(statement.expression)) {
+        return true;
+      }
+      continue;
+    }
+    if (ts.isBlock(statement) && blockReturnsJsx(statement.statements)) return true;
+    if (
+      ts.isIfStatement(statement) &&
+      (blockReturnsJsx([statement.thenStatement]) ||
+        (statement.elseStatement !== undefined && blockReturnsJsx([statement.elseStatement])))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function functionReturnsJsx(node: ts.FunctionLikeDeclaration): boolean {
+  const body = node.body;
+  if (body === undefined) return false;
+  return ts.isBlock(body) ? blockReturnsJsx(body.statements) : isJsxLikeExpression(body);
+}
+
+function findRootComponentExport(
+  sourceFile: ts.SourceFile,
+  exportName: string | undefined,
+  liveness: ModuleLivenessAnalysis,
+): LocalFunctionDefaultExport | null {
+  const defaultFact = findDefaultExport(sourceFile);
+  if (defaultFact !== null) {
+    return defaultFact.kind === 'local-function' ? defaultFact : null;
+  }
+  const named: LocalFunctionDefaultExport[] = [];
+  for (const statement of sourceFile.statements) {
+    const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
+    if (!modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (ts.isFunctionDeclaration(statement)) {
+      if (statement.name === undefined || !functionReturnsJsx(statement)) continue;
+      named.push(
+        localFunctionFact(sourceFile, statement.name.text, statement, statement.name.text),
+      );
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name)) continue;
+      const initializer = declaration.initializer;
+      if (
+        initializer !== undefined &&
+        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) &&
+        functionReturnsJsx(initializer)
+      ) {
+        named.push(
+          localFunctionFact(sourceFile, declaration.name.text, initializer, declaration.name.text),
+        );
+      }
+    }
+  }
+  const candidates =
+    exportName === undefined ? named : named.filter((entry) => entry.name === exportName);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0]!;
+  const live = new Set(
+    liveness.components
+      .filter((component) => component.liveness === 'live')
+      .map((component) => component.name),
+  );
+  return candidates.find((entry) => live.has(entry.name)) ?? candidates[0]!;
+}
+
+function livenessDiagnosticToIr(diagnostic: CompilerDiagnostic): IrDiagnostic {
+  return {
+    severity: diagnostic.severity === 'warning' ? 'warning' : 'error',
+    code: diagnostic.code,
+    message: diagnostic.message,
+    span: {
+      file: diagnostic.file,
+      start: diagnostic.start,
+      end: diagnostic.end,
+      line: diagnostic.line,
+      column: diagnostic.character,
+    },
+    origin: 'source',
+    ...(diagnostic.reason === undefined ? {} : { reason: diagnostic.reason }),
+    ...(diagnostic.fix === undefined ? {} : { fix: diagnostic.fix }),
+    ...(diagnostic.loc === undefined ? {} : { loc: diagnostic.loc }),
   };
 }
 
@@ -216,31 +344,71 @@ export function admitGeneratedElementSite(
   sourceFile: ts.SourceFile,
   site: GeneratedElementSite,
   resolveTypeModule?: PropsTypeModuleResolver,
+  precomputedLiveness?: ModuleLivenessAnalysis,
 ): GeneratedElementSiteAdmissionResult {
-  const fact = findDefaultExport(sourceFile);
-  if (
-    fact === null ||
-    fact.kind === 'class' ||
-    fact.kind === 'expression' ||
-    fact.kind === 'anonymous'
-  ) {
-    return { kind: 'declined' };
-  }
-  if (!hasIslandPolicyStatement(sourceFile)) {
+  const hasSidecar = hasIslandPolicyStatement(sourceFile);
+  const liveness =
+    precomputedLiveness ?? analyzeSourceFileLiveness(sourceFile, { file: sourceFile.fileName });
+  const fact = findRootComponentExport(sourceFile, undefined, liveness);
+  if (fact === null) return { kind: 'declined' };
+  const reservedHydrate = liveness.diagnostics.filter(
+    (diagnostic) => diagnostic.code === COMPONENT_LIVENESS_DIAGNOSTIC.RESERVED_HYDRATE_PROP,
+  );
+  if (hasSidecar && reservedHydrate.length > 0) {
     return {
       kind: 'refused',
-      diagnostics: [
-        diagnosticAt(
-          sourceFile,
-          fact.node,
-          GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER,
-          `the generated element site "${site.tag}" requires the island policy statement ` +
-            '`export const openElement = { ... }` or a statically readable policy helper in the same module',
-        ),
-      ],
+      diagnostics: reservedHydrate.map(livenessDiagnosticToIr),
     };
   }
-  const metadata = readIslandMetadata(sourceFile);
+  if (!hasSidecar) {
+    const declaredSidecar = sourceFile.statements.some(
+      (statement) =>
+        ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some(
+          (declaration) =>
+            ts.isIdentifier(declaration.name) && declaration.name.text === 'openElement',
+        ),
+    );
+    if (declaredSidecar) {
+      // A module that spells `openElement` with an unsupported shape (let, a
+      // multi-declarator list, a dynamic initializer) is an authored sidecar
+      // shape defect — keep the pre-Beta-4 refusal instead of silently
+      // falling through to the sidecar-free path.
+      return {
+        kind: 'refused',
+        diagnostics: [
+          diagnosticAt(
+            sourceFile,
+            fact.node,
+            GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER,
+            `the generated element site "${site.tag}" requires the island policy statement ` +
+              '`export const openElement = { ... }` or a statically readable policy helper in the same module',
+          ),
+        ],
+      };
+    }
+    if (liveness.diagnostics.length > 0) {
+      return {
+        kind: 'refused',
+        diagnostics: liveness.diagnostics.map(livenessDiagnosticToIr),
+      };
+    }
+    const rootLiveness =
+      liveness.components.find(
+        (component) =>
+          component.name === fact.name &&
+          (component.exportName === (fact.exportName ?? 'default') ||
+            component.exportName === fact.name),
+      ) ?? liveness.components.find((component) => component.name === fact.name);
+    if (rootLiveness === undefined || (rootLiveness.liveness !== 'live' && site.layout !== true)) {
+      // A static zero-sidecar component stays a pure server component: no
+      // host tag, no generated element module, 0 B client JS. A configured
+      // layout is the one exception: the layout plan renders it through its
+      // tag, so it must be admitted as a generated host.
+      return { kind: 'declined' };
+    }
+  }
+  const metadata = hasSidecar ? readIslandMetadata(sourceFile) : ({ kind: 'absent' } as const);
   if (metadata.kind === 'refused') {
     return { kind: 'refused', diagnostics: [metadata.diagnostic] };
   }
@@ -254,10 +422,37 @@ export function admitGeneratedElementSite(
           delegatesFocus: false,
           formAssociated: false,
           declaresStyles: false,
-          styles: [],
+          styles: [] as readonly string[],
           properties: undefined,
           tag: undefined,
         };
+  const dsdResult = detectNativeDsdRoot(sourceFile, fact.node, sourceFile.fileName);
+  if (dsdResult.kind === 'refused') {
+    return {
+      kind: 'refused',
+      diagnostics: dsdResult.diagnostics.map(livenessDiagnosticToIr),
+    };
+  }
+  const nativeRoot: NativeDsdRootFacts | null = dsdResult.kind === 'root' ? dsdResult.root : null;
+  const cssImports = collectSideEffectCssImports(sourceFile);
+  const styles = [...facts.styles];
+  const formAssociatedFromModule = liveness.components.some(
+    (component) => component.formAssociated,
+  );
+  const formAssociated = facts.formAssociated || formAssociatedFromModule;
+  const root: RootMode | undefined =
+    nativeRoot !== null
+      ? nativeRoot.mode === 'closed'
+        ? 'shadow-closed'
+        : 'shadow-open'
+      : facts.root;
+  const delegatesFocus = facts.delegatesFocus || (nativeRoot?.delegatesFocus ?? false);
+  const rootLiveness = liveness.components.find(
+    (component) =>
+      component.name === fact.name &&
+      (component.exportName === (fact.exportName ?? 'default') ||
+        component.exportName === fact.name),
+  );
   const propertiesAdmission = admitGeneratedElementProperties(
     sourceFile,
     fact.node,
@@ -271,7 +466,7 @@ export function admitGeneratedElementSite(
   const formDiagnostics = admitGeneratedElementForm(
     sourceFile,
     fact.node,
-    facts.formAssociated,
+    formAssociated,
     facts.properties,
     properties,
   );
@@ -283,18 +478,29 @@ export function admitGeneratedElementSite(
     admission: {
       componentName: fact.name,
       defaultExportSpan: fact.span,
-      root: facts.root,
+      root,
+      ...(nativeRoot === null
+        ? {}
+        : {
+            dsdOptions: {
+              delegatesFocus: nativeRoot.delegatesFocus,
+              clonable: nativeRoot.clonable,
+              serializable: nativeRoot.serializable,
+            },
+          }),
       clientOnly: facts.clientOnly,
       serverOnly: facts.serverOnly,
-      delegatesFocus: facts.delegatesFocus,
+      delegatesFocus,
       ...(facts.scoped ? { scoped: true } : {}),
-      formAssociated: facts.formAssociated,
+      formAssociated,
       declaresStyles: facts.declaresStyles,
-      styles: facts.styles,
+      styles,
+      cssImports,
       propertiesDeclared: propertiesAdmission.kind === 'admitted' && facts.properties !== undefined,
       propertiesInferred: propertiesAdmission.kind === 'admitted' && propertiesAdmission.inferred,
       properties,
       propsParameter: propsParameterOf(fact.node),
+      liveness: rootLiveness,
     },
   };
 }

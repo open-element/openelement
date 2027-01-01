@@ -2,12 +2,7 @@
 import { RUNTIME_MESSAGES_ENABLED } from '@openelement/protocol/errors';
 import { leafClaimMismatch, type ClaimOrigin } from './claim-invariants.ts';
 import { LIST_KEY_UNSUPPORTED } from './list-key.ts';
-import {
-  matchesTextSlotMarker,
-  parseEachMarker,
-  parseWhenMarker,
-  readEntryKeyToken,
-} from './markers.ts';
+import { readEntryKeyToken } from './markers.ts';
 
 // Keep diagnostic formatting off the successful claim path. Never echo comment data.
 export function markerMismatch(
@@ -44,12 +39,12 @@ export function assertTextSlotMarker(
   origin?: ClaimOrigin,
 ): void {
   if (
-    node != null &&
-    node.nodeType === 8 &&
-    matchesTextSlotMarker((node as Comment).nodeValue, ordinal, end)
+    node?.nodeType === 8 &&
+    (node as Comment).nodeValue === `${end ? 'oe:/t:' : 'oe:t:'}${ordinal}`
   ) {
     return;
   }
+  if (!RUNTIME_MESSAGES_ENABLED) throw leafClaimMismatch('marker mismatch', origin);
   markerMismatch(node, end ? 'text boundary end' : 'text boundary start', where, origin, ordinal);
 }
 
@@ -61,8 +56,22 @@ export function assertTextSlotMarker(
  * checked by the ordinary claim walk.
  */
 export function isWhenEndMarker(node: Node | null | undefined): boolean {
-  return (
-    node != null && node.nodeType === 8 && parseWhenMarker((node as Comment).nodeValue) === 'end'
+  return node?.nodeType === 8 && (node as Comment).nodeValue === 'oe:/when';
+}
+
+function assertWhenMarker(
+  node: Node | null | undefined,
+  expected: string,
+  where: string,
+  origin?: ClaimOrigin,
+): void {
+  if (node?.nodeType === 8 && node.nodeValue === expected) return;
+  if (!RUNTIME_MESSAGES_ENABLED) throw leafClaimMismatch('marker mismatch', origin);
+  markerMismatch(
+    node,
+    expected === 'oe:when' ? 'condition anchor' : 'condition end',
+    where,
+    origin,
   );
 }
 
@@ -71,8 +80,7 @@ export function assertWhenAnchor(
   where: string,
   origin?: ClaimOrigin,
 ): void {
-  if (node != null && node.nodeType === 8 && parseWhenMarker(node.nodeValue) === 'start') return;
-  markerMismatch(node, 'condition anchor', where, origin);
+  assertWhenMarker(node, 'oe:when', where, origin);
 }
 
 export function assertWhenEndMarker(
@@ -80,8 +88,7 @@ export function assertWhenEndMarker(
   where: string,
   origin?: ClaimOrigin,
 ): void {
-  if (isWhenEndMarker(node)) return;
-  markerMismatch(node, 'condition end', where, origin);
+  assertWhenMarker(node, 'oe:/when', where, origin);
 }
 
 /**
@@ -100,7 +107,8 @@ export function assertEachAnchor(
   where: string,
   origin?: ClaimOrigin,
 ): void {
-  if (node != null && node.nodeType === 8 && parseEachMarker(node.nodeValue) === 'start') return;
+  if (node != null && node.nodeType === 8 && node.nodeValue === 'oe:each') return;
+  if (!RUNTIME_MESSAGES_ENABLED) throw leafClaimMismatch('marker mismatch', origin);
   markerMismatch(node, 'list anchor', where, origin);
 }
 
@@ -110,14 +118,13 @@ export function assertEachEndMarker(
   origin?: ClaimOrigin,
 ): void {
   if (isEachEndMarker(node)) return;
+  if (!RUNTIME_MESSAGES_ENABLED) throw leafClaimMismatch('marker mismatch', origin);
   markerMismatch(node, 'list end', where, origin);
 }
 
 /** `true` exactly when the node is the list-level closing marker. */
 export function isEachEndMarker(node: Node | null | undefined): boolean {
-  return (
-    node != null && node.nodeType === 8 && parseEachMarker((node as Comment).nodeValue) === 'end'
-  );
+  return node?.nodeType === 8 && (node as Comment).nodeValue === 'oe:/each';
 }
 
 /**

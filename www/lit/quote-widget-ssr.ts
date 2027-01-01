@@ -6,12 +6,14 @@
  */
 import { trustedHtml, type TrustedHtml } from '@openelement/element/html';
 import { createLitSsrAdapter } from '@openelement/router/lit';
+import { LIT_QUOTE_CSS_URL } from './lit-quote-css-asset.ts';
 
 const litSsr = createLitSsrAdapter({
   deferHydration: true,
   trimOuterMarkers: true,
-  minifyStyles: true,
+  minifyStyles: false,
   requireDsd: true,
+  externalStyleHref: () => LIT_QUOTE_CSS_URL,
 });
 
 await litSsr.preload([() => import('./quote-widget.ts')]);

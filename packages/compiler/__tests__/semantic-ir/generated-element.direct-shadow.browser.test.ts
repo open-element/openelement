@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
@@ -24,11 +24,98 @@ function compile(tag: string, source: string): string {
   return result.code;
 }
 
-function starter(tag: string, clientBundle = false): string {
-  const source = readFileSync(
-    join(REPO_ROOT, 'packages/create/templates/app/components', `${tag}.tsx.tmpl`),
-    'utf8',
+// Self-contained Shadow DOM fixtures exercising the direct shadow driver
+// (the default starter template moved to Light DOM in Beta 4 / B4-10).
+const SHADOW_STARTER_FIXTURES: Readonly<Record<string, string>> = {
+  'my-counter': `
+import { signal } from "@openelement/element";
+
+export const openElement = {
+  hydrate: "idle",
+  root: "shadow",
+  styles: ["./my-counter.css"],
+};
+
+export default function MyCounter() {
+  const count = signal(0);
+
+  return (
+    <div class="inline-flex min-h-11 items-center gap-2">
+      <button
+        type="button"
+        class="counter-step"
+        aria-label="Decrease count (-)"
+        onClick={() => count.value--}
+      >
+        -
+      </button>
+      <span
+        id="count"
+        aria-live="polite"
+        class="min-w-[2ch] text-center text-xl font-semibold tabular-nums"
+      >
+        {count.value}
+      </span>
+      <button
+        type="button"
+        class="counter-step"
+        id="increment"
+        aria-label="Increase count (+)"
+        onClick={() => count.value++}
+      >
+        +
+      </button>
+      <button
+        type="button"
+        class="min-h-11 min-w-11 cursor-pointer"
+        aria-label="Reset count"
+        disabled={count.value === 0}
+        onClick={({ currentTarget: reset }: Event) => {
+          count.value = 0;
+          (reset as HTMLElement).parentElement
+            ?.querySelector<HTMLButtonElement>("#increment")
+            ?.focus();
+        }}
+      >
+        Reset
+      </button>
+    </div>
   );
+}
+`,
+  'live-timer': `
+import { onConnect, signal } from "@openelement/element";
+
+export const openElement = {
+  hydrate: "only",
+  ssr: false,
+  dsd: false,
+  root: "shadow",
+  styles: ["./live-timer.css"],
+};
+
+export default function LiveTimer() {
+  const elapsed = signal("0.0");
+
+  onConnect(() => {
+    const interval = setInterval(() => {
+      elapsed.value = (performance.now() / 1000).toFixed(1);
+    }, 100);
+    return () => clearInterval(interval);
+  });
+
+  return (
+    <div role="timer">
+      <span id="elapsed">{elapsed.value}</span> seconds on this page
+    </div>
+  );
+}
+`,
+};
+
+function starter(tag: string, clientBundle = false): string {
+  const source = SHADOW_STARTER_FIXTURES[tag];
+  if (!source) throw new Error(`unknown shadow fixture: ${tag}`);
   return compileGeneratedElementCrossModuleIfAdmitted(source, `app/components/${tag}.tsx`, {
     site: { tag },
     componentModules: null,
@@ -68,6 +155,80 @@ export default function RetainedParent() {
 }
 `;
 
+const refEffectSource = `
+
+import { effect, ref, signal } from '@openelement/element';
+export const openElement = ({ root: 'shadow' });
+export default function RefEffectCard() {
+  const field = ref<HTMLInputElement>((element) => {
+    globalThis.__oeRefEffectHandles.push(field);
+    globalThis.__oeRefEffectJournal.push(element === null ? 'handle:null' : 'handle:attach');
+    return () => {
+      globalThis.__oeRefEffectJournal.push('handle:cleanup:' + (field.current?.id ?? 'null'));
+    };
+  });
+  const callback = ref<HTMLInputElement>((element) => {
+    globalThis.__oeRefEffectJournal.push(element === null ? 'cb:null' : 'cb:attach');
+    return () => {
+      globalThis.__oeRefEffectJournal.push('cb:cleanup');
+    };
+  });
+  const count = signal(0);
+  const show = signal(true);
+  effect(() => {
+    globalThis.__oeRefEffectLog.push('effect:' + count.value);
+    return () => {
+      globalThis.__oeRefEffectLog.push('cleanup:' + count.value);
+    };
+  });
+  return (
+    <section>
+      <input id="field" ref={field} />
+      <input id="callback" ref={callback} />
+      <input
+        id="inline"
+        ref={(element) => {
+          globalThis.__oeRefEffectJournal.push(element === null ? 'inline:null' : 'inline:attach');
+          return () => {
+            globalThis.__oeRefEffectJournal.push('inline:cleanup');
+          };
+        }}
+      />
+      {show.value ? (
+        <input
+          id="branch"
+          ref={(element) => {
+            globalThis.__oeRefEffectJournal.push(
+              element === null ? 'branch:null' : 'branch:attach',
+            );
+            return () => {
+              globalThis.__oeRefEffectJournal.push('branch:cleanup');
+            };
+          }}
+        />
+      ) : null}
+      <button
+        id="focus"
+        type="button"
+        onClick={() => {
+          globalThis.__oeRefEffectLog.push('read:' + (field.current?.id ?? 'null'));
+          field.current?.focus();
+        }}
+      >
+        focus
+      </button>
+      <button id="increment" type="button" onClick={() => { count.value += 1; }}>
+        {count.value}
+      </button>
+      <button id="toggle" type="button" onClick={() => { show.value = !show.value; }}>
+        toggle
+      </button>
+      <output id="out">{count.value}</output>
+    </section>
+  );
+}
+`;
+
 interface Bundle {
   readonly file: string;
   readonly code: string;
@@ -83,6 +244,8 @@ declare global {
       RetainedParent: CustomElementConstructor;
       Reentrant: CustomElementConstructor;
       reentrantSsr: () => string;
+      RefEffect: CustomElementConstructor;
+      refEffectSsr: () => string;
       counterRecipe: (
         owner: import('../../../element/src/internal/compiled/lifetime-scope.ts').LifetimeScope,
         host: {
@@ -109,6 +272,7 @@ let browser: Browser;
 let dir = '';
 let direct: Bundle;
 let mixed: Bundle;
+let directRef: Bundle;
 let reentrantDirect: Bundle;
 let reentrantRecipe: Bundle;
 
@@ -141,6 +305,7 @@ async function bundle(name: string, exports: string[]): Promise<Bundle> {
           'internal/compiled/generated-element/shell.ts',
         ),
         [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(element, 'internal/compiled/leaf-runtime.ts'),
+        '@openelement/element': join(element, 'index.ts'),
         './live-timer.css': join(dir, 'timer-sheet.ts'),
       },
     },
@@ -161,8 +326,11 @@ beforeAll(async () => {
   const timer = starter('live-timer');
   const generic = compile('oe-mixed-generic', genericSource);
   const retainedChild = compile('oe-retained-parent', retainedChildSource);
+  const refEffect = compile('oe-direct-ref', refEffectSource);
   expect(counter).toContain(DIRECT);
   expect(timer).toContain(DIRECT);
+  expect(refEffect).toContain(DIRECT);
+  expect(refEffect).not.toContain(GENERIC);
   expect(counter).toContain('  mount: MyCounter__mount,');
   expect(counter).toContain('  claim: MyCounter__claim,');
   expect(timer).toContain('  mount: LiveTimer__mount,');
@@ -172,6 +340,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'timer.js'), timer);
   writeFileSync(join(dir, 'generic.js'), generic);
   writeFileSync(join(dir, 'retained-child.js'), retainedChild);
+  writeFileSync(join(dir, 'ref-effect.js'), refEffect);
   writeFileSync(
     join(dir, 'timer-sheet.ts'),
     `
@@ -187,6 +356,9 @@ beforeAll(async () => {
     `export { ensurePreHydrationClickCapture as installCapture } from ${JSON.stringify(element)};`,
   ];
   direct = await bundle('only-direct', shared);
+  directRef = await bundle('direct-ref', [
+    "export { default as RefEffect, RefEffectCard__ssrHost as refEffectSsr } from './ref-effect.js';",
+  ]);
   const lifetime = join(REPO_ROOT, 'packages/element/src/internal/compiled/lifetime-scope.ts');
   mixed = await bundle('mixed', [
     ...shared,
@@ -309,7 +481,7 @@ export default function Handoff(props: {}) {
   expect(code).not.toContain(DIRECT);
 });
 
-test('an ordinary JSX ref and an env lifecycle keep the generic driver', () => {
+test('an ordinary JSX ref stays on the direct driver while an env-state lifecycle keeps the generic driver', () => {
   const sidecar = "export const openElement = ({ root: 'shadow' });";
   const withRef = `${sidecar}
 export default function WithRef() {
@@ -321,8 +493,9 @@ export default function WithEnv() {
   onConnect((env) => { env.states.add('ready'); });
   return <button>b</button>;
 }`;
-  for (const source of [withRef, withEnv])
-    expect(compile('oe-generic-fallback', source)).toContain(GENERIC);
+  expect(compile('oe-direct-ref-fallback', withRef)).toContain(DIRECT);
+  expect(compile('oe-direct-ref-fallback', withRef)).not.toContain(GENERIC);
+  expect(compile('oe-generic-fallback', withEnv)).toContain(GENERIC);
 });
 
 test('a direct counter and generic property host claim and replay from the same capture owner', async () => {
@@ -822,5 +995,327 @@ test('reconnect preserves listener-appended attributes on a child component clai
     },
     sameChild: true,
     samePlain: true,
+  });
+});
+
+test('direct shadow ref + effect: SSR skip, claim, focus/read, cleanup order and reconnect', async () => {
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: directRef.file });
+  const result = await page.evaluate(() => {
+    const reset = (): void => {
+      const win = window as unknown as {
+        __oeRefEffectLog: string[];
+        __oeRefEffectJournal: string[];
+        __oeRefEffectHandles: Array<{ current: HTMLElement | null }>;
+      };
+      win.__oeRefEffectLog = [];
+      win.__oeRefEffectJournal = [];
+      win.__oeRefEffectHandles = [];
+    };
+    const win = window as unknown as {
+      __oeRefEffectLog: string[];
+      __oeRefEffectJournal: string[];
+      __oeRefEffectHandles: Array<{ current: HTMLElement | null }>;
+      __oeDirect: {
+        RefEffect: CustomElementConstructor;
+        refEffectSsr: () => string;
+      };
+    };
+    const channel = (prefix: string): string[] =>
+      win.__oeRefEffectJournal.filter((entry) => entry.startsWith(prefix));
+    reset();
+    const api = win.__oeDirect;
+    const html = api.refEffectSsr();
+    const afterSsr = {
+      log: [...win.__oeRefEffectLog],
+      journal: [...win.__oeRefEffectJournal],
+      handles: win.__oeRefEffectHandles.length,
+    };
+    const frame = document.createElement('div');
+    frame.setHTMLUnsafe(html);
+    const host = frame.firstElementChild as HTMLElement & {
+      dispose(detachOwnedNodes?: boolean): void;
+    };
+    const shadow = host.shadowRoot!;
+    const serverInput = shadow.querySelector<HTMLInputElement>('#field')!;
+    customElements.define('oe-direct-ref', api.RefEffect);
+    document.body.append(frame);
+    const input = shadow.querySelector<HTMLInputElement>('#field')!;
+    const callbackInput = shadow.querySelector<HTMLInputElement>('#callback')!;
+    const inlineInput = shadow.querySelector<HTMLInputElement>('#inline')!;
+    const branchInput = shadow.querySelector<HTMLInputElement>('#branch')!;
+    const focus = shadow.querySelector<HTMLButtonElement>('#focus')!;
+    const increment = shadow.querySelector<HTMLButtonElement>('#increment')!;
+    const toggle = shadow.querySelector<HTMLButtonElement>('#toggle')!;
+    const out = shadow.querySelector<HTMLOutputElement>('#out')!;
+    const handle = win.__oeRefEffectHandles[0]!;
+    const afterClaim = {
+      log: [...win.__oeRefEffectLog],
+      handleCurrent: handle.current === input,
+      handleCount: win.__oeRefEffectHandles.length,
+      sameNodes:
+        input === serverInput &&
+        shadow.querySelector('#callback') === callbackInput &&
+        shadow.querySelector('#inline') === inlineInput &&
+        shadow.querySelector('#branch') === branchInput,
+      out: out.textContent,
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+        inline: channel('inline:'),
+        branch: channel('branch:'),
+      },
+    };
+    focus.click();
+    const afterFocus = {
+      log: [...win.__oeRefEffectLog],
+      activeInput: shadow.activeElement === input,
+    };
+    increment.click();
+    const afterIncrement = {
+      log: [...win.__oeRefEffectLog],
+      out: out.textContent,
+    };
+    host.remove();
+    const afterDisconnect = {
+      log: [...win.__oeRefEffectLog],
+      handleCurrentIsNull: handle.current === null,
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+        inline: channel('inline:'),
+        branch: channel('branch:'),
+      },
+    };
+    document.body.append(host);
+    const afterReconnect = {
+      log: [...win.__oeRefEffectLog],
+      handleCurrent: handle.current === input,
+      sameInput: shadow.querySelector('#field') === input,
+      sameHandle: win.__oeRefEffectHandles.every((entry) => entry === handle),
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+        inline: channel('inline:'),
+        branch: channel('branch:'),
+      },
+    };
+    toggle.click();
+    const branchOff = {
+      gone: shadow.querySelector('#branch') === null,
+      journal: channel('branch:'),
+    };
+    toggle.click();
+    const branchOn = {
+      restored: shadow.querySelector('#branch') !== null,
+      journal: channel('branch:'),
+    };
+    host.remove();
+    return {
+      afterSsr,
+      afterClaim,
+      afterFocus,
+      afterIncrement,
+      afterDisconnect,
+      afterReconnect,
+      branchOff,
+      branchOn,
+      final: {
+        log: [...win.__oeRefEffectLog],
+        handleCurrentIsNull: handle.current === null,
+        journal: {
+          handle: channel('handle:'),
+          cb: channel('cb:'),
+          inline: channel('inline:'),
+          branch: channel('branch:'),
+        },
+      },
+    };
+  });
+  expect(result.afterSsr).toEqual({ log: [], journal: [], handles: 0 });
+  expect(result.afterClaim).toEqual({
+    log: ['effect:0'],
+    handleCurrent: true,
+    handleCount: 1,
+    sameNodes: true,
+    out: '0',
+    journal: {
+      handle: ['handle:attach'],
+      cb: ['cb:attach'],
+      inline: ['inline:attach'],
+      branch: ['branch:attach'],
+    },
+  });
+  expect(result.afterFocus).toEqual({
+    log: ['effect:0', 'read:field'],
+    activeInput: true,
+  });
+  expect(result.afterIncrement.out).toBe('1');
+  expect(result.afterIncrement.log).toEqual(['effect:0', 'read:field', 'cleanup:1', 'effect:1']);
+  expect(result.afterDisconnect).toEqual({
+    log: ['effect:0', 'read:field', 'cleanup:1', 'effect:1', 'cleanup:1'],
+    handleCurrentIsNull: true,
+    journal: {
+      handle: ['handle:attach', 'handle:cleanup:field', 'handle:null'],
+      cb: ['cb:attach', 'cb:cleanup', 'cb:null'],
+      inline: ['inline:attach', 'inline:cleanup', 'inline:null'],
+      branch: ['branch:attach', 'branch:cleanup', 'branch:null'],
+    },
+  });
+  expect(result.afterReconnect).toEqual({
+    log: ['effect:0', 'read:field', 'cleanup:1', 'effect:1', 'cleanup:1', 'effect:1'],
+    handleCurrent: true,
+    sameInput: true,
+    sameHandle: true,
+    journal: {
+      handle: ['handle:attach', 'handle:cleanup:field', 'handle:null', 'handle:attach'],
+      cb: ['cb:attach', 'cb:cleanup', 'cb:null', 'cb:attach'],
+      inline: ['inline:attach', 'inline:cleanup', 'inline:null', 'inline:attach'],
+      branch: ['branch:attach', 'branch:cleanup', 'branch:null', 'branch:attach'],
+    },
+  });
+  expect(result.branchOff).toEqual({
+    gone: true,
+    journal: [
+      'branch:attach',
+      'branch:cleanup',
+      'branch:null',
+      'branch:attach',
+      'branch:cleanup',
+      'branch:null',
+    ],
+  });
+  expect(result.branchOn).toEqual({
+    restored: true,
+    journal: [
+      'branch:attach',
+      'branch:cleanup',
+      'branch:null',
+      'branch:attach',
+      'branch:cleanup',
+      'branch:null',
+      'branch:attach',
+    ],
+  });
+  expect(result.final).toEqual({
+    log: ['effect:0', 'read:field', 'cleanup:1', 'effect:1', 'cleanup:1', 'effect:1', 'cleanup:1'],
+    handleCurrentIsNull: true,
+    journal: {
+      handle: [
+        'handle:attach',
+        'handle:cleanup:field',
+        'handle:null',
+        'handle:attach',
+        'handle:cleanup:field',
+        'handle:null',
+      ],
+      cb: ['cb:attach', 'cb:cleanup', 'cb:null', 'cb:attach', 'cb:cleanup', 'cb:null'],
+      inline: [
+        'inline:attach',
+        'inline:cleanup',
+        'inline:null',
+        'inline:attach',
+        'inline:cleanup',
+        'inline:null',
+      ],
+      branch: [
+        'branch:attach',
+        'branch:cleanup',
+        'branch:null',
+        'branch:attach',
+        'branch:cleanup',
+        'branch:null',
+        'branch:attach',
+        'branch:cleanup',
+        'branch:null',
+      ],
+    },
+  });
+});
+
+test('explicit dispose detaches refs/effects and remount repopulates a fresh handle', async () => {
+  await using page = await browser.newPage();
+  await page.addScriptTag({ path: directRef.file });
+  const result = await page.evaluate(() => {
+    const win = window as unknown as {
+      __oeRefEffectLog: string[];
+      __oeRefEffectJournal: string[];
+      __oeRefEffectHandles: Array<{ current: HTMLElement | null }>;
+      __oeDirect: { RefEffect: CustomElementConstructor };
+    };
+    win.__oeRefEffectLog = [];
+    win.__oeRefEffectJournal = [];
+    win.__oeRefEffectHandles = [];
+    const channel = (prefix: string): string[] =>
+      win.__oeRefEffectJournal.filter((entry) => entry.startsWith(prefix));
+    customElements.define('oe-direct-ref', win.__oeDirect.RefEffect);
+    const host = document.createElement('oe-direct-ref') as HTMLElement & {
+      dispose(detachOwnedNodes?: boolean): void;
+    };
+    document.body.append(host);
+    const shadow = host.shadowRoot!;
+    const firstInput = shadow.querySelector<HTMLInputElement>('#field')!;
+    const firstHandle = win.__oeRefEffectHandles[0]!;
+    const mounted = {
+      log: [...win.__oeRefEffectLog],
+      handleCurrent: firstHandle.current === firstInput,
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+      },
+    };
+    host.dispose(true);
+    const disposed = {
+      log: [...win.__oeRefEffectLog],
+      handleCurrentIsNull: firstHandle.current === null,
+      children: shadow.childNodes.length,
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+      },
+    };
+    host.remove();
+    document.body.append(host);
+    const secondInput = shadow.querySelector<HTMLInputElement>('#field')!;
+    const secondHandle = win.__oeRefEffectHandles.at(-1)!;
+    const remounted = {
+      log: [...win.__oeRefEffectLog],
+      freshNode: secondInput !== firstInput,
+      freshHandle: secondHandle !== firstHandle,
+      handleCurrent: secondHandle.current === secondInput,
+      journal: {
+        handle: channel('handle:'),
+        cb: channel('cb:'),
+      },
+    };
+    host.remove();
+    return { mounted, disposed, remounted };
+  });
+  expect(result.mounted).toEqual({
+    log: ['effect:0'],
+    handleCurrent: true,
+    journal: {
+      handle: ['handle:attach'],
+      cb: ['cb:attach'],
+    },
+  });
+  expect(result.disposed).toEqual({
+    log: ['effect:0', 'cleanup:0'],
+    handleCurrentIsNull: true,
+    children: 0,
+    journal: {
+      handle: ['handle:attach', 'handle:cleanup:field', 'handle:null'],
+      cb: ['cb:attach', 'cb:cleanup', 'cb:null'],
+    },
+  });
+  expect(result.remounted).toEqual({
+    log: ['effect:0', 'cleanup:0', 'effect:0'],
+    freshNode: true,
+    freshHandle: true,
+    handleCurrent: true,
+    journal: {
+      handle: ['handle:attach', 'handle:cleanup:field', 'handle:null', 'handle:attach'],
+      cb: ['cb:attach', 'cb:cleanup', 'cb:null', 'cb:attach'],
+    },
   });
 });

@@ -304,7 +304,9 @@ test('a wide importer stops resolving at the bound and records only admitted edg
   const result = await walkModuleGraph({ resolve }, [root], { maxModules: 3, recordGraph: true });
   expect(result.truncated).toBe(true);
   expect(result.files).toEqual([root, 'a.ts', 'b.ts']);
-  expect(resolve).toHaveBeenCalledTimes(3);
+  // The importer's specifiers resolve concurrently, so all four resolutions
+  // start; only the outcomes up to and including the bound hit may be applied.
+  expect(resolve).toHaveBeenCalledTimes(4);
   expect(result.graph?.edges.get(root)).toEqual(['a.ts', 'b.ts']);
   expect(result.graph?.resolvedEdges.get(root)).toEqual([
     { specifier: 'a', id: 'a.ts' },

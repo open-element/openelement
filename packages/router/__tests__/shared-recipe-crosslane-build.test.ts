@@ -24,7 +24,7 @@ export default function SpreadPage() {
 }
 `;
 
-test('an unbounded generic server route reports its authored Phase 2 diagnostic once', async () => {
+test('an unbounded generic server route reports its authored diagnostic once', async () => {
   const genericApp = await createApp('oe-crosslane-unbounded-generic-');
   await write(
     join(genericApp, 'app/routes/index.tsx'),
@@ -45,7 +45,9 @@ export default function DefaultPage() { return <main />; }
       message: expect.stringContaining('cannot determine a server runtime type'),
     }),
   ]);
-  expect(result.output).not.toContain('[3/3]');
+  // Without a style engine the client build skips server style discovery, so
+  // the authored diagnostic is reported once by the SSG build phase.
+  expect(result.output).toContain('[3/3] Static site generation - FAILED');
 });
 
 test('a missing project declaration rejects the cross-file typed recipe spread', async () => {

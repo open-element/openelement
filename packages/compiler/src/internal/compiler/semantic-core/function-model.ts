@@ -242,7 +242,7 @@ export interface FunctionModelResource {
    * reactive dependency (unlike `ref`) and a reconnect re-reads the nearest
    * provider into the same object. `expression` carries the lowered TOKEN.
    */
-  readonly kind: 'signal' | 'computed' | 'local' | 'ref' | 'context' | 'host';
+  readonly kind: 'signal' | 'computed' | 'local' | 'ref' | 'context' | 'host' | 'internals';
   /** Lowered initializer/derivation; absent when the declared form has none. */
   readonly expression: FunctionExpressionRef | null;
   /**

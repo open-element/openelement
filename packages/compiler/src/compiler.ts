@@ -21,13 +21,79 @@ export {
   definedElementSite,
   finalizeDefinedElementModule,
   isNodeModulesModuleId,
+  normalizeZeroConfigStandaloneComponent,
   normalizeDefinedElement,
   resolveDefinedElementBaseSource,
   type DefinedElementMerge,
   type DefinedElementSource,
   type FinalizedDefinedElementModule,
+  type NormalizeDefinedElementOptions,
 } from './internal/compiler/defined-element.ts';
+export {
+  migratableGlobalThisAccesses,
+  type MigratableGlobalThisAccess,
+  type MigratableGlobalThisOptions,
+} from './internal/compiler/defined-element-codemod.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
+// Shared semantic-core helpers consumed by the Router build/CLI analysis so a
+// single rule cannot drift across the package seam.
+export { unwrapExpression } from './internal/compiler/semantic-core/scope-resolution-contract.ts';
+export {
+  findIslandPolicyStatement,
+  type IslandPolicyStatement,
+} from './internal/compiler/semantic-core/island-policy-statement.ts';
+export {
+  COMPONENT_LIVENESS_DIAGNOSTIC,
+  analyzeModuleLiveness,
+  analyzeSourceFileLiveness,
+  collectSideEffectCssImports,
+  detectNativeDsdRoot,
+  type ComponentLiveness,
+  type ComponentLivenessFact,
+  type ComponentLocation,
+  type LivenessRootMode,
+  type ModuleLivenessAnalysis,
+  type ModuleLivenessOptions,
+  type NativeDsdRootFacts,
+} from './internal/compiler/semantic-core/component-liveness.ts';
+// ADR-0207 §4/§5 (B4-03): deterministic short tags, unified live-component
+// JSX call-site analysis, reserved call-site hydrate control and tiered props
+// serializability.
+export {
+  COMPONENT_TAG_DIAGNOSTIC,
+  deriveComponentTag,
+  deriveDeterministicTag,
+  findTagCollisions,
+  kebabCaseComponentName,
+  legacyPathTagName,
+  tagCollisionDiagnostic,
+  type TagClaim,
+  type TagCollision,
+} from './internal/compiler/semantic-core/component-tag.ts';
+export {
+  analyzeComponentJsxCallSites,
+  analyzeComponentJsxSource,
+  analyzeComponentPropsContract,
+  checkSerializablePropExpression,
+  COMPONENT_JSX_DIAGNOSTIC,
+  findReservedHydratePropDeclaration,
+  ISLAND_HYDRATE_ATTRIBUTE,
+  ISLAND_HYDRATE_STRATEGIES,
+  isIslandHydrateStrategy,
+  parseHydrateAttribute,
+  readSidecarComponentTag,
+  reservedHydratePropDiagnostic,
+  type AnalyzeComponentJsxCallsOptions,
+  type ComponentCallSiteFact,
+  type ComponentCallSitePropFact,
+  type ComponentImportBindingResolver,
+  type ComponentJsxAnalysis,
+  type ComponentJsxBoundary,
+  type ComponentJsxSourceAnalysis,
+  type ComponentPropsContractFact,
+  type IslandHydrateStrategy,
+  type LiveComponentTarget,
+} from './internal/compiler/semantic-core/component-jsx.ts';
 // The artifact adoption read (#1558/KR-10): the style edges of a shipped
 // compiled module. Host builds whose compiled-element binding is not
 // `compiledElementPlugin` (the router dev transform, plugin-hmr.ts) register
@@ -40,6 +106,7 @@ export {
   CompiledElementError,
   type ElementCompilerDiagnostic,
 } from './internal/compiler/semantic-core/compiler-diagnostics.ts';
+export type { CompilerDiagnostic } from './internal/compiler/semantic-core/diagnostics/index.ts';
 // The server-only TSX function component lane (alpha15): the admission and
 // generative lowering entry, emitting `__h`/`__t`/`__ssr` constructor code.
 // Discovery facts ride analyzeModuleSemantics (serverFunctionComponents); the

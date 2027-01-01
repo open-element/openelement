@@ -51,7 +51,7 @@ function Panel(props) {
   const module = generateLeafModule(front.module!).module!;
   const ssr = module.slice(module.indexOf('function Panel__ssr'));
   expect(ssr).toContain('__oe_requireBinding("host")');
-  expect(ssr).toContain('OEIR_LEAF_MISSING_VALUE');
+  expect(module).toContain('OEIR_LEAF_MISSING_VALUE');
 });
 
 test('the root setup host literal forwards the element field when the module reads it', () => {
