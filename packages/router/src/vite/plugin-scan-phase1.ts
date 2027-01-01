@@ -16,6 +16,7 @@ import type { OpenPluginState } from './plugin-config.ts';
 import { projectRoot } from './internal/project-root.ts';
 import { scanRoutes } from './internal/ssg/route-scanner.ts';
 import { scanStaticComponents } from './internal/ssg/static-component-scanner.ts';
+import { layoutModuleFallbackTags } from './internal/ssg/layout-plan.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import {
   DeclaredElementTagScanCode,
@@ -254,13 +255,12 @@ export async function scanDeclaredTagsInto(
   for (const file of state.ctx.phase1.islandFiles) {
     seeds.push(join(root, islandsDir, file));
   }
-  for (const shell of [
+  const fallbackTags = layoutModuleFallbackTags(
+    root,
     state.resolvedOptions.layout,
-    ...Object.values(state.resolvedOptions.layouts ?? {}),
-  ]) {
-    if (!shell || typeof shell !== 'object' || typeof shell.import !== 'string') continue;
-    seeds.push(join(root, shell.import));
-  }
+    state.resolvedOptions.layouts,
+  );
+  seeds.push(...fallbackTags.keys());
   if (resolve === undefined) {
     // The scan is resolver-driven (alias/imports/package specifiers are the
     // bundler's answers). Rescan paths that never captured one keep the map
@@ -280,6 +280,7 @@ export async function scanDeclaredTagsInto(
     workspaceRoot: state.workspaceRoot,
     resolve,
     seeds,
+    fallbackTags,
     sources,
   });
   for (const note of scanned.notes) reportScanWarning(log, note);

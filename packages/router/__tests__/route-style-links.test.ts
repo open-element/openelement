@@ -143,6 +143,38 @@ beforeAll(() => {
     'app/chain-child.tsx',
     'export function ChainChild() {\n  return <gen-card-a></gen-card-a>;\n}\n',
   );
+  // Beta 4 unified JSX imports: the route renders <ImportedCounter /> with no
+  // literal custom-element tag, directly or through a static shell component.
+  write(
+    'app/routes/imported-direct.tsx',
+    "import ImportedCounter from '../components/imported-counter.tsx';\nexport default function ImportedDirectPage() {\n  return <main><ImportedCounter /></main>;\n}\n",
+  );
+  write(
+    'app/routes/imported-transitive.tsx',
+    "import { ImportedShell } from '../components/imported-shell.tsx';\nexport default function ImportedTransitivePage() {\n  return <ImportedShell />;\n}\n",
+  );
+  write(
+    'app/components/imported-shell.tsx',
+    "import ImportedCounter from './imported-counter.tsx';\nimport ImportedOther from '../site-ui/imported-other.tsx';\nexport function ImportedShell() {\n  return <section><ImportedCounter /><ImportedOther /></section>;\n}\n",
+  );
+  write(
+    'app/components/imported-counter.tsx',
+    'export default function ImportedCounter() {\n  return <button type="button">counter</button>;\n}\n',
+  );
+  // A page-local generated light component: its declaration carries the
+  // absolute module id rather than an islands-dir-relative path.
+  write(
+    'app/site-ui/imported-other.tsx',
+    'export default function ImportedOther() {\n  return <span>other</span>;\n}\n',
+  );
+  write(
+    'app/routes/imported.tsx',
+    "import GenCardA from '../components/gen-card-a.tsx';\nexport default function ImportedPage() {\n  return <GenCardA />;\n}\n",
+  );
+  write(
+    'app/components/gen-card-a.tsx',
+    'export default function GenCardA() {\n  return <div>card</div>;\n}\n',
+  );
 });
 
 afterAll(() => {
@@ -375,6 +407,54 @@ describe('buildRouteDocumentStyleLinks', () => {
     });
     expect(result.links['/a']).toEqual(['/client/assets/shared.css']);
   });
+
+  test('links styled light-root islands imported via unified JSX, directly and transitively', async () => {
+    const declarations: IslandStyleDeclaration[] = [
+      {
+        tagName: 'imported-counter',
+        root: 'light',
+        moduleId: join(root, 'app/components/imported-counter.tsx'),
+        filePath: 'imported-counter.tsx',
+        islandsDir: join(root, 'app/components'),
+        specifiers: ['./imported-counter.css'],
+      },
+      {
+        tagName: 'imported-other',
+        root: 'light',
+        moduleId: join(root, 'app/site-ui/imported-other.tsx'),
+        filePath: join(root, 'app/site-ui/imported-other.tsx'),
+        islandsDir: root,
+        specifiers: ['./imported-other.css'],
+      },
+    ];
+    const importedRoutes = [
+      route('/imported-direct', 'imported-direct.tsx'),
+      route('/imported-transitive', 'imported-transitive.tsx'),
+      route('/plain', 'plain.tsx'),
+    ];
+    const result = await buildRouteDocumentStyleLinks({
+      root,
+      routes: importedRoutes,
+      routesDir: 'app/routes',
+      resolve: fileResolver(),
+      lightIslandTags: new Set(['imported-counter', 'imported-other']),
+      islandStyleUrls: new Map([
+        ['imported-counter', ['/client/assets/imported-counter.css']],
+        ['imported-other', ['/client/assets/imported-other.css']],
+      ]),
+      lightIslandDeclarations: declarations,
+    });
+    expect(result.incomplete).toBe(false);
+    expect(result.notes).toEqual([]);
+    expect(result.links).toEqual({
+      '/imported-direct': ['/client/assets/imported-counter.css'],
+      '/imported-transitive': [
+        '/client/assets/imported-counter.css',
+        '/client/assets/imported-other.css',
+      ],
+    });
+    expect('/plain' in result.links, 'a page importing no styled island gets no link').toBe(false);
+  });
 });
 
 describe('deliveredIslandStyleTags', () => {
@@ -546,5 +626,19 @@ describe('dev route style fact lifecycle (RK-05)', () => {
     await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());
 
     expect(routeDocumentStyleLinks(state.ctx)).toEqual({});
+  });
+
+  test('an imported styled light-root island module links in the dev document fact', async () => {
+    const state = devState();
+    declareLightIsland(state.ctx);
+    (state.ctx.phase1 as { cachedRoutes: RouteEntry[] }).cachedRoutes.push(
+      route('/imported', 'imported.tsx'),
+    );
+
+    await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());
+
+    const links = routeDocumentStyleLinks(state.ctx);
+    expect(Object.keys(links).sort()).toEqual(['/a', '/imported']);
+    expect(links['/imported']).toEqual(links['/a']);
   });
 });

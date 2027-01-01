@@ -24,6 +24,7 @@ import {
   deliveredIslandStyleTags,
   routeDocumentStyleLinks,
   setRouteDocumentStyleLinks,
+  type IslandStyleMetaMap,
   type RouteDocumentStyleLinks,
 } from './internal/ssg/route-style-links.ts';
 import { setEntryDescriptorRouteDocumentStyleLinks } from './internal/ssg/entry-descriptor.ts';
@@ -275,10 +276,7 @@ async function deriveRouteDocumentStyleLinks(
 ): Promise<RouteDocumentStyleLinks> {
   const declarations = islandStyleDeclarations(state.ctx);
   if (declarations.length === 0) return {};
-  const islandMeta = state.ctx.phase1.islandMeta as Record<
-    string,
-    { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-  >;
+  const islandMeta = state.ctx.phase1.islandMeta as IslandStyleMetaMap;
   const tags = deliveredIslandStyleTags(declarations, islandMeta);
   if (tags.light.size === 0) return {};
   // The base the DEV document's links must carry. Dev never populates
@@ -334,6 +332,8 @@ async function deriveRouteDocumentStyleLinks(
     lightIslandTags: tags.light,
     sources,
     islandStyleUrls,
+    lightIslandDeclarations: declarations,
+    islandMeta,
     // Only when the app really has one: the helper's absent-map branch is the
     // "no page-declared sheet" path, so an app without one keeps its exact
     // previous route facts.

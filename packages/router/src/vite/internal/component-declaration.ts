@@ -156,7 +156,9 @@ export function readComponentDeclaration(
   file?: string,
   sources?: ModuleScanSources,
 ): ComponentDeclarationReading {
-  if (!mayDeclareComponent(source)) return { kind: 'absent' };
+  if ((fallbackTag === undefined || fallbackTag === '') && !mayDeclareComponent(source)) {
+    return { kind: 'absent' };
+  }
   const sourceFile = file === undefined ? undefined : sidecarSourceFile(source, file, sources);
   if (!source.includes('openElement')) {
     return readZeroSidecarDeclaration(source, fallbackTag, file, sourceFile);
@@ -208,9 +210,11 @@ export function readComponentDeclaration(
 
 /**
  * ADR-0207 §1/§2: a zero-sidecar component is admitted when the shared
- * compiler liveness classifier proves it live. Static components stay pure
- * server components (absent here); unprovable liveness is reported invalid and
- * the transform fails closed with the located compiler diagnostic.
+ * compiler liveness classifier proves it live, or when a convention caller
+ * supplies its layout fallback tag (a layout is a host shell even when its
+ * function is static). Non-layout static components stay pure server
+ * components (absent here); unprovable liveness is reported invalid and the
+ * transform fails closed with the located compiler diagnostic.
  */
 function readZeroSidecarDeclaration(
   source: string,
@@ -238,10 +242,16 @@ function readZeroSidecarDeclaration(
     };
   }
   const live = liveness.components.filter((component) => component.liveness === 'live');
-  if (live.length === 0) return { kind: 'absent' };
-  const root = live.find((component) => component.exportName === 'default') ?? live[0]!;
   const tag = fallbackTag;
   if (tag === undefined || tag === '') return { kind: 'absent' };
+  const defaultComponent = liveness.components.find(
+    (component) => component.exportName === 'default',
+  );
+  // A configured layout is rendered through its host tag by the layout plan,
+  // so a static zero-sidecar DEFAULT-exported function component is a host
+  // too. Non-layout static components still have no fallback tag here.
+  const root = defaultComponent ?? live[0];
+  if (root === undefined) return { kind: 'absent' };
   const rootMode: DeclaredRoot =
     root.rootMode === 'shadow-open'
       ? 'shadow'

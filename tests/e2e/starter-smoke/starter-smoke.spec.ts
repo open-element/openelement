@@ -59,6 +59,34 @@ test('production server serves the showcase and ping route', async ({ request })
   }
 });
 
+test('home links the my-counter stylesheet and about does not', async ({ request }) => {
+  const stylesheetHrefs = (html: string): string[] => {
+    const head = html.slice(0, html.indexOf('</head>'));
+    return [...head.matchAll(/<link\b[^>]*>/g)]
+      .map(([tag]) => tag)
+      .filter((tag) => /\brel="stylesheet"/.test(tag))
+      .map((tag) => tag.match(/\bhref="([^"]+)"/)?.[1])
+      .filter((href): href is string => typeof href === 'string');
+  };
+  const home = await request.get('/');
+  expect(home.status()).toBe(200);
+  const homeStylesheets = stylesheetHrefs(await home.text());
+  let myCounterHref: string | undefined;
+  for (const href of homeStylesheets) {
+    if (!/^\/client\/assets\/(?!client-)[^/]+\.css$/.test(href)) continue;
+    const sheet = await request.get(new URL(href, home.url()).toString());
+    if (sheet.ok() && (await sheet.text()).includes('my-counter')) {
+      myCounterHref = href;
+      break;
+    }
+  }
+  expect(myCounterHref, `home stylesheets: ${homeStylesheets.join(', ')}`).toBeTruthy();
+
+  const about = await request.get('/about');
+  expect(about.status()).toBe(200);
+  expect(stylesheetHrefs(await about.text())).not.toContain(myCounterHref);
+});
+
 const PAPER = 'rgb(247, 247, 247)';
 
 test('document utilities style the body, navigation and example panel', async ({ page }) => {

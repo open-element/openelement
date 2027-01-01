@@ -49,6 +49,14 @@ export interface GeneratedElementSite {
   /** The custom-element tag the host's island pipeline will register. */
   readonly tag: string;
   /**
+   * The host marks this module as a configured layout shell (`app/layout.tsx`
+   * or a named layout). A layout is always rendered through its host tag by
+   * the layout plan, so a static zero-sidecar function component in this
+   * position must be admitted as a generated host rather than declining to a
+   * server-only component (ADR-0207).
+   */
+  readonly layout?: true;
+  /**
    * The descriptor root the host will create, when the host already knows it
    * (P-1, 2026-11-21). The router resolves this from the island's OWN
    * declaration — the same fact the DSD link list and the shell's `root` come

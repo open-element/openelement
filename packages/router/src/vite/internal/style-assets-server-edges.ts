@@ -122,7 +122,9 @@ export function serverRenderedStyleEdgesPlugin(
    * yet still uses shadow-root utility classes that belong in the component
    * stylesheet).
    */
-  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  generatedElementSite?: (
+    moduleId: string,
+  ) => { readonly tag: string; readonly layout?: true } | null | undefined,
   isDirectPage?: (file: string) => boolean,
 ): Plugin {
   let admitted = false;
@@ -241,7 +243,9 @@ async function discoverServerRenderedModules(
   project?: CompilerProject,
   /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
   passSources?: ModuleScanSources,
-  generatedElementSite?: (moduleId: string) => { readonly tag: string } | null | undefined,
+  generatedElementSite?: (
+    moduleId: string,
+  ) => { readonly tag: string; readonly layout?: true } | null | undefined,
   isDirectPage?: (file: string) => boolean,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
@@ -342,11 +346,18 @@ async function discoverServerRenderedModules(
     // composing island stayed unresolved and its class tokens never reached the
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
-    const fallbackTag =
-      generatedElementSite?.(compilerModuleId)?.tag ?? generatedElementSite?.(file)?.tag;
+    const generatedSite = generatedElementSite?.(compilerModuleId) ?? generatedElementSite?.(file);
+    const fallbackTag = generatedSite?.tag;
     const declared =
       generatedSites.get(file) ??
       readPageLocalGeneratedSite(source, file, passSources, fallbackTag);
+    if (declared === undefined && generatedSite?.layout === true) {
+      // A configured layout declaration the reader could not admit keeps its
+      // tag in the site provider; the transform reports the authored OEC
+      // diagnostic, so the style pass must not compile it through the server
+      // function lane and mask that code with its own refusal.
+      continue;
+    }
     if (declared !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
@@ -360,7 +371,10 @@ async function discoverServerRenderedModules(
         const recipeFacts = componentModules();
         const id = project === undefined && recipeFacts === null ? file : compilerModuleId;
         generated = compiler.compileGeneratedElement(source, id, file, {
-          site: { tag: declared.tagName },
+          site: {
+            tag: declared.tagName,
+            ...(generatedSite?.layout === true ? { layout: true } : {}),
+          },
           componentModules: recipeFacts,
         });
       } catch {

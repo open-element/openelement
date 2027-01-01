@@ -39,6 +39,7 @@ import { readScannedSource } from '../scan-pass.ts';
 import { existsSync } from 'node:fs';
 import { relative, isAbsolute } from 'pathe';
 import { isJsxModuleId, stableModuleId } from '@openelement/compiler';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import {
   walkModuleGraph,
   type ModuleWalkDiagnostic,
@@ -76,6 +77,12 @@ export interface ScanDeclaredElementTagsInput {
   readonly resolve: ModuleWalkResolver;
   /** Absolute seed module paths (page routes, islands, layout modules). */
   readonly seeds: Iterable<string>;
+  /**
+   * Configured layout module absolute file -> configured layout tag. A layout
+   * is a host shell even when its zero-sidecar function is static, so this
+   * fallback tag admits it and marks its generated-element site fact.
+   */
+  readonly fallbackTags?: ReadonlyMap<string, string>;
   /**
    * The discovery walk's module bound, forwarded to `walkModuleGraph`; the
    * explicit field exists so a truncated walk is testable.
@@ -174,26 +181,42 @@ export async function scanDeclaredElementTags(
       });
       continue;
     }
+    const fallbackTag = input.fallbackTags?.get(normalizeSeparators(file));
     // ONE reader for the authored sidecar (component-declaration.ts): the same
     // answer the island scan, the static-component scan and the style walk get,
     // so a module cannot be a component for one pass and a plain module for
     // another. The reader owns the text prefilter too.
-    const reading = readComponentDeclaration(source, undefined, file, input.sources);
+    const reading = readComponentDeclaration(source, fallbackTag, file, input.sources);
     if (reading.kind === 'absent') continue;
+    let declaredTag: string;
+    let declaredRoot: 'light' | 'shadow' | 'closed' | undefined;
     if (reading.kind === 'invalid') {
+      const layoutKeepsTag = fallbackTag !== undefined;
       notes.push({
         code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
         file,
-        message:
-          `the sidecar could not be read (${reading.reason}), so its declared tag is not ` +
-          'admitted; the transform reports the authored diagnostic when it compiles this module',
+        message: layoutKeepsTag
+          ? `the configured layout declaration could not be read (${reading.reason}); its ` +
+            'configured tag stays admitted so the transform reports the authored diagnostic ' +
+            'when it compiles this module'
+          : `the sidecar could not be read (${reading.reason}), so its declared tag is not ` +
+            'admitted; the transform reports the authored diagnostic when it compiles this module',
       });
-      continue;
+      if (fallbackTag === undefined) continue;
+      // A configured layout owns its configured tag even when its declaration
+      // is unreadable: keeping the tag in the site provider makes the
+      // transform run the generated-element lane, which reports the located
+      // OEC diagnostic instead of falling through to a different lane.
+      declaredTag = fallbackTag;
+      declaredRoot = undefined;
+    } else {
+      const declaration = reading.declaration;
+      if (declaration.tag === undefined) continue;
+      declaredTag = declaration.tag;
+      declaredRoot = declaration.root;
     }
-    const declaration = reading.declaration;
-    if (declaration.tag === undefined) continue;
     const moduleId = stableModuleId(file, root, input.workspaceRoot);
-    tags.set(moduleId, declaration.tag);
+    tags.set(moduleId, declaredTag);
     // The generated-host identity is resolved from the SAME source this loop
     // already read, through the SAME compiler entry the island scan uses. A
     // refusal belongs to the reached consumer. The page classifier reads it
@@ -204,8 +227,8 @@ export async function scanDeclaredElementTags(
       filePath: file,
       project:
         input.projectCompiler === undefined ? undefined : { file, compile: input.projectCompiler },
-      root: declaration.root,
-      site: { tag: declaration.tag },
+      root: declaredRoot,
+      site: { tag: declaredTag, ...(fallbackTag === undefined ? {} : { layout: true }) },
     });
     hostIdentities.set(moduleId, identity);
     if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
@@ -215,8 +238,8 @@ export async function scanDeclaredElementTags(
       refusedHosts.push({
         moduleId,
         file,
-        tagName: declaration.tag,
-        root: declaration.root,
+        tagName: declaredTag,
+        root: declaredRoot,
       });
     }
   }

@@ -400,9 +400,11 @@ export function admitGeneratedElementSite(
           (component.exportName === (fact.exportName ?? 'default') ||
             component.exportName === fact.name),
       ) ?? liveness.components.find((component) => component.name === fact.name);
-    if (rootLiveness === undefined || rootLiveness.liveness !== 'live') {
+    if (rootLiveness === undefined || (rootLiveness.liveness !== 'live' && site.layout !== true)) {
       // A static zero-sidecar component stays a pure server component: no
-      // host tag, no generated element module, 0 B client JS.
+      // host tag, no generated element module, 0 B client JS. A configured
+      // layout is the one exception: the layout plan renders it through its
+      // tag, so it must be admitted as a generated host.
       return { kind: 'declined' };
     }
   }

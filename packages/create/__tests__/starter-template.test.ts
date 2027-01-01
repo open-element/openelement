@@ -630,11 +630,39 @@ test.skipIf(!buildSmokeAvailable)(
       expect(homeHtml).toContain('<live-timer data-island-activate="only"></live-timer>');
       expect(homeHtml).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
       expect(homeHtml).not.toContain('seconds on this page');
+      // The unified <MyCounter /> import carries no literal tag, so the route
+      // document head must still link its authored stylesheet.
+      const stylesheetHrefs = (html: string): string[] => {
+        const head = html.slice(0, html.indexOf('</head>'));
+        return [...head.matchAll(/<link\b[^>]*>/g)]
+          .map(([tag]) => tag)
+          .filter((tag) => /\brel="stylesheet"/.test(tag))
+          .map((tag) => tag.match(/\bhref="([^"]+)"/)?.[1])
+          .filter((href): href is string => typeof href === 'string');
+      };
+      const homeStylesheets = stylesheetHrefs(homeHtml);
+      const myCounterStylesheets = homeStylesheets.filter((href) => {
+        // The shared client CSS bundle is named client-<name>.css and may
+        // mention island selectors too; the island's authored sheet is the
+        // content-addressed file under /client/assets/.
+        if (!/^\/client\/assets\/(?!client-)[^/]+\.css$/.test(href)) return false;
+        const file = join(appDir, 'dist-public', href.replace(/^\//, ''));
+        return existsSync(file) && readFileSync(file, 'utf8').includes('my-counter');
+      });
+      expect(myCounterStylesheets, `home stylesheets: ${homeStylesheets.join(', ')}`).toHaveLength(
+        1,
+      );
+      const myCounterCss = readFileSync(
+        join(appDir, 'dist-public', myCounterStylesheets[0]!.replace(/^\//, '')),
+        'utf8',
+      );
+      expect(myCounterCss).toContain('my-counter');
 
       const aboutHtml = readFileSync(join(appDir, 'dist-public', 'about', 'index.html'), 'utf8');
       expect(aboutHtml).not.toMatch(
         /<script\b|rel=["']modulepreload["']|data-open-island-prefetch|\.js\b/i,
       );
+      expect(stylesheetHrefs(aboutHtml)).not.toContain(myCounterStylesheets[0]);
       expect(aboutHtml).toContain('href="/about" aria-current="page"');
       expect(aboutHtml).toContain('Static first, interactive where it counts');
       expect(aboutHtml).toContain('site-head');

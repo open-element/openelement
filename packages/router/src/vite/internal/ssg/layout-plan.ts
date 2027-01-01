@@ -2,9 +2,60 @@
  * The convention-layout plan (`app/layout.tsx` + named layouts).
  */
 
+import { join } from 'pathe';
+import { normalizeSeparators } from '@openelement/element/internal/build-utils';
 import type { FrameworkOptions } from '../../framework.ts';
 import type { LayoutConfig } from '@openelement/protocol/framework';
 import type { LayoutPlan, ResolvedLayout } from '@openelement/protocol/ssg';
+
+/** One configured local layout module and its host tag. */
+export interface ConfiguredLayoutModule {
+  readonly importPath: string;
+  readonly tagName: string;
+}
+
+/**
+ * The configured layout modules in resolution order, mirroring
+ * {@linkcode buildLayoutPlan} (the `layouts.default` entry, when present,
+ * replaces `layout` as the default shell).
+ */
+export function configuredLayoutModules(
+  layout: FrameworkOptions['layout'],
+  layouts?: FrameworkOptions['layouts'],
+): readonly ConfiguredLayoutModule[] {
+  const modules: ConfiguredLayoutModule[] = [];
+  const add = (config: LayoutConfig | undefined): void => {
+    if (config === false || config === undefined || config === 'default') return;
+    modules.push({ importPath: config.import, tagName: config.tagName });
+  };
+  add(layouts?.default ?? layout);
+  for (const [name, config] of Object.entries(layouts ?? {})) {
+    if (name === 'default') continue;
+    add(config);
+  }
+  return modules;
+}
+
+/** The host tags of every configured layout module. */
+export function layoutTagNames(
+  layout: FrameworkOptions['layout'],
+  layouts?: FrameworkOptions['layouts'],
+): ReadonlySet<string> {
+  return new Set(configuredLayoutModules(layout, layouts).map((module) => module.tagName));
+}
+
+/** Configured layout module absolute file -> configured host tag. */
+export function layoutModuleFallbackTags(
+  root: string,
+  layout: FrameworkOptions['layout'],
+  layouts?: FrameworkOptions['layouts'],
+): Map<string, string> {
+  const fallbackTags = new Map<string, string>();
+  for (const module of configuredLayoutModules(layout, layouts)) {
+    fallbackTags.set(normalizeSeparators(join(root, module.importPath)), module.tagName);
+  }
+  return fallbackTags;
+}
 
 export function normalizeLayoutImport(importPath: string): string {
   if (importPath.startsWith('./')) return `/${importPath.slice(2)}`;

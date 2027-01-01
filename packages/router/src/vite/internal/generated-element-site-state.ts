@@ -16,6 +16,7 @@ import {
   createGeneratedElementSiteResolver,
   type GeneratedElementSiteResolver,
 } from '../generated-element-site.ts';
+import { layoutTagNames } from './ssg/layout-plan.ts';
 
 /**
  * Build this plugin instance's site resolver over the resolved islands dir.
@@ -55,6 +56,7 @@ export function createStateGeneratedElementSiteResolver(
     // path-convention identity; plain components under `app/components/` and
     // page-local generated components stay unclaimed here.
     () => (state.ctx.phase1.islandsScanned ? new Set(state.ctx.phase1.islandFiles) : undefined),
+    () => layoutTagNames(state.resolvedOptions.layout, state.resolvedOptions.layouts),
   );
   // A18-04 I3: a client-only SHADOW island's composed package sheets ride the
   // site fact as the module-graph specifiers the compiler emits and the shell
