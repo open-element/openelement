@@ -14,21 +14,24 @@ import {
   type ResolvedComponentTarget,
 } from '@openelement/compiler';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SELF_FILE = fileURLToPath(import.meta.url);
+const HERE = path.dirname(SELF_FILE);
+const IS_SOURCE = SELF_FILE.endsWith('.ts');
+const MODULE_EXT = IS_SOURCE ? '.ts' : '.js';
 
 /** Router package root directory. */
 export const ROUTER_PACKAGE_ROOT: string = path.resolve(HERE, '../..');
 
-/** Source file of the client island bootstrapper. */
-export const ISLAND_LOADER_SOURCE: string = path.join(
-  ROUTER_PACKAGE_ROOT,
-  'src/client/island-loader.ts',
+/** Module file of the client island bootstrapper. */
+export const ISLAND_LOADER_SOURCE: string = path.resolve(
+  HERE,
+  `../client/island-loader${MODULE_EXT}`,
 );
 
-/** Source file of the enhanced-form client module. */
-export const FORM_ENHANCE_SOURCE: string = path.join(
-  ROUTER_PACKAGE_ROOT,
-  'src/client/form-enhance.ts',
+/** Module file of the enhanced-form client module. */
+export const FORM_ENHANCE_SOURCE: string = path.resolve(
+  HERE,
+  `../client/form-enhance${MODULE_EXT}`,
 );
 
 function routerSource(relative: string): string {
@@ -39,32 +42,34 @@ function siblingSource(packageName: string, relative: string): string {
   return path.resolve(ROUTER_PACKAGE_ROOT, '..', packageName, relative);
 }
 
-/** Workspace source aliases used for framework packages inside Vite graphs. */
-export const FRAMEWORK_ALIASES: ReadonlyMap<string, string> = new Map<string, string>([
-  ['@openelement/router', routerSource('src/index.ts')],
-  ['@openelement/router/vite', routerSource('src/vite/index.ts')],
-  ['@openelement/router/vite/http', routerSource('src/vite/http.ts')],
-  ['@openelement/router/http', routerSource('src/http.ts')],
-  ['@openelement/router/client', routerSource('src/client/router.ts')],
-  ['@openelement/router/middleware', routerSource('src/middleware.ts')],
-  ['@openelement/router/lit', routerSource('src/lit.ts')],
-  ['@openelement/router/lit/hydrate', routerSource('src/lit-hydrate.ts')],
-  ['@openelement/router/hono', routerSource('src/hono.ts')],
-  ['@openelement/element', siblingSource('element', 'src/index.ts')],
-  ['@openelement/element/runtime', siblingSource('element', 'src/runtime/index.ts')],
-  ['@openelement/element/html', siblingSource('element', 'src/html.ts')],
-  ['@openelement/element/security', siblingSource('element', 'src/security.ts')],
-  ['@openelement/element/internal/security', siblingSource('element', 'src/security.ts')],
-  ['@openelement/element/jsx-runtime', siblingSource('element', 'src/jsx-runtime.ts')],
-  ['@openelement/element/jsx-dev-runtime', siblingSource('element', 'src/jsx-dev-runtime.ts')],
-  ['@openelement/element/css-modules', siblingSource('element', 'src/css-modules.d.ts')],
-  ['@openelement/protocol', siblingSource('protocol', 'src/index.ts')],
-  ['@openelement/protocol/errors', siblingSource('protocol', 'src/errors.ts')],
-  ['@openelement/protocol/island', siblingSource('protocol', 'src/island.ts')],
-  ['@openelement/protocol/security', siblingSource('protocol', 'src/security.ts')],
-  ['@openelement/protocol/manifest', siblingSource('protocol', 'src/manifest.ts')],
-  ['@openelement/protocol/signal', siblingSource('protocol', 'src/signal.ts')],
-]);
+/** Workspace source aliases used only when running directly from repository TypeScript sources. */
+export const FRAMEWORK_ALIASES: ReadonlyMap<string, string> = IS_SOURCE
+  ? new Map<string, string>([
+      ['@openelement/router', routerSource('src/index.ts')],
+      ['@openelement/router/vite', routerSource('src/vite/index.ts')],
+      ['@openelement/router/vite/http', routerSource('src/vite/http.ts')],
+      ['@openelement/router/http', routerSource('src/http.ts')],
+      ['@openelement/router/client', routerSource('src/client/router.ts')],
+      ['@openelement/router/middleware', routerSource('src/middleware.ts')],
+      ['@openelement/router/lit', routerSource('src/lit.ts')],
+      ['@openelement/router/lit/hydrate', routerSource('src/lit-hydrate.ts')],
+      ['@openelement/router/hono', routerSource('src/hono.ts')],
+      ['@openelement/element', siblingSource('element', 'src/index.ts')],
+      ['@openelement/element/runtime', siblingSource('element', 'src/runtime/index.ts')],
+      ['@openelement/element/html', siblingSource('element', 'src/html.ts')],
+      ['@openelement/element/security', siblingSource('element', 'src/security.ts')],
+      ['@openelement/element/internal/security', siblingSource('element', 'src/security.ts')],
+      ['@openelement/element/jsx-runtime', siblingSource('element', 'src/jsx-runtime.ts')],
+      ['@openelement/element/jsx-dev-runtime', siblingSource('element', 'src/jsx-dev-runtime.ts')],
+      ['@openelement/element/css-modules', siblingSource('element', 'src/css-modules.d.ts')],
+      ['@openelement/protocol', siblingSource('protocol', 'src/index.ts')],
+      ['@openelement/protocol/errors', siblingSource('protocol', 'src/errors.ts')],
+      ['@openelement/protocol/island', siblingSource('protocol', 'src/island.ts')],
+      ['@openelement/protocol/security', siblingSource('protocol', 'src/security.ts')],
+      ['@openelement/protocol/manifest', siblingSource('protocol', 'src/manifest.ts')],
+      ['@openelement/protocol/signal', siblingSource('protocol', 'src/signal.ts')],
+    ])
+  : new Map<string, string>();
 
 /** Join a framework base path and an absolute public href. */
 export function withBasePath(base: string | undefined, href: string): string {

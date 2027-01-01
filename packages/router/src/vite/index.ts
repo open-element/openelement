@@ -269,10 +269,10 @@ function createMainPlugin(state: PluginState): Plugin {
         return `import ${JSON.stringify(file)};\n`;
       }
       if (id === `${RESOLVED_PREFIX}island-loader`) {
-        return `import ${JSON.stringify(ISLAND_LOADER_SOURCE)};\n`;
+        return `import { autoBootstrap } from ${JSON.stringify(ISLAND_LOADER_SOURCE)};\nautoBootstrap();\n`;
       }
       if (id === `${RESOLVED_PREFIX}form-enhance`) {
-        return `import ${JSON.stringify(FORM_ENHANCE_SOURCE)};\n`;
+        return `import { enhanceForms } from ${JSON.stringify(FORM_ENHANCE_SOURCE)};\nenhanceForms();\n`;
       }
       if (id === `${RESOLVED_PREFIX}theme-entry`) {
         return `import ${JSON.stringify(tailwindEntryFile(state.root))};\n`;

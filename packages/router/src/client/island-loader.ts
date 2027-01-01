@@ -149,7 +149,8 @@ function registryFromAttribute(raw: string): IslandRegistry | null {
   }
 }
 
-function autoBootstrap(): void {
+/** Auto-bootstrap islands from the current document's `script[data-oe-islands]` tag. */
+export function autoBootstrap(): void {
   const script = document.querySelector<HTMLScriptElement>('script[data-oe-islands]');
   const raw = script?.getAttribute('data-oe-islands');
   if (!raw) return;

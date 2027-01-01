@@ -370,8 +370,19 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
         return 0;
       }
       case 'start': {
-        const port = numberFlag(parsed, 'port') ?? 3000;
-        const host = stringFlag(parsed, 'host') ?? '127.0.0.1';
+        const envPort = (name: string): number | undefined => {
+          const raw = process.env[name];
+          if (!raw) return undefined;
+          const n = Number(raw);
+          return Number.isInteger(n) && n >= 0 ? n : undefined;
+        };
+        const port =
+          numberFlag(parsed, 'port') ?? envPort('OPEN_ELEMENT_PORT') ?? envPort('PORT') ?? 3000;
+        const host =
+          stringFlag(parsed, 'host') ??
+          process.env.OPEN_ELEMENT_HOST ??
+          process.env.HOST ??
+          '127.0.0.1';
         const distDir = path.join(cwd, 'dist');
         const distPublic = path.join(cwd, 'dist-public');
         const hasBuild = await Promise.all([
