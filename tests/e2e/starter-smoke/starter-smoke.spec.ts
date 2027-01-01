@@ -1,5 +1,51 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import process from 'node:process';
+import { starterSmokeAppDir } from './paths.ts';
+
+test('the scaffolded starter uses Beta 4 authoring with no sidecar, globalThis or querySelector', async () => {
+  const appDir = starterSmokeAppDir();
+  const paths = [
+    'app/components/my-counter.tsx',
+    'app/components/live-timer.tsx',
+    'app/components/site-shell.tsx',
+    'app/routes/index.tsx',
+    'app/routes/about.tsx',
+    'app/routes/404.tsx',
+  ];
+  const sources = new Map(
+    await Promise.all(
+      paths.map(async (path) => [path, await readFile(join(appDir, path), 'utf8')] as const),
+    ),
+  );
+  for (const [path, source] of sources) {
+    expect(source, path).not.toContain('export const openElement');
+    expect(source, path).not.toContain('globalThis.');
+    expect(source, path).not.toContain('querySelector');
+  }
+  const counter = sources.get('app/components/my-counter.tsx')!;
+  expect(counter).toContain('import { ref, signal } from "@openelement/element";');
+  expect(counter).toContain('import "./my-counter.css";');
+  expect(counter).toContain('const incBtn = ref<HTMLButtonElement>()');
+  expect(counter).toContain('ref={incBtn}');
+  expect(counter).toContain('disabled={count.value === 0}');
+  expect(counter).toContain('incBtn.current?.focus()');
+
+  const timer = sources.get('app/components/live-timer.tsx')!;
+  expect(timer).toContain('effect(() => {');
+  expect(timer).toContain('const id = setInterval(() => {');
+  expect(timer).toContain('performance.now()');
+  expect(timer).toContain('return () => clearInterval(id);');
+
+  const home = sources.get('app/routes/index.tsx')!;
+  expect(home).toContain('import MyCounter from "../components/my-counter";');
+  expect(home).toContain('import LiveTimer from "../components/live-timer";');
+  expect(home).toContain('<MyCounter />');
+  expect(home).toContain('<LiveTimer hydrate="only" />');
+  expect(home).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
+  expect(home).not.toMatch(/<(?:my-counter|live-timer)[\s>]/);
+});
 
 test('production server serves the showcase and ping route', async ({ request }) => {
   for (const [path, marker] of [
@@ -36,6 +82,7 @@ test('document utilities style the body, navigation and example panel', async ({
   });
   expect(parseFloat(style.padding), 'the panel carries its padding utility').toBeGreaterThan(0);
   expect(parseFloat(style.radius), 'the panel carries its radius utility').toBeGreaterThan(0);
+  expect(await page.locator('my-counter').evaluate((el) => el.shadowRoot)).toBeNull();
 });
 
 test('counter controls support clicks and keyboard activation', async ({ page }) => {
@@ -43,15 +90,17 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   const counter = page.locator('my-counter');
   await expect(counter).toBeVisible();
   await page.evaluate(() => customElements.whenDefined('my-counter'));
+  expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
   const plus = counter.getByRole('button', { name: '+' });
   const minus = counter.getByRole('button', { name: '-' });
   const reset = counter.getByRole('button', { name: 'Reset count' });
   await expect(reset).toHaveCSS('height', '44px');
   await expect(reset).toBeDisabled();
+  await expect(reset).toHaveJSProperty('disabled', true);
   await expect(plus).toHaveAccessibleName('Increase count (+)');
   await expect(plus).toHaveCSS('width', '44px');
   await expect(plus).toHaveCSS('height', '44px');
-  const count = counter.locator('#count');
+  const count = counter.locator('output');
   await expect(count).toHaveText('0');
   const original = await count.elementHandle();
   await plus.click();
@@ -62,32 +111,36 @@ test('counter controls support clicks and keyboard activation', async ({ page })
   ).toBe(true);
 
   await expect(reset).toBeEnabled();
+  await expect(reset).toHaveJSProperty('disabled', false);
   await plus.click();
-  await expect(counter.locator('#count')).toHaveText('2');
+  await expect(counter.locator('output')).toHaveText('2');
   await minus.click();
-  await expect(counter.locator('#count')).toHaveText('1');
+  await expect(counter.locator('output')).toHaveText('1');
   await plus.press('Enter');
-  await expect(counter.locator('#count')).toHaveText('2');
+  await expect(counter.locator('output')).toHaveText('2');
   await expect(plus).toHaveCSS('outline-width', '3px');
   await reset.press('Enter');
-  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(counter.locator('output')).toHaveText('0');
   await expect(reset).toBeDisabled();
+  await expect(reset).toHaveJSProperty('disabled', true);
   await expect(plus).toBeFocused();
   await minus.click();
-  await expect(counter.locator('#count')).toHaveText('-1');
+  await expect(counter.locator('output')).toHaveText('-1');
   await reset.click();
-  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(counter.locator('output')).toHaveText('0');
+  await expect(plus).toBeFocused();
 });
 
 test.describe('mobile without JavaScript', () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
-  test('the initial count and guide remain available without inactive controls', async ({
+  test('the no-JS HTML stays readable with an inert counter and timer fallback', async ({
     page,
   }) => {
     await page.goto('/');
-    await expect(page.locator('my-counter #count')).toHaveText('0');
+    await expect(page.locator('h1')).toHaveText('Rendered before JavaScript arrives');
+    await expect(page.locator('my-counter output')).toHaveText('0');
     await expect(page.locator('my-counter button').first()).toBeHidden();
-    await expect(page.locator('live-timer #elapsed')).toHaveCount(0);
+    await expect(page.locator('live-timer [role="timer"]')).toHaveCount(0);
     const notice = page.locator('live-timer + noscript');
     await expect(notice).toBeVisible();
     await expect(page.locator('.timer-note')).toBeHidden();
@@ -106,11 +159,11 @@ test('blocked scripts leave a static count and one timer notice', async ({ page,
   );
   await page.goto('/');
   const counter = page.locator('my-counter');
-  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(counter.locator('output')).toHaveText('0');
   const buttons = counter.locator('button');
   await expect(buttons).toHaveCount(3);
   await expect(counter.getByRole('button')).toHaveCount(0);
-  await expect(page.locator('live-timer #elapsed')).toHaveCount(0);
+  await expect(page.locator('live-timer [role="timer"]')).toHaveCount(0);
   await expect(page.locator('live-timer + noscript')).toBeHidden();
   await expect(page.locator('.timer-note')).toBeVisible();
   const guide = page.getByRole('link', { name: /Build your first route/ });
@@ -146,7 +199,9 @@ test('cold About loads no JavaScript and plain navigation reaches both Home isla
   const response = await page.goto('/about');
   expect(response?.status()).toBe(200);
   const aboutHtml = await response!.text();
-  expect(aboutHtml).not.toMatch(/<script\b|rel=["']modulepreload["']|data-open-island-prefetch/i);
+  expect(aboutHtml).not.toMatch(
+    /<script\b|rel=["']modulepreload["']|data-open-island-prefetch|\.js["']/i,
+  );
   await expect(page.locator('h1')).toHaveCount(1);
   await expect(page.locator('nav [aria-current="page"]')).toHaveText('About');
   await expect(page.locator('body')).toHaveCSS('background-color', PAPER);
@@ -156,17 +211,19 @@ test('cold About loads no JavaScript and plain navigation reaches both Home isla
     page.waitForResponse((response) => response.request().isNavigationRequest()),
     page.getByRole('link', { name: 'home page', exact: true }).click(),
   ]);
-  expect(await homeResponse.text()).toContain('id="count"');
+  expect(await homeResponse.text()).toContain('<my-counter');
   const counter = page.locator('my-counter');
-  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(counter.locator('output')).toHaveText('0');
   await page.evaluate(() => customElements.whenDefined('my-counter'));
+  expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
   await counter.getByRole('button', { name: '+' }).click();
-  await expect(counter.locator('#count')).toHaveText('1');
+  await expect(counter.locator('output')).toHaveText('1');
   await counter.getByRole('button', { name: '-' }).click();
-  await expect(counter.locator('#count')).toHaveText('0');
-  const timer = page.locator('live-timer #elapsed');
+  await expect(counter.locator('output')).toHaveText('0');
+  const timer = page.locator('live-timer [role="timer"]');
   const first = await timer.innerText();
   await expect(timer).not.toHaveText(first, { timeout: 5_000 });
+  expect(await page.locator('live-timer').evaluate((el) => el.shadowRoot)).toBeNull();
 });
 
 test('unknown route is a 404 status, not a 200 fallback (#922)', async ({ page }) => {

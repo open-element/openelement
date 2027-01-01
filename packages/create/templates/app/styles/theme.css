@@ -94,6 +94,10 @@ code {
   @apply size-11 text-xl;
 }
 
+my-counter:not(:defined) button {
+  display: none;
+}
+
 live-timer:defined ~ .timer-note {
   display: none;
 }
@@ -111,11 +115,4 @@ live-timer:defined ~ .timer-note {
     color: ButtonText;
     border-color: currentColor;
   }
-}
-
-app-layout,
-index-page,
-about-page,
-el-404 {
-  display: block;
 }

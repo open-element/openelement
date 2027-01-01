@@ -1,9 +1,4 @@
-export const openElement = {
-  tag: "app-layout",
-  properties: { currentPath: { default: "" } },
-};
-
-export default function Layout(props: { currentPath: string }) {
+export default function SiteShell(props: { currentPath: string; children: unknown }) {
   return (
     <div class="flex min-h-svh flex-col bg-paper">
       <a class="sr-only focus:not-sr-only" href="#content">
@@ -33,7 +28,7 @@ export default function Layout(props: { currentPath: string }) {
         id="content"
         class="mx-auto w-full max-w-(--content-width) px-3 sm:px-10 grid flex-1 items-center py-12 sm:py-20"
       >
-        <slot></slot>
+        {props.children}
       </main>
       <footer class="site-foot border-t border-line text-ink-soft">
         <div class="mx-auto w-full max-w-(--content-width) px-3 sm:px-10 flex min-h-16 flex-wrap items-center justify-between gap-x-3 font-mono text-xs">

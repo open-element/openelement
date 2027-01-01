@@ -16,22 +16,23 @@ test('dev serves the island client entry (#951)', async ({ request }) => {
   const body = await response.text();
   expect(body).toContain('createIslandScheduler');
   expect(body).toContain('my-counter');
+  expect(body).toContain('live-timer');
 });
 
-test('dev island hydrates and handles clicks (#951)', async ({ page }) => {
+test('dev islands hydrate and handle clicks in Light DOM (#951)', async ({ page }) => {
   await page.goto('/');
-  // The island script tag must be in the dev HTML and the module must load:
-  // my-counter hydrates on idle, so wait for the definition first.
+  // The counter island loads on load; wait for the definition first.
   await page.waitForFunction(() => Boolean(globalThis.customElements.get('my-counter')));
   const counter = page.locator('my-counter');
-  await expect(counter.locator('#count')).toHaveText('0');
+  await expect(counter.locator('output')).toHaveText('0');
+  expect(await counter.evaluate((el) => el.shadowRoot)).toBeNull();
   await counter.getByRole('button', { name: '+' }).click();
-  await expect(counter.locator('#count')).toHaveText('1');
+  await expect(counter.locator('output')).toHaveText('1');
 });
 
 test('dev delivers the compiled theme tokens (#1582)', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('live-timer #elapsed')).toHaveCSS(
+  await expect(page.locator('live-timer .tabular-nums')).toHaveCSS(
     'font-variant-numeric',
     'tabular-nums',
   );

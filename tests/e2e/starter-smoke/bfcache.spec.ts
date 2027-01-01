@@ -21,7 +21,7 @@ test('island state survives back/forward (bfcache, #943)', async ({ page }) => {
   });
 
   await page.locator('my-counter').getByRole('button', { name: '+' }).click();
-  await expect(page.locator('my-counter #count')).toHaveText('1');
+  await expect(page.locator('my-counter output')).toHaveText('1');
 
   await page.goto('/about');
   await page.goBack({ waitUntil: 'commit' });
@@ -34,8 +34,8 @@ test('island state survives back/forward (bfcache, #943)', async ({ page }) => {
       ),
     )
     .toBe(true);
-  await expect(page.locator('my-counter #count')).toHaveText('1');
+  await expect(page.locator('my-counter output')).toHaveText('1');
 
   await page.locator('my-counter').getByRole('button', { name: '+' }).click();
-  await expect(page.locator('my-counter #count')).toHaveText('2');
+  await expect(page.locator('my-counter output')).toHaveText('2');
 });

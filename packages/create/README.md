@@ -6,13 +6,13 @@
 
 [Documentation](https://openelement.org/start/getting-started/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [CLI & Config](https://openelement.org/guides/cli-and-config/)
 
-`@openelement/create` is the project scaffolding CLI for openElement applications. The default `showcase` starter is a clean 20-file, zero-bloat app: a `vite.config.ts` with one `openElement()` call, Tailwind v4 design tokens in `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island, an `/api/ping` server route, and `node --test` coverage. The `http` template generates an explicit HTTP application with a shared page and one of three server entries selected by `--http`; `oros` scaffolds a documentation site. Every lifecycle script is plain Node and the manifest has no `packageManager` pin.
+`@openelement/create` is the project scaffolding CLI for openElement applications. The default `showcase` starter is a clean 19-file, zero-bloat app: a `vite.config.ts` with one `openElement()` call, Tailwind v4 design tokens in `app/styles/theme.css`, zero-JS static pages, Light DOM islands with zero-config TSX components, an `/api/ping` server route, and `node --test` coverage. The `http` template generates an explicit HTTP application with a shared page and one of three server entries selected by `--http`; `oros` scaffolds a documentation site. Every lifecycle script is plain Node and the manifest has no `packageManager` pin.
 
 ## Templates
 
 | Template | Bootstrap | What you get |
 | --- | --- | --- |
-| `showcase` (default) | `npm create @openelement my-app` | 20-file zero-bloat starter: `vite.config.ts`, Tailwind v4 `app/styles/theme.css`, zero-JS static pages, a Shadow DSD island (`my-counter`), `/api/ping`, and `node --test` coverage |
+| `showcase` (default) | `npm create @openelement my-app` | 19-file zero-bloat starter: `vite.config.ts`, Tailwind v4 `app/styles/theme.css`, zero-JS static pages, zero-config Light DOM islands (`my-counter`, `live-timer`), `/api/ping`, and `node --test` coverage |
 | `http` | `npm create @openelement my-app -- --template http` | Shared page and document serializer with one server entry: `wintercg` (default), `hono`, or `fetch` via `--http`; implies `--template http` |
 | `oros` | `npm create @openelement@latest my-docs -- --template oros` | Oros documentation site with English and Chinese guides, search and the Basecoat theme; requires Node.js 22.18+ |
 
@@ -194,9 +194,9 @@ builds the starter against the checkout’s packages.
     The styled 404 renders at request time.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
-  - `app/components/` — the two authored client components (`my-counter` hydrating
-    on idle, `live-timer` client-only)
-  - `app/layout.tsx` — the shared layout used to render the starter's pages
+  - `app/components/` — the shared static `site-shell.tsx` plus the two
+    zero-config islands (`my-counter` hydrating on load, `live-timer`
+    client-only via `<LiveTimer hydrate="only" />`)
   - `app/styles/theme.css` — the @theme role sheet, Tailwind-ON single-default
     scaffold form (dark values ride
     `prefers-color-scheme`)

@@ -14,15 +14,19 @@ declarations if there is no matching task. Repeat after changing the lockfile.
 
 ## Make a change
 
-- Start the dev server with `npm run dev`. Put pages and server handlers in `app/routes/`. The shared layout in `app/layout.tsx` wraps every page.
-- Keep browser code in `app/components/`. Declare the hydration strategy with the `openElement` sidecar object. Keep `node:*` imports in server code.
-- Preserve the static delivery of `/about`. Changes to the shared layout can add JavaScript to every page.
-- Edit tokens and Tailwind utilities in `app/styles/theme.css`. For a client-only shadow root, declare a local sheet in `styles` as in `app/components/live-timer.tsx`.
-- Put shared head entries in `app/head.tsx` and framework options in `vite.config.ts`'s `openElement({...})`. Put authored public assets in `public/`.
+- Start the dev server with `npm run dev`. Put pages and server handlers in `app/routes/`. The shared static shell in `app/components/site-shell.tsx` is imported by every page and ships no client JavaScript.
+- Components are zero-config plain TSX functions in `app/components/` with no sidecar object and no `defineElement` call. Import styles directly with `import "./name.css"`.
+- The compiler classifies each component at build time. A static component renders to pure HTML with 0 B JS; a live component becomes a Custom Element island when it uses reactive state (`signal`, `effect`), `ref()`, lifecycle hooks, or JSX event handlers. App components render into Light DOM by default.
+- Opt into Shadow DOM by returning `<template shadowrootmode="open">` as the component root. Side-effect CSS imports in that module attach inside the shadow root instead of the document.
+- Choose hydration at the call site: `<MyCounter hydrate="visible" />`. Supported values are `load` (default), `idle`, `visible`, and `only` (client-only; preserve an SSR placeholder and `<noscript>` fallback). Do not declare a prop named `hydrate` on a live component.
+- Use `ref<T>()` to read or focus elements instead of DOM queries. Use browser globals such as `performance`, `document`, `setInterval` and `clearInterval` directly inside `effect()`, event handlers, or `onConnect()` instead of `globalThis`. Keep `node:*` imports in server code.
+- Preserve the static delivery of `/about` and keep the shared shell static: adding a live component to `site-shell.tsx` adds JavaScript to every page.
+- Edit tokens and Tailwind utilities in `app/styles/theme.css`. Put shared head entries in `app/head.tsx` and framework options in `vite.config.ts`'s `openElement({...})`. Put authored public assets in `public/`.
 
 ## Verify
 
 - Run `npm run fmt`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. Preview with `npm start`.
+- Run `npx oe explain <file-or-route>` to inspect the static/live verdict, trigger, generated tag, root mode, hydration, styles, driver and closure bytes; run `npx oe doctor` to check configuration and project health. Both support `--json`.
 - Treat `.openElement/`, `dist/` and `dist-public/` as generated output. Check `dist-public/` with `npx oe publish --check` before uploading. Keep `dist/server/` and `dist/publish-manifest.json` private.
 
 [Agent index](https://openelement.org/llms.txt) · [API reference](https://openelement.org/reference/) · [Diagnostics](https://openelement.org/errors/)
