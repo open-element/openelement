@@ -504,7 +504,9 @@ export function buildClientAssetManifest(options: {
     entry: assetUrl(entryFile),
     ...(entryPreloads.length === 0 ? {} : { entryPreloads }),
     islands: islandAssets,
-    shared: [...shared].sort(),
-    styles: [...new Set(options.styleFileNames ?? [])].sort().map(assetUrl),
+    shared: Array.from(shared).toSorted(),
+    styles: Array.from(new Set(options.styleFileNames ?? []))
+      .toSorted()
+      .map(assetUrl),
   };
 }

@@ -372,7 +372,7 @@ function referencedLightTags(
       if (!visited.has(edge)) stack.push(edge);
     }
   }
-  return [...found].sort();
+  return Array.from(found).toSorted();
 }
 
 const EMPTY_LINKS: RouteDocumentStyleLinks = Object.freeze({});

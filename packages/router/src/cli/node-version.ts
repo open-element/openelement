@@ -9,14 +9,27 @@ export const NODE_FLOOR_DOCS_URL = 'https://openelement.org/start/getting-starte
 /** The download page the install hint points at. */
 const NODE_DOWNLOAD_URL = 'https://nodejs.org/en/download';
 
-export function nodeFloorProblem(version: string): string | null {
+function versionParts(version: string): readonly [number, number, number] | null {
   const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version.trim());
-  if (match) {
-    const floor = MINIMUM_NODE_VERSION.split('.').map(Number);
-    const host = match.slice(1).map((part) => Number(part ?? 0));
-    const difference = floor.findIndex((part, i) => part !== host[i]);
-    if (difference === -1 || host[difference]! > floor[difference]!) return null;
+  if (match === null) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+}
+
+/** True when `actual` satisfies `minimum` (prerelease suffixes are ignored). */
+export function versionAtLeast(actual: string, minimum: string): boolean {
+  const actualParts = versionParts(actual);
+  const minimumParts = versionParts(minimum);
+  if (actualParts === null || minimumParts === null) return false;
+  for (let index = 0; index < 3; index += 1) {
+    const left = actualParts[index] ?? 0;
+    const right = minimumParts[index] ?? 0;
+    if (left !== right) return left > right;
   }
+  return true;
+}
+
+export function nodeFloorProblem(version: string): string | null {
+  if (versionAtLeast(version, MINIMUM_NODE_VERSION)) return null;
   return [
     `This CLI requires Node.js ${MINIMUM_NODE_VERSION} or newer, but this host reports ${version}.`,
     `Install Node.js ${MINIMUM_NODE_VERSION} or newer (${NODE_DOWNLOAD_URL}) and re-run the command.`,

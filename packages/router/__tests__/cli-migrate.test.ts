@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'vitest';
 import { analyzeModuleLiveness } from '@openelement/compiler';
@@ -268,4 +268,46 @@ export default function Globals() {
   expect(source).toContain('clearInterval(id);');
   const file = result.report.files.find((entry) => entry.file.endsWith('globals.tsx'))!;
   expect(file.changes.filter((change) => change.kind === 'strip-globalThis')).toHaveLength(2);
+});
+
+test('migrate skips symlinked files/dirs and fails closed on paths escaping the project root', async () => {
+  const root = await createProject({
+    'package.json': JSON.stringify({ name: 'symlink-fixture', private: true, type: 'module' }),
+    'app/components/inside.tsx': `export const openElement = { hydrate: 'load', root: 'light' };
+export default function Inside() {
+  return <div>inside</div>;
+}
+`,
+  });
+  const outside = await mkdtemp(join(await realpath(tmpdir()), 'oe-migrate-outside-'));
+  cleanup.push(outside);
+  const externalSource = `export const openElement = { hydrate: 'load', root: 'light' };
+export default function External() {
+  return <div>external</div>;
+}
+`;
+  await writeFile(join(outside, 'external.tsx'), externalSource, 'utf8');
+  await symlink(join(outside, 'external.tsx'), join(root, 'app/components/external-link.tsx'));
+  await symlink(outside, join(root, 'app/linked-outside'), 'dir');
+  await symlink(join(root, 'app/components'), join(root, 'app/components/loop'), 'dir');
+  await symlink(join(root, 'app/components/inside.tsx'), join(root, 'inside-link.tsx'));
+
+  const result = migrateProject({ root, paths: ['app'] });
+  expect(result.report.files.some((entry) => entry.file.includes('external-link'))).toBe(false);
+  expect(result.report.files.some((entry) => entry.file.includes('linked-outside'))).toBe(false);
+  expect(await readFile(join(outside, 'external.tsx'), 'utf8')).toBe(externalSource);
+  expect(result.report.files.some((entry) => entry.file.endsWith('inside.tsx'))).toBe(true);
+
+  // A requested symlink inside the root is skipped outright (never followed).
+  const directInsideLink = migrateProject({ root, paths: ['inside-link.tsx'] });
+  expect(directInsideLink.report.files).toEqual([]);
+
+  // A requested path whose realpath escapes the root is refused before any file is touched.
+  const escaping = relative(root, join(outside, 'external.tsx'));
+  expect(() => migrateProject({ root, paths: [escaping] })).toThrow(/escapes project root/);
+  expect(() => migrateProject({ root, paths: [outside] })).toThrow(/escapes project root/);
+  expect(() => migrateProject({ root, paths: ['app/components/external-link.tsx'] })).toThrow(
+    /escapes project root/,
+  );
+  expect(await readFile(join(outside, 'external.tsx'), 'utf8')).toBe(externalSource);
 });

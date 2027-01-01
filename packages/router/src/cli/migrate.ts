@@ -13,18 +13,32 @@
  */
 
 import process from 'node:process';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { parseArgs } from 'node:util';
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
 import ts from '@openelement/compiler/internal/typescript';
 import {
-  analyzeModuleLiveness,
+  analyzeSourceFileLiveness,
   deriveDeterministicTag,
+  findIslandPolicyStatement,
   migratableGlobalThisAccesses,
+  unwrapExpression,
 } from '@openelement/compiler';
 import { readIslandConfig } from '../vite/internal/ssg/island-sidecar-config.ts';
-import { unwrapStaticExpression } from '../vite/internal/ssg/island-sidecar-literal.ts';
-import { loadProjectContext, relativePosix, type ProjectContext } from './project-analysis.ts';
+import { probeRelativeSourceFile, walkSourceFiles } from '../vite/internal/source-file-probe.ts';
+import {
+  isInsideDirectory,
+  loadProjectContext,
+  relativePosix,
+  type ProjectContext,
+} from './project-analysis.ts';
+import {
+  CLI_HELP_OPTION,
+  CLI_JSON_OPTION,
+  failCliUsage,
+  parseCommandArgs,
+  printCliHelp,
+  reportCliUsageError,
+} from './command-args.ts';
 
 /** Stable schema tag for `oe migrate beta4 --json`. */
 export const MIGRATE_SCHEMA_VERSION = 'openelement.migrate/1' as const;
@@ -76,7 +90,7 @@ interface TextEdit {
 }
 
 function applyEdits(source: string, edits: readonly TextEdit[]): string {
-  const sorted = [...edits].sort((left, right) => right.start - left.start || right.end - left.end);
+  const sorted = edits.toSorted((left, right) => right.start - left.start || right.end - left.end);
   let output = source;
   for (const edit of sorted) {
     output = output.slice(0, edit.start) + edit.value + output.slice(edit.end);
@@ -109,27 +123,29 @@ const IGNORED_DIRECTORIES = new Set([
   'coverage',
 ]);
 
+function isMigratableSourceFile(name: string): boolean {
+  return MIGRATABLE_EXTENSION.test(name) && !/\.d\.[cm]?ts$/.test(name);
+}
+
 function collectFiles(path: string, output: Set<string>): void {
   let stats;
   try {
-    stats = statSync(path);
+    stats = lstatSync(path);
   } catch {
     return;
   }
+  if (stats.isSymbolicLink()) return;
   if (stats.isFile()) {
-    if (MIGRATABLE_EXTENSION.test(path) && !/\.d\.[cm]?ts$/.test(path)) output.add(resolve(path));
+    if (isMigratableSourceFile(path)) output.add(resolve(path));
     return;
   }
   if (!stats.isDirectory()) return;
-  let entries: string[];
-  try {
-    entries = readdirSync(path);
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (IGNORED_DIRECTORIES.has(entry)) continue;
-    collectFiles(join(path, entry), output);
+  for (const file of walkSourceFiles(path, {
+    ignoredDirectories: IGNORED_DIRECTORIES,
+    include: isMigratableSourceFile,
+    skipSymlinks: true,
+  })) {
+    output.add(resolve(file));
   }
 }
 
@@ -147,26 +163,7 @@ function relativeImport(fromFile: string, targetFile: string): string {
 function resolveRelativeImport(fromFile: string, specifier: string): string | null {
   if (!specifier.startsWith('.')) return null;
   const base = resolve(dirname(fromFile), specifier);
-  const candidates = [
-    base,
-    `${base}.tsx`,
-    `${base}.ts`,
-    `${base}.jsx`,
-    `${base}.js`,
-    `${base}.mjs`,
-    join(base, 'index.tsx'),
-    join(base, 'index.ts'),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // ignore
-      }
-    }
-  }
-  return null;
+  return probeRelativeSourceFile(base) ?? null;
 }
 
 /** Dominant top-level import quote spelling, so inserted imports match the file. */
@@ -195,25 +192,6 @@ function lastImportEnd(sourceFile: ts.SourceFile): number {
     if (ts.isImportDeclaration(statement)) end = Math.max(end, statement.end);
   }
   return end;
-}
-
-function sidecarStatement(
-  sourceFile: ts.SourceFile,
-): { statement: ts.VariableStatement; object: ts.ObjectLiteralExpression } | null {
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    const modifiers = ts.getModifiers(statement) ?? [];
-    if (modifiers.length !== 1 || modifiers[0]!.kind !== ts.SyntaxKind.ExportKeyword) continue;
-    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
-    const declarations = statement.declarationList.declarations;
-    if (declarations.length !== 1) continue;
-    const declaration = declarations[0]!;
-    if (!ts.isIdentifier(declaration.name) || declaration.name.text !== 'openElement') continue;
-    if (declaration.initializer === undefined) return null;
-    const object = unwrapStaticExpression(declaration.initializer);
-    if (ts.isObjectLiteralExpression(object)) return { statement, object };
-  }
-  return null;
 }
 
 function removeStatementText(source: string, statement: ts.VariableStatement): TextEdit {
@@ -252,14 +230,7 @@ function jsxAttributeValue(initializer: ts.JsxAttributeValue | undefined): strin
 function rootJsxNodes(fn: ts.FunctionLikeDeclaration): ts.Node[] {
   const nodes: ts.Node[] = [];
   const addExpression = (expression: ts.Expression): void => {
-    let value = expression;
-    while (
-      ts.isParenthesizedExpression(value) ||
-      ts.isAsExpression(value) ||
-      ts.isSatisfiesExpression(value)
-    ) {
-      value = value.expression;
-    }
+    const value = unwrapExpression(expression);
     if (ts.isConditionalExpression(value)) {
       addExpression(value.whenTrue);
       addExpression(value.whenFalse);
@@ -311,7 +282,7 @@ function componentFunctionNodes(
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
       if (!wanted.has(declaration.name.text)) continue;
-      const init = unwrapStaticExpression(declaration.initializer);
+      const init = unwrapExpression(declaration.initializer);
       if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) functions.push(init);
     }
   }
@@ -370,8 +341,9 @@ function migrateSidecarFile(
   recordChange: (change: Omit<MigrateChange, 'file'>) => void,
   recordTodo: (todo: Omit<MigrateTodo, 'file'>) => void,
 ): { text: string; migration: ComponentSidecarMigration | null; todoComments: string[] } {
+  if (!source.includes('openElement')) return { text: source, migration: null, todoComments: [] };
   const sourceFile = parse(file, source);
-  const sidecar = sidecarStatement(sourceFile);
+  const sidecar = findIslandPolicyStatement(sourceFile);
   if (sidecar === null) return { text: source, migration: null, todoComments: [] };
   let config;
   try {
@@ -495,7 +467,7 @@ function migrateSidecarFile(
   // `root: 'shadow' | 'closed'` → native DSD root template.
   if (config.root === 'shadow' || config.root === 'closed') {
     const mode = config.root === 'closed' ? 'closed' : 'open';
-    const liveness = analyzeModuleLiveness(source, file);
+    const liveness = analyzeSourceFileLiveness(sourceFile, { file });
     const names = liveness.components.map((component) => component.name);
     const functions = componentFunctionNodes(sourceFile, names);
     for (const fn of functions) {
@@ -574,12 +546,13 @@ function scanLocalLiveComponents(
       }
     }
     let config;
+    const sourceFile = parse(file, source);
     try {
-      config = readIslandConfig(source);
+      config = readIslandConfig(source, sourceFile);
     } catch {
       config = null;
     }
-    const liveness = analyzeModuleLiveness(source, file);
+    const liveness = analyzeSourceFileLiveness(sourceFile, { file });
     const live = liveness.components.filter(
       (component) => component.liveness === 'live' || component.sidecar,
     );
@@ -655,7 +628,7 @@ function rewriteHandWrittenTags(input: {
   readonly recordHydrate: (componentFile: string) => void;
 }): string {
   const { file, source, components, recordChange, recordHydrate } = input;
-  if (components.size === 0) return source;
+  if (components.size === 0 || !source.includes('<')) return source;
   const sourceFile = parse(file, source);
   const quote = preferredQuote(sourceFile);
   const edits: TextEdit[] = [];
@@ -689,12 +662,8 @@ function rewriteHandWrittenTags(input: {
   const takenNames = topLevelNames(sourceFile);
   const newImports: string[] = [];
   const addedComponents = new Set<string>();
-  const hydrateAdded = new Set<string>();
   const visit = (node: ts.Node): void => {
-    if (
-      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-      ts.isIdentifier(node.tagName)
-    ) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const opening = node;
       const tagIdentifier = opening.tagName;
       if (!ts.isIdentifier(tagIdentifier)) {
@@ -813,7 +782,6 @@ function rewriteHandWrittenTags(input: {
             message: `record hydrate="${component.hydrate}" on <${localName}>`,
           });
         }
-        if (component.migrated) hydrateAdded.add(component.file);
       }
     }
     ts.forEachChild(node, visit);
@@ -834,12 +802,13 @@ function stripGlobalThis(
   source: string,
   clientOnly: boolean,
   recordChange: (change: Omit<MigrateChange, 'file'>) => void,
+  sourceFile?: ts.SourceFile,
 ): string {
-  const sourceFile = parse(file, source);
-  const accesses = migratableGlobalThisAccesses(sourceFile, { clientOnly });
+  const parsed = sourceFile ?? parse(file, source);
+  const accesses = migratableGlobalThisAccesses(parsed, { clientOnly });
   if (accesses.length === 0) return source;
   const edits = accesses.map((access) => {
-    const position = sourceFile.getLineAndCharacterOfPosition(access.start);
+    const position = parsed.getLineAndCharacterOfPosition(access.start);
     recordChange({
       kind: 'strip-globalThis',
       line: position.line + 1,
@@ -854,33 +823,53 @@ function stripGlobalThis(
 function diffLines(before: string, after: string): string[] {
   const a = before.split('\n');
   const b = after.split('\n');
-  const n = a.length;
-  const m = b.length;
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const middleA = a.slice(prefix, a.length - suffix);
+  const middleB = b.slice(prefix, b.length - suffix);
+  const n = middleA.length;
+  const m = middleB.length;
   const lcs: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
       lcs[i]![j] =
-        a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+        middleA[i] === middleB[j]
+          ? lcs[i + 1]![j + 1]! + 1
+          : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
     }
   }
   const ops: Array<{ kind: ' ' | '-' | '+'; line: string }> = [];
+  for (let index = 0; index < prefix; index += 1) {
+    ops.push({ kind: ' ', line: a[index]! });
+  }
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      ops.push({ kind: ' ', line: a[i]! });
+    if (middleA[i] === middleB[j]) {
+      ops.push({ kind: ' ', line: middleA[i]! });
       i += 1;
       j += 1;
     } else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) {
-      ops.push({ kind: '-', line: a[i]! });
+      ops.push({ kind: '-', line: middleA[i]! });
       i += 1;
     } else {
-      ops.push({ kind: '+', line: b[j]! });
+      ops.push({ kind: '+', line: middleB[j]! });
       j += 1;
     }
   }
-  while (i < n) ops.push({ kind: '-', line: a[i++]! });
-  while (j < m) ops.push({ kind: '+', line: b[j++]! });
+  while (i < n) ops.push({ kind: '-', line: middleA[i++]! });
+  while (j < m) ops.push({ kind: '+', line: middleB[j++]! });
+  for (let index = a.length - suffix; index < a.length; index += 1) {
+    ops.push({ kind: ' ', line: a[index]! });
+  }
   return ops.map((op) => `${op.kind}${op.line}`);
 }
 
@@ -934,7 +923,9 @@ function unifiedDiff(file: string, before: string, after: string): string {
 
 /** Run the Beta 4 codemod over the selected project paths. */
 export function migrateProject(options: MigrateOptions = {}): MigrateResult {
-  const root = resolve(options.root ?? process.cwd());
+  const rootInput = resolve(options.root ?? process.cwd());
+  const realRoot = realpathSync(rootInput);
+  const root = realRoot;
   const context = loadProjectContext(root);
   const selected = new Set<string>();
   const requested = options.paths !== undefined && options.paths.length > 0 ? options.paths : ['.'];
@@ -943,9 +934,18 @@ export function migrateProject(options: MigrateOptions = {}): MigrateResult {
     if (!existsSync(absolute)) {
       throw new Error(`migrate path not found: ${path}`);
     }
+    let realRequested: string;
+    try {
+      realRequested = realpathSync(absolute);
+    } catch {
+      throw new Error(`migrate path not found: ${path}`);
+    }
+    if (!isInsideDirectory(realRoot, realRequested)) {
+      throw new Error(`migrate path escapes project root: ${path}`);
+    }
     collectFiles(absolute, selected);
   }
-  const files = [...selected].sort((left, right) =>
+  const files = Array.from(selected).toSorted((left, right) =>
     relativePosix(root, left) < relativePosix(root, right) ? -1 : 1,
   );
   const originals = new Map<string, string>();
@@ -974,16 +974,26 @@ export function migrateProject(options: MigrateOptions = {}): MigrateResult {
   // read before the sidecar is removed.
   for (const file of files) {
     const original = originals.get(file)!;
+    let sourceFile: ts.SourceFile | undefined;
     let clientOnly = false;
-    try {
-      const config = readIslandConfig(original);
-      clientOnly = config?.ssr === false || config?.hydrate === 'only';
-    } catch {
-      clientOnly = false;
+    if (original.includes('openElement')) {
+      sourceFile = parse(file, original);
+      try {
+        const config = readIslandConfig(original, sourceFile);
+        clientOnly = config?.ssr === false || config?.hydrate === 'only';
+      } catch {
+        clientOnly = false;
+      }
     }
-    const stripped = stripGlobalThis(file, original, clientOnly, (change) =>
-      recordChange(file, change),
-    );
+    const stripped = original.includes('globalThis')
+      ? stripGlobalThis(
+          file,
+          original,
+          clientOnly,
+          (change) => recordChange(file, change),
+          sourceFile ?? parse(file, original),
+        )
+      : original;
     textByFile.set(file, stripped);
   }
 
@@ -1107,32 +1117,26 @@ const MIGRATE_USAGE = [
 export function runMigrateCli(argv: readonly string[]): void {
   let parsed;
   try {
-    parsed = parseArgs({
-      args: [...argv],
-      strict: true,
-      allowPositionals: true,
-      options: {
+    parsed = parseCommandArgs(
+      argv,
+      {
         'dry-run': { type: 'boolean' },
-        json: { type: 'boolean' },
-        help: { type: 'boolean', short: 'h' },
+        json: CLI_JSON_OPTION,
+        help: CLI_HELP_OPTION,
       },
-    });
-  } catch (error) {
-    console.error(
-      `[openelement] ${error instanceof Error ? error.message : String(error)}\n\n${MIGRATE_USAGE}`,
+      true,
     );
-    process.exitCode = 2;
+  } catch (error) {
+    reportCliUsageError(error, MIGRATE_USAGE);
     return;
   }
   if (parsed.values.help === true) {
-    console.log(MIGRATE_USAGE);
-    process.exitCode = 0;
+    printCliHelp(MIGRATE_USAGE);
     return;
   }
   const positionals = parsed.positionals;
   if (positionals[0] !== 'beta4') {
-    console.error(`[openelement] migrate expects the target "beta4".\n\n${MIGRATE_USAGE}`);
-    process.exitCode = 2;
+    failCliUsage('migrate expects the target "beta4".', MIGRATE_USAGE);
     return;
   }
   let result: MigrateResult;

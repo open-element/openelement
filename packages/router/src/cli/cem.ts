@@ -12,9 +12,8 @@
 import process from 'node:process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
 import ts from '@openelement/compiler/internal/typescript';
-import { scanIslands } from '../vite/internal/ssg/island-scanner.ts';
+import { unwrapExpression } from '@openelement/compiler';
 import {
   dedupeCliDiagnostics,
   formatDiagnosticLine,
@@ -23,15 +22,20 @@ import {
   type CliDiagnostic,
 } from './diagnostics.ts';
 import {
-  analyzeComponentModule,
+  analyzeProjectComponents,
   createImportLivenessResolver,
-  loadBuildLedgerContext,
   loadProjectContext,
   relativePosix,
   type ComponentModuleAnalysis,
   type ComponentReport,
-  type ProjectContext,
 } from './project-analysis.ts';
+import {
+  CLI_HELP_OPTION,
+  CLI_JSON_OPTION,
+  parseCommandArgs,
+  printCliHelp,
+  reportCliUsageError,
+} from './command-args.ts';
 
 /** Standard CEM schema version emitted by `oe cem`. */
 export const CEM_SCHEMA_VERSION = '1.0.0' as const;
@@ -148,22 +152,6 @@ interface PropertyFact {
   readonly defaultValue?: string;
 }
 
-function unwrapSourceExpression(expression: ts.Expression): ts.Expression {
-  let current = expression;
-  for (;;) {
-    if (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isNonNullExpression(current)
-    ) {
-      current = current.expression;
-      continue;
-    }
-    return current;
-  }
-}
-
 function findComponentFunction(
   sourceFile: ts.SourceFile,
   report: ComponentReport,
@@ -188,16 +176,16 @@ function findComponentFunction(
         const initializer = declaration.initializer;
         if (
           initializer !== undefined &&
-          (ts.isArrowFunction(unwrapSourceExpression(initializer)) ||
-            ts.isFunctionExpression(unwrapSourceExpression(initializer)))
+          (ts.isArrowFunction(unwrapExpression(initializer)) ||
+            ts.isFunctionExpression(unwrapExpression(initializer)))
         ) {
-          return unwrapSourceExpression(initializer) as ts.ArrowFunction | ts.FunctionExpression;
+          return unwrapExpression(initializer) as ts.ArrowFunction | ts.FunctionExpression;
         }
       }
       continue;
     }
     if (ts.isExportAssignment(statement) && report.exportName === 'default') {
-      const expression = unwrapSourceExpression(statement.expression);
+      const expression = unwrapExpression(statement.expression);
       if (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)) return expression;
       if (ts.isIdentifier(expression)) {
         for (const candidate of sourceFile.statements) {
@@ -210,10 +198,10 @@ function findComponentFunction(
                 ts.isIdentifier(declaration.name) &&
                 declaration.name.text === expression.text &&
                 declaration.initializer !== undefined &&
-                (ts.isArrowFunction(unwrapSourceExpression(declaration.initializer)) ||
-                  ts.isFunctionExpression(unwrapSourceExpression(declaration.initializer)))
+                (ts.isArrowFunction(unwrapExpression(declaration.initializer)) ||
+                  ts.isFunctionExpression(unwrapExpression(declaration.initializer)))
               ) {
-                return unwrapSourceExpression(declaration.initializer) as
+                return unwrapExpression(declaration.initializer) as
                   | ts.ArrowFunction
                   | ts.FunctionExpression;
               }
@@ -235,7 +223,7 @@ function staticJsxString(attribute: ts.JsxAttribute): string | undefined {
   if (initializer === undefined) return undefined;
   if (ts.isStringLiteral(initializer)) return initializer.text;
   if (!ts.isJsxExpression(initializer) || initializer.expression === undefined) return undefined;
-  const expression = unwrapSourceExpression(initializer.expression);
+  const expression = unwrapExpression(initializer.expression);
   if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
     return expression.text;
   }
@@ -276,10 +264,7 @@ function eventTypeFor(name: string): string {
   }
 }
 
-function collectComponentAstFacts(
-  sourceFile: ts.SourceFile,
-  component: ts.FunctionLikeDeclaration,
-): ComponentAstFacts {
+function collectComponentAstFacts(component: ts.FunctionLikeDeclaration): ComponentAstFacts {
   const eventNames = new Map<string, string>();
   const addEvent = (name: string): void => {
     if (name.length === 0 || eventNames.has(name)) return;
@@ -328,11 +313,11 @@ function collectComponentAstFacts(
       }
     }
     if (ts.isCallExpression(node)) {
-      const callee = unwrapSourceExpression(node.expression);
+      const callee = unwrapExpression(node.expression);
       if (ts.isIdentifier(callee) && callee.text === 'emit') {
         const first = node.arguments[0];
         if (first !== undefined) {
-          const name = unwrapSourceExpression(first);
+          const name = unwrapExpression(first);
           if (ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) {
             addEvent(name.text);
           }
@@ -340,11 +325,11 @@ function collectComponentAstFacts(
       }
     }
     if (ts.isNewExpression(node)) {
-      const callee = unwrapSourceExpression(node.expression);
+      const callee = unwrapExpression(node.expression);
       if (ts.isIdentifier(callee) && callee.text === 'CustomEvent') {
         const first = node.arguments?.[0];
         if (first !== undefined) {
-          const name = unwrapSourceExpression(first);
+          const name = unwrapExpression(first);
           if (ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) {
             addEvent(name.text);
           }
@@ -384,39 +369,6 @@ function parseEmittedDefault(raw: string): string | undefined {
   if (trimmed === 'true' || trimmed === 'false' || trimmed === 'null') return trimmed;
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
   return undefined;
-}
-
-function extractDescriptorProperties(compiledCode: string | null): PropertyFact[] | null {
-  if (compiledCode === null) return null;
-  const start = compiledCode.lastIndexOf('properties: [');
-  if (start === -1) return null;
-  const afterStart = compiledCode.slice(start + 'properties: ['.length);
-  const end = afterStart.indexOf(']');
-  if (end === -1) return null;
-  const block = afterStart.slice(0, end);
-  if (block.trim().length === 0) return [];
-  const rowPattern =
-    /^\{\s*name:\s*("(?:\\.|[^"\\])*")\s*,\s*attribute:\s*(null|"(?:\\.|[^"\\])*")\s*,\s*type:\s*"([^"]+)"\s*,\s*reflect:\s*(true|false)\s*,\s*default:\s*(.*?)\s*\},?$/;
-  const facts: PropertyFact[] = [];
-  for (const rawLine of block.split('\n')) {
-    const line = rawLine.trim();
-    if (!line.startsWith('{') || !line.includes('name:')) continue;
-    const match = rowPattern.exec(line.replace(/,\s*$/, ''));
-    if (match === null) continue;
-    const name = JSON.parse(match[1]!) as string;
-    const attribute = match[2] === 'null' ? null : (JSON.parse(match[2]!) as string);
-    const type = match[3]!;
-    const reflect = match[4] === 'true';
-    const defaultValue = parseEmittedDefault(match[5]!);
-    facts.push({
-      name,
-      attribute,
-      type,
-      reflect,
-      ...(defaultValue === undefined ? {} : { defaultValue }),
-    });
-  }
-  return facts;
 }
 
 function typeTextOfMember(member: ts.TypeElement, sourceFile: ts.SourceFile): string {
@@ -476,7 +428,7 @@ function extractAstProperties(
     if (typeNode !== undefined) {
       const target = resolveLocalTypeOperand(typeNode, sourceFile);
       if (target !== null) {
-        const members = ts.isTypeLiteralNode(target) ? target.members : target.members;
+        const members = target.members;
         for (const member of members) {
           if (!ts.isPropertySignature(member) && !ts.isMethodSignature(member)) continue;
           if (!ts.isIdentifier(member.name) && !ts.isStringLiteral(member.name)) continue;
@@ -501,7 +453,7 @@ function extractAstProperties(
     }
   }
   const sidecarNames = Object.keys(sidecarProperties ?? {});
-  const names = [...new Set([...Object.keys(astMembers), ...sidecarNames])];
+  const names = [...new Set([...astMembers.keys(), ...sidecarNames])];
   return names.map((name) => {
     const config = sidecarProperties?.[name] as
       | {
@@ -546,8 +498,20 @@ function extractProperties(
   report: ComponentReport,
   componentNode: ts.FunctionLikeDeclaration | null,
 ): PropertyFact[] {
-  const descriptor = extractDescriptorProperties(analysis.compiled?.code ?? null);
-  if (descriptor !== null) return descriptor;
+  const descriptorRows = analysis.compiled?.descriptorProperties ?? null;
+  if (descriptorRows !== null) {
+    return descriptorRows.map((row) => {
+      const defaultValue =
+        row.defaultText === undefined ? undefined : parseEmittedDefault(row.defaultText);
+      return {
+        name: row.name,
+        attribute: row.attribute === false || row.attribute === null ? null : row.attribute,
+        type: row.type,
+        reflect: row.reflect,
+        ...(defaultValue === undefined ? {} : { defaultValue }),
+      };
+    });
+  }
   const sidecarProperties = analysis.sidecar?.properties as
     | Readonly<Record<string, unknown>>
     | undefined;
@@ -569,7 +533,7 @@ function buildDeclaration(
   const astFacts =
     componentNode === null
       ? { events: [], slots: [], cssParts: [] }
-      : collectComponentAstFacts(analysis.sourceFile, componentNode);
+      : collectComponentAstFacts(componentNode);
   const properties = extractProperties(analysis, report, componentNode);
   const attributes: CemAttribute[] = [];
   const members: CemProperty[] = [];
@@ -663,43 +627,15 @@ export interface BuildCemOptions {
   readonly root?: string;
 }
 
-async function analyzeCemModules(context: ProjectContext): Promise<{
-  readonly analyses: readonly ComponentModuleAnalysis[];
-  readonly diagnostics: readonly CliDiagnostic[];
-  readonly warnings: readonly CliDiagnostic[];
-}> {
-  const resolver = createImportLivenessResolver();
-  const ledger = loadBuildLedgerContext(context.root);
-  const analyses: ComponentModuleAnalysis[] = [];
-  const diagnostics: CliDiagnostic[] = [];
-  const warnings: CliDiagnostic[] = [];
-  let files: readonly string[] = [];
-  try {
-    files = await scanIslands(context.componentsDirAbs);
-  } catch {
-    files = [];
-  }
-  for (const relativeFile of files) {
-    const absolute = resolve(context.componentsDirAbs, relativeFile);
-    const analysis = analyzeComponentModule(absolute, context, { resolver, ledger });
-    if (analysis === null) continue;
-    analyses.push(analysis);
-    diagnostics.push(...analysis.moduleDiagnostics);
-    warnings.push(...analysis.moduleWarnings);
-  }
-  return {
-    analyses: analyses.sort((left, right) => left.relativeFile.localeCompare(right.relativeFile)),
-    diagnostics: dedupeCliDiagnostics(diagnostics),
-    warnings: dedupeCliDiagnostics(warnings),
-  };
-}
-
 /** Build the Custom Elements Manifest for the project's live components. */
 export async function buildCemManifest(options: BuildCemOptions = {}): Promise<CemBuildResult> {
   const context = loadProjectContext(options.root ?? process.cwd());
-  const analyzed = await analyzeCemModules(context);
+  const analyzed = await analyzeProjectComponents(context, {
+    resolver: createImportLivenessResolver(),
+    includeAnalyses: true,
+  });
   const modules: CemModule[] = [];
-  for (const analysis of analyzed.analyses) {
+  for (const analysis of analyzed.analyses ?? []) {
     const liveReports = analysis.reports.filter((report) => report.liveness === 'live');
     if (liveReports.length === 0) continue;
     modules.push(buildModule(analysis, liveReports));
@@ -726,7 +662,7 @@ export async function buildCemManifest(options: BuildCemOptions = {}): Promise<C
 const CEM_USAGE = [
   'Usage: openelement cem [--out <path>] [--json]',
   '',
-  'Emit a standard Custom Elements Manifest (schemaVersion 2.1.0) for every',
+  'Emit a standard Custom Elements Manifest (schemaVersion 1.0.0) for every',
   'live component in the project.',
   '',
   'Options:',
@@ -740,16 +676,11 @@ function parseCemArgs(argv: readonly string[]): {
   readonly help: boolean;
   readonly out?: string;
 } {
-  const parsed = parseArgs({
-    args: [...argv],
-    strict: true,
-    allowPositionals: false,
-    options: {
-      out: { type: 'string' },
-      json: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-    },
-  });
+  const parsed = parseCommandArgs(
+    argv,
+    { out: { type: 'string' }, json: CLI_JSON_OPTION, help: CLI_HELP_OPTION },
+    false,
+  );
   if (parsed.values.out !== undefined && parsed.values.out.length === 0) {
     throw new Error('--out requires a file path');
   }
@@ -766,15 +697,11 @@ export async function runCemCli(argv: readonly string[]): Promise<void> {
   try {
     parsed = parseCemArgs(argv);
   } catch (error) {
-    console.error(
-      `[openelement] ${error instanceof Error ? error.message : String(error)}\n\n${CEM_USAGE}`,
-    );
-    process.exitCode = 2;
+    reportCliUsageError(error, CEM_USAGE);
     return;
   }
   if (parsed.help) {
-    console.log(CEM_USAGE);
-    process.exitCode = 0;
+    printCliHelp(CEM_USAGE);
     return;
   }
   const root = process.cwd();

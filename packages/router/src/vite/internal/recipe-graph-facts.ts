@@ -135,7 +135,7 @@ export function recipeCycleFacts(
     stack.pop();
     return false;
   };
-  for (const node of [...adjacency.keys()].sort()) {
+  for (const node of Array.from(adjacency.keys()).toSorted()) {
     if (!color.has(node) && visit(node)) break;
   }
   return cycleByStable;
@@ -162,8 +162,8 @@ export function recipeGraphFactsKey(input: {
   readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
   readonly notes: readonly ModuleWalkDiagnostic[];
 }): string {
-  const modules = [...input.modules]
-    .sort(([left], [right]) => left.localeCompare(right))
+  const modules = Array.from(input.modules)
+    .toSorted(([left], [right]) => left.localeCompare(right))
     .map(([moduleId, admission]) => [
       moduleId,
       admission.components,
@@ -178,15 +178,15 @@ export function recipeGraphFactsKey(input: {
   // the declared sheets must invalidate the modules compiled from the old
   // facts (the dev watcher compares this key), so the whole declared surface is
   // encoded, not just the module ids.
-  const packageComponents = [...input.packageComponents]
-    .sort(([left], [right]) => left.localeCompare(right))
+  const packageComponents = Array.from(input.packageComponents)
+    .toSorted(([left], [right]) => left.localeCompare(right))
     .map(([moduleId, fact]) => [
       moduleId,
       fact.packageName,
       fact.packageVersion,
       fact.moduleSpecifier,
       fact.components,
-      Object.entries(fact.entries).sort(([left], [right]) => left.localeCompare(right)),
+      Object.entries(fact.entries).toSorted(([left], [right]) => left.localeCompare(right)),
       fact.classCandidates,
       fact.sheets.map((sheet) => sheet.specifier),
       input.packageConsumerKinds.get(moduleId) ?? [],
@@ -197,8 +197,8 @@ export function recipeGraphFactsKey(input: {
   // compares. Keyed by the island's STABLE module id (never the machine path),
   // and only the declared specifiers are encoded — the resolve order is the
   // manifest's own.
-  const packageSheetsByIsland = [...input.packageSheetsByIsland]
-    .sort(([left], [right]) => left.localeCompare(right))
+  const packageSheetsByIsland = Array.from(input.packageSheetsByIsland)
+    .toSorted(([left], [right]) => left.localeCompare(right))
     .map(([islandFile, sheets]) => [islandFile, sheets.map((sheet) => sheet.specifier)]);
   return JSON.stringify({
     islandSeeds: input.islandSeeds,
@@ -210,9 +210,12 @@ export function recipeGraphFactsKey(input: {
       edge.imported,
     ]),
     resolutions: input.resolutions,
-    reexports: [...(input.reexports ?? [])]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([file, exports]) => [file, [...exports].sort(([a], [b]) => a.localeCompare(b))]),
+    reexports: Array.from(input.reexports ?? [])
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([file, exports]) => [
+        file,
+        Array.from(exports).toSorted(([a], [b]) => a.localeCompare(b)),
+      ]),
     packageComponents,
     packageSheetsByIsland,
     notes: input.notes.map((note) => [note.code, note.file ?? null]),

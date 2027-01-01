@@ -11,7 +11,7 @@
  */
 
 import ts from '@openelement/compiler/internal/typescript';
-import { unwrapStaticExpression } from './island-sidecar-literal.ts';
+import { unwrapExpression } from '@openelement/compiler';
 import type { PageArgument, PageModuleFacts } from './page-classification.ts';
 
 /* ------------------------------------------------------------------------- *
@@ -36,7 +36,7 @@ export interface PageModuleSourceFacts {
 }
 
 function isFunctionValue(expression: ts.Expression): boolean {
-  const node = unwrapStaticExpression(expression);
+  const node = unwrapExpression(expression);
   return ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 }
 

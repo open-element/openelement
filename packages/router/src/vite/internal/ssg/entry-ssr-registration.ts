@@ -26,6 +26,20 @@ export interface StaticComponentModuleEntry extends StaticComponentDecl {
   varName: string;
 }
 
+/**
+ * The JavaScript-identifier-safe suffix for a name derived from a custom-element tag.
+ *
+ * Spec-valid custom-element tags may contain `.` (for example `acme.v2-card`),
+ * which is not a JavaScript identifier character. Replace everything outside
+ * `[A-Za-z0-9_$]` so the `__island_*`, `__ssrhost_*`, and `__layouthost_*`
+ * bindings stay valid identifiers. The entry orchestrator and the SSR
+ * registration emitter share this one rule so the layout host import alias
+ * always matches its registration reference.
+ */
+export function generatedTagIdentifierSuffix(tagName: string): string {
+  return tagName.replace(/[^A-Za-z0-9_$]/g, '_');
+}
+
 /** Emit the SSR custom-element registrations (pages, layouts, components, islands). */
 export function renderSsrRegistrations(
   lines: string[],
@@ -62,7 +76,7 @@ export function renderSsrRegistrations(
       const register =
         layoutModule.hostExport === undefined
           ? `__registerSsrComponent(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default)`
-          : `__registerSsrIsland(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default, __layouthost_${layoutModule.tagName.replace(/-/g, '_')})`;
+          : `__registerSsrIsland(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default, __layouthost_${generatedTagIdentifierSuffix(layoutModule.tagName)})`;
       lines.push(
         `try { ${register}; } catch (err) { console.error('[ssg] Failed to register layout custom element ${quoteGeneratedJavaScriptValue(
           layoutModule.tagName,
@@ -84,7 +98,7 @@ export function renderSsrRegistrations(
 
   // --- Register island components in SSR customElements registry ---
   for (const island of ssrIslands) {
-    const varName = `__island_${island.tagName.replace(/-/g, '_')}`;
+    const varName = `__island_${generatedTagIdentifierSuffix(island.tagName)}`;
     lines.push(`import * as ${varName} from ${quoteGeneratedJavaScriptValue(island.modulePath)}`);
     const hostExport = generatedHostExports.get(island.tagName);
     if (hostExport !== undefined) {
@@ -92,15 +106,15 @@ export function renderSsrRegistrations(
       // resolves/renames it, and a lost export is a BUILD error rather than a
       // silent runtime miss. The name is the descriptor carrier's fact, never a
       // namespace suffix scan.
-      const hostVar = `__ssrhost_${island.tagName.replace(/-/g, '_')}`;
+      const hostVar = `__ssrhost_${generatedTagIdentifierSuffix(island.tagName)}`;
       lines.push(
         `import { ${hostExport} as ${hostVar} } from ${quoteGeneratedJavaScriptValue(island.modulePath)}`,
       );
     }
   }
   for (const island of ssrIslands) {
-    const varName = `__island_${island.tagName.replace(/-/g, '_')}`;
-    const componentVar = `__island_component_${island.tagName.replace(/-/g, '_')}`;
+    const varName = `__island_${generatedTagIdentifierSuffix(island.tagName)}`;
+    const componentVar = `__island_component_${generatedTagIdentifierSuffix(island.tagName)}`;
     const componentExport = island.exportName
       ? `?.[${quoteGeneratedJavaScriptValue(island.exportName)}]`
       : '?.default';
@@ -114,7 +128,7 @@ export function renderSsrRegistrations(
         )}, ${componentVar}); } catch (err) { console.error('[ssg] Failed to register island custom element <${island.tagName}>:', err); throw err; }`,
       );
     } else {
-      const hostVar = `__ssrhost_${island.tagName.replace(/-/g, '_')}`;
+      const hostVar = `__ssrhost_${generatedTagIdentifierSuffix(island.tagName)}`;
       lines.push(
         `  try { __registerSsrIsland(${quoteGeneratedJavaScriptValue(
           island.tagName,

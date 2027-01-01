@@ -312,7 +312,7 @@ export async function scanDeclaredTagsInto(
     declaredHostRefusals: merged.hostRefusals,
   });
   if (merged.tags.size > 0) {
-    log.info(`Declared element tags: ${[...merged.tags.values()].sort().join(', ')}`);
+    log.info(`Declared element tags: ${Array.from(merged.tags.values()).toSorted().join(', ')}`);
   }
   return merged.transientModuleIds;
 }

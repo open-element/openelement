@@ -34,6 +34,7 @@ import { normalizeSeparators, pathToTagName } from '@openelement/element/interna
 import { isSourceModulePath } from '../source-extensions.ts';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { readScannedSource } from '../scan-pass.ts';
+import { probeRelativeSourceFile } from '../source-file-probe.ts';
 import { resetIslandStyleDeclarations } from '../island-style-declarations.ts';
 import {
   buildError,
@@ -367,21 +368,10 @@ export async function scanIslandMeta(
       const specifier = match[1]!;
       if (!specifier.startsWith('.')) continue;
       const base = normalize(join(dirname(absoluteFile), specifier));
-      for (const candidate of [
-        base,
-        `${base}.tsx`,
-        `${base}.ts`,
-        `${base}.jsx`,
-        `${base}.js`,
-        `${base}.mjs`,
-        `${base}/index.tsx`,
-        `${base}/index.ts`,
-      ]) {
-        const target = relativeByAbsolute.get(candidate);
-        if (target !== undefined && target !== filePath) {
-          importedByComponent.add(target);
-          break;
-        }
+      const candidate = probeRelativeSourceFile(base, (path) => relativeByAbsolute.has(path));
+      const target = candidate === undefined ? undefined : relativeByAbsolute.get(candidate);
+      if (target !== undefined && target !== filePath) {
+        importedByComponent.add(target);
       }
     }
   }
@@ -392,7 +382,10 @@ export async function scanIslandMeta(
   const liveExportsByAbsolute = new Map<string, ReadonlySet<string>>();
   for (const [filePath, source] of sourceByFile) {
     const fullPath = join(islandsDir, filePath);
-    const analysis = analyzeModuleLiveness(source, fullPath);
+    if (!source.includes('openElement') && !mayDeclareComponent(source)) continue;
+    const analysis = analyzeSourceFileLiveness(sidecarSourceFile(source, fullPath, sources), {
+      file: fullPath,
+    });
     const liveExports = new Set<string>();
     for (const fact of analysis.components) {
       if (fact.liveness !== 'live' && !fact.sidecar) continue;
@@ -410,20 +403,9 @@ export async function scanIslandMeta(
     if (fromFile === undefined || !specifier.startsWith('.')) return undefined;
     const sourcePath = normalize(fromFile);
     const base = normalize(join(dirname(sourcePath), specifier));
-    for (const candidate of [
-      base,
-      `${base}.tsx`,
-      `${base}.ts`,
-      `${base}.jsx`,
-      `${base}.js`,
-      `${base}.mjs`,
-      `${base}/index.tsx`,
-      `${base}/index.ts`,
-    ]) {
-      if (!composeLiveExports.has(candidate)) continue;
-      return liveExportsByAbsolute.get(candidate)?.has(importedName) === true ? true : undefined;
-    }
-    return undefined;
+    const candidate = probeRelativeSourceFile(base, (path) => composeLiveExports.has(path));
+    if (candidate === undefined) return undefined;
+    return liveExportsByAbsolute.get(candidate)?.has(importedName) === true ? true : undefined;
   };
 
   const zeroSidecarClaimants = new Set<string>();

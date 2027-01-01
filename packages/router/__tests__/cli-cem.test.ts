@@ -323,3 +323,34 @@ export default function CounterCard() {
   expect(run.code, run.stderr).toBe(0);
   expect(JSON.parse(run.stdout)).toHaveProperty('schemaVersion', '1.0.0');
 });
+
+test('cem extracts AST properties when standalone generated-element compile declines', async () => {
+  const root = await createProject({
+    'package.json': JSON.stringify({ name: 'cem-ast-fallback', private: true, type: 'module' }),
+    'vite.config.ts': `import { openElement } from '@openelement/router/vite';
+export default { plugins: [...openElement()] };
+`,
+    'app/components/anonymous-probe.tsx': `import { signal } from '@openelement/element';
+export default function ({ label = 'hello' }: { label?: string }) {
+  const count = signal(0);
+  return <button type="button" onClick={() => count.value++}>{label}{count.value}</button>;
+}
+`,
+  });
+  const run = await runCli(['cem', '--json'], root);
+  expect(run.code, run.stderr).toBe(0);
+  const manifest = JSON.parse(run.stdout) as CemManifestLike;
+  const declaration = manifest.modules[0]?.declarations[0];
+  expect(declaration).toBeDefined();
+  expect(declaration!.properties).toEqual([
+    expect.objectContaining({ name: 'label', type: { text: 'string' }, default: "'hello'" }),
+  ]);
+  expect(declaration!.attributes).toEqual([
+    expect.objectContaining({
+      name: 'label',
+      fieldName: 'label',
+      type: { text: 'string' },
+      default: "'hello'",
+    }),
+  ]);
+});

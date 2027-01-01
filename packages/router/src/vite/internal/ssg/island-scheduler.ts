@@ -85,25 +85,34 @@ function effectiveHostStrategies(
     media: [],
     only: [],
   };
-  for (const [tag, defaultBucket] of defaultBuckets) {
-    const hosts: Element[] = [];
-    visitHosts(doc, tag, (host) => {
-      hosts.push(host);
+  if (defaultBuckets.size > 0) {
+    // One document+shadow traversal for every declared tag: visitHosts builds
+    // a single comma-joined selector list (with literal dots escaped) and
+    // walks each open root once instead of rescanning the tree per tag.
+    const hostsByTag = new Map<string, Element[]>();
+    visitHosts(doc, [...defaultBuckets.keys()].join(','), (host) => {
+      if (!defaultBuckets.has(host.localName)) return false;
+      const hosts = hostsByTag.get(host.localName);
+      if (hosts) hosts.push(host);
+      else hostsByTag.set(host.localName, [host]);
       return false;
     });
-    if (hosts.length === 0) {
-      (effective[defaultBucket] ??= []).push(tag);
-      continue;
-    }
-    let chosen: string | null = null;
-    for (const host of hosts) {
-      const raw = host.getAttribute(HYDRATE_MARKER_ATTRIBUTE);
-      const required = raw !== null && raw in HYDRATE_RANK ? raw : defaultBucket;
-      if (chosen === null || (HYDRATE_RANK[required] ?? 99) < (HYDRATE_RANK[chosen] ?? 99)) {
-        chosen = required;
+    for (const [tag, defaultBucket] of defaultBuckets) {
+      const hosts = hostsByTag.get(tag);
+      if (!hosts || hosts.length === 0) {
+        (effective[defaultBucket] ??= []).push(tag);
+        continue;
       }
+      let chosen: string | null = null;
+      for (const host of hosts) {
+        const raw = host.getAttribute(HYDRATE_MARKER_ATTRIBUTE);
+        const required = raw !== null && raw in HYDRATE_RANK ? raw : defaultBucket;
+        if (chosen === null || (HYDRATE_RANK[required] ?? 99) < (HYDRATE_RANK[chosen] ?? 99)) {
+          chosen = required;
+        }
+      }
+      (effective[chosen ?? defaultBucket] ??= []).push(tag);
     }
-    (effective[chosen ?? defaultBucket] ??= []).push(tag);
   }
   return {
     ...strategies,

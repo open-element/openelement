@@ -1,6 +1,9 @@
 /**
- * Agent-first CLI diagnostics: the `openelement.diagnostics/1` envelope shared
- * by `oe explain`, `oe doctor` and `oe cem` (ADR-0207 §9).
+ * Agent-first CLI diagnostics: the diagnostic entry shape shared by
+ * `oe explain`, `oe doctor` and `oe cem` (ADR-0207 §9). This is the per-entry
+ * envelope embedded in `openelement.explain/1` and `openelement.doctor/1`
+ * reports — it is not a standalone schema tag (the protocol package owns its
+ * own diagnostics contract).
  *
  * One entry shape for every machine-readable issue:
  *
@@ -22,7 +25,7 @@ export interface CliDiagnosticLocation {
   readonly column: number | null;
 }
 
-/** One diagnostic in the `openelement.diagnostics/1` envelope. */
+/** One diagnostic in the shared CLI diagnostic envelope. */
 export interface CliDiagnostic {
   readonly code: string;
   readonly severity: CliDiagnosticSeverity;

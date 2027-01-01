@@ -1,7 +1,7 @@
 import ts from '@openelement/compiler/internal/typescript';
+import { unwrapExpression } from '@openelement/compiler';
 import { sidecarSourceFile } from '../component-declaration.ts';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
-import { unwrapStaticExpression } from './island-sidecar-literal.ts';
 
 const EXECUTABLE_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'svg', 'math']);
 const SCRIPT_URL_ATTRIBUTES = new Set([
@@ -24,7 +24,7 @@ function literal(node: ts.Node): boolean {
 }
 
 function staticSidecar(initializer: ts.Expression): boolean {
-  const node = unwrapStaticExpression(initializer);
+  const node = unwrapExpression(initializer);
   if (!ts.isObjectLiteralExpression(node)) return false;
   const object = node;
   return object.properties.every(

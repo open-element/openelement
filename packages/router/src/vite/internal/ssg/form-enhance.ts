@@ -210,9 +210,11 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
     };
     if (formState.__openElementBusy) return;
     formState.__openElementBusy = true;
+    form.setAttribute('aria-busy', 'true');
     formState.__openElementSeq = (formState.__openElementSeq || 0) + 1;
     const seq = formState.__openElementSeq;
     const submittedPage = win.location.href.split('#')[0];
+    const submittedPathname = new URL(submittedPage).pathname;
     const submittedDocument = form.ownerDocument;
     // A per-form sequence preserves concurrent independent forms, but does
     // not establish that this form still belongs to the current page. Apply
@@ -305,6 +307,11 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
               // scoped host even if a sibling already owns a registry.
               result.status === 422 &&
                 (!hasScopedRoots || form.customElementRegistry === win.customElements),
+              {
+                pathname: target.pathname,
+                previousPathname: submittedPathname,
+                hash: target.hash,
+              },
             )
           ) {
             scanSubmitRoots(doc);
@@ -340,6 +347,9 @@ export function createFormEnhance(deps: FormEnhanceDeps): FormEnhance {
           log.warn('enhanced submit failed; reloading the page', err);
           win.location.reload();
         }
+      })
+      .finally(() => {
+        form.removeAttribute('aria-busy');
       });
   }
 

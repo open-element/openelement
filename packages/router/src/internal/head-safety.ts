@@ -292,6 +292,18 @@ export function assertTrustedHeadHtml(
 /** Top-level tags a request-data-reachable head fragment may contain. */
 const ALLOWLISTED_HEAD_FRAGMENT_TAGS = new Set(['meta', 'link', 'style']);
 
+/**
+ * `<meta http-equiv>` pragmas that are not allowed on route-resolved or
+ * route-configured head paths. This is the single owner shared by document.ts
+ * (head.meta entries) and the route-resolved head-fragment scanner.
+ */
+export const BLOCKED_HTTP_EQUIV: ReadonlySet<string> = new Set([
+  'refresh',
+  'content-security-policy',
+  'set-cookie',
+  'location',
+]);
+
 /** One fail-closed rejection from a head-fragment scanner. */
 function rejectHeadFragment(context: string, detail: string): never {
   throw new OpenElementError(`Unsafe ${context}: ${detail}`, {
@@ -312,10 +324,10 @@ const HEAD_FRAGMENT_TAG_NAME_RE = /<([A-Za-z][A-Za-z0-9-]*)/y;
  * handler, so request data could still run script through an allowlisted tag.
  * Attribute names therefore reject the `on*` family outright, the syntax is
  * scanned (quoted and unquoted values, unterminated values, malformed
- * self-closing markers), and `<meta http-equiv="refresh">` — a same-document
- * redirect, i.e. the meta spelling of the `<base>` hijack this gate refuses —
- * is rejected. Attribute VALUES stay authored bytes: this channel's contract
- * is "trusted fragments", and the gate's job is to keep the fragment's own
+ * self-closing markers), and blocked `<meta http-equiv>` pragmas (the shared
+ * {@link BLOCKED_HTTP_EQUIV} set) are rejected on both raw and entity-decoded
+ * values. Attribute VALUES stay authored bytes: this channel's contract is
+ * "trusted fragments", and the gate's job is to keep the fragment's own
  * grammar from leaving the head.
  */
 function assertHeadFragmentAttributes(attributes: string, tagName: string, context: string): void {
@@ -373,13 +385,13 @@ function assertHeadFragmentAttributes(attributes: string, tagName: string, conte
       let end = decoded.length;
       while (start < end && HEAD_FRAGMENT_WHITESPACE_RE.test(decoded[start]!)) start += 1;
       while (end > start && HEAD_FRAGMENT_WHITESPACE_RE.test(decoded[end - 1]!)) end -= 1;
-      if (
-        value.trim().toLowerCase() === 'refresh' ||
-        decoded.slice(start, end).toLowerCase() === 'refresh'
-      ) {
+      const rawHttpEquiv = value.trim().toLowerCase();
+      const decodedHttpEquiv = decoded.slice(start, end).toLowerCase();
+      if (BLOCKED_HTTP_EQUIV.has(rawHttpEquiv) || BLOCKED_HTTP_EQUIV.has(decodedHttpEquiv)) {
+        const blocked = BLOCKED_HTTP_EQUIV.has(rawHttpEquiv) ? rawHttpEquiv : decodedHttpEquiv;
         rejectHeadFragment(
           context,
-          '<meta http-equiv="refresh"> is not allowed in a route-resolved head fragment',
+          `<meta http-equiv="${blocked}"> is not allowed in a route-resolved head fragment`,
         );
       }
     }

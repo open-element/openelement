@@ -194,7 +194,7 @@ function compareStrings(left: string, right: string): number {
 }
 
 function sortedUnique(values: Iterable<string>): string[] {
-  return [...new Set(values)].sort(compareStrings);
+  return Array.from(new Set(values)).toSorted(compareStrings);
 }
 
 function reachableChunkFiles(

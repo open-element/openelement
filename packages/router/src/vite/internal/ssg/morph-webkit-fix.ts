@@ -64,19 +64,45 @@ export function createMorphWebkitFix(deps: WebkitFixDeps): MorphWebkitFix {
       if (!host || host.shadowRoot) continue;
       // Adopting a deferred root loses its registry in WebKit. Import only
       // its children through a temporary clonable root in the inert document.
-      // The actual host must stay detached and its root stays non-clonable.
+      // The actual host must stay detached; the holder is always clonable
+      // because importNode requires it and mirrors the other DSD options.
       const deferred =
         template.hasAttribute('shadowrootcustomelementregistry') &&
         host.customElementRegistry !== undefined;
+      // Forward the declarative shadow root's HTML attributes to the
+      // imperative attachShadow call (the spec option surface):
+      // shadowrootclonable / shadowrootserializable are boolean attributes,
+      // and shadowrootslotassignment defaults to named whenever present,
+      // unless its value is "manual".
+      const clonable = template.hasAttribute('shadowrootclonable');
+      const serializable = template.hasAttribute('shadowrootserializable');
+      const slotAssignmentAttribute = template.hasAttribute('shadowrootslotassignment')
+        ? template.getAttribute('shadowrootslotassignment')
+        : null;
+      const slotAssignment: SlotAssignmentMode | undefined =
+        slotAssignmentAttribute === null
+          ? undefined
+          : slotAssignmentAttribute === 'manual'
+            ? 'manual'
+            : 'named';
       const root = host.attachShadow({
         mode: template.getAttribute('shadowrootmode') as ShadowRootMode,
         delegatesFocus: template.hasAttribute('shadowrootdelegatesfocus'),
+        ...(clonable ? { clonable: true } : {}),
+        ...(serializable ? { serializable: true } : {}),
+        ...(slotAssignment === undefined ? {} : { slotAssignment }),
         ...(deferred ? { customElementRegistry: null } : {}),
       });
       if (deferred) {
         const holder = template.content.ownerDocument.createElement('div');
         holder
-          .attachShadow({ mode: 'open', customElementRegistry: null, clonable: true })
+          .attachShadow({
+            mode: 'open',
+            customElementRegistry: null,
+            clonable: true,
+            ...(serializable ? { serializable: true } : {}),
+            ...(slotAssignment === undefined ? {} : { slotAssignment }),
+          })
           .appendChild(template.content);
         root.appendChild(win.document.importNode(holder, true).shadowRoot!);
       } else root.appendChild(template.content);

@@ -22,12 +22,17 @@
  *   node tools/repo/check-island-budget.ts --report out.json
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
+import {
+  ELEMENT_RUNTIME_EXCLUDED_PATTERNS,
+  clientRuntimeDefines,
+} from '../../packages/router/src/cli/build-client-config.ts';
 import { emitSummary, reportPathArg } from './checker-io.ts';
 import { isMainModule } from '../lib/is-main-module.ts';
 
@@ -244,7 +249,9 @@ export default function ListTodo() {
 
 /**
  * Explicit per-fixture closure ceilings (gzip -9 bytes summed over the static
- * closure files). A regression fails the gate.
+ * closure files). A regression fails the gate. Ceilings track the current
+ * production chunk-splitting groups, including the canonical element-runtime
+ * exclusions shared with `build-client-config.ts`.
  */
 export const BUDGET_CEILINGS: Readonly<Record<FixtureName, number>> = {
   'light-counter': 5900,
@@ -255,34 +262,6 @@ export const BUDGET_CEILINGS: Readonly<Record<FixtureName, number>> = {
 
 /** The one lazy chunk production islands load only after a recoverable mismatch. */
 const CLAIM_RECOVERY_MODULE = `${RUNTIME_DIR}/generated-element/claim-recovery.ts`;
-
-const ELEMENT_PACKAGE_EXCLUSIONS = [
-  '/generated-element/claim-recovery.',
-  '/generated-element/context.',
-  '/generated-element/direct-shadow.',
-  '/generated-element/direct-shadow-root.',
-  '/generated-element/direct-driver.',
-  '/generated-element/direct-common.',
-  '/generated-element/claim-pass.',
-  '/generated-element/direct-light.',
-  '/generated-element/direct-projection.',
-  '/generated-element/driver-ownership.',
-  '/generated-element/direct-shadow-recipe.',
-  '/generated-element/direct-light-recipe.',
-  '/generated-element/direct-recipe.',
-  '/generated-element/direct-scalar-shadow-root.',
-  '/generated-element/direct-scalar-light.',
-  '/compiled/first-error.',
-  '/generated-element/direct-scalar-shadow.',
-  '/generated-element/direct-styles.',
-  '/generated-element/direct-sync.',
-  '/runtime/dom-write-optional.',
-  '/runtime/dom-write-ns.',
-  '/runtime/claim-when-markers.',
-  '/runtime/context.',
-  '/internal/core/signal-context.',
-  '/runtime/each-reconcile.',
-] as const;
 
 interface ChunkOutput {
   readonly fileName: string;
@@ -358,7 +337,7 @@ function codeSplittingGroups(root: string) {
       // or in their own dynamic chunk).
       name(id: string) {
         if (id.startsWith(root)) return null;
-        if (ELEMENT_PACKAGE_EXCLUSIONS.some((part) => id.includes(part))) return null;
+        if (ELEMENT_RUNTIME_EXCLUDED_PATTERNS.some((part) => id.includes(part))) return null;
         return id.includes('/packages/element/src/') ? 'element-runtime' : null;
       },
       priority: 41,
@@ -377,35 +356,9 @@ function codeSplittingGroups(root: string) {
   ];
 }
 
-function decodeVlq(input: string): number[] {
-  const out: number[] = [];
-  let value = 0;
-  let shift = 0;
-  for (let index = 0; index < input.length; index += 1) {
-    const code = input.charCodeAt(index);
-    const digit =
-      code >= 65 && code <= 90
-        ? code - 65
-        : code >= 97 && code <= 122
-          ? code - 97 + 26
-          : code >= 48 && code <= 57
-            ? code - 48 + 52
-            : code === 43
-              ? 62
-              : 63;
-    value += (digit & 31) << shift;
-    if ((digit & 32) !== 0) {
-      shift += 5;
-      continue;
-    }
-    const negative = (value & 1) === 1;
-    value >>= 1;
-    out.push(negative ? -value : value);
-    value = 0;
-    shift = 0;
-  }
-  return out;
-}
+const { decode: decodeSourceMap } = createRequire(
+  new URL('../../packages/compiler/package.json', import.meta.url),
+)('@jridgewell/sourcemap-codec') as { decode(mappings: string): number[][][] };
 
 function normalizeModuleId(id: string, root: string, repoRoot: string): string {
   if (id.startsWith('\0')) return id.slice(1);
@@ -449,23 +402,18 @@ function attributeChunk(
     return result;
   }
   const lines = chunk.code.split('\n');
-  const mapLines = chunk.map.mappings.split(';');
+  const mapLines = decodeSourceMap(chunk.map.mappings);
   const chunkPath = join(root, chunk.fileName);
-  let sourceIndex = 0;
   for (let lineNumber = 0; lineNumber < lines.length; lineNumber += 1) {
     const line = lines[lineNumber] ?? '';
-    const segments = (mapLines[lineNumber] ?? '').split(',').filter((segment) => segment !== '');
+    const segments = mapLines[lineNumber] ?? [];
     const spans: Array<{ column: number; source: number | null }> = [];
-    let generatedColumn = 0;
     for (const segment of segments) {
-      const fields = decodeVlq(segment);
-      if (fields.length === 0) continue;
-      generatedColumn += fields[0]!;
-      if (fields.length >= 4) {
-        sourceIndex += fields[1]!;
-        spans.push({ column: generatedColumn, source: sourceIndex });
+      if (segment.length === 0) continue;
+      if (segment.length >= 4) {
+        spans.push({ column: segment[0]!, source: segment[1]! });
       } else {
-        spans.push({ column: generatedColumn, source: null });
+        spans.push({ column: segment[0]!, source: null });
       }
     }
     if (spans.length === 0) {
@@ -519,7 +467,7 @@ export async function measureFixture(
     configFile: false,
     root,
     logLevel: 'silent',
-    define: { OE_RUNTIME_MESSAGES: 'false', OE_RUNTIME_PROBE: 'false' },
+    define: { ...clientRuntimeDefines },
     build: {
       write: false,
       minify: 'oxc',
@@ -587,7 +535,7 @@ export async function measureFixture(
     .filter((chunk) => chunk !== undefined);
   const dynamicChunks = chunks.filter((chunk) => !staticFiles.has(chunk.fileName));
 
-  const measuredChunks: ChunkMeasurement[] = closureChunks.map((chunk) => ({
+  const measureChunk = (chunk: ChunkOutput): ChunkMeasurement => ({
     fileName: chunk.fileName,
     rawBytes: Buffer.byteLength(chunk.code, 'utf8'),
     gzipBytes: gzipSync(chunk.code, { level: 9 }).length,
@@ -595,21 +543,14 @@ export async function measureFixture(
     modules: Object.keys(chunk.modules)
       .map((id) => normalizeModuleId(id, root, repoRoot))
       .sort(),
-  }));
+  });
+  const measuredChunks: ChunkMeasurement[] = closureChunks.map(measureChunk);
   const closureRawBytes = measuredChunks.reduce((total, chunk) => total + chunk.rawBytes, 0);
   const closureGzipBytes = measuredChunks.reduce((total, chunk) => total + chunk.gzipBytes, 0);
   const mergedGzipBytes = gzipSync(closureChunks.map((chunk) => chunk.code).join(''), {
     level: 9,
   }).length;
-  const dynamicMeasured: ChunkMeasurement[] = dynamicChunks.map((chunk) => ({
-    fileName: chunk.fileName,
-    rawBytes: Buffer.byteLength(chunk.code, 'utf8'),
-    gzipBytes: gzipSync(chunk.code, { level: 9 }).length,
-    isEntry: chunk.isEntry,
-    modules: Object.keys(chunk.modules)
-      .map((id) => normalizeModuleId(id, root, repoRoot))
-      .sort(),
-  }));
+  const dynamicMeasured: ChunkMeasurement[] = dynamicChunks.map(measureChunk);
 
   const attribution = new Map<string, { raw: number; text: string }>();
   for (const chunk of closureChunks) {
@@ -711,7 +652,7 @@ export async function measureIslandBudgets(repoRoot = process.cwd()): Promise<Is
       protocol: {
         bundler: `vite@${viteVersion} (rolldown)`,
         minify: 'oxc',
-        defines: { OE_RUNTIME_MESSAGES: 'false', OE_RUNTIME_PROBE: 'false' },
+        defines: { ...clientRuntimeDefines },
         transformDefines: { OE_DOCUMENT_CLIENT_BUILD: 'true' },
         closureMetric: 'sum of per-file gzip -9 over entry + static imports',
       },

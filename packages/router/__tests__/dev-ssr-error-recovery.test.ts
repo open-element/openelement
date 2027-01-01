@@ -267,6 +267,14 @@ test.each(['entry', 'child'])(
       expect(failed.status).toBe(500);
       expect(report).toHaveBeenCalledWith(expect.stringContaining(`transient ${source} error`));
       expect(failed.body).not.toContain(`transient ${source} error`);
+      expect(failed.body).toMatch(/<!DOCTYPE html>/i);
+      expect(failed.body).toContain('<html lang="en">');
+      expect(failed.body).toContain('<meta charset="utf-8">');
+      expect(failed.body).toContain(
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+      );
+      expect(failed.body).toContain('<title>Internal Server Error</title>');
+      expect(failed.body).toContain('<main><h1>500 Internal Server Error</h1>');
       expect(failed.body).toContain('/@vite/client');
       expect(failed.body).not.toMatch(/<script\b(?![^>]*\bsrc=)/i);
     } finally {

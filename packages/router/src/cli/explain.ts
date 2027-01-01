@@ -10,7 +10,13 @@
 import process from 'node:process';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import {
+  CLI_HELP_OPTION,
+  CLI_JSON_OPTION,
+  parseCommandArgs,
+  printCliHelp,
+  reportCliUsageError,
+} from './command-args.ts';
 import {
   EXPLAIN_SCHEMA_VERSION,
   cliDiagnostic,
@@ -29,6 +35,7 @@ import {
   isInsideDirectory,
   loadBuildLedgerContext,
   loadProjectContext,
+  NO_LEDGER_HINT,
   relativePosix,
   scanProjectRoutes,
   type BuildLedgerContext,
@@ -116,11 +123,7 @@ function targetInfoForRoute(
   };
 }
 
-function routeNotesForFile(
-  notes: readonly CliDiagnostic[],
-  context: ProjectContext,
-  file: string,
-): CliDiagnostic[] {
+function routeNotesForFile(notes: readonly CliDiagnostic[], file: string): CliDiagnostic[] {
   const wanted = resolve(file);
   return notes.filter((note) => note.loc.file !== null && resolve(note.loc.file) === wanted);
 }
@@ -154,9 +157,7 @@ function buildExplainReportWithContext(
     if (item.bytesHint !== null) hints.add(item.bytesHint);
   }
   if (!ledger.found) {
-    hints.add(
-      'No build ledger found. Run `oe build` (with openElement({ ledger: true })) to measure component closure bytes.',
-    );
+    hints.add(NO_LEDGER_HINT);
   }
   const errorDiagnostics = partitioned.diagnostics;
   return {
@@ -193,9 +194,7 @@ function targetNotFoundReport(
   });
   const hints = new Set<string>();
   if (!ledger.found) {
-    hints.add(
-      'No build ledger found. Run `oe build` (with openElement({ ledger: true })) to measure component closure bytes.',
-    );
+    hints.add(NO_LEDGER_HINT);
   }
   return buildExplainReportWithContext(
     context,
@@ -241,7 +240,7 @@ export async function buildExplainReport(
           entry,
           context,
           { resolver, ledger },
-          routeNotesForFile(routeOutcome.diagnostics, context, file),
+          routeNotesForFile(routeOutcome.diagnostics, file),
         ),
       );
     }
@@ -273,6 +272,28 @@ export async function buildExplainReport(
       candidateExists = false;
     }
   }
+  const routeReportFor = (
+    routeOutcome: Awaited<ReturnType<typeof scanProjectRoutes>>,
+    entry: NonNullable<ReturnType<typeof findRouteEntry>>,
+  ): ExplainReport => {
+    const file = resolve(context.routesDirAbs, entry.filePath);
+    const routeReport = buildRouteReport(
+      entry,
+      context,
+      { resolver, ledger },
+      routeNotesForFile(routeOutcome.diagnostics, file),
+    );
+    return buildExplainReportWithContext(
+      context,
+      ledger,
+      targetInfoForRoute(context, file, entry.path),
+      [],
+      [routeReport],
+      dedupeCliDiagnostics([...routeOutcome.diagnostics, ...projectDiagnostics]),
+      hints,
+    );
+  };
+
   if (candidateExists && !candidateIsDirectory) {
     const file = resolve(candidate);
     if (isInsideDirectory(context.routesDirAbs, file)) {
@@ -292,21 +313,7 @@ export async function buildExplainReport(
         }
         return targetNotFoundReport(context, ledger, target);
       }
-      const routeReport = buildRouteReport(
-        entry,
-        context,
-        { resolver, ledger },
-        routeNotesForFile(routeOutcome.diagnostics, context, file),
-      );
-      return buildExplainReportWithContext(
-        context,
-        ledger,
-        targetInfoForRoute(context, file, entry.path),
-        [],
-        [routeReport],
-        dedupeCliDiagnostics([...routeOutcome.diagnostics, ...projectDiagnostics]),
-        hints,
-      );
+      return routeReportFor(routeOutcome, entry);
     }
     const analyzed = analyzeComponentModule(file, context, { resolver, ledger });
     if (analyzed === null) return targetNotFoundReport(context, ledger, target);
@@ -325,58 +332,20 @@ export async function buildExplainReport(
     );
   }
 
-  // A route URL spelling (`/about` or `about`): resolve through the canonical
-  // route scanner before failing closed.
-  if (target.startsWith('/')) {
-    const routeOutcome = await scanProjectRoutes(context);
-    const entry = routeOutcome.routes.find((route) => route.path === target);
-    if (entry !== undefined) {
-      const file = resolve(context.routesDirAbs, entry.filePath);
-      const routeReport = buildRouteReport(
-        entry,
-        context,
-        { resolver, ledger },
-        routeNotesForFile(routeOutcome.diagnostics, context, file),
-      );
-      return buildExplainReportWithContext(
-        context,
-        ledger,
-        targetInfoForRoute(context, file, entry.path),
-        [],
-        [routeReport],
-        dedupeCliDiagnostics([...routeOutcome.diagnostics, ...projectDiagnostics]),
-        hints,
-      );
-    }
-    if (candidateExists && candidateIsDirectory) {
-      return await buildExplainReport({ root: options.root ?? process.cwd() });
-    }
-    return targetNotFoundReport(context, ledger, target);
-  }
-  if (candidateExists && candidateIsDirectory) {
+  if (candidateExists && candidateIsDirectory && !target.startsWith('/')) {
     // A directory target is the project root/workspace inspection.
     return await buildExplainReport({ root: options.root ?? process.cwd() });
   }
+  // A route URL spelling (`/about` or `about`): resolve through the canonical
+  // route scanner before failing closed.
   const routePath = target.startsWith('/') ? target : `/${target}`;
   const routeOutcome = await scanProjectRoutes(context);
   const entry = routeOutcome.routes.find((route) => route.path === routePath);
   if (entry !== undefined) {
-    const file = resolve(context.routesDirAbs, entry.filePath);
-    const routeReport = buildRouteReport(
-      entry,
-      context,
-      { resolver, ledger },
-      routeNotesForFile(routeOutcome.diagnostics, context, file),
-    );
-    return buildExplainReportWithContext(
-      context,
-      ledger,
-      targetInfoForRoute(context, file, entry.path),
-      [],
-      [routeReport],
-      dedupeCliDiagnostics([...routeOutcome.diagnostics, ...projectDiagnostics]),
-      hints,
-    );
+    return routeReportFor(routeOutcome, entry);
+  }
+  if (candidateExists && candidateIsDirectory) {
+    return await buildExplainReport({ root: options.root ?? process.cwd() });
   }
   return targetNotFoundReport(context, ledger, target);
 }
@@ -504,15 +473,7 @@ function parseExplainArgs(argv: readonly string[]): {
   readonly help: boolean;
   readonly target?: string;
 } {
-  const parsed = parseArgs({
-    args: [...argv],
-    strict: true,
-    allowPositionals: true,
-    options: {
-      json: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-    },
-  });
+  const parsed = parseCommandArgs(argv, { json: CLI_JSON_OPTION, help: CLI_HELP_OPTION }, true);
   if (parsed.positionals.length > 1) {
     throw new Error('oe explain accepts at most one file-or-route target');
   }
@@ -529,15 +490,11 @@ export async function runExplainCli(argv: readonly string[]): Promise<void> {
   try {
     parsed = parseExplainArgs(argv);
   } catch (error) {
-    console.error(
-      `[openelement] ${error instanceof Error ? error.message : String(error)}\n\n${EXPLAIN_USAGE}`,
-    );
-    process.exitCode = 2;
+    reportCliUsageError(error, EXPLAIN_USAGE);
     return;
   }
   if (parsed.help) {
-    console.log(EXPLAIN_USAGE);
-    process.exitCode = 0;
+    printCliHelp(EXPLAIN_USAGE);
     return;
   }
   const report = await buildExplainReport({

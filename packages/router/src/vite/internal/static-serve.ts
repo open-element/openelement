@@ -11,7 +11,7 @@
  * mount.
  */
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import mime from 'mime';
 import { pathToFileURL } from 'node:url';
 import { basename, extname, join, normalize, relative, resolve } from 'pathe';
@@ -81,6 +81,48 @@ function privateArtifactRoot(root: string): string | null {
   }
 }
 
+interface StaticRoot {
+  /** Canonical real path of the static root directory. */
+  readonly root: string;
+  /** Canonical real path of `<root>/server`, or null when absent. */
+  readonly privateRoot: string | null;
+}
+
+/** Bounded so a process serving transient dist paths cannot grow forever. */
+const MAX_CACHED_ROOTS = 64;
+const staticRootCache = new Map<string, StaticRoot>();
+
+function cacheStaticRoot(base: string, resolved: StaticRoot): StaticRoot {
+  staticRootCache.delete(base);
+  staticRootCache.set(base, resolved);
+  if (staticRootCache.size > MAX_CACHED_ROOTS) {
+    const oldest = staticRootCache.keys().next().value;
+    if (oldest !== undefined) staticRootCache.delete(oldest);
+  }
+  return resolved;
+}
+
+function resolvedStaticRoot(base: string): StaticRoot | null {
+  const cached = staticRootCache.get(base);
+  if (cached) {
+    // A negative private-root result is revalidated: if `dist/server` appears
+    // after a bare root was first resolved, an in-root alias into it must still
+    // be refused. A positive result describes the deployed output tree.
+    if (cached.privateRoot !== null || !existsSync(join(cached.root, PRIVATE_ARTIFACT_DIR))) {
+      return cached;
+    }
+    staticRootCache.delete(base);
+  }
+  let root: string;
+  try {
+    root = normalize(realpathSync(base));
+  } catch {
+    staticRootCache.delete(base);
+    return null;
+  }
+  return cacheStaticRoot(base, { root, privateRoot: privateArtifactRoot(root) });
+}
+
 /**
  * The one private-artifact predicate every static dispatch consults (S-01).
  *
@@ -108,42 +150,60 @@ export function isPrivateArtifactRequest(distDir: string, pathname: string): boo
   return inspectStatic(distDir, decoded).kind === 'private';
 }
 
+interface StaticCandidate {
+  /** Lexical path under the canonical root (the served name). */
+  readonly filePath: string;
+  /** Canonical symlink-resolved path, computed once per inspection. */
+  readonly realPath: string;
+}
+
+type StaticInspection =
+  | { readonly kind: 'private' }
+  | { readonly kind: 'miss' }
+  | {
+      readonly kind: 'candidates';
+      readonly root: string;
+      readonly privateRoot: string | null;
+      readonly candidates: readonly StaticCandidate[];
+    };
+
 // A dynamic URL usually has no static spelling. Probe for presence before
 // canonicalizing the tree. Never cache a miss or authorize a read from it.
-function inspectStatic(distDir: string, decoded: string) {
+function inspectStatic(distDir: string, decoded: string): StaticInspection {
   const normalized = normalize(`/${decoded.replace(/^\/+/, '')}`);
   const firstSegment = normalized.replace(/^\/+/, '').split(SEP)[0] ?? '';
   if (firstSegment.toLowerCase() === PRIVATE_ARTIFACT_DIR) return { kind: 'private' } as const;
 
   const base = resolve(distDir);
-  const candidates = staticFileCandidatesFrom(decoded).filter((candidate) => {
+  const lexicalCandidates = staticFileCandidatesFrom(decoded).filter((candidate) => {
     const path = resolve(join(base, candidate));
     return isWithin(base, path) && existsSync(path);
   });
-  if (!candidates.length) return { kind: 'miss' } as const;
+  if (!lexicalCandidates.length) return { kind: 'miss' } as const;
 
-  let root: string;
-  try {
-    root = normalize(realpathSync(base));
-  } catch {
-    return { kind: 'miss' } as const;
-  }
-  const privateRoot = privateArtifactRoot(root);
-  if (privateRoot !== null) {
+  const resolved = resolvedStaticRoot(base);
+  if (!resolved) return { kind: 'miss' } as const;
+  const { root, privateRoot } = resolved;
+
+  const candidates: StaticCandidate[] = [];
+  for (const candidate of lexicalCandidates) {
+    const filePath = resolve(join(root, candidate));
+    if (!isWithin(root, filePath)) continue;
+    let realPath: string;
+    try {
+      realPath = normalize(realpathSync(filePath));
+    } catch {
+      continue;
+    }
     // A private alias rejects the entire request, even if an earlier
     // spelling would otherwise serve a public file.
-    for (const candidate of candidates) {
-      const filePath = resolve(join(root, candidate));
-      if (!isWithin(root, filePath)) continue;
-      try {
-        if (isWithin(privateRoot, normalize(realpathSync(filePath))))
-          return { kind: 'private' } as const;
-      } catch {
-        continue;
-      }
+    if (privateRoot !== null && isWithin(privateRoot, realPath)) {
+      return { kind: 'private' } as const;
     }
+    candidates.push({ filePath, realPath });
   }
-  return { kind: 'candidates', root, candidates } as const;
+  if (!candidates.length) return { kind: 'miss' } as const;
+  return { kind: 'candidates', root, privateRoot, candidates } as const;
 }
 
 /**
@@ -197,10 +257,29 @@ export function tryStatic(distDir: string, pathname: string): Response | null {
   return outcome.kind === 'response' ? outcome.response : null;
 }
 
+/**
+ * Defer `readFileSync` until a body consumer actually pulls. node-http cancels
+ * HEAD bodies without reading them, while a handler-level `await
+ * response.text()` still pulls and receives the bytes.
+ */
+function lazyFileBody(filePath: string): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      try {
+        controller.enqueue(readFileSync(filePath));
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+}
+
 function tryStaticOutcome(
   distDir: string,
   pathname: string,
   publicFiles?: PublicFiles,
+  headOnly = false,
 ): StaticOutcome {
   let decoded: string;
   try {
@@ -213,33 +292,36 @@ function tryStaticOutcome(
   }
   const inspected = inspectStatic(distDir, decoded);
   if (inspected.kind !== 'candidates') return inspected;
-  const { root, candidates } = inspected;
-  const privateRoot = privateArtifactRoot(root);
-  for (const candidate of candidates) {
-    const filePath = resolve(join(root, candidate));
+  const { root, privateRoot, candidates } = inspected;
+  for (const { filePath, realPath } of candidates) {
     // Lexical containment stays the first layer; it cannot see symlinks, and
     // readFileSync follows them, so the canonical realpath boundary below is
     // the authoritative check. Residual TOCTOU between realpath and read is
     // accepted: exploiting it needs write access to the static tree itself.
     if (!isWithin(root, filePath)) continue;
-    let realPath: string;
-    try {
-      realPath = normalize(realpathSync(filePath));
-    } catch {
-      continue;
-    }
     if (!isWithin(root, realPath)) continue;
     const record = publicFiles?.get(relative(root, filePath));
     if (publicFiles && (!record || realPath !== filePath)) continue;
     if (privateRoot !== null && isWithin(privateRoot, realPath)) return { kind: 'private' };
-    let body: Uint8Array;
-    try {
-      body = readFileSync(realPath);
-    } catch {
-      continue;
-    }
-    if (record && (body.length !== record.size || publicFileDigest(body) !== record.sha256)) {
-      continue;
+    const lazyBody = headOnly && !publicFiles;
+    let body: Uint8Array | undefined;
+    if (lazyBody) {
+      // HEAD without an integrity check still verifies the candidate is a
+      // regular file: directories and vanished files fall through as a miss.
+      try {
+        if (!statSync(realPath).isFile()) continue;
+      } catch {
+        continue;
+      }
+    } else {
+      try {
+        body = readFileSync(realPath);
+      } catch {
+        continue;
+      }
+      if (record && (body.length !== record.size || publicFileDigest(body) !== record.sha256)) {
+        continue;
+      }
     }
     const headers = {
       'content-type': contentTypeFor(filePath),
@@ -251,12 +333,15 @@ function tryStaticOutcome(
     // name (the realpath check above refused symlinks out of the root, and an
     // in-root symlink's name is the served name).
     const found = basename(filePath);
+    const init: ResponseInit = {
+      status: found === ERROR_DOCUMENT ? 404 : 200,
+      headers,
+    };
     return {
       kind: 'response',
-      response: new Response(body as unknown as BodyInit, {
-        status: found === ERROR_DOCUMENT ? 404 : 200,
-        headers,
-      }),
+      response: lazyBody
+        ? new Response(lazyFileBody(realPath), init)
+        : new Response(body as unknown as BodyInit, init),
     };
   }
   return { kind: 'miss' };
@@ -284,6 +369,15 @@ export function tryErrorDocument(
   pathname: string,
   publicFiles?: PublicFiles,
 ): Response | null {
+  return errorDocumentOutcome(distDir, pathname, publicFiles, false);
+}
+
+function errorDocumentOutcome(
+  distDir: string,
+  pathname: string,
+  publicFiles: PublicFiles | undefined,
+  headOnly: boolean,
+): Response | null {
   const segments = pathname
     .split('?')[0]
     .split('/')
@@ -292,7 +386,7 @@ export function tryErrorDocument(
   if (segments.length > 0) candidates.push(`${segments[0]}/${ERROR_DOCUMENT}`);
   candidates.push(ERROR_DOCUMENT);
   for (const candidate of candidates) {
-    const outcome = tryStaticOutcome(distDir, `/${candidate}`, publicFiles);
+    const outcome = tryStaticOutcome(distDir, `/${candidate}`, publicFiles, headOnly);
     const response = outcome.kind === 'response' ? outcome.response : null;
     // Only the error document's own status qualifies. tryStatic's other
     // outcomes (the malformed-encoding 400) are not error documents, and this
@@ -424,7 +518,8 @@ export async function dispatchRequest(
     });
   }
 
-  const outcome = tryStaticOutcome(distDir, url.pathname, publicFiles);
+  const headOnly = request.method === 'HEAD';
+  const outcome = tryStaticOutcome(distDir, url.pathname, publicFiles, headOnly);
   if (outcome.kind === 'response') return outcome.response;
   if (outcome.kind === 'private') return new Response('Not Found', { status: 404 });
   if (serverMod?.default) return await invokeServer();
@@ -432,7 +527,7 @@ export async function dispatchRequest(
   // Only reached on the GET/HEAD path (mutating methods left above), so the
   // document serves exactly the requests that can carry a body.
   return (
-    tryErrorDocument(distDir, url.pathname, publicFiles) ??
+    errorDocumentOutcome(distDir, url.pathname, publicFiles, headOnly) ??
     new Response('Not Found', { status: 404 })
   );
 }

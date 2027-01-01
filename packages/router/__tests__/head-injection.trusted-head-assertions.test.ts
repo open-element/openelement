@@ -1,4 +1,4 @@
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
 import {
@@ -260,13 +260,38 @@ test('assertAllowlistedHeadFragment: ordinary meta/link attributes stay allowed'
   const allowed = [
     '<link rel="stylesheet" href="/x.css" media="print" integrity="sha384-x" crossorigin>',
     '<link rel="preload" href="/font.woff2" as="font" type="font/woff2" crossorigin />',
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">',
+    '<meta http-equiv="default&#x2d;style" content="Notes">',
+    '<meta name="robots" content="noindex">',
     '<meta charset=utf-8>',
     '<meta name=viewport content="width=device-width, initial-scale=1">',
     '<meta property="og:image" content="https://cdn.example/i.png">',
   ];
   for (const fragment of allowed) {
     assertAllowlistedHeadFragment(fragment, ROUTE_FRAGMENT_CONTEXT);
+  }
+});
+
+test('assertAllowlistedHeadFragment: rejects blocked http-equiv pragmas raw and entity-encoded', () => {
+  const blocked = [
+    '<meta http-equiv="refresh" content="0; url=https://evil.example/">',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">',
+    '<meta http-equiv="set-cookie" content="session=1">',
+    '<meta http-equiv="location" content="https://evil.example/">',
+    '<meta HTTP-EQUIV="  Location  " content="/next">',
+    '<meta http-equiv="ref&#114;esh" content="0">',
+    '<meta http-equiv="&#114;efresh" content="0">',
+    '<meta http-equiv="content-security-pol&#105;cy" content="default-src *">',
+    '<meta http-equiv="set&#45;cookie" content="a=b">',
+    '<meta http-equiv="loc&#97;tion" content="/next">',
+  ];
+  for (const fragment of blocked) {
+    const error = assertThrowsIncludes(
+      () => assertAllowlistedHeadFragment(fragment, ROUTE_FRAGMENT_CONTEXT),
+      OpenElementError,
+      'route-resolved head fragment',
+      fragment,
+    );
+    expect(error.code, fragment).toBe('UNSAFE_HEAD_INJECTION');
   }
 });
 

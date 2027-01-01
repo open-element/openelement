@@ -9,7 +9,6 @@
  * and fails closed on reserved hydrate collisions, invalid hydrate values and
  * non-serializable server → island props.
  */
-import { existsSync } from 'node:fs';
 import { dirname, normalize, resolve } from 'pathe';
 import ts from '@openelement/compiler/internal/typescript';
 import {
@@ -32,6 +31,8 @@ import { readScannedSource } from './scan-pass.ts';
 import { scanSourcesOf, type ModuleScanSources } from './scan-module-sources.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './build-diagnostics.ts';
 import { createLogger } from '@openelement/element/internal/logger';
+import { sidecarSourceFile } from './component-declaration.ts';
+import { probeRelativeSourceFile } from './source-file-probe.ts';
 
 const log = createLogger('component-jsx-scan');
 
@@ -65,16 +66,6 @@ export function componentCallSiteLedger(context: object): ComponentCallSiteLedge
   );
 }
 
-const SOURCE_EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.mjs', '/index.tsx', '/index.ts'];
-
-function probeRelative(base: string): string | undefined {
-  for (const suffix of SOURCE_EXTENSIONS) {
-    const candidate = `${base}${suffix}`;
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
-
 async function resolveImportFile(
   state: OpenPluginState,
   specifier: string,
@@ -96,7 +87,7 @@ async function resolveImportFile(
     }
   }
   if (clean.startsWith('.')) {
-    const target = probeRelative(normalize(resolve(dirname(importer), clean)));
+    const target = probeRelativeSourceFile(normalize(resolve(dirname(importer), clean)));
     return target === undefined ? undefined : normalize(target);
   }
   return undefined;
@@ -164,13 +155,7 @@ export async function scanComponentCallSitesInto(
             meta: metaEntry.meta,
           } satisfies ResolvedSpecifierModule;
         }
-        const parsed = ts.createSourceFile(
-          fileName,
-          source,
-          ts.ScriptTarget.Latest,
-          true,
-          ts.ScriptKind.TSX,
-        );
+        const parsed = sidecarSourceFile(source, fileName, sources);
         return {
           fileName,
           liveness: analyzeSourceFileLiveness(parsed, { file: fileName }),
@@ -248,16 +233,11 @@ export async function scanComponentCallSitesInto(
     routePath: string | undefined,
     boundary: 'server-to-island' | 'live-to-live',
     warnLegacyTags: boolean,
+    knownLiveness?: { readonly propsContract?: ComponentPropsContractFact },
   ): Promise<void> => {
     const source = await readScannedSource(sources, file);
     if (source === undefined) return;
-    const sourceFile = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      ts.ScriptKind.TSX,
-    );
+    const sourceFile = sidecarSourceFile(source, file, sources);
     const resolveComponent = await prepareResolver(file, sourceFile);
     const analysis = analyzeComponentJsxCallSites(source, file, {
       sourceFile,
@@ -276,13 +256,19 @@ export async function scanComponentCallSitesInto(
       }
     }
     if (boundary === 'live-to-live') {
-      const liveness = analyzeSourceFileLiveness(sourceFile, { file });
-      diagnostics.push(
-        ...liveness.diagnostics.filter((diagnostic) => diagnostic.code === 'OEC9053'),
-      );
-      const live = liveness.components.find((component) => component.liveness === 'live');
-      if (live?.propsContract !== undefined) {
-        propsContractByFile[file] = live.propsContract;
+      if (knownLiveness !== undefined) {
+        if (knownLiveness.propsContract !== undefined) {
+          propsContractByFile[file] = knownLiveness.propsContract;
+        }
+      } else {
+        const liveness = analyzeSourceFileLiveness(sourceFile, { file });
+        diagnostics.push(
+          ...liveness.diagnostics.filter((diagnostic) => diagnostic.code === 'OEC9053'),
+        );
+        const live = liveness.components.find((component) => component.liveness === 'live');
+        if (live?.propsContract !== undefined) {
+          propsContractByFile[file] = live.propsContract;
+        }
       }
     }
   };
@@ -296,18 +282,20 @@ export async function scanComponentCallSitesInto(
     const filePath = typeof meta.filePath === 'string' ? meta.filePath : undefined;
     if (filePath === undefined) continue;
     const file = normalize(resolve(root, islandsDir, filePath));
-    await scanOneFile(file, undefined, 'live-to-live', true);
-    const liveness = meta.liveness as { propsContract?: ComponentPropsContractFact } | undefined;
-    if (liveness?.propsContract !== undefined) {
-      propsContractByFile[file] = liveness.propsContract;
-    }
+    await scanOneFile(
+      file,
+      undefined,
+      'live-to-live',
+      true,
+      meta.liveness as { readonly propsContract?: ComponentPropsContractFact } | undefined,
+    );
   }
 
   for (const warning of warnings) {
-    recordBuildDiagnostic({
+    const entry = {
       code: warning.code,
-      severity: 'warning',
-      phase: 'build',
+      severity: 'warning' as const,
+      phase: 'build' as const,
       message: warning.message,
       ...(warning.loc?.file === undefined && warning.file === undefined
         ? {}
@@ -315,19 +303,9 @@ export async function scanComponentCallSitesInto(
       line: warning.loc?.line ?? warning.line,
       column: warning.loc?.column ?? warning.character,
       ...(warning.fix === undefined ? {} : { hint: warning.fix }),
-    });
-    log.warn(
-      formatDiagnosticLine({
-        code: warning.code,
-        severity: 'warning',
-        phase: 'build',
-        message: warning.message,
-        file: warning.loc?.file ?? warning.file,
-        line: warning.loc?.line ?? warning.line,
-        column: warning.loc?.column ?? warning.character,
-        ...(warning.fix === undefined ? {} : { hint: warning.fix }),
-      }),
-    );
+    };
+    recordBuildDiagnostic(entry);
+    log.warn(formatDiagnosticLine(entry));
   }
 
   setComponentCallSiteLedger(state.ctx, {
@@ -337,7 +315,7 @@ export async function scanComponentCallSitesInto(
     propsContractByFile,
     tagsByFile,
     legacyTagAliases,
-    knownIslandTags: [...knownIslandTags].sort(),
+    knownIslandTags: Array.from(knownIslandTags).toSorted(),
   });
 
   if (diagnostics.length > 0) {

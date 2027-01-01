@@ -34,7 +34,7 @@ export function compileMethodPolicy(methods: readonly string[] | undefined): Met
   return {
     admitted,
     hasGet,
-    allow: Object.freeze([...allowSet].sort()),
+    allow: Object.freeze(Array.from(allowSet).toSorted()),
   };
 }
 

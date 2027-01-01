@@ -100,7 +100,7 @@ export async function postProcessClientIslandBuild(
       layerMap[tag] = ssr === false ? 'pure-island' : 'dsd-interactive';
     }
   }
-  const tags = Object.keys(layerMap).sort();
+  const tags = Object.keys(layerMap).toSorted();
   const chunkMap = islandChunkMapFromAssetManifest(ctx.clientAssetManifest, tags);
   const strategyMap = Object.fromEntries(
     Object.entries(ctx.clientAssetManifest?.islands ?? {}).map(([tag, asset]) => [

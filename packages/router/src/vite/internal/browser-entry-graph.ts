@@ -240,7 +240,9 @@ function collectRawChunks(bundle: EmittedBundle): RawChunk[] {
 
 /** Sorted unique strings. */
 function sortedUnique(values: Iterable<string>): string[] {
-  return [...new Set(values)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  return Array.from(new Set(values)).toSorted((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
 }
 
 /** The clientOutDir-relative spelling of one validated bundle file name. */

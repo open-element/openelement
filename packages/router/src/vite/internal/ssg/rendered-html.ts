@@ -24,6 +24,21 @@ const RAW_TEXT_TAGS = new Set([
   'xmp',
 ]);
 
+// The raw-text close searches share one precompiled pattern per raw-text tag;
+// every use resets `lastIndex` before calling `exec`.
+const RAW_TEXT_CLOSE_RE = new Map<string, RegExp>();
+for (const tagName of RAW_TEXT_TAGS) {
+  RAW_TEXT_CLOSE_RE.set(tagName, new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi'));
+}
+
+// Comment-end and attribute-close searches are sticky/global and stateful:
+// reset `lastIndex` before every use. Each helper below is synchronous and
+// never re-enters another regex user, so one module-level instance is safe.
+const COMMENT_CLOSE_RE = /--!?>/g;
+const ATTRIBUTE_CLOSE_RE = /[\t\n\f\r /]*>/y;
+const ATTRIBUTE_TOKEN_RE =
+  /[\t\n\f\r /]*([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/y;
+
 /** SVG and MathML roots: inside them the raw-text spellings above are markup. */
 const FOREIGN_CONTENT_ROOTS = new Set(['svg', 'math']);
 
@@ -98,7 +113,8 @@ function readRawText(
   from: number,
   tagName: string,
 ): { contentStart: number; closeStart: number; end: number } | undefined {
-  const close = new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi');
+  const close = RAW_TEXT_CLOSE_RE.get(tagName);
+  if (close === undefined) return undefined;
   close.lastIndex = from;
   const match = close.exec(html);
   if (!match) return undefined;
@@ -140,8 +156,7 @@ function readAttributes(
   html: string,
   from: number,
 ): { attributes: Map<string, string>; end: number; selfClosing: boolean } | undefined {
-  const token =
-    /[\t\n\f\r /]*([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/y;
+  const token = ATTRIBUTE_TOKEN_RE;
   const attributes = new Map<string, string>();
   let index = from;
   while (index < html.length) {
@@ -149,15 +164,17 @@ function readAttributes(
     token.lastIndex = index;
     const match = token.exec(html);
     if (!match) {
-      const closing = /^[\t\n\f\r /]*>/.exec(html.slice(index));
-      if (!closing) return undefined;
+      const closing = ATTRIBUTE_CLOSE_RE;
+      closing.lastIndex = index;
+      const closingMatch = closing.exec(html);
+      if (!closingMatch) return undefined;
       return {
         attributes,
-        end: index + closing[0].length,
+        end: index + closingMatch[0].length,
         // Only a `/` immediately before `>` enters the self-closing start tag
         // state: `<svg a="b"/>` and `<svg a/>` self-close, while `<svg / >`
         // and `<svg href=x/>` do not (Chromium keeps later markup foreign).
-        selfClosing: closing[0].endsWith('/>'),
+        selfClosing: closingMatch[0].endsWith('/>'),
       };
     }
     const name = match[1].toLowerCase();
@@ -183,7 +200,7 @@ function readCommentEnd(html: string, start: number): number | undefined {
   // Abrupt-closing-of-empty-comment forms.
   if (html[content] === '>') return content + 1;
   if (html.startsWith('->', content)) return content + 2;
-  const close = /--!?>/g;
+  const close = COMMENT_CLOSE_RE;
   close.lastIndex = content;
   const match = close.exec(html);
   if (!match) return undefined;

@@ -259,7 +259,7 @@ export function buildEntryDescriptor(
         ...(r.hasPageMiddleware === true ? { hasMiddleware: true } : {}),
       };
     })
-    .sort((a, b) => b.depth - a.depth);
+    .toSorted((a, b) => b.depth - a.depth);
 
   // --- Special files: _error.tsx ---
   // Error boundaries scope by the directory prefix of the route they catch;
@@ -276,7 +276,7 @@ export function buildEntryDescriptor(
         depth,
       };
     })
-    .sort((a, b) => b.depth - a.depth);
+    .toSorted((a, b) => b.depth - a.depth);
 
   const { islands, ssrAdmissionPlan, cemClassifications } = buildIslandDecls(
     pageRoutes,
@@ -388,7 +388,7 @@ function attachRouteDocumentStyleLinks(
     return;
   }
   const sorted: Record<string, readonly string[]> = {};
-  for (const route of Object.keys(links).sort()) {
+  for (const route of Object.keys(links).toSorted()) {
     sorted[route] = Object.freeze([...(links[route] ?? [])]);
   }
   property.routeDocumentStyleLinks = Object.freeze(sorted);

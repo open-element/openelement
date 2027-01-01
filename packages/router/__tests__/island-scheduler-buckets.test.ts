@@ -398,3 +398,88 @@ test('a legacy addListener-only media query activates on a later matching change
   listener!({ matches: true });
   expect(loaded).toEqual(1);
 });
+
+test('host marker buckets resolve in one fused traversal with rank, fallback and tie semantics', () => {
+  const readyEvents: ReadyEvent[] = [];
+  const marked = (tag: string, marker: string | null) => {
+    const element = new FakeElement(tag);
+    Object.assign(element, {
+      getAttribute: (name: string) => (name === 'data-island-activate' ? marker : null),
+    });
+    return element;
+  };
+  const body = new FakeElement('body');
+  const idleHost = marked('x-idle', 'idle');
+  const rankMedia = marked('x-rank', 'media');
+  const rankVisible = marked('x-rank', 'visible');
+  const tieOnly = marked('x-tie', 'only');
+  const tieLoad = marked('x-tie', 'load');
+  const unknown = marked('x-unknown', 'bogus');
+  const plain = marked('x-plain', null);
+  body.children.push(idleHost, rankMedia, rankVisible, tieOnly, tieLoad, unknown, plain);
+
+  const queries: string[] = [];
+  const doc = makeDoc(body, readyEvents);
+  const queryRoot = body.querySelectorAll.bind(body);
+  Object.assign(doc, {
+    querySelector: (selector: string) => (selector === '[data-island-activate]' ? plain : null),
+    querySelectorAll: (selector: string) => {
+      queries.push(selector);
+      return queryRoot(selector);
+    },
+  });
+
+  let idleCallback: (() => void) | null = null;
+  const tags = ['x-plain', 'x-idle', 'x-rank', 'x-tie', 'x-unknown', 'x-missing'];
+  createIslandScheduler({
+    log: { warn: () => {} },
+    idleFallbackTimeoutMs: 25,
+    win: makeWin({ requestIdleCallback: (fn: () => void) => (idleCallback = fn) }),
+    doc,
+    map: mapWith(tags),
+    strategies: STRATEGIES({ load: tags }),
+    onIslandLoaded: null,
+  });
+
+  // One document-level tag-list query, in strategy-map order, instead of one
+  // full scan per declared tag.
+  expect(queries.filter((selector) => selector.includes(','))).toEqual([tags.join(',')]);
+  // Rank picks visible over media; a rank tie keeps the first host's bucket;
+  // unknown markers and hostless tags keep the default bucket.
+  expect(readyEvents).toEqual([
+    { strategy: 'load', islands: ['x-plain', 'x-unknown'] },
+    { strategy: 'only', islands: ['x-tie'] },
+    { strategy: 'visible', islands: ['x-rank'] },
+  ]);
+  idleCallback!();
+  expect(readyEvents).toEqual([
+    { strategy: 'load', islands: ['x-plain', 'x-unknown'] },
+    { strategy: 'only', islands: ['x-tie'] },
+    { strategy: 'visible', islands: ['x-rank'] },
+    { strategy: 'idle', islands: ['x-idle'] },
+  ]);
+});
+
+test('an empty strategy map skips the host-marker query instead of querying an empty selector', () => {
+  const queries: string[] = [];
+  const body = new FakeElement('body');
+  const doc = makeDoc(body, []);
+  Object.assign(doc, {
+    querySelector: () => new FakeElement('x-any'),
+    querySelectorAll: (selector: string) => {
+      queries.push(selector);
+      return body.querySelectorAll(selector);
+    },
+  });
+  const scheduler = createIslandScheduler({
+    log: { warn: () => {} },
+    idleFallbackTimeoutMs: 25,
+    win: makeWin(),
+    doc,
+    map: {},
+    strategies: STRATEGIES(),
+    onIslandLoaded: null,
+  });
+  expect(typeof scheduler.observeVisible).toEqual('function');
+  expect(queries).toEqual([]);
+});

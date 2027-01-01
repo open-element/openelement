@@ -271,10 +271,15 @@ export function createRouter(options: RouterOptions): RouterInstance {
       mode === 'hash'
         ? routeUrl(adapter.routePath(new URL(adapter.hrefFor(path))))
         : routeUrl(path);
-    if (mode === 'history' && u.origin !== new URL(location.href).origin) {
-      if (navOptions.replace) location.replace(u.href);
-      else location.assign(u.href);
-      return;
+    if (mode === 'history') {
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        throw new Error(`${ERROR_PREFIX} Refusing navigation to unsafe protocol "${u.protocol}"`);
+      }
+      if (u.origin !== new URL(location.href).origin) {
+        if (navOptions.replace) location.replace(u.href);
+        else location.assign(u.href);
+        return;
+      }
     }
     const matched = resolveTarget(u);
     if (matched?.route.guard) {

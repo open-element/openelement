@@ -8,16 +8,22 @@
  * adapter is used), Vite config / directory conventions, deprecated
  * `openElement` sidecars, and the canonical route/component scan diagnostics.
  *
- * Diagnostic entries use the same `openelement.diagnostics/1` envelope as
- * `oe explain`: `{ code, severity, loc, reason, fix }`.
+ * Diagnostic entries use the same CLI diagnostic shape as `oe explain`:
+ * `{ code, severity, loc, reason, fix }`.
  */
 
 import process from 'node:process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { existsSync, readFileSync } from 'node:fs';
 import { installedPackageManifest } from '@openelement/compiler/internal/package-identity';
-import { MINIMUM_NODE_VERSION } from './node-version.ts';
+import { MINIMUM_NODE_VERSION, versionAtLeast } from './node-version.ts';
+import {
+  CLI_HELP_OPTION,
+  CLI_JSON_OPTION,
+  parseCommandArgs,
+  printCliHelp,
+  reportCliUsageError,
+} from './command-args.ts';
+import { walkSourceFiles } from '../vite/internal/source-file-probe.ts';
 import {
   DOCTOR_SCHEMA_VERSION,
   cliDiagnostic,
@@ -29,12 +35,13 @@ import {
 import {
   analyzeProjectComponents,
   createImportLivenessResolver,
-  loadBuildLedgerContext,
   loadProjectContext,
   relativePosix,
   scanProjectRoutes,
   type ProjectContext,
 } from './project-analysis.ts';
+
+export { versionAtLeast };
 
 /** Node floor for projects installing the Oros template package. */
 export const OROS_MINIMUM_NODE_VERSION = '22.18.0' as const;
@@ -72,29 +79,6 @@ export interface DoctorOptions {
   readonly strict?: boolean;
   /** Test seam for the host Node version; defaults to process.versions.node. */
   readonly nodeVersion?: string;
-}
-
-interface VersionParts {
-  readonly parts: readonly number[];
-}
-
-function versionParts(version: string): VersionParts | null {
-  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version.trim());
-  if (match === null) return null;
-  return { parts: [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)] };
-}
-
-/** True when `actual` satisfies `minimum` (prerelease suffixes are ignored). */
-export function versionAtLeast(actual: string, minimum: string): boolean {
-  const actualParts = versionParts(actual);
-  const minimumParts = versionParts(minimum);
-  if (actualParts === null || minimumParts === null) return false;
-  for (let index = 0; index < 3; index += 1) {
-    const left = actualParts.parts[index] ?? 0;
-    const right = minimumParts.parts[index] ?? 0;
-    if (left !== right) return left > right;
-  }
-  return true;
 }
 
 export interface NodeVersionEvaluation {
@@ -145,41 +129,30 @@ function declaredPackageVersion(context: ProjectContext, packageName: string): s
   return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(trimmed) ? trimmed : null;
 }
 
-function collectSourceFiles(directory: string, output: string[], depth = 0): void {
-  if (depth > 8) return;
-  let entries: string[];
-  try {
-    entries = readdirSync(directory);
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (entry.startsWith('.') || entry === 'node_modules' || entry === 'dist') continue;
-    const full = join(directory, entry);
-    let stat;
-    try {
-      stat = statSync(full);
-    } catch {
-      continue;
-    }
-    if (stat.isDirectory()) {
-      collectSourceFiles(full, output, depth + 1);
-      continue;
-    }
-    if (/\.[cm]?[jt]sx?$/i.test(entry)) output.push(full);
-  }
-}
+const LIT_SOURCE_DIRECTORIES = new Set(['node_modules', 'dist']);
+const LIT_SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/i;
 
-function detectLitUsage(context: ProjectContext): boolean {
+function detectLitUsage(
+  context: ProjectContext,
+  knownSources?: ReadonlyMap<string, string>,
+): boolean {
+  if (packageSpecified(context, 'lit')) return true;
   const litPattern =
     /(?:from|import)\s*['"](?:lit(?:\/[^'"]*)?|@lit-labs\/[^'"]+|@lit\/[^'"]+|@openelement\/router\/lit)['"]/;
   if (context.configText !== null && litPattern.test(context.configText)) return true;
-  const files: string[] = [];
-  collectSourceFiles(context.routesDirAbs, files);
-  collectSourceFiles(context.componentsDirAbs, files);
+  const walkOptions = {
+    ignoredDirectories: LIT_SOURCE_DIRECTORIES,
+    ignoreHiddenEntries: true,
+    include: (entry: string) => LIT_SOURCE_EXTENSION.test(entry),
+    maxDepth: 8,
+  };
+  const files = [
+    ...walkSourceFiles(context.routesDirAbs, walkOptions),
+    ...walkSourceFiles(context.componentsDirAbs, walkOptions),
+  ];
   for (const file of files) {
     try {
-      if (litPattern.test(readFileSync(file, 'utf8'))) return true;
+      if (litPattern.test(knownSources?.get(file) ?? readFileSync(file, 'utf8'))) return true;
     } catch {
       // Unreadable source files are reported by the component/route scan.
     }
@@ -317,7 +290,10 @@ function packageChecks(context: ProjectContext): {
   };
 }
 
-function peerChecks(context: ProjectContext): {
+function peerChecks(
+  context: ProjectContext,
+  knownSources?: ReadonlyMap<string, string>,
+): {
   readonly check: DoctorCheck;
   readonly diagnostics: readonly CliDiagnostic[];
 } {
@@ -343,7 +319,7 @@ function peerChecks(context: ProjectContext): {
       hint: 'Install postcss (npm install -D postcss) when components ship authored CSS.',
     },
   ];
-  const litUsed = detectLitUsage(context);
+  const litUsed = detectLitUsage(context, knownSources);
   if (litUsed) {
     peers.push({
       name: 'lit',
@@ -494,6 +470,14 @@ export async function diagnoseProject(options: DoctorOptions = {}): Promise<Doct
   const strict = options.strict === true;
   const checks: DoctorCheck[] = [];
   const allDiagnostics: CliDiagnostic[] = [];
+  const resolver = createImportLivenessResolver();
+  const components = await analyzeProjectComponents(context, {
+    resolver,
+    includeAnalyses: true,
+  });
+  const knownSources = new Map(
+    (components.analyses ?? []).map((analysis) => [analysis.file, analysis.source] as const),
+  );
 
   const node = nodeCheck(context, options);
   checks.push(node.check);
@@ -503,7 +487,7 @@ export async function diagnoseProject(options: DoctorOptions = {}): Promise<Doct
   checks.push(packages.check);
   allDiagnostics.push(...packages.diagnostics);
 
-  const peers = peerChecks(context);
+  const peers = peerChecks(context, knownSources);
   checks.push(peers.check);
   allDiagnostics.push(...peers.diagnostics);
 
@@ -511,9 +495,6 @@ export async function diagnoseProject(options: DoctorOptions = {}): Promise<Doct
   checks.push(conventions.check);
   allDiagnostics.push(...conventions.diagnostics);
 
-  const resolver = createImportLivenessResolver();
-  const ledger = loadBuildLedgerContext(context.root);
-  const components = await analyzeProjectComponents(context, { resolver, ledger });
   allDiagnostics.push(...components.diagnostics, ...components.warnings);
   const componentErrors = partitionDiagnostics(components.diagnostics).diagnostics.length;
   const componentWarnings = partitionDiagnostics(components.warnings).warnings.length;
@@ -524,7 +505,7 @@ export async function diagnoseProject(options: DoctorOptions = {}): Promise<Doct
     if (warning.code !== 'OEC9051' || warning.loc.file === null) continue;
     sidecarFileSet.add(relativePosix(context.root, warning.loc.file));
   }
-  const sidecarFiles = [...sidecarFileSet].sort();
+  const sidecarFiles = Array.from(sidecarFileSet).toSorted();
   if (sidecarFiles.length > 0) {
     checks.push({
       id: 'sidecars',
@@ -645,16 +626,11 @@ function parseDoctorArgs(argv: readonly string[]): {
   readonly strict: boolean;
   readonly help: boolean;
 } {
-  const parsed = parseArgs({
-    args: [...argv],
-    strict: true,
-    allowPositionals: false,
-    options: {
-      json: { type: 'boolean' },
-      strict: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-    },
-  });
+  const parsed = parseCommandArgs(
+    argv,
+    { json: CLI_JSON_OPTION, strict: { type: 'boolean' }, help: CLI_HELP_OPTION },
+    false,
+  );
   return {
     json: parsed.values.json === true,
     strict: parsed.values.strict === true,
@@ -668,15 +644,11 @@ export async function runDoctorCli(argv: readonly string[]): Promise<void> {
   try {
     parsed = parseDoctorArgs(argv);
   } catch (error) {
-    console.error(
-      `[openelement] ${error instanceof Error ? error.message : String(error)}\n\n${DOCTOR_USAGE}`,
-    );
-    process.exitCode = 2;
+    reportCliUsageError(error, DOCTOR_USAGE);
     return;
   }
   if (parsed.help) {
-    console.log(DOCTOR_USAGE);
-    process.exitCode = 0;
+    printCliHelp(DOCTOR_USAGE);
     return;
   }
   const report = await diagnoseProject({

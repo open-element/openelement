@@ -188,7 +188,7 @@ export function writeSsgOutputManifest(
   }
   const manifest = {
     version: SSG_OUTPUT_MANIFEST_VERSION,
-    pages: [...recorded].sort(),
+    pages: Array.from(recorded).toSorted(),
     viewTransitionStyle,
     speculationHeaders: speculationHeaders || undefined,
   };

@@ -35,7 +35,9 @@ import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
 import { readScannedSource } from './scan-pass.ts';
 import {
+  CompiledElementError,
   isJsxModuleId,
+  recordCompilerDiagnostics,
   stableModuleId,
   type GeneratedComponentModuleResolver,
   type GeneratedRecipeModuleAdmission,
@@ -295,7 +297,18 @@ export async function scanRecipeModuleGraph(
     }
     const moduleId = stableIdOf(file);
     const analysis = compiler.analyzeGeneratedComponentModule(source, moduleId, file, observation);
-    if (analysis !== null) analyses.set(file, analysis);
+    if (analysis !== null) {
+      analyses.set(file, analysis);
+    } else if (input.addWatchFile === undefined) {
+      // Build-time scans own early diagnostics for an unanalyzable recipe
+      // candidate; the dev re-derive leaves reporting to the transform.
+      try {
+        compiler.compileServerComponent(source, moduleId, file, { compiledTags: [] });
+      } catch (error) {
+        if (error instanceof CompiledElementError) recordCompilerDiagnostics(error.diagnostics);
+        throw error;
+      }
+    }
   }
 
   // 2) Candidate edges follow Vite's resolved static bindings, including re-exports.
@@ -340,12 +353,12 @@ export async function scanRecipeModuleGraph(
   // 6) The admission facts + the parent-side resolver (both keyed by the stable
   // module id the compiler's transform derives through `stableModuleId`).
   const modules = new Map<string, GeneratedRecipeModuleAdmission>();
-  for (const file of [...recipeFiles].sort((left, right) =>
+  for (const file of Array.from(recipeFiles).toSorted((left, right) =>
     stableIdOf(left).localeCompare(stableIdOf(right)),
   )) {
     const stable = stableIdOf(file);
     const kinds = consumers.get(file) ?? new Set<RecipeRootKind>();
-    const admitted = [...(componentsByFile.get(file) ?? [])].sort();
+    const admitted = Array.from(componentsByFile.get(file) ?? []).toSorted();
     // A18-06: projected from the SAME analysis the recipe lane consumes.
     const projecting = new Set(analyses.get(file)?.children ?? []);
     modules.set(stable, {
@@ -437,16 +450,16 @@ export async function scanRecipeModuleGraph(
       moduleId: stableIdOf(file),
       kinds: ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
     }))
-    .sort((left, right) => left.moduleId.localeCompare(right.moduleId));
+    .toSorted((left, right) => left.moduleId.localeCompare(right.moduleId));
   resolutionFacts.sort(
     (left, right) =>
       left[0].localeCompare(right[0]) ||
       left[1].localeCompare(right[1]) ||
       left[2].localeCompare(right[2]),
   );
-  const factConsumerFiles = [
-    ...new Set<string>([...islandKindsByFile.keys(), ...recipeFiles, ...forwards.keys()]),
-  ].sort((left, right) => left.localeCompare(right));
+  const factConsumerFiles = Array.from(
+    new Set<string>([...islandKindsByFile.keys(), ...recipeFiles, ...forwards.keys()]),
+  ).toSorted((left, right) => left.localeCompare(right));
   return {
     modules,
     edges,

@@ -126,7 +126,7 @@ export function devListener<T>(
       const retryMarker = '<!--open-element-error-recovery-->';
       const transformed = await dev.transformIndexHtml(
         new URL(req.url).pathname,
-        `<!doctype html><html><head><title>Internal Server Error</title></head><body data-open-error>${detail}${errorClient ? retryMarker : ''}</body></html>`,
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Internal Server Error</title></head><body data-open-error><main><h1>500 Internal Server Error</h1>${detail}</main>${errorClient ? retryMarker : ''}</body></html>`,
       );
       const html = errorClient
         ? transformed.replace(

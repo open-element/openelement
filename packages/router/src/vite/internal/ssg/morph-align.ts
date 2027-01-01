@@ -31,7 +31,24 @@ export interface MorphAlign {
     regionName: string | null,
     redirected?: boolean,
     firstEcho?: boolean,
+    destination?: MorphDestination,
   ) => boolean;
+}
+
+/**
+ * Final navigation target of an enhanced form submission. A redirected
+ * response whose pathname differs from the submitting page is a real
+ * navigation (PRG 303), so the morph must not restore the old page's focus
+ * and scroll position; it scrolls/focuses the destination and announces the
+ * new document title instead.
+ */
+export interface MorphDestination {
+  /** Pathname of the final response target URL. */
+  pathname: string;
+  /** Pathname of the page before the submission. */
+  previousPathname: string;
+  /** Fragment of the final response target URL (including leading `#`). */
+  hash?: string;
 }
 
 // A region name is local to a shadow tree. Match its host ancestry in
@@ -372,16 +389,221 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     ).join('');
   }
 
+  // --- Cross-path PRG redirect accessibility ------------------------------
+
+  const ROUTE_ANNOUNCER_ID = 'open-element-route-announcer';
+  const ROUTE_ANNOUNCER_ATTRIBUTE = 'data-open-route-announcer';
+  const VISUALLY_HIDDEN_STYLE =
+    'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
+
+  function findRouteAnnouncer(): Element | null {
+    try {
+      if (typeof doc.getElementById === 'function') {
+        const found = doc.getElementById(ROUTE_ANNOUNCER_ID);
+        if (found) return found;
+      }
+      if (typeof doc.querySelector === 'function') {
+        const found = doc.querySelector('[' + ROUTE_ANNOUNCER_ATTRIBUTE + ']');
+        if (found) return found;
+      }
+      const body = doc.body as ParentNode | null;
+      if (body && typeof body.querySelector === 'function') {
+        const found = body.querySelector('[' + ROUTE_ANNOUNCER_ATTRIBUTE + ']');
+        if (found) return found;
+      }
+      // Minimal fake DOMs may expose only childNodes; walk it so a live
+      // region still survives repeated cross-path morphs without a query API.
+      if (body) {
+        const pending = Array.from(
+          (body as ParentNode & { childNodes?: ArrayLike<Node> }).childNodes ?? [],
+        );
+        while (pending.length > 0) {
+          const node = pending.pop()!;
+          if (!node || node.nodeType !== 1) continue;
+          const element = node as Element;
+          if (
+            element.id === ROUTE_ANNOUNCER_ID ||
+            (typeof element.hasAttribute === 'function' &&
+              element.hasAttribute(ROUTE_ANNOUNCER_ATTRIBUTE))
+          ) {
+            return element;
+          }
+          if (element.childNodes && element.childNodes.length > 0) {
+            for (const child of Array.from(element.childNodes)) pending.push(child);
+          }
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function createRouteAnnouncer(): Element | null {
+    const body = doc.body;
+    if (
+      !body ||
+      typeof doc.createElement !== 'function' ||
+      typeof body.appendChild !== 'function'
+    ) {
+      return null;
+    }
+    let region: Element;
+    try {
+      region = doc.createElement('div');
+    } catch {
+      return null;
+    }
+    const setAttribute = (name: string, value: string): void => {
+      try {
+        if (typeof region.setAttribute === 'function') region.setAttribute(name, value);
+      } catch {
+        // Minimal fake DOMs may not implement attribute writes.
+      }
+    };
+    try {
+      region.id = ROUTE_ANNOUNCER_ID;
+    } catch {
+      // Ignore read-only ids on fake elements.
+    }
+    setAttribute('id', ROUTE_ANNOUNCER_ID);
+    setAttribute(ROUTE_ANNOUNCER_ATTRIBUTE, '');
+    setAttribute('role', 'status');
+    setAttribute('aria-live', 'polite');
+    setAttribute('aria-atomic', 'true');
+    setAttribute('style', VISUALLY_HIDDEN_STYLE);
+    return region;
+  }
+
+  function announceRouteTitle(title: string, existing: Element | null): void {
+    let region = existing ?? findRouteAnnouncer();
+    if (!region) region = createRouteAnnouncer();
+    if (!region) return;
+    const body = doc.body;
+    try {
+      if (body && region.parentNode !== body && typeof body.appendChild === 'function') {
+        body.appendChild(region);
+      }
+    } catch {
+      // Announcement is best-effort on minimal fake DOMs.
+    }
+    try {
+      (region as Element & { textContent: string | null }).textContent = title;
+    } catch {
+      // Ignore read-only textContent on fake elements.
+    }
+  }
+
+  function findInRoot(root: ParentNode, tag: string): Element | null {
+    let direct: Element | null = null;
+    try {
+      if (typeof root.querySelector === 'function') direct = root.querySelector(tag);
+    } catch {
+      direct = null;
+    }
+    if (direct) return direct;
+    try {
+      if (typeof root.querySelectorAll !== 'function') return null;
+      for (const el of root.querySelectorAll('*')) {
+        const shadow = (el as HTMLElement).shadowRoot as unknown as ParentNode | null | undefined;
+        if (!shadow || typeof shadow.querySelector !== 'function') continue;
+        const found = findInRoot(shadow, tag);
+        if (found) return found;
+      }
+    } catch {
+      // Minimal fake roots may not implement descendant queries.
+    }
+    return null;
+  }
+
+  function focusRouteDestination(): void {
+    const root = doc as unknown as ParentNode;
+    const body = doc.body as unknown as ParentNode | null;
+    const findPageElement = (tag: string): Element | null =>
+      findInRoot(root, tag) ?? (body && body !== root ? findInRoot(body, tag) : null);
+    const main = findPageElement('main');
+    const target = main ?? findPageElement('h1');
+    if (!target) return;
+    try {
+      const hasTabindex =
+        typeof target.hasAttribute === 'function' ? target.hasAttribute('tabindex') : false;
+      if (!hasTabindex && typeof target.setAttribute === 'function') {
+        target.setAttribute('tabindex', '-1');
+      }
+    } catch {
+      // Ignore attribute errors on fake elements.
+    }
+    const focus = (target as HTMLElement).focus;
+    if (typeof focus !== 'function') return;
+    try {
+      focus.call(target, { preventScroll: true });
+    } catch {
+      try {
+        focus.call(target);
+      } catch {
+        // Focus is best-effort for cross-path redirects.
+      }
+    }
+  }
+
+  function scrollRouteDestination(destination: MorphDestination): void {
+    const rawHash = typeof destination.hash === 'string' ? destination.hash : '';
+    if (rawHash.length > 1) {
+      const encoded = rawHash.startsWith('#') ? rawHash.slice(1) : rawHash;
+      if (encoded) {
+        let id: string | null = null;
+        try {
+          id = decodeURIComponent(encoded);
+        } catch {
+          // Malformed hash fragments are ignored and fall back to the top.
+          id = null;
+        }
+        if (id) {
+          let target: Element | null = null;
+          try {
+            if (typeof doc.getElementById === 'function') target = doc.getElementById(id);
+          } catch {
+            target = null;
+          }
+          if (target && typeof (target as HTMLElement).scrollIntoView === 'function') {
+            try {
+              (target as HTMLElement).scrollIntoView();
+              return;
+            } catch {
+              // Fall through to the top-of-page fallback.
+            }
+          }
+        }
+      }
+    }
+    if (typeof win.scrollTo === 'function') {
+      try {
+        win.scrollTo(0, 0);
+      } catch {
+        // Ignore scroll errors on fake windows.
+      }
+    }
+  }
+
   function morphDocument(
     html: string,
     form: HTMLFormElement | null,
     regionName: string | null,
     redirected = false,
     firstEcho = false,
+    destination?: MorphDestination,
   ): boolean {
     const incoming = new win.DOMParser().parseFromString(html, 'text/html');
     // A redirected GET can safely load its own document resources. Never discard a 422 echo.
     if (redirected && styles(doc.head) !== styles(incoming.head)) return false;
+
+    const crossPathRedirect =
+      redirected &&
+      destination !== undefined &&
+      destination.pathname !== destination.previousPathname;
+    // Keep the existing live region across the morph that would otherwise
+    // delete it from <body>, so repeated redirects reuse one announcer.
+    const previousAnnouncer = crossPathRedirect ? findRouteAnnouncer() : null;
 
     // #603: a morph is not a navigation — focus and viewport must not jump.
     const focus = captureFocus();
@@ -395,8 +617,18 @@ export function createMorphAlign(deps: MorphAlignDeps): MorphAlign {
     );
     if (morphed) {
       if (incoming.title) doc.title = incoming.title;
-      restoreFocus(focus);
-      restoreScroll(scroll);
+      if (crossPathRedirect && destination) {
+        // A redirected response reaching a different pathname is a real
+        // navigation: start at the top (or the destination fragment), move
+        // focus to the new page's main content, and announce its title.
+        scrollRouteDestination(destination);
+        focusRouteDestination();
+        announceRouteTitle(String(doc.title || incoming.title || ''), previousAnnouncer);
+      } else {
+        // Same-page morph (validation echo or refresh): the user stays put.
+        restoreFocus(focus);
+        restoreScroll(scroll);
+      }
     }
     return morphed;
   }

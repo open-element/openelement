@@ -91,7 +91,9 @@ function assertUniqueStaticPathParams(
   if (!Array.isArray(paramsList)) return;
   const seen = new Set<string>();
   for (const params of paramsList) {
-    const entries = Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const entries = Object.entries(params ?? {}).toSorted(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
     const key = JSON.stringify(entries);
     if (seen.has(key)) {
       throw buildError(

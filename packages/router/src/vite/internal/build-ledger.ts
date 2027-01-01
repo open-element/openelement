@@ -162,7 +162,7 @@ export async function createBuildLedger(
       javascriptBytes: sum(initial.values(), bytes),
       javascriptGzipBytes: sum(initial.values(), (code) => gzipSync(code).length),
       reachableJavascriptBytes: sum(reachable.values(), bytes),
-      unresolvedScripts: Object.freeze([...unresolved].sort()),
+      unresolvedScripts: Object.freeze(Array.from(unresolved).toSorted()),
     });
   });
   return Object.freeze({

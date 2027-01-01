@@ -296,15 +296,19 @@ export async function walkModuleGraph(
     const edgeTargets: string[] | undefined = edges === undefined ? undefined : [];
     const specifierTargets: ResolvedModuleEdge[] | undefined =
       resolvedEdges === undefined ? undefined : [];
-    for (const specifier of facts?.moduleSpecifiers ?? []) {
-      let resolved: { id: string; external?: boolean | 'absolute' | 'relative' } | null;
-      try {
-        resolved = await resolver.resolve(specifier, file);
-      } catch {
-        skipped.unresolved += 1;
-        unresolvedEdges?.push({ importer: file, specifier });
-        continue;
-      }
+    const resolutions = await Promise.all(
+      (facts?.moduleSpecifiers ?? []).map(async (specifier) => {
+        try {
+          return {
+            specifier,
+            resolved: await resolver.resolve(specifier, file),
+          };
+        } catch {
+          return { specifier, resolved: null };
+        }
+      }),
+    );
+    for (const { specifier, resolved } of resolutions) {
       if (resolved === null) {
         skipped.unresolved += 1;
         unresolvedEdges?.push({ importer: file, specifier });

@@ -24,6 +24,7 @@ import {
   compileGeneratedElementCrossModuleIfAdmitted,
   type ComponentLivenessFact,
   type ModuleLivenessAnalysis,
+  unwrapExpression,
 } from '@openelement/compiler';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/internal/build-utils';
 import {
@@ -48,6 +49,7 @@ import {
   projectCompilerDiagnostic,
   type CliDiagnostic,
 } from './diagnostics.ts';
+import { probeRelativeSourceFile } from '../vite/internal/source-file-probe.ts';
 
 // ─── Report vocabulary ──────────────────────────────────────────────
 
@@ -225,25 +227,9 @@ function isDirectory(path: string): boolean {
   }
 }
 
-function unwrapConfigExpression(expression: ts.Expression): ts.Expression {
-  let current = expression;
-  for (;;) {
-    if (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isNonNullExpression(current)
-    ) {
-      current = current.expression;
-      continue;
-    }
-    return current;
-  }
-}
-
 function staticStringExpression(expression: ts.Expression | undefined): string | undefined {
   if (expression === undefined) return undefined;
-  const value = unwrapConfigExpression(expression);
+  const value = unwrapExpression(expression);
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
   return undefined;
 }
@@ -278,7 +264,7 @@ function objectLiteralProperty(
         ? property.name.text
         : null;
     if (key !== name) continue;
-    const value = unwrapConfigExpression(property.initializer);
+    const value = unwrapExpression(property.initializer);
     if (ts.isObjectLiteralExpression(value)) return value;
   }
   return undefined;
@@ -316,7 +302,7 @@ export function readViteConfigFacts(file: string, text: string): ViteConfigFacts
   let optionObject: ts.ObjectLiteralExpression | undefined;
   const visit = (node: ts.Node): void => {
     if (optionObject === undefined && ts.isCallExpression(node)) {
-      const callee = unwrapConfigExpression(node.expression);
+      const callee = unwrapExpression(node.expression);
       const isOpenElementCall =
         (ts.isIdentifier(callee) && callee.text === 'openElement') ||
         (ts.isPropertyAccessExpression(callee) && callee.name.text === 'openElement');
@@ -324,7 +310,7 @@ export function readViteConfigFacts(file: string, text: string): ViteConfigFacts
         openElement = true;
         const first = node.arguments[0];
         if (first !== undefined) {
-          const unwrapped = unwrapConfigExpression(first);
+          const unwrapped = unwrapExpression(first);
           if (ts.isObjectLiteralExpression(unwrapped)) optionObject = unwrapped;
         }
       }
@@ -334,27 +320,21 @@ export function readViteConfigFacts(file: string, text: string): ViteConfigFacts
   visit(sourceFile);
   const dirsObject =
     optionObject === undefined ? undefined : objectLiteralProperty(optionObject, 'dirs');
+  const dirValue = (name: string): string | undefined =>
+    dirsObject === undefined ? undefined : objectStringProperty(dirsObject, name);
+  const routesDirValue = dirValue('routes');
+  const islandsDirValue = dirValue('islands');
+  const componentsDirValue = dirValue('components');
   const dirs: OpenElementDirsConfig = {
-    ...(dirsObject === undefined
-      ? {}
-      : {
-          ...(objectStringProperty(dirsObject, 'routes') === undefined
-            ? {}
-            : { routes: objectStringProperty(dirsObject, 'routes') }),
-          ...(objectStringProperty(dirsObject, 'islands') === undefined
-            ? {}
-            : { islands: objectStringProperty(dirsObject, 'islands') }),
-          ...(objectStringProperty(dirsObject, 'components') === undefined
-            ? {}
-            : { components: objectStringProperty(dirsObject, 'components') }),
-        }),
+    ...(routesDirValue === undefined ? {} : { routes: routesDirValue }),
+    ...(islandsDirValue === undefined ? {} : { islands: islandsDirValue }),
+    ...(componentsDirValue === undefined ? {} : { components: componentsDirValue }),
   };
-  const routesDir =
-    optionObject === undefined ? undefined : objectStringProperty(optionObject, 'routesDir');
-  const islandsDir =
-    optionObject === undefined ? undefined : objectStringProperty(optionObject, 'islandsDir');
-  const componentsDir =
-    optionObject === undefined ? undefined : objectStringProperty(optionObject, 'componentsDir');
+  const optionValue = (name: string): string | undefined =>
+    optionObject === undefined ? undefined : objectStringProperty(optionObject, name);
+  const routesDir = optionValue('routesDir');
+  const islandsDir = optionValue('islandsDir');
+  const componentsDir = optionValue('componentsDir');
   return {
     openElement,
     dirs,
@@ -424,22 +404,10 @@ export function isInsideDirectory(directory: string, file: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-function sourceFileExtensions(): readonly string[] {
-  return ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.mts'];
-}
-
 function resolveImportFile(specifier: string, fromFile: string): string | null {
   if (!specifier.startsWith('.')) return null;
   const base = resolve(dirname(fromFile), specifier);
-  const candidates = [
-    base,
-    ...sourceFileExtensions().map((extension) => base + extension),
-    ...sourceFileExtensions().map((extension) => join(base, `index${extension}`)),
-  ];
-  for (const candidate of candidates) {
-    if (isFile(candidate)) return candidate;
-  }
-  return null;
+  return probeRelativeSourceFile(base, isFile) ?? null;
 }
 
 /** Host-resolved liveness for transitive imported-component composition. */
@@ -533,8 +501,27 @@ export interface BuildLedgerContext {
   readonly components: readonly LedgerComponentFact[];
   readonly islandChunks: ReadonlyMap<string, readonly string[]>;
   readonly viteManifest: readonly ViteManifestEntryLite[];
+  readonly viteManifestByKey: ReadonlyMap<string, ViteManifestEntryLite>;
+  readonly viteManifestByFile: ReadonlyMap<string, ViteManifestEntryLite>;
   readonly clientAssets: ClientAssetsLite | null;
   readonly warning: CliDiagnostic | null;
+}
+
+export const NO_LEDGER_HINT =
+  'No build ledger found. Run `oe build` (with openElement({ ledger: true })) to measure component closure bytes.';
+
+function indexViteManifest(entries: readonly ViteManifestEntryLite[]): {
+  readonly byKey: ReadonlyMap<string, ViteManifestEntryLite>;
+  readonly byFile: ReadonlyMap<string, ViteManifestEntryLite>;
+} {
+  const byKey = new Map<string, ViteManifestEntryLite>();
+  const byFile = new Map<string, ViteManifestEntryLite>();
+  for (const entry of entries) {
+    if (!byKey.has(entry.key)) byKey.set(entry.key, entry);
+    const file = normalizeSeparators(entry.file);
+    if (!byFile.has(file)) byFile.set(file, entry);
+  }
+  return { byKey, byFile };
 }
 
 function emptyLedgerContext(warning: CliDiagnostic | null = null): BuildLedgerContext {
@@ -546,6 +533,8 @@ function emptyLedgerContext(warning: CliDiagnostic | null = null): BuildLedgerCo
     components: [],
     islandChunks: new Map(),
     viteManifest: [],
+    viteManifestByKey: new Map(),
+    viteManifestByFile: new Map(),
     clientAssets: null,
     warning,
   };
@@ -698,6 +687,8 @@ export function loadBuildLedgerContext(rootInput: string): BuildLedgerContext {
       });
     }
   }
+  const viteManifest = readViteManifest(outDirs);
+  const viteManifestIndex = indexViteManifest(viteManifest);
   return {
     found: true,
     path: relativePosix(root, ledgerPath),
@@ -705,7 +696,9 @@ export function loadBuildLedgerContext(rootInput: string): BuildLedgerContext {
     assets,
     components,
     islandChunks: readIslandChunks(outDirs.map((dir) => join(dir, 'island-manifests'))),
-    viteManifest: readViteManifest(outDirs),
+    viteManifest,
+    viteManifestByKey: viteManifestIndex.byKey,
+    viteManifestByFile: viteManifestIndex.byFile,
     clientAssets: readClientAssets(outDirs),
     warning: null,
   };
@@ -781,10 +774,6 @@ export function measureComponentBytes(
     }
   }
   const collected = new Map<string, number>();
-  const assetsByFile = new Map<string, string>();
-  for (const entry of ledger.viteManifest) {
-    assetsByFile.set(normalizeSeparators(entry.file), entry.key);
-  }
   const collectAsset = (path: string): void => {
     const asset = ledger.assets.get(path);
     if (asset !== undefined) collected.set(path, asset.bytes);
@@ -801,11 +790,9 @@ export function measureComponentBytes(
       collectAsset(cssPath.startsWith('client/') ? cssPath : `client/${cssPath}`);
     }
     for (const dependency of entry.imports) {
-      const next = ledger.viteManifest.find(
-        (candidate) =>
-          candidate.key === dependency ||
-          normalizeSeparators(candidate.file) === normalizeSeparators(dependency),
-      );
+      const next =
+        ledger.viteManifestByKey.get(dependency) ??
+        ledger.viteManifestByFile.get(normalizeSeparators(dependency));
       if (next !== undefined) visitManifestEntry(next);
     }
   };
@@ -816,23 +803,20 @@ export function measureComponentBytes(
     const relativeToClient = matched.path.startsWith('client/')
       ? matched.path.slice('client/'.length)
       : matched.path;
-    const manifestEntry = ledger.viteManifest.find(
-      (entry) =>
-        normalizeSeparators(entry.file) === relativeToClient ||
-        entry.key === relativeToClient ||
-        normalizeSeparators(entry.file) === matched.path,
-    );
+    const manifestEntry =
+      ledger.viteManifestByKey.get(relativeToClient) ??
+      ledger.viteManifestByFile.get(relativeToClient) ??
+      ledger.viteManifestByFile.get(normalizeSeparators(matched.path));
     if (manifestEntry !== undefined) visitManifestEntry(manifestEntry);
-    const key = assetsByFile.get(relativeToClient);
-    if (key !== undefined) {
-      const byKey = ledger.viteManifest.find((entry) => entry.key === key);
-      if (byKey !== undefined) visitManifestEntry(byKey);
+    const byFileEntry = ledger.viteManifestByFile.get(relativeToClient);
+    if (byFileEntry !== undefined && byFileEntry !== manifestEntry) {
+      visitManifestEntry(ledger.viteManifestByKey.get(byFileEntry.key) ?? byFileEntry);
     }
   }
   if (collected.size === 0) return null;
   let raw = 0;
   let gzip = 0;
-  const files = [...collected.keys()].sort();
+  const files = Array.from(collected.keys()).toSorted();
   for (const file of files) {
     const asset = ledger.assets.get(file);
     if (asset === undefined) continue;
@@ -848,7 +832,7 @@ export function bytesHintFor(
   liveness: 'live' | 'static',
 ): string | null {
   if (!ledger.found) {
-    return 'No build ledger found. Run `oe build` (with openElement({ ledger: true })) to measure component closure bytes.';
+    return NO_LEDGER_HINT;
   }
   if (liveness === 'static') return null;
   return `No measured client asset for tag "${tag}" in the build ledger. Run \`oe build\` and ensure the component is reachable from a route.`;
@@ -859,9 +843,18 @@ export function bytesHintFor(
 export interface ComponentCompileResult {
   readonly code: string | null;
   readonly factory: string | null;
+  readonly descriptorProperties: readonly CompiledDescriptorProperty[] | null;
   readonly diagnostics: readonly CliDiagnostic[];
   readonly warnings: readonly CliDiagnostic[];
   readonly error: string | null;
+}
+
+export interface CompiledDescriptorProperty {
+  readonly name: string;
+  readonly attribute: string | false | null;
+  readonly reflect: boolean;
+  readonly type: string;
+  readonly defaultText?: string;
 }
 
 function errorToCliDiagnostic(error: unknown, file: string): CliDiagnostic {
@@ -881,8 +874,6 @@ function rootModeToSiteRoot(rootMode: ExplainRootMode): 'light' | 'shadow' | 'cl
   return rootMode === 'shadow-open' ? 'shadow' : rootMode === 'shadow-closed' ? 'closed' : 'light';
 }
 
-const SHELL_FACTORY_PATTERN = /import\s*\{\s*([A-Za-z0-9_]+)\s+as\s+__oe_createElementClass\b/;
-
 /** Compile one live component through the canonical generated-element lane. */
 export function compileComponentElement(
   source: string,
@@ -897,6 +888,14 @@ export function compileComponentElement(
     code: string;
     warnings?: readonly unknown[];
     deprecationWarnings?: readonly unknown[];
+    driverFactory?: string;
+    descriptorProperties?: readonly {
+      readonly name: string;
+      readonly attribute?: string | false;
+      readonly reflect?: boolean;
+      readonly type?: string;
+      readonly defaultText?: string;
+    }[];
   } | null;
   try {
     compiled = compileGeneratedElementCrossModuleIfAdmitted(source, file, {
@@ -928,25 +927,33 @@ export function compileComponentElement(
       return {
         code: null,
         factory: null,
+        descriptorProperties: null,
         diagnostics,
         warnings: [],
         error: diagnostics[0] === undefined ? null : `compile failed (${diagnostics[0].code})`,
       };
     }
     const message = error instanceof Error ? error.message : String(error);
-    return { code: null, factory: null, diagnostics: [], warnings: [], error: message };
+    return {
+      code: null,
+      factory: null,
+      descriptorProperties: null,
+      diagnostics: [],
+      warnings: [],
+      error: message,
+    };
   }
   if (compiled === null) {
     return {
       code: null,
       factory: null,
+      descriptorProperties: null,
       diagnostics: [],
       warnings: [],
       error:
         'the compiler declined standalone generated-element admission (transitive composition requires host site metadata)',
     };
   }
-  const factoryMatch = SHELL_FACTORY_PATTERN.exec(compiled.code);
   const warnings: CliDiagnostic[] = [];
   const addCompilerWarnings = (value: unknown): void => {
     if (!Array.isArray(value)) return;
@@ -967,9 +974,20 @@ export function compileComponentElement(
   };
   addCompilerWarnings(compiled.warnings);
   addCompilerWarnings(compiled.deprecationWarnings);
+  const descriptorProperties =
+    compiled.descriptorProperties === undefined
+      ? null
+      : compiled.descriptorProperties.map((row) => ({
+          name: row.name,
+          attribute: row.attribute === undefined ? null : row.attribute,
+          reflect: row.reflect === true,
+          type: row.type ?? 'unknown',
+          ...(row.defaultText === undefined ? {} : { defaultText: row.defaultText }),
+        }));
   return {
     code: compiled.code,
-    factory: factoryMatch?.[1] ?? null,
+    factory: compiled.driverFactory ?? null,
+    descriptorProperties,
     diagnostics: [],
     warnings: dedupeCliDiagnostics(warnings),
     error: null,
@@ -1026,7 +1044,7 @@ export interface ComponentModuleAnalysis {
 
 export interface ComponentAnalysisOptions {
   readonly resolver: ImportLivenessResolver;
-  readonly ledger: BuildLedgerContext;
+  readonly ledger?: BuildLedgerContext;
   /** Route-derived tag override (for route modules analyzed as components). */
   readonly tagOverride?: string;
 }
@@ -1178,7 +1196,10 @@ export function analyzeComponentModule(
       diagnostics = livenessDiagnostics;
       warnings = livenessWarnings;
     }
-    const bytes = measureComponentBytes(options.ledger, tag, livenessValue);
+    const bytes =
+      options.ledger === undefined
+        ? null
+        : measureComponentBytes(options.ledger, tag, livenessValue);
     reports.push({
       kind: 'component',
       file,
@@ -1202,7 +1223,10 @@ export function analyzeComponentModule(
       driverFactory: driver.factory,
       driverReason: driver.reason,
       bytes,
-      bytesHint: bytes === null ? bytesHintFor(options.ledger, tag, livenessValue) : null,
+      bytesHint:
+        bytes === null && options.ledger !== undefined
+          ? bytesHintFor(options.ledger, tag, livenessValue)
+          : null,
       diagnostics,
       warnings,
       sidecar: fact.sidecar || sidecar !== null,
@@ -1227,30 +1251,49 @@ export interface ProjectComponentsResult {
   readonly reports: readonly ComponentReport[];
   readonly diagnostics: readonly CliDiagnostic[];
   readonly warnings: readonly CliDiagnostic[];
+  readonly analyses?: readonly ComponentModuleAnalysis[];
 }
 
 /** Discover and analyze every component in the project's components directory. */
 export async function analyzeProjectComponents(
   context: ProjectContext,
-  options: { readonly resolver: ImportLivenessResolver; readonly ledger: BuildLedgerContext },
+  options: {
+    readonly resolver: ImportLivenessResolver;
+    readonly ledger?: BuildLedgerContext;
+    readonly includeAnalyses?: boolean;
+  },
 ): Promise<ProjectComponentsResult> {
   const reports: ComponentReport[] = [];
+  const analyses: ComponentModuleAnalysis[] = [];
   const diagnostics: CliDiagnostic[] = [];
   const warnings: CliDiagnostic[] = [];
   if (!isDirectory(context.componentsDirAbs)) {
-    return { reports, diagnostics, warnings };
+    return {
+      reports,
+      ...(options.includeAnalyses === true ? { analyses: [] } : {}),
+      diagnostics,
+      warnings,
+    };
   }
   const files = await scanIslands(context.componentsDirAbs);
   for (const relativeFile of files) {
     const absolute = resolve(context.componentsDirAbs, relativeFile);
     const analyzed = analyzeComponentModule(absolute, context, options);
     if (analyzed === null) continue;
+    if (options.includeAnalyses === true) analyses.push(analyzed);
     reports.push(...analyzed.reports);
     diagnostics.push(...analyzed.moduleDiagnostics);
     warnings.push(...analyzed.moduleWarnings);
   }
   return {
     reports,
+    ...(options.includeAnalyses === true
+      ? {
+          analyses: analyses.toSorted((left, right) =>
+            left.relativeFile.localeCompare(right.relativeFile),
+          ),
+        }
+      : {}),
     diagnostics: dedupeCliDiagnostics(diagnostics),
     warnings: dedupeCliDiagnostics(warnings),
   };

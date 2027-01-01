@@ -41,7 +41,7 @@ export function readRouteDocumentStyleLinks(value: unknown): RouteDocumentStyleL
   const carried = (value as RouteDocumentStyleLinksCarrier | undefined)?.routeDocumentStyleLinks;
   if (carried === undefined || carried === null || typeof carried !== 'object') return {};
   const normalized: Record<string, readonly string[]> = {};
-  for (const route of Object.keys(carried).sort()) {
+  for (const route of Object.keys(carried).toSorted()) {
     const urls = carried[route];
     if (!Array.isArray(urls)) continue;
     normalized[route] = Object.freeze(urls.filter((url): url is string => typeof url === 'string'));
@@ -51,7 +51,7 @@ export function readRouteDocumentStyleLinks(value: unknown): RouteDocumentStyleL
 
 /** The emitted literal data channel; empty links emit NO line (byte identity). */
 export function routeDocumentStyleLinksLiteralLines(links: RouteDocumentStyleLinks): string[] {
-  const routes = Object.keys(links).sort();
+  const routes = Object.keys(links).toSorted();
   if (routes.length === 0) return [];
   const fields = routes
     .map(

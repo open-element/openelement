@@ -2,6 +2,7 @@ import ts from '@openelement/compiler/internal/typescript';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { unwrapExpression } from '@openelement/compiler';
 import { buildError, RouteAuthoringErrorCode } from '../../internal/error-codes.ts';
 
 /** One replacement/insertion span in the ORIGINAL source (`start` inclusive, `end` exclusive). */
@@ -90,7 +91,7 @@ function applyEditsWithSourceMap(
   for (const edit of inputEdits) {
     unique.set(`${edit.start}:${edit.end}:${edit.value}`, edit);
   }
-  const edits = [...unique.values()].sort((a, b) => a.start - b.start || a.end - b.end);
+  const edits = Array.from(unique.values()).toSorted((a, b) => a.start - b.start || a.end - b.end);
   const outParts: string[] = [];
   const origAt: number[] = [];
   let cursor = 0;
@@ -181,19 +182,6 @@ function hasDefaultModifier(node: ts.Node): boolean {
   return modifier(node, ts.SyntaxKind.DefaultKeyword) !== undefined;
 }
 
-function unwrapExpression(node: ts.Expression | undefined): ts.Expression | undefined {
-  let current = node;
-  while (
-    current &&
-    (ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isParenthesizedExpression(current))
-  ) {
-    current = current.expression;
-  }
-  return current;
-}
-
 function findLocalFunction(file: ts.SourceFile, name: string): ts.FunctionDeclaration | undefined {
   return file.statements.find(
     (node): node is ts.FunctionDeclaration =>
@@ -208,25 +196,7 @@ function findLocalFunction(file: ts.SourceFile, name: string): ts.FunctionDeclar
  * instead of a generic missing-render error.
  */
 function legacyDefinePageDefaultCall(file: ts.SourceFile): ts.CallExpression | undefined {
-  const bindings = new Set<string>();
-  for (const statement of file.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== '@openelement/router' ||
-      statement.importClause?.isTypeOnly
-    ) {
-      continue;
-    }
-    const named = statement.importClause?.namedBindings;
-    if (!named || !ts.isNamedImports(named)) continue;
-    for (const element of named.elements) {
-      if (element.isTypeOnly) continue;
-      if ((element.propertyName ?? element.name).text === 'definePage') {
-        bindings.add(element.name.text);
-      }
-    }
-  }
+  const bindings = routerImportLocalNames(file, 'definePage');
   // A default export calling an unresolvable bare `definePage` is the same
   // legacy shape; recognize both the imported binding and the canonical name.
   bindings.add('definePage');
@@ -234,7 +204,6 @@ function legacyDefinePageDefaultCall(file: ts.SourceFile): ts.CallExpression | u
     if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;
     const expression = unwrapExpression(statement.expression);
     if (
-      expression !== undefined &&
       ts.isCallExpression(expression) &&
       ts.isIdentifier(expression.expression) &&
       bindings.has(expression.expression.text)
@@ -270,7 +239,7 @@ function findDirectPageTarget(file: ts.SourceFile): DirectPageTarget | undefined
   return undefined;
 }
 
-function formImportLocalNames(file: ts.SourceFile): Set<string> {
+function routerImportLocalNames(file: ts.SourceFile, importedName: string): Set<string> {
   const names = new Set<string>();
   for (const statement of file.statements) {
     if (
@@ -285,10 +254,14 @@ function formImportLocalNames(file: ts.SourceFile): Set<string> {
     if (!bindings || !ts.isNamedImports(bindings)) continue;
     for (const entry of bindings.elements) {
       if (entry.isTypeOnly) continue;
-      if ((entry.propertyName ?? entry.name).text === 'Form') names.add(entry.name.text);
+      if ((entry.propertyName ?? entry.name).text === importedName) names.add(entry.name.text);
     }
   }
   return names;
+}
+
+function formImportLocalNames(file: ts.SourceFile): Set<string> {
+  return routerImportLocalNames(file, 'Form');
 }
 
 function collectFormEdits(file: ts.SourceFile): PageSourceEdit[] {
@@ -408,7 +381,15 @@ export function validateErrorBoundary(source: string, id: string): void {
         '`{ status, error }` destructuring — write `export default function Error({ status, error }) { ... }`.',
     );
   }
-  for (const element of parameter.name.elements) {
+  errorBoundaryBindingAssignments(parameter.name, id);
+}
+
+function errorBoundaryBindingAssignments(
+  pattern: ts.ObjectBindingPattern,
+  id: string,
+): Array<{ readonly key: 'status' | 'error'; readonly local: string }> {
+  const assignments: Array<{ readonly key: 'status' | 'error'; readonly local: string }> = [];
+  for (const element of pattern.elements) {
     if (
       element.dotDotDotToken ||
       element.initializer ||
@@ -428,6 +409,40 @@ export function validateErrorBoundary(source: string, id: string): void {
         `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx receives only { status, error }; ` +
           `cannot destructure "${key}" — write \`export default function Error({ status, error }) { ... }\`.`,
       );
+    }
+    assignments.push({ key, local: element.name.text });
+  }
+  return assignments;
+}
+
+function lowerDefaultExportFunction(
+  file: ts.SourceFile,
+  id: string,
+  code: string,
+  kind: 'error-boundary' | 'page' | 'layout',
+  name: string,
+  target: DirectPageTarget,
+  edits: PageSourceEdit[],
+): void {
+  const { fn, direct, assignment } = target;
+  const replace = (node: ts.Node, value: string) =>
+    edits.push({ start: node.getStart(file), end: node.end, value });
+  if (direct) {
+    const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
+    if (keyword) replace(keyword, '');
+    if (!fn.name) {
+      const token = fn
+        .getChildren(file)
+        .find((child) => child.kind === ts.SyntaxKind.FunctionKeyword);
+      if (!token) {
+        throw buildError(code, `${code} ${id}: unsupported default ${kind} function`);
+      }
+      edits.push({ start: token.end, end: token.end, value: ` ${name}` });
+    }
+  } else if (assignment) {
+    replace(assignment, '');
+    if (!isExported(fn)) {
+      edits.push({ start: fn.getStart(file), end: fn.getStart(file), value: 'export ' });
     }
   }
 }
@@ -451,7 +466,7 @@ function collectErrorBoundaryEdits(
         'function — write `export default function Error({ status, error }) { return <main>...</main>; }`.',
     );
   }
-  const { fn, direct, assignment } = target;
+  const { fn } = target;
   const body = fn.body;
   if (!body) {
     throw buildError(
@@ -481,53 +496,21 @@ function collectErrorBoundaryEdits(
       `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: reserved error-boundary compiler binding ${DIRECT_REEXPORT_PREFIX}`,
     );
   }
-  if (direct) {
-    const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
-    if (keyword) replace(keyword, '');
-    if (!fn.name) {
-      const token = fn
-        .getChildren(file)
-        .find((child) => child.kind === ts.SyntaxKind.FunctionKeyword);
-      if (!token) {
-        throw buildError(
-          RouteAuthoringErrorCode.ERROR_BOUNDARY,
-          `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: unsupported default error-boundary function`,
-        );
-      }
-      edits.push({ start: token.end, end: token.end, value: ` ${name}` });
-    }
-  } else if (assignment) {
-    replace(assignment, '');
-    if (!isExported(fn)) {
-      edits.push({ start: fn.getStart(file), end: fn.getStart(file), value: 'export ' });
-    }
-  }
+  lowerDefaultExportFunction(
+    file,
+    id,
+    RouteAuthoringErrorCode.ERROR_BOUNDARY,
+    'error-boundary',
+    name,
+    target,
+    edits,
+  );
   const parameter = fn.parameters[0];
   if (parameter) {
     if (ts.isObjectBindingPattern(parameter.name)) {
-      const bindings = parameter.name.elements.map((element) => {
-        if (
-          element.dotDotDotToken ||
-          element.initializer ||
-          !ts.isIdentifier(element.name) ||
-          (element.propertyName && !ts.isIdentifier(element.propertyName))
-        ) {
-          throw buildError(
-            RouteAuthoringErrorCode.ERROR_BOUNDARY,
-            `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx props destructuring must bind simple ` +
-              '`status` and/or `error` names.',
-          );
-        }
-        const key = element.propertyName?.text ?? element.name.text;
-        if (key !== 'status' && key !== 'error') {
-          throw buildError(
-            RouteAuthoringErrorCode.ERROR_BOUNDARY,
-            `${RouteAuthoringErrorCode.ERROR_BOUNDARY} ${id}: _error.tsx receives only { status, error }; ` +
-              `cannot destructure "${key}" — write \`export default function Error({ status, error }) { ... }\`.`,
-          );
-        }
-        return `const ${element.name.text} = ${ERROR_BOUNDARY_PROPS_BINDING}.${key};`;
-      });
+      const bindings = errorBoundaryBindingAssignments(parameter.name, id).map(
+        (binding) => `const ${binding.local} = ${ERROR_BOUNDARY_PROPS_BINDING}.${binding.key};`,
+      );
       replace(parameter.name, ERROR_BOUNDARY_PROPS_BINDING);
       edits.push({
         start: body.getStart(file) + 1,
@@ -563,7 +546,7 @@ function collectPageEdits(
 ): { edits: PageSourceEdit[]; target: DirectPageTarget } | undefined {
   const target = findDirectPageTarget(file);
   if (!target) return undefined;
-  const { fn, direct, assignment } = target;
+  const { fn } = target;
   const body = fn.body;
   if (!body) return undefined;
   assertRenderDeclaredLocally(file, id);
@@ -583,27 +566,15 @@ function collectPageEdits(
       `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: reserved page compiler binding ${DIRECT_REEXPORT_PREFIX}`,
     );
   }
-  if (direct) {
-    const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
-    if (keyword) replace(keyword, '');
-    if (!fn.name) {
-      const token = fn
-        .getChildren(file)
-        .find((child) => child.kind === ts.SyntaxKind.FunctionKeyword);
-      if (!token) {
-        throw buildError(
-          RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
-          `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: unsupported default page function`,
-        );
-      }
-      edits.push({ start: token.end, end: token.end, value: ` ${name}` });
-    }
-  } else if (assignment) {
-    replace(assignment, '');
-    if (!isExported(fn)) {
-      edits.push({ start: fn.getStart(file), end: fn.getStart(file), value: 'export ' });
-    }
-  }
+  lowerDefaultExportFunction(
+    file,
+    id,
+    RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+    'page',
+    name,
+    target,
+    edits,
+  );
   const parameter = fn.parameters[0];
   if (
     parameter?.type &&
@@ -911,15 +882,7 @@ function nonFunctionStaticPathsKind(
   if (binding === undefined) return undefined;
   if (ts.isClassDeclaration(binding)) return 'class';
   if (!ts.isExpression(binding)) return undefined;
-  let expression = binding;
-  while (
-    ts.isParenthesizedExpression(expression) ||
-    ts.isAsExpression(expression) ||
-    ts.isSatisfiesExpression(expression) ||
-    ts.isNonNullExpression(expression)
-  ) {
-    expression = expression.expression;
-  }
+  const expression = unwrapExpression(binding);
   if (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)) return undefined;
   if (ts.isClassExpression(expression)) return 'class';
   if (
@@ -1035,7 +998,11 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
     );
   }
   assertRenderDeclaredLocally(file, id);
-  const render = unwrapExpression(bindings.get('render') as ts.Expression | undefined);
+  const renderBinding = bindings.get('render');
+  const render =
+    renderBinding !== undefined && ts.isExpression(renderBinding)
+      ? unwrapExpression(renderBinding)
+      : undefined;
   const isDynamic =
     render !== undefined && ts.isStringLiteralLike(render) && render.text === 'dynamic';
   // D4: middleware is request-time only, while static output is served
@@ -1073,7 +1040,11 @@ export function validateDirectPage(source: string, id: string, dynamic: boolean)
 
   // OE-ROUTE-004: literal `?/name` Form selectors must name a declared action in
   // `actions` — including pages exporting only `action` (never a named sub-action).
-  const actionsExpr = unwrapExpression(bindings.get('actions') as ts.Expression | undefined);
+  const actionsBinding = bindings.get('actions');
+  const actionsExpr =
+    actionsBinding !== undefined && ts.isExpression(actionsBinding)
+      ? unwrapExpression(actionsBinding)
+      : undefined;
   const actionsObject =
     actionsExpr && ts.isObjectLiteralExpression(actionsExpr) ? actionsExpr : undefined;
   const keys = new Set<string>();
@@ -1367,22 +1338,14 @@ function layoutUsesChildrenReference(
 
 function transformLayoutSource(source: string, id: string): LayoutTransformResult {
   const file = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let target = findDirectPageTarget(file);
-  if (!target) {
-    // Layouts may reference any local function name (including `export default function Name`).
-    const direct = file.statements.find(
-      (node): node is ts.FunctionDeclaration =>
-        ts.isFunctionDeclaration(node) && hasDefaultModifier(node),
-    );
-    if (direct?.body) target = { fn: direct, direct: true };
-  }
+  const target = findDirectPageTarget(file);
   if (!target || !target.fn.body) {
     throw buildError(
       RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
       `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: layout must default-export a function (export default function ... or export default Identifier)`,
     );
   }
-  const { fn, direct, assignment } = target;
+  const { fn } = target;
   if (source.includes('__OE_LAYOUT_CHILDREN__')) {
     throw buildError(
       RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
@@ -1395,27 +1358,15 @@ function transformLayoutSource(source: string, id: string): LayoutTransformResul
   const edits: PageSourceEdit[] = [];
   const replace = (node: ts.Node, value: string) =>
     edits.push({ start: node.getStart(file), end: node.end, value });
-  if (direct) {
-    const keyword = modifier(fn, ts.SyntaxKind.DefaultKeyword);
-    if (keyword) replace(keyword, '');
-    if (!fn.name) {
-      const token = fn
-        .getChildren(file)
-        .find((node) => node.kind === ts.SyntaxKind.FunctionKeyword);
-      if (!token) {
-        throw buildError(
-          RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
-          `${RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT} ${id}: unsupported default layout function`,
-        );
-      }
-      edits.push({ start: token.end, end: token.end, value: ` ${name}` });
-    }
-  } else if (assignment) {
-    replace(assignment, '');
-    if (!isExported(fn)) {
-      edits.push({ start: fn.getStart(file), end: fn.getStart(file), value: 'export ' });
-    }
-  }
+  lowerDefaultExportFunction(
+    file,
+    id,
+    RouteAuthoringErrorCode.MISSING_DEFAULT_EXPORT,
+    'layout',
+    name,
+    target,
+    edits,
+  );
   const parameter = fn.parameters[0];
   if (parameter && ts.isObjectBindingPattern(parameter.name)) {
     const element = parameter.name.elements.find((el) => {
