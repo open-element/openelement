@@ -1,49 +1,20 @@
-import {
-  AuthoringErrorCode,
-  ClaimErrorCode,
-  CompilerErrorCode,
-  ContextErrorCode,
-  EachKeyErrorCode,
-  ErrorCode,
-  FacadeErrorCode,
-  KernelErrorCode,
-  ProgramErrorCode,
-  RuntimeErrorCode,
-  ServerErrorCode,
-  StyleErrorCode,
-} from '@openelement/protocol/errors';
-
-const codeTables: readonly Record<string, string>[] = [
-  ProgramErrorCode,
-  EachKeyErrorCode,
-  RuntimeErrorCode,
-  KernelErrorCode,
-  ContextErrorCode,
-  StyleErrorCode,
-  ClaimErrorCode,
-  ServerErrorCode,
-  CompilerErrorCode,
-  AuthoringErrorCode,
-  FacadeErrorCode,
-  ErrorCode,
-];
-
-const legacyCodes = new Set([
-  'SSR_DOM_ACCESS_UNSUPPORTED',
-  'RENDER_ERROR',
-  'SSR_RENDER_ERROR',
-  'UNKNOWN',
-  'BOUNDARY_CAUGHT',
-]);
-
-function isCatalogueCode(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    (value.startsWith('OE_') || value.startsWith('OPEN_ELEMENT_') || legacyCodes.has(value))
-  );
-}
-
-/** Stable diagnostic identifiers exposed by Element. */
+/** Stable diagnostic codes thrown by the Element runtime and server entries. */
 export const errorCodes: readonly string[] = Object.freeze(
-  [...new Set(codeTables.flatMap((table) => Object.values(table)).filter(isCatalogueCode))].sort(),
+  [
+    'OE_ANCHOR_DETACHED',
+    'OE_EACH_DUPLICATE_KEY',
+    'OE_FORM_NOT_ASSOCIATED',
+    'OE_INVALID_TAG_NAME',
+    'OE_JSX_OUTSIDE_COMPILER',
+    'OE_NO_ACTIVE_HOST',
+    'OE_PACKAGE_BUILD_NOT_IMPLEMENTED',
+    'OE_PATH_UNRESOLVED',
+    'OE_SSR_ASYNC_CHILD',
+    'OE_SSR_TEXT_THENABLE',
+    'OE_UNSAFE_ATTR_NAME',
+    'OE_UNSAFE_HTML',
+    'OE_UNSAFE_TAG_NAME',
+    'OE_UNSAFE_URL_SINK',
+    'OE_VITE_NOT_IMPLEMENTED',
+  ].sort(),
 );

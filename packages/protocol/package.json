@@ -10,31 +10,15 @@
     "ir"
   ],
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./app-model": "./src/app-model.ts",
-    "./client-assets": "./src/client-assets.ts",
-    "./data": "./src/data.ts",
-    "./diagnostics": "./src/diagnostics.ts",
     "./errors": "./src/errors.ts",
-    "./forbidden-sinks": "./src/forbidden-sinks.ts",
-    "./framework": "./src/framework.ts",
     "./island": "./src/island.ts",
     "./manifest": "./src/manifest.ts",
-    "./module-descriptors": "./src/module-descriptors.ts",
-    "./module-vocabulary": "./src/module-vocabulary.ts",
-    "./part-program": "./src/part-program.ts",
-    "./policy": "./src/policy.ts",
-    "./registry-markers": "./src/registry-markers.ts",
-    "./render": "./src/render.ts",
-    "./runtime": "./src/runtime.ts",
-    "./server-only": "./src/server-only.ts",
-    "./signal": "./src/signal.ts",
-    "./ssg": "./src/ssg.ts",
-    "./stream-frame-policy": "./src/stream-frame-policy.ts",
-    "./style-sheet": "./src/style-sheet.ts",
-    "./void-tags": "./src/void-tags.ts"
+    "./security": "./src/security.ts",
+    "./signal": "./src/signal.ts"
   },
   "scripts": {
     "typecheck": "tsc"

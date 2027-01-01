@@ -1,128 +1,30 @@
-/**
- * island.ts - Island contracts.
- */
+/** Supported island hydration strategies. */
+export const HYDRATE_STRATEGIES: readonly [
+  'load',
+  'idle',
+  'visible',
+  'interaction',
+  'media',
+  'only',
+  'none',
+] = ['load', 'idle', 'visible', 'interaction', 'media', 'only', 'none'] as const;
 
-import type { HydrationStrategy } from './framework.ts';
-import { camelToKebab } from './forbidden-sinks.ts';
+/** One supported island hydration strategy. */
+export type HydrateStrategy = (typeof HYDRATE_STRATEGIES)[number];
 
-/** Per-island delivery options (hydration strategy and build metadata). */
-export interface IslandOptions {
-  /** Hydration strategy:
-   *   - 'load': load immediately when module is imported
-   *   - 'idle': defer to requestIdleCallback (default)
-   *   - 'visible': use IntersectionObserver to defer until element is visible
-   *   - 'only': render in the browser only
-   *   - 'none': omit the client chunk
-   *
-   * Named `hydrate` to match `IslandConfig` in the Router package — one
-   * option name across both packages.
-   */
-  hydrate?: HydrationStrategy;
+/** Rendering root mode for an island host. */
+export type RootMode = 'light' | 'shadow' | 'closed';
 
-  /**
-   * Compatibility metadata read by the build-side island scan from the
-   * `openElement` sidecar. The component root determines whether server
-   * rendering emits Declarative Shadow DOM.
-   */
-  dsd?: boolean;
+/** Attribute carrying serialized props on an island host. */
+export const PROP_SEED_ATTR: string = 'data-oe-props';
+/** Attribute marking a server-rendered Light DOM host. */
+export const SSR_LIGHT_ATTR: string = 'data-oe-ssr';
+/** Attribute naming the hydration activation strategy. */
+export const ACTIVATE_ATTR: string = 'data-oe-activate';
+/** Attribute carrying a media query for the `media` hydration strategy. */
+export const MEDIA_ATTR: string = 'data-oe-media';
 
-  /**
-   * Whether this island may be admitted into server rendering.
-   *
-   * Like `dsd`, decided by the build-side island scan; inert when passed to
-   * `defineIsland()`.
-   */
-  ssr?: boolean;
-}
-
-// --- Island sidecar property table (authored contract) --------------
-
-/**
- * The property-table keys an island sidecar entry may carry. The property NAME
- * and TYPE come from the component's typed props parameter; these are the
- * platform facts a type cannot express.
- *
- * ONE vocabulary: the build-time island scan, the compiler lane and the runtime
- * authoring face all read this list, so an accepted key cannot drift between
- * them (a key one reader accepts and another refuses is the same authored
- * source admitted by one half and rejected by the other).
- */
-export const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set([
-  'reflect',
-  'attribute',
-  'default',
-]);
-
-/** One admitted sidecar property-table key. */
-export type IslandPropertyField = 'reflect' | 'attribute' | 'default';
-
-/**
- * The identifier spelling an island property name must use: it names a typed
- * props member on the generated host. ONE rule for the build scan, the
- * compiler lane and the runtime authoring face.
- */
-export const ISLAND_PROPERTY_NAME: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-
-/**
- * The ONE admitted depth of a recursively literal property default graph. The
- * graph is known at compile time; the bound keeps the generated factory small
- * and stops a pathological nested default from becoming a build hazard. The
- * static readers and the runtime value guard measure depth with this bound.
- */
-export const ISLAND_PROPERTY_DEFAULT_MAX_DEPTH = 8;
-
-/**
- * Resolve one declared attribute channel the way every reader does: an omitted
- * `attribute` derives `camelToKebab(name)` (the class-lane casing rule), `false`
- * means the property has no attribute channel, and a string is lowercased.
- * Callers screen the resolved name with the canonical `isSafeAttributeName`
- * predicate before publishing it; the resolution itself is ONE rule.
- */
-export function resolveIslandPropertyAttribute(
-  name: string,
-  declared: false | string | null | undefined,
-): string | null {
-  if (declared === false || declared === null) return null;
-  if (declared === undefined) return camelToKebab(name);
-  return declared.toLowerCase();
-}
-
-// --- Island transform types ---------------------------------------
-
-/** Options for the build-time island source transform. */
-export interface IslandTransformOptions {
-  /** Directory containing island/component files (e.g. "app/components") */
-  islandsDir: string;
-  /** Absolute or relative file path of the source being processed */
-  filePath: string;
-  /**
-   * Layout-convention admission (alpha15 R batch 3): the resolved layout
-   * module the router convention owns (`app/layout.tsx`, tag `app-layout`,
-   * or a project-relative custom `layout: { import }` override). The gate
-   * admits this one path with its resolved tag even though it lives outside
-   * `islandsDir`. Absent when the project configures no layout module
-   * (`layout: false`, or the deletable convention file is gone).
-   */
-  layout?: {
-    /** Project-relative layout module path (e.g. "app/layout.tsx") */
-    path: string;
-    /** Resolved layout tag (e.g. "app-layout") */
-    tagName: string;
-  };
-}
-
-/** The island transform output: rewritten source plus extracted facts. */
-export interface IslandTransformResult {
-  /** Transformed source code with markers */
-  code: string;
-  /** Detected island entries */
-  islands: Array<{ tagName: string; filePath: string }>;
-  /** Optional source map */
-  map?: string;
-}
-
-/** Reserved custom element names per the HTML specification. */
-const RESERVED_CUSTOM_ELEMENT_NAMES = new Set([
+const RESERVED_CUSTOM_ELEMENT_NAMES: ReadonlySet<string> = /*#__PURE__*/ new Set([
   'annotation-xml',
   'color-profile',
   'font-face',
@@ -133,13 +35,80 @@ const RESERVED_CUSTOM_ELEMENT_NAMES = new Set([
   'missing-glyph',
 ]);
 
-/** Potential Custom Element Name regular expression (simplified ASCII subset). */
-const CUSTOM_ELEMENT_NAME_RE = /^[a-z][a-z0-9._]*(-[a-z0-9._]+)+$/;
+function isPcenChar(cp: number): boolean {
+  if (cp >= 97 && cp <= 122) return true;
+  if (cp >= 48 && cp <= 57) return true;
+  if (cp === 45 || cp === 46 || cp === 95 || cp === 0xb7) return true;
+  if (cp >= 0xc0 && cp <= 0xd6) return true;
+  if (cp >= 0xd8 && cp <= 0xf6) return true;
+  if (cp >= 0xf8 && cp <= 0x37d) return true;
+  if (cp >= 0x37f && cp <= 0x1fff) return true;
+  if (cp === 0x200c || cp === 0x200d) return true;
+  if (cp >= 0x203f && cp <= 0x2040) return true;
+  if (cp >= 0x2070 && cp <= 0x218f) return true;
+  if (cp >= 0x2c00 && cp <= 0x2fef) return true;
+  if (cp >= 0x3001 && cp <= 0xd7ff) return true;
+  if (cp >= 0xf900 && cp <= 0xfdcf) return true;
+  if (cp >= 0xfdf0 && cp <= 0xfffd) return true;
+  return cp >= 0x10000 && cp <= 0xeffff;
+}
 
-/** Check if a tag name is a valid custom element name per HTML spec. */
-export function isValidTagName(tagName: string): boolean {
-  if (!tagName || typeof tagName !== 'string') return false;
-  if (tagName.startsWith('xml')) return false;
-  if (RESERVED_CUSTOM_ELEMENT_NAMES.has(tagName)) return false;
-  return CUSTOM_ELEMENT_NAME_RE.test(tagName);
+/** Validate a tag name against the HTML custom-element name grammar. */
+export function isValidCustomElementTag(tag: string): boolean {
+  if (typeof tag !== 'string' || tag.length === 0) return false;
+  if (RESERVED_CUSTOM_ELEMENT_NAMES.has(tag)) return false;
+  const first = tag.charCodeAt(0);
+  if (first < 97 || first > 122) return false;
+  let hasDash = false;
+  for (let i = 0; i < tag.length;) {
+    const cp = tag.codePointAt(i)!;
+    if (cp === 45) hasDash = true;
+    else if (!isPcenChar(cp)) return false;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return hasDash;
+}
+
+/** Convert camelCase to kebab-case in one linear pass. */
+export function camelToKebab(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      if (i > 0 && value.charCodeAt(i - 1) !== 45) out += '-';
+      out += String.fromCharCode(code + 32);
+    } else {
+      out += value[i]!;
+    }
+  }
+  return out;
+}
+
+/** Convert kebab-case to camelCase in one linear pass. */
+export function kebabToCamel(value: string): string {
+  return value.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+/** Parse a prop seed attribute, stripping prototype-pollution keys and bounding depth. */
+export function safeParsePropSeed(raw: string, maxDepth: number = 8): Record<string, unknown> {
+  const clean = (value: unknown, depth: number): unknown => {
+    if (typeof value !== 'object' || value === null) return value;
+    if (depth >= maxDepth) return null;
+    if (Array.isArray(value)) return value.map((item) => clean(item, depth + 1));
+    const out: Record<string, unknown> = {};
+    for (const key in value as Record<string, unknown>) {
+      if (!/^(__proto__|constructor|prototype)$/.test(key)) {
+        out[key] = clean((value as Record<string, unknown>)[key], depth + 1);
+      }
+    }
+    return out;
+  };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (clean(parsed, 0) as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }
