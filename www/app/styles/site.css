@@ -557,6 +557,9 @@
   border-block-end: 2px solid currentColor;
 }
 
+/* WebKit moves :focus (without :focus-visible) on Arrow-key radio navigation,
+ * so pair :focus with :focus-visible to guarantee WCAG 2.4.7 in Safari too. */
+.xray-tab-input:focus + .xray-tab-label,
 .xray-tab-input:focus-visible + .xray-tab-label {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
