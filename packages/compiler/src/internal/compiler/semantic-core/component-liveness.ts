@@ -24,6 +24,12 @@ import { isComponentTag } from './attribute-classification.ts';
 import { diagnosticAt, type CompilerDiagnostic } from './diagnostics/index.ts';
 import { islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { unwrapExpression } from './scope-resolution-contract.ts';
+import {
+  analyzeComponentPropsContract,
+  reservedHydratePropDiagnostic,
+  type ComponentPropsContractFact,
+} from './component-jsx.ts';
+import { deriveDeterministicTag } from './component-tag.ts';
 
 /** Stable codes owned by the liveness classifier. */
 export const COMPONENT_LIVENESS_DIAGNOSTIC = {
@@ -33,6 +39,18 @@ export const COMPONENT_LIVENESS_DIAGNOSTIC = {
   SIDECAR_DEPRECATED: 'OEC9051',
   /** A root `<template shadowrootmode>` declaration cannot be read statically. */
   DSD_ROOT_INVALID: 'OEC9052',
+  /** A live component declares a user prop named `hydrate`. */
+  RESERVED_HYDRATE_PROP: 'OEC9053',
+  /** A call-site `hydrate` value is not one of load/idle/visible/only. */
+  HYDRATE_INVALID: 'OEC9054',
+  /** A prop crossing the server → live island boundary is not serializable. */
+  NON_SERIALIZABLE_PROP: 'OEC9055',
+  /** Two files derive the same deterministic short tag. */
+  TAG_COLLISION: 'OEC9056',
+  /** A live component import could not be resolved to metadata. */
+  COMPONENT_IMPORT_UNRESOLVED: 'OEC9057',
+  /** A hand-written lowercase island tag is deprecated in Beta 4. */
+  LEGACY_TAG_DEPRECATED: 'OEC9058',
 } as const;
 
 export type ComponentLiveness = 'live' | 'static';
@@ -67,6 +85,10 @@ export interface ComponentLivenessFact {
   readonly defaultHydrate: 'load' | 'idle' | 'visible' | 'only' | 'media' | 'none';
   readonly formAssociated: boolean;
   readonly sidecar: boolean;
+  /** ADR-0207 §5: deterministic short tag for this in-app live component. */
+  readonly generatedTag?: string;
+  /** ADR-0207 §5: props contract facts for the build ledger / oe explain. */
+  readonly propsContract?: ComponentPropsContractFact;
   readonly dsd?: {
     readonly delegatesFocus: boolean;
     readonly clonable: boolean;
@@ -1112,6 +1134,7 @@ export function analyzeSourceFileLiveness(
   const components: ComponentLivenessFact[] = [];
   const diagnostics: CompilerDiagnostic[] = [];
   const warnings: CompilerDiagnostic[] = [];
+  const hydrateDiagnosticNodes = new Set<string>();
   for (const exported of exports) {
     const info = infos.get(exported.name);
     if (info === undefined) continue;
@@ -1120,6 +1143,18 @@ export function analyzeSourceFileLiveness(
     const trigger = earliestTrigger(sourceFile, info);
     const fallbackLoc = locationOf(file, sourceFile, exported.node);
     const triggerLoc = trigger !== null ? locationOf(file, sourceFile, trigger.node) : fallbackLoc;
+    if (isLive || facts.present) {
+      const hydrateDiagnostic = reservedHydratePropDiagnostic(sourceFile, file, exported.node);
+      if (hydrateDiagnostic !== null) {
+        const key = `${hydrateDiagnostic.start}:${hydrateDiagnostic.end}`;
+        if (!hydrateDiagnosticNodes.has(key)) {
+          hydrateDiagnosticNodes.add(key);
+          diagnostics.push(hydrateDiagnostic);
+        }
+      }
+    }
+    const propsContract =
+      isLive || facts.present ? analyzeComponentPropsContract(sourceFile, exported.node) : null;
     components.push({
       file,
       name: exported.name,
@@ -1135,6 +1170,8 @@ export function analyzeSourceFileLiveness(
       defaultHydrate,
       formAssociated: info.formAssociated || facts.formAssociated,
       sidecar: facts.present,
+      ...(isLive && !facts.present ? { generatedTag: deriveDeterministicTag(file) } : {}),
+      ...(propsContract === null ? {} : { propsContract }),
       ...(info.dsd === null
         ? {}
         : {
@@ -1160,3 +1197,27 @@ export function moduleHasNativeDsdRoot(sourceFile: ts.SourceFile): boolean {
   }
   return false;
 }
+
+// Convenience re-exports for callers that import the liveness module as the
+// single semantic-core surface (ADR-0207 B4-03).
+export {
+  analyzeComponentJsxCallSites,
+  analyzeComponentPropsContract,
+  checkSerializablePropExpression,
+  COMPONENT_JSX_DIAGNOSTIC,
+  ISLAND_HYDRATE_ATTRIBUTE,
+  ISLAND_HYDRATE_STRATEGIES,
+  isIslandHydrateStrategy,
+  type ComponentCallSiteFact,
+  type IslandHydrateStrategy,
+} from './component-jsx.ts';
+export {
+  COMPONENT_TAG_DIAGNOSTIC,
+  deriveComponentTag,
+  deriveDeterministicTag,
+  findTagCollisions,
+  legacyPathTagName,
+  tagCollisionDiagnostic,
+  type TagClaim,
+  type TagCollision,
+} from './component-tag.ts';

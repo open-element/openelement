@@ -25,6 +25,13 @@ export function Fragment(_props?: unknown): JSX.Element {
   return jsxOutsideCompiler();
 }
 
+/**
+ * ADR-0207 §4 — call-site hydration override on live island JSX call sites.
+ * `hydrate` is compiler-reserved: it is consumed at compile time and never
+ * leaked to the component's own props record.
+ */
+export type IslandHydrateStrategy = 'load' | 'idle' | 'visible' | 'only';
+
 /** JSX type interface consumed by TypeScript's automatic JSX transform. */
 export declare namespace JSX {
   /**
@@ -62,6 +69,11 @@ export declare namespace JSX {
   interface IntrinsicAttributes {
     key?: string | number;
     ref?: (el: globalThis.Element) => void;
+    /**
+     * Call-site hydration strategy (ADR-0207 §4). Accepted on every JSX
+     * component call without widening the component's own props contract.
+     */
+    hydrate?: IslandHydrateStrategy;
   }
 
   interface ElementAttributesProperty {

@@ -39,10 +39,20 @@ import {
 import {
   createModuleIntrinsicBindings,
   hasClassElementDecorator,
+  isClientOnlyModule,
   isDefaultServerFunction,
   isExportedServerComponentDeclaration,
   serverComponentName,
 } from './module-analysis.ts';
+import { analyzeSourceFileLiveness, type ComponentLivenessFact } from './component-liveness.ts';
+import { deriveDeterministicTag, legacyPathTagName } from './component-tag.ts';
+import {
+  COMPONENT_JSX_DIAGNOSTIC,
+  readSidecarComponentTag,
+  type ComponentCallSiteFact,
+  type LiveComponentTarget,
+} from './component-jsx.ts';
+import type { LiveComponentBinding } from './lower-program-support.ts';
 import { Lowering } from './lower-program-core.ts';
 import { isCompoundText } from './component-text-grammar.ts';
 import { unwrapServerExpression } from './analyze-module.ts';
@@ -100,6 +110,17 @@ export interface ServerComponentCompileOptions {
    * Unadmitted hosts (islands, foreign tags) emit their tag as-is.
    */
   readonly compiledTags?: readonly string[];
+  /**
+   * Host override for an imported live component's deterministic tag fact
+   * (Router's island scan owns explicit sidecar tags / legacy path tags).
+   * When omitted, the compiler derives the short tag from the resolved
+   * imported module's liveness metadata and file name.
+   */
+  readonly resolveLiveComponent?: (
+    specifier: string,
+    importedName: string,
+    file?: string,
+  ) => LiveComponentTarget | undefined;
 }
 
 /** The compiled server function component module. */
@@ -116,6 +137,12 @@ export interface CompileServerComponentResult {
    * Tailwind compiler as explicit candidates.
    */
   classCandidates?: string[];
+  /**
+   * ADR-0207 §4/§5: live island call sites lowered in this module (deterministic
+   * tag, call-site hydrate override, validated props contract). Non-enumerable
+   * for byte-compatible result-key projections.
+   */
+  readonly callSites?: readonly ComponentCallSiteFact[];
 }
 
 /** Resolve the compiler's static source candidates through an asynchronous host. */
@@ -254,6 +281,8 @@ function compileServerModule(
   // function components of other modules (compile-time, deterministic; the
   // host supplies the imported sources).
   const componentBindings = new Map<string, string>();
+  const liveComponents = new Map<string, LiveComponentBinding>();
+  const liveCallSites: ComponentCallSiteFact[] = [];
   const asyncComponents = new Set<string>();
   const localCandidates = new Map<number, string>();
   if (project?.withProjectNode !== undefined) {
@@ -266,26 +295,144 @@ function compileServerModule(
       if (statementIsAsync(candidate)) asyncComponents.add(name);
     }
   }
-  if (options.resolveModule !== undefined) {
-    for (const { specifier, bindings } of serverComponentValueImports(sf)) {
+  const liveModuleFacts = new Map<
+    string,
+    {
+      readonly fileName: string | undefined;
+      readonly sourceFile: ts.SourceFile;
+      readonly liveness: ReturnType<typeof analyzeSourceFileLiveness>;
+      readonly clientOnly: boolean;
+      readonly hasSidecar: boolean;
+    } | null
+  >();
+  const findLiveFact = (
+    liveness: ReturnType<typeof analyzeSourceFileLiveness>,
+    imported: string,
+  ): ComponentLivenessFact | undefined =>
+    liveness.components.find((component) =>
+      imported === 'default'
+        ? component.exportName === 'default'
+        : component.exportName === imported,
+    );
+  const canResolveLiveSource = (specifier: string): boolean => {
+    if (liveModuleFacts.has(specifier)) return true;
+    if (options.resolveModule === undefined && options.resolveLiveComponent === undefined) {
+      return false;
+    }
+    if (options.resolveModule !== undefined) {
       const importedModule = options.resolveModule(specifier);
-      if (importedModule === undefined) continue;
-      if (typeof importedModule !== 'string' && !isJsxModuleId(importedModule.fileName)) continue;
-      const importedComponents = exportedServerComponents(
-        typeof importedModule === 'string'
-          ? typescriptParser.parseModule(importedModule, `${fileName}→${specifier}`)
-          : parseImport(importedModule.source, importedModule.fileName),
-      );
-      for (const { imported, local } of bindings) {
-        if (!importedComponents.has(imported)) continue;
-        componentBindings.set(local, local);
-        if (importedComponents.get(imported) === true) asyncComponents.add(local);
+      if (importedModule !== undefined) {
+        if (typeof importedModule !== 'string' && !isJsxModuleId(importedModule.fileName)) {
+          liveModuleFacts.set(specifier, null);
+          return false;
+        }
+        const importedParsed =
+          typeof importedModule === 'string'
+            ? typescriptParser.parseModule(importedModule, `${fileName}→${specifier}`)
+            : parseImport(importedModule.source, importedModule.fileName);
+        const resolvedFile =
+          typeof importedModule === 'string' ? undefined : importedModule.fileName;
+        const liveness = analyzeSourceFileLiveness(importedParsed.sourceFile, {
+          file: resolvedFile ?? specifier,
+        });
+        liveModuleFacts.set(specifier, {
+          fileName: resolvedFile,
+          sourceFile: importedParsed.sourceFile,
+          liveness,
+          clientOnly: isClientOnlyModule(importedParsed.sourceFile),
+          hasSidecar: liveness.components.some((component) => component.sidecar),
+        });
+        return true;
       }
+    }
+    liveModuleFacts.set(specifier, null);
+    return false;
+  };
+  const liveImports = [...serverComponentValueImports(sf)];
+  for (const { specifier, bindings } of liveImports) {
+    let importedComponents = new Map<string, boolean>();
+    const resolvedModule = options.resolveModule?.(specifier);
+    if (resolvedModule !== undefined) {
+      if (typeof resolvedModule === 'string' || isJsxModuleId(resolvedModule.fileName)) {
+        importedComponents = exportedServerComponents(
+          typeof resolvedModule === 'string'
+            ? typescriptParser.parseModule(resolvedModule, `${fileName}→${specifier}`)
+            : parseImport(resolvedModule.source, resolvedModule.fileName),
+        );
+      }
+    }
+    canResolveLiveSource(specifier);
+    const moduleFact = liveModuleFacts.get(specifier) ?? null;
+    for (const { imported, local } of bindings) {
+      let liveTarget = options.resolveLiveComponent?.(specifier, imported, moduleFact?.fileName);
+      if (liveTarget !== undefined && liveTarget.live === false) liveTarget = undefined;
+      const fact = moduleFact === null ? undefined : findLiveFact(moduleFact.liveness, imported);
+      const isLive =
+        liveTarget !== undefined ||
+        (fact !== undefined &&
+          (fact.liveness === 'live' || (moduleFact?.hasSidecar === true && fact.sidecar)));
+      if (isLive) {
+        if (fact !== undefined && moduleFact !== null) {
+          const error = moduleFact.liveness.diagnostics.find(
+            (diagnostic) =>
+              diagnostic.code === COMPONENT_JSX_DIAGNOSTIC.RESERVED_HYDRATE_PROP ||
+              diagnostic.severity === 'error',
+          );
+          if (error !== undefined) {
+            throw new CompiledElementError([
+              {
+                code: error.code,
+                message: error.message,
+                file: error.file,
+                line: error.line,
+                character: error.character,
+                start: error.start,
+                end: error.end,
+                ...(error.severity === undefined ? {} : { severity: error.severity }),
+                ...(error.reason === undefined ? {} : { reason: error.reason }),
+                ...(error.fix === undefined ? {} : { fix: error.fix }),
+                ...(error.loc === undefined ? {} : { loc: error.loc }),
+              },
+            ]);
+          }
+        }
+        const sidecarTag =
+          moduleFact === null ? null : readSidecarComponentTag(moduleFact.sourceFile);
+        const resolvedFile = moduleFact?.fileName;
+        const derivedTag = sidecarTag
+          ? sidecarTag
+          : moduleFact?.hasSidecar === true
+            ? legacyPathTagName(resolvedFile ?? specifier)
+            : (fact?.generatedTag ?? deriveDeterministicTag(resolvedFile ?? specifier));
+        const tag = liveTarget?.tag ?? derivedTag;
+        liveComponents.set(local, {
+          tag,
+          exportName: imported,
+          ...(liveTarget?.defaultHydrate === undefined && fact?.defaultHydrate === undefined
+            ? {}
+            : { defaultHydrate: liveTarget?.defaultHydrate ?? fact?.defaultHydrate }),
+          ...(liveTarget?.rootMode === undefined && fact?.rootMode === undefined
+            ? {}
+            : { rootMode: liveTarget?.rootMode ?? fact?.rootMode }),
+          ...(liveTarget?.clientOnly === true ||
+          fact?.defaultHydrate === 'only' ||
+          moduleFact?.clientOnly === true
+            ? { clientOnly: true }
+            : {}),
+          ...(resolvedFile === undefined ? {} : { file: resolvedFile }),
+        });
+        continue;
+      }
+      if (!importedComponents.has(imported)) continue;
+      componentBindings.set(local, local);
+      if (importedComponents.get(imported) === true) asyncComponents.add(local);
     }
   }
 
   const serverBinding = {
     components: componentBindings,
+    liveComponents,
+    liveCallSites,
     compiledTags: new Set(options.compiledTags ?? []),
     asyncComponents,
     ...(project?.withProjectNode === undefined
@@ -447,12 +594,20 @@ function compileServerModule(
     codeLines.push(piece.closing ?? '}');
   }
   const code = `${codeLines.join('\n')}\n`;
-  return {
+  const result: CompileServerComponentResult = {
     code,
     map: segments.build(fileName, source),
     components: candidates.map(serverComponentName).sort(),
     ...(classCandidates.size === 0 ? {} : { classCandidates: [...classCandidates].sort() }),
   };
+  if (liveCallSites.length > 0) {
+    Object.defineProperty(result, 'callSites', {
+      enumerable: false,
+      configurable: true,
+      value: liveCallSites,
+    });
+  }
+  return result;
 }
 
 /**

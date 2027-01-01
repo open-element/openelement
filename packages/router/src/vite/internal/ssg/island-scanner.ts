@@ -23,7 +23,9 @@ import {
   analyzeModuleLiveness,
   analyzeSourceFileLiveness,
   collectSideEffectCssImports,
+  deriveComponentTag,
   stableModuleId,
+  tagCollisionDiagnostic,
   type ComponentLivenessFact,
   type ModuleLivenessAnalysis,
 } from '@openelement/compiler';
@@ -193,6 +195,8 @@ export interface LocalIslandMeta {
   reason?: string;
   /** ADR-0207: the explainable liveness verdict for this island module. */
   liveness?: ComponentLivenessFact;
+  /** ADR-0207 §5: deterministic short tag derived for an in-app live component. */
+  generatedTag?: string;
   /** ADR-0207: structured sidecar deprecation warnings for this module. */
   deprecationWarnings?: readonly {
     readonly code: string;
@@ -422,14 +426,16 @@ export async function scanIslandMeta(
     return undefined;
   };
 
+  const zeroSidecarClaimants = new Set<string>();
   for (const filePath of islandFiles) {
-    const tagName = pathToTagName(filePath);
+    let tagName = pathToTagName(filePath);
     const fullPath = join(islandsDir, filePath);
     const source = sourceByFile.get(filePath);
     if (source === undefined) {
       continue;
     }
     const hasSidecarToken = source.includes('openElement');
+    let generatedTag: string | undefined;
     let liveness: ModuleLivenessAnalysis;
     let parsedSourceFile: ReturnType<typeof sidecarSourceFile> | undefined;
     if (!hasSidecarToken) {
@@ -518,6 +524,9 @@ export async function scanIslandMeta(
       if (live.length === 0) continue;
       const root = live.find((component) => component.exportName === 'default') ?? live[0]!;
       livenessFact = root;
+      generatedTag = root.generatedTag ?? deriveComponentTag(filePath);
+      tagName = generatedTag;
+      zeroSidecarClaimants.add(filePath);
       const rootFamily =
         root.rootMode === 'shadow-open'
           ? 'shadow'
@@ -553,6 +562,21 @@ export async function scanIslandMeta(
 
     const claimant = tagClaimants.get(tagName);
     if (claimant !== undefined) {
+      if (zeroSidecarClaimants.has(filePath) || zeroSidecarClaimants.has(claimant)) {
+        const diagnostic = tagCollisionDiagnostic({
+          tag: tagName,
+          first: { tag: tagName, file: claimant },
+          second: { tag: tagName, file: filePath, loc: { file: filePath, line: 1, column: 1 } },
+        });
+        const error = buildError(diagnostic.code, `${diagnostic.code}: ${diagnostic.message}`);
+        throw Object.assign(error, {
+          file: diagnostic.loc?.file ?? filePath,
+          loc: diagnostic.loc,
+          reason: diagnostic.reason,
+          fix: diagnostic.fix,
+          diagnostics: [diagnostic],
+        });
+      }
       throw buildError(
         ClientAssetErrorCode.ISLAND_TAG_DUPLICATE,
         `Derived tag "${tagName}" is claimed by two island files: "${claimant}" and ` +
@@ -566,6 +590,9 @@ export async function scanIslandMeta(
     // segment.
     const absoluteModuleId = normalizeSeparators(fullPath);
     const moduleId = stableModuleId(absoluteModuleId, projectRoot);
+    const resolvedSite = generatedElementSite(absoluteModuleId);
+    const site =
+      generatedTag === undefined ? resolvedSite : { ...(resolvedSite ?? {}), tag: tagName };
     const generatedElementHost = resolveGeneratedElementHost({
       source,
       moduleId,
@@ -575,7 +602,7 @@ export async function scanIslandMeta(
       root: islandConfig.root,
       // The same host-side site fact the compiler transform resolves for this
       // module path (M09-1b); null means this host never admits the module.
-      site: generatedElementSite(absoluteModuleId),
+      site,
     });
     // The generated-island `styles` declaration (GH issue #1800 / B2-05):
     // when a recipe refresh follows this scan, defer composing server-rendered
@@ -648,6 +675,7 @@ export async function scanIslandMeta(
       ...(islandConfig.tagNames === undefined ? {} : { tagNames: islandConfig.tagNames }),
       ...(islandConfig.exportNames === undefined ? {} : { exportNames: islandConfig.exportNames }),
       ...(livenessFact === undefined ? {} : { liveness: livenessFact }),
+      ...(generatedTag === undefined ? {} : { generatedTag }),
       ...(livenessWarnings.length === 0
         ? {}
         : {

@@ -49,7 +49,9 @@ import { publishCliProject } from './internal/publish-invocation.ts';
 import { compilerBehaviorDeclarations } from './internal/ssg/client-admission.ts';
 import type { ComponentLivenessFact } from '@openelement/compiler';
 import type { IslandManifestLivenessOptions } from './internal/ssg/island-manifest.ts';
+import type { ComponentPropsContractFact } from '@openelement/compiler';
 import { componentLivenessLedger } from './internal/liveness-ledger.ts';
+import { componentCallSiteLedger } from './internal/component-call-sites.ts';
 
 const log = createLogger('build');
 
@@ -228,15 +230,43 @@ export async function runSsgStage(
   /** ADR-0207: liveness decisions for the per-page island manifests. */
   const livenessByTag: Record<string, ComponentLivenessFact> = {};
   const livenessFacts = componentLivenessLedger(ctx);
+  const callSiteLedger = componentCallSiteLedger(ctx);
+  const tagByFile = new Map<string, string>();
+  const propsContractByTag: Record<string, ComponentPropsContractFact> = {};
   for (const [tag, meta] of Object.entries(ctx.phase1.islandMeta)) {
     const fact = (meta as { liveness?: ComponentLivenessFact }).liveness;
-    if (fact !== undefined) livenessByTag[tag] = fact;
+    if (fact !== undefined) {
+      livenessByTag[tag] = fact;
+      tagByFile.set(fact.file, tag);
+    }
+    const contract = callSiteLedger.propsContractByFile[fact?.file ?? ''];
+    const tagContract = contract ?? fact?.propsContract;
+    if (tagContract !== undefined) {
+      propsContractByTag[tag] = tagContract;
+    }
   }
+  const componentsWithTags = livenessFacts.map((fact) => {
+    const tag = tagByFile.get(fact.file) ?? fact.generatedTag;
+    const propsContract = callSiteLedger.propsContractByFile[fact.file] ?? fact.propsContract;
+    return {
+      ...fact,
+      ...(tag === undefined ? {} : { tagName: tag, generatedTag: fact.generatedTag ?? tag }),
+      ...(propsContract === undefined ? {} : { propsContract }),
+    };
+  });
   const liveness: IslandManifestLivenessOptions | undefined =
-    Object.keys(livenessByTag).length > 0 || livenessFacts.length > 0
+    Object.keys(livenessByTag).length > 0 ||
+    livenessFacts.length > 0 ||
+    callSiteLedger.callSites.length > 0
       ? {
           byTag: livenessByTag,
-          components: livenessFacts,
+          components: componentsWithTags,
+          ...(Object.keys(callSiteLedger.callSitesByRoute).length === 0
+            ? {}
+            : {
+                callSitesByRoute: callSiteLedger.callSitesByRoute,
+              }),
+          ...(Object.keys(propsContractByTag).length === 0 ? {} : { propsContractByTag }),
         }
       : undefined;
   let islandManifestFiles: string[] = [];
@@ -340,12 +370,35 @@ async function completeAdapters(
     const fact = (meta as { liveness?: ComponentLivenessFact }).liveness;
     if (fact !== undefined && !tagByFile.has(fact.file)) tagByFile.set(fact.file, tag);
   }
+  const callSiteLedger = componentCallSiteLedger(ctx);
   const ledger = {
     ...measured,
-    components: componentLivenessLedger(ctx).map((fact) => ({
-      ...fact,
-      ...(tagByFile.has(fact.file) ? { tagName: tagByFile.get(fact.file) } : {}),
-    })),
+    components: componentLivenessLedger(ctx).map((fact) => {
+      const tag = tagByFile.get(fact.file) ?? fact.generatedTag;
+      const propsContract = callSiteLedger.propsContractByFile[fact.file] ?? fact.propsContract;
+      const componentCallSites = callSiteLedger.callSites.filter(
+        (site) => site.file === fact.file || (tag !== undefined && site.tag === tag),
+      );
+      return {
+        ...fact,
+        ...(tag === undefined ? {} : { tagName: tag, generatedTag: fact.generatedTag ?? tag }),
+        ...(propsContract === undefined ? {} : { propsContract }),
+        ...(componentCallSites.length === 0
+          ? {}
+          : {
+              callSites: componentCallSites,
+              hydrateOverrides: componentCallSites.filter(
+                (site) => site.hydrateExplicit && site.hydrate !== undefined,
+              ),
+            }),
+      };
+    }),
+    callSites: callSiteLedger.callSites,
+    ...(callSiteLedger.warnings.length === 0
+      ? {}
+      : {
+          deprecationWarnings: callSiteLedger.warnings,
+        }),
   } as BuildLedger;
   for (const adapter of adapters) await adapter.onBuildComplete?.(ledger, phase1.outputDir);
   const after = snapshot();

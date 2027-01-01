@@ -131,15 +131,16 @@ test('scanIslandMeta: zero-sidecar live/native-DSD components are islands; stati
     {},
     { livenessLedger },
   );
-  expect(Object.keys(meta).sort()).toEqual(['composed-parent', 'counter-page', 'hero-island']);
+  expect(Object.keys(meta).sort()).toEqual(['composed-parent', 'hero-island', 'oe-counter']);
   expect(meta['composed-parent']).toMatchObject({
     liveness: {
       liveness: 'live',
       reason: expect.stringContaining("composes live imported component 'ComposedChild'"),
     },
   });
-  expect(meta['counter-page']).toMatchObject({
-    tagName: 'counter-page',
+  expect(meta['oe-counter']).toMatchObject({
+    tagName: 'oe-counter',
+    generatedTag: 'oe-counter',
     root: 'light',
     hydrate: 'load',
     liveness: {
@@ -218,7 +219,7 @@ export default {
     'app/components/hero-island.css': '.hero-name { color: rgb(1, 2, 3); }',
     'app/components/named-pill.tsx': namedPill,
     'app/components/form-stepper.tsx': formStepper,
-    'app/routes/index.tsx': `import '../components/counter.tsx';
+    'app/routes/index.tsx': `import Counter from '../components/counter.tsx';
 import '../components/hero-island.tsx';
 import '../components/named-pill.tsx';
 import '../components/form-stepper.tsx';
@@ -228,7 +229,7 @@ export default function HomePage() {
   return (
     <main>
       <StaticCard title="Server rendered" />
-      <counter-page start={2}></counter-page>
+      <Counter start={2} />
       <hero-island></hero-island>
       <named-pill></named-pill>
       <form-stepper></form-stepper>
@@ -241,7 +242,7 @@ export default function HomePage() {
   const html = await readFile(join(root, 'dist-public/index.html'), 'utf8');
   expect(html).toContain('Server rendered');
   expect(html).not.toContain('<static-card');
-  expect(html).toContain('<counter-page');
+  expect(html).toContain('<oe-counter');
   expect(html).toContain('<hero-island');
   expect(html).toContain('<named-pill');
   expect(html).toContain('<form-stepper');
@@ -300,7 +301,7 @@ export default function HomePage() {
   };
   expect(manifest.route).toBe('/');
   const islandByTag = new Map(manifest.islands.map((entry) => [String(entry.tagName), entry]));
-  expect(islandByTag.get('counter-page')).toMatchObject({
+  expect(islandByTag.get('oe-counter')).toMatchObject({
     liveness: 'live',
     rootMode: 'light',
     defaultHydrate: 'load',

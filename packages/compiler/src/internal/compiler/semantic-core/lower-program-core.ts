@@ -43,6 +43,7 @@ export class Lowering {
   declare lowerChildren: ElementMethods['lowerChildren'];
   declare lowerDynamicAttribute: ElementMethods['lowerDynamicAttribute'];
   declare lowerComponentElement: ComponentMethods['lowerComponentElement'];
+  declare lowerLiveComponentElement: ComponentMethods['lowerLiveComponentElement'];
   declare lowerConditionalClass: ComponentMethods['lowerConditionalClass'];
   declare refusedAwaitChildPosition: ExpressionMethods['refusedAwaitChildPosition'];
   declare lowerExpressionChild: ExpressionMethods['lowerExpressionChild'];

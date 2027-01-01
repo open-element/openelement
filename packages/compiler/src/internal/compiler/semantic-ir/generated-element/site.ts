@@ -12,6 +12,7 @@ import { type FunctionModelComponent } from '../../semantic-core/function-fronte
 import {
   analyzeSourceFileLiveness,
   collectSideEffectCssImports,
+  COMPONENT_LIVENESS_DIAGNOSTIC,
   detectNativeDsdRoot,
   type ComponentLivenessFact,
   type ModuleLivenessAnalysis,
@@ -350,6 +351,15 @@ export function admitGeneratedElementSite(
     precomputedLiveness ?? analyzeSourceFileLiveness(sourceFile, { file: sourceFile.fileName });
   const fact = findRootComponentExport(sourceFile, undefined, liveness);
   if (fact === null) return { kind: 'declined' };
+  const reservedHydrate = liveness.diagnostics.filter(
+    (diagnostic) => diagnostic.code === COMPONENT_LIVENESS_DIAGNOSTIC.RESERVED_HYDRATE_PROP,
+  );
+  if (hasSidecar && reservedHydrate.length > 0) {
+    return {
+      kind: 'refused',
+      diagnostics: reservedHydrate.map(livenessDiagnosticToIr),
+    };
+  }
   if (!hasSidecar) {
     const declaredSidecar = sourceFile.statements.some(
       (statement) =>

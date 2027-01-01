@@ -86,9 +86,10 @@
           ]
         },
         "./jsx-runtime": {
-          "publicShapeSha256": "e44d9f4713d8d1f357cb31fd94473b8e48ccee024aef5944bf5f15e75f4f02e9",
+          "publicShapeSha256": "b02b994416fd17a4e9f443c9a23b6d75e10b0b96d5edc231a9ce432e6148a556",
           "publicSymbolDigests": [
             "Fragment:dcbd53360220f1a4fde261e19474e69d40767bf05bacc56eef560aa4b891d0bc",
+            "IslandHydrateStrategy:e3f7834331816eaf53b132376a37f3d201a2989d9adfe32a7bc38fe701469bfa",
             "JSX:1b0b6503655479c8a592a0b33b3dea72dbc60e29bfeea246095824799acdb167",
             "jsx:4e17cb426704eec49cef475a1b395099e53a1239fa79624149f9bf7a53e1bfa7",
             "jsxs:e17114dc45bd6f5984f0debc1e4b14016548dc041cc88ab4b94e35b4bd74e085"

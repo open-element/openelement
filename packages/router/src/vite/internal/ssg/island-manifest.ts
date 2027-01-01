@@ -20,6 +20,7 @@ import {
 } from './html-insertion.ts';
 import type { IslandDeliveryStrategy } from './delivery.ts';
 import { scanRenderedTags } from './rendered-html.ts';
+import type { ComponentCallSiteFact, ComponentPropsContractFact } from '@openelement/compiler';
 
 /** Stable artifact timestamp; manifests must be byte-identical across builds. */
 export const DETERMINISTIC_MANIFEST_TIMESTAMP = '1970-01-01T00:00:00.000Z';
@@ -44,6 +45,22 @@ export interface IslandManifestEntry {
   rootMode?: 'light' | 'shadow-open' | 'shadow-closed';
   /** Default hydration strategy (`load`). */
   defaultHydrate?: string;
+  /** ADR-0207 §4: effective call-site hydrate strategy for this page (when overridden). */
+  hydrate?: string;
+  /** The build-default strategy before any call-site override. */
+  defaultStrategy?: string;
+  /** ADR-0207 §4/§5: live JSX call-site facts that lowered to this island tag. */
+  callSites?: readonly ComponentCallSiteFact[];
+  /** Call-site hydrate overrides on this page for this island tag. */
+  hydrateOverrides?: readonly {
+    readonly component: string;
+    readonly hydrate: string;
+    readonly file: string;
+    readonly line: number;
+    readonly column: number;
+  }[];
+  /** ADR-0207 §5: tiered props contract facts for this island. */
+  propsContract?: ComponentPropsContractFact;
 }
 
 /** One liveness classification fact carried into the island manifest. */
@@ -56,6 +73,9 @@ export interface IslandManifestLivenessFact {
   readonly file?: string;
   readonly name?: string;
   readonly exportName?: string;
+  readonly generatedTag?: string;
+  readonly tagName?: string;
+  readonly propsContract?: ComponentPropsContractFact;
 }
 
 export interface IslandManifestLivenessOptions {
@@ -63,6 +83,10 @@ export interface IslandManifestLivenessOptions {
   readonly byTag?: Readonly<Record<string, IslandManifestLivenessFact>>;
   /** Every component classification decision of the build. */
   readonly components?: readonly IslandManifestLivenessFact[];
+  /** ADR-0207 §4/§5: component call sites keyed by page route path. */
+  readonly callSitesByRoute?: Readonly<Record<string, readonly ComponentCallSiteFact[]>>;
+  /** ADR-0207 §5: props contract facts keyed by island tag. */
+  readonly propsContractByTag?: Readonly<Record<string, ComponentPropsContractFact>>;
 }
 
 /** Per-page island manifest */
@@ -157,15 +181,36 @@ export function generateIslandManifests(
     const html = readHtmlOutput(entry);
     const tags = extractCustomElementTags(html).sort();
 
+    const routeCallSites = liveness?.callSitesByRoute?.[route] ?? [];
     const islands: IslandManifestEntry[] = tags
       .filter((tag) => tag in islandChunkMap)
       .map((tag) => {
         const fact = liveness?.byTag?.[tag];
+        const defaultStrategy = strategyMap[tag] || 'idle';
+        const tagSites = routeCallSites.filter((site) => site.tag === tag);
+        const overrides = tagSites
+          .filter((site) => site.hydrateExplicit === true && typeof site.hydrate === 'string')
+          .map((site) => ({
+            component: String(site.component ?? ''),
+            hydrate: String(site.hydrate),
+            file: String(site.file ?? ''),
+            line: Number(site.line ?? 1),
+            column: Number(site.column ?? 1),
+          }));
+        const uniqueHydrates = [...new Set(overrides.map((override) => override.hydrate))];
+        const effectiveStrategy =
+          uniqueHydrates.length === 1
+            ? (uniqueHydrates[0] as IslandManifestEntry['strategy'])
+            : defaultStrategy;
+        const propsContract =
+          liveness?.propsContractByTag?.[tag] ?? fact?.propsContract ?? undefined;
         return {
           tagName: tag,
           chunkUrl: islandChunkMap[tag],
-          strategy: strategyMap[tag] || 'idle',
+          strategy: effectiveStrategy,
           layer: layerMap[tag] || 'dsd-static',
+          ...(effectiveStrategy === defaultStrategy ? {} : { hydrate: effectiveStrategy }),
+          defaultStrategy,
           ...(fact === undefined
             ? {}
             : {
@@ -175,6 +220,9 @@ export function generateIslandManifests(
                 rootMode: fact.rootMode,
                 defaultHydrate: fact.defaultHydrate,
               }),
+          ...(propsContract === undefined ? {} : { propsContract }),
+          ...(tagSites.length === 0 ? {} : { callSites: tagSites }),
+          ...(overrides.length === 0 ? {} : { hydrateOverrides: overrides }),
         };
       });
 

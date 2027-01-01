@@ -34,6 +34,7 @@ import {
   type GeneratedElementSite,
 } from './contract.ts';
 import { resolveExternalComponents } from './component-modules.ts';
+import { rewriteLiveComponentCallProps } from './live-component-props.ts';
 import { generateElementModule } from './emit.ts';
 import type { GenerateElementModuleOptions } from './emit-contract.ts';
 import { modulePreamble, preambleConflict } from './module-preamble.ts';
@@ -388,10 +389,14 @@ function compileGeneratedElement(
   // root's content and let the shadow host wrapper emit the platform DSD
   // template. Non-root `<template>` elements stay ordinary HTML templates.
   const shadowRootMode = admission.root === 'shadow-open' || admission.root === 'shadow-closed';
-  const emissionModule =
+  const emissionModuleUnrewritten =
     admission.dsdOptions !== undefined && shadowRootMode
       ? unwrapNativeDsdRoot(frontend.module, root.name)
       : frontend.module;
+  const emissionRecords = new Map(
+    frontend.module.expressions.expressions.map((record) => [record.id, record] as const),
+  );
+  const emissionModule = rewriteLiveComponentCallProps(emissionModuleUnrewritten, emissionRecords);
   const emissionRoot =
     emissionModule.components.find((component) => component.name === root.name) ?? root;
 

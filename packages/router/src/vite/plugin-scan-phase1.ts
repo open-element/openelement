@@ -14,7 +14,7 @@ import type { RouteEntry } from './framework.ts';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { projectRoot } from './internal/project-root.ts';
-import { fileToTagName, scanRoutes } from './internal/ssg/route-scanner.ts';
+import { scanRoutes } from './internal/ssg/route-scanner.ts';
 import { scanStaticComponents } from './internal/ssg/static-component-scanner.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import {
@@ -283,11 +283,27 @@ export async function scanDeclaredTagsInto(
     sources,
   });
   for (const note of scanned.notes) reportScanWarning(log, note);
+  // ADR-0207 §5: the island scan owns the deterministic short tag for active
+  // zero-sidecar live components. Merge those tags into the declared-tag
+  // provider (keyed by the compiler's stable module id) so transforms and the
+  // generated-element site resolver agree with the island scan; recipe-only
+  // child modules stay out of this map and keep their recipe role.
+  const islandTags = new Map<string, string>();
+  for (const [tagName, meta] of Object.entries(state.ctx.phase1.islandMeta)) {
+    const filePath = (meta as { filePath?: string }).filePath;
+    if (filePath === undefined) continue;
+    const stable = stableModuleId(join(root, islandsDir, filePath), root, state.workspaceRoot);
+    islandTags.set(stable, tagName);
+  }
+  const scannedWithIslandTags =
+    islandTags.size === 0
+      ? scanned
+      : { ...scanned, tags: new Map([...islandTags, ...scanned.tags]) };
   // A DEV RESCAN may run while the author is mid-edit and a module cannot be
   // read or compiled; the last known declaration of exactly those modules is
   // carried forward instead of being erased (see the helper). Every usable
   // module's fresh answer still replaces its old fact.
-  const merged = carryForwardLastKnownDeclarations(state, scanned, root);
+  const merged = carryForwardLastKnownDeclarations(state, scannedWithIslandTags, root);
   state.ctx.phase1.declaredElementTags = merged.tags;
   state.ctx.phase1.declaredElementHostExports = merged.hostExports;
   setPhase1GeneratedHostFacts(state.ctx.phase1, {
@@ -461,10 +477,11 @@ export async function scanIslandsIntoCtx(
   // sidecar pins an authored (non-path) tag are generated components, not
   // path-addressed islands. Only modules the scan actually recorded as islands
   // enter the island file/tag lists (keeping the two arrays index-aligned).
-  const activeIslandFiles = islandFiles.filter(
-    (file) => islandMeta[fileToTagName(file)] !== undefined,
+  const tagByFile = new Map(
+    Object.values(islandMeta).map((meta) => [meta.filePath, meta.tagName] as const),
   );
-  state.ctx.phase1.islandTagNames = activeIslandFiles.map((f) => fileToTagName(f));
+  const activeIslandFiles = islandFiles.filter((file) => tagByFile.has(file));
+  state.ctx.phase1.islandTagNames = activeIslandFiles.map((file) => tagByFile.get(file)!);
   state.ctx.phase1.islandFiles = activeIslandFiles;
   state.ctx.phase1.islandMeta = islandMeta;
   state.ctx.phase1.islandsScanned = true;
