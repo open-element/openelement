@@ -98,6 +98,7 @@ export function ContributingPage(props: { lang: string }) {
   const zh = props.lang === 'zh';
   const h2Class = H2 + ' mb-3';
   const contributingHref = REPO + '/blob/main/CONTRIBUTING.md';
+  const discussionsHref = REPO + '/discussions';
   const interopHref = zh ? '/zh/guides/interop/' : '/guides/interop/';
   const docsHref = zh ? '/zh/docs/' : '/docs/';
   const linkClass = LINK;
@@ -203,6 +204,13 @@ export function ContributingPage(props: { lang: string }) {
             </p>
           </article>
         </div>
+        <p class='mt-6 max-w-[70ch] text-sm leading-relaxed text-muted-foreground'>
+          {zh ? '问题、想法与作品展示欢迎发到 ' : 'Questions, ideas and show-and-tell belong in '}
+          <a class={linkClass} href={discussionsHref}>
+            GitHub Discussions
+          </a>
+          {zh ? '。' : '.'}
+        </p>
       </section>
     </div>
   );
@@ -306,8 +314,8 @@ export function ReferenceIndexPage(props: { lang: string }) {
             <h3 class='text-base leading-snug font-semibold'>Element API</h3>
             <p class='m-0 text-sm leading-relaxed text-muted-foreground'>
               {zh
-                ? 'signals、defineElement、上下文、生命周期与 trustedHtml；由当前源码生成。'
-                : 'Signals, defineElement, context, lifecycle and trustedHtml, generated from the current source.'}
+                ? '按主题分组的 signals、生命周期与 ref、上下文与表单、HTML 与安全以及 Layer-2 defineElement；由当前源码生成。'
+                : 'Topic-grouped signals, lifecycle and ref, context and forms, HTML and security, and the Layer-2 defineElement escape hatch, generated from the current source.'}
             </p>
             <p class='m-0 text-xs leading-relaxed text-muted-foreground'>
               <a class={linkClass} href={elementHref}>
@@ -319,8 +327,8 @@ export function ReferenceIndexPage(props: { lang: string }) {
             <h3 class='text-base leading-snug font-semibold'>Router API</h3>
             <p class='m-0 text-sm leading-relaxed text-muted-foreground'>
               {zh
-                ? 'Form、redirect、fail、notFound、loader/action 类型；由当前源码生成。'
-                : 'Form, redirect, fail, notFound and the loader/action types, generated from the current source.'}
+                ? '按主题分组的配置与插件、路由与导航、表单与中间件、SSR 与适配器以及 CLI/诊断；由当前源码生成。'
+                : 'Topic-grouped configuration and plugins, routing and navigation, forms and middleware, SSR and adapters, and CLI diagnostics, generated from the current source.'}
             </p>
             <p class='m-0 text-xs leading-relaxed text-muted-foreground'>
               <a class={linkClass} href={routerHref}>
@@ -329,15 +337,17 @@ export function ReferenceIndexPage(props: { lang: string }) {
             </p>
           </article>
           <article class={cardClass}>
-            <h3 class='text-base leading-snug font-semibold'>{zh ? '错误代码' : 'Error codes'}</h3>
+            <h3 class='text-base leading-snug font-semibold'>
+              {zh ? '错误代码与排查' : 'Error codes & troubleshooting'}
+            </h3>
             <p class='m-0 text-sm leading-relaxed text-muted-foreground'>
               {zh
-                ? 'Element 与 Router 在构建期和运行期使用的结构化错误代码。'
-                : 'Structured error codes emitted by Element and Router at build time and at runtime.'}
+                ? '每个编译器、CLI、构建与运行时诊断代码的稳定锚点、原因、修复与前后示例。'
+                : 'Anchored cause, fix and before/after examples for every compiler, CLI, build and runtime diagnostic code.'}
             </p>
             <p class='m-0 text-xs leading-relaxed text-muted-foreground'>
               <a class={linkClass} href={errorsHref}>
-                {zh ? '浏览错误代码' : 'Browse Error Codes'}
+                {zh ? '打开错误排查指南' : 'Open the error guide'}
               </a>
             </p>
           </article>
@@ -362,40 +372,8 @@ export function ReferenceIndexPage(props: { lang: string }) {
   );
 }
 
-export function ErrorsHubPage(props: {
-  lang: string;
-  groups: readonly { title: string; items: readonly { code: string }[] }[];
-}) {
-  const zh = props.lang === 'zh';
-  const refHref = zh ? '/zh/reference/errors/' : '/reference/errors/';
-  const linkClass = LINK;
-  return (
-    <div class='contents'>
-      <p class='mb-6 max-w-[70ch] text-[15px] leading-relaxed text-muted-foreground'>
-        {zh
-          ? '完整的分组清单见下方；相同错误代码的参考视图见 '
-          : 'The grouped list is below; the reference view with the same codes lives at '}
-        <a class={linkClass} href={refHref}>
-          {zh ? '参考 · 错误代码' : 'Reference · Error codes'}
-        </a>
-        {zh ? '。' : '.'}
-      </p>
-      {props.groups.map((group) => (
-        <section key={group.title} class='mb-7'>
-          <h2 class='mb-3 border-b border-border pb-2 font-mono text-base font-semibold'>
-            {group.title}
-          </h2>
-          <ul class='m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1 p-0'>
-            {group.items.map((item) => (
-              <li key={item.code} class='min-w-0 border-b border-dashed border-border py-1.5'>
-                <code class='font-mono text-[13px] [overflow-wrap:anywhere]'>{item.code}</code>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
+export function ErrorsHubPage(props: { lang: string; errorGuideHtml: TrustedHtml }) {
+  return <div class='contents' innerHTML={props.errorGuideHtml} trustedHtml />;
 }
 
 export function NotFoundPage(props: { lang: string; headerItems: readonly HeaderNavItem[] }) {

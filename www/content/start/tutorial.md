@@ -19,7 +19,7 @@ export function calculate(price: number, quantity: number): number {
 }
 ```
 
-Next, write a component that only runs on the server. It has no `openElement` sidecar, no signal and no event handler, so it compiles to plain HTML and sends no component code to the browser:
+Next, write a component that only runs on the server. It has no signals, reactive state or event handlers, so it compiles to plain HTML and sends no component code to the browser:
 
 ```tsx
 // app/components/terms.tsx
@@ -186,7 +186,7 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 
 Without scripts, the markup is still a plain form and takes the native path above. With scripts enabled, the enhancement layer intercepts the same-origin POST, sends the same `FormData` (including the submitter's name and value), receives the complete 422 or redirected HTML response, and morphs the page in place while updating the address bar. Both paths reach the same `action`, so validation and redirect logic has one implementation.
 
-## Step 4: add an interactive island with signals and a DSD stylesheet
+## Step 4: add an interactive island with signals and native DSD
 
 Now add an interactive island so the reader can try quantities locally before submitting the form. Create `app/components/quote-estimator.css`:
 
@@ -218,51 +218,48 @@ Create `app/components/quote-estimator.tsx`:
 ```tsx
 // app/components/quote-estimator.tsx
 import { computed, signal } from '@openelement/element';
+import './quote-estimator.css';
 
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'idle',
-  styles: ['./quote-estimator.css'],
-  properties: { price: { default: 25 } },
-};
-
-export default function QuoteEstimator(props: { price: number }) {
+export default function QuoteEstimator({ price = 25 }: { price?: number }) {
   const quantity = signal(1);
-  const total = computed(() => quantity.value * props.price);
+  const total = computed(() => quantity.value * price);
 
   return (
-    <section class="estimator" part="estimator" aria-label="Quote estimator">
-      <button
-        type="button"
-        aria-label="Decrease quantity"
-        onClick={() => {
-          quantity.value = Math.max(1, quantity.value - 1);
-        }}
-      >
-        -
-      </button>
-      <output class="total" aria-live="polite">
-        {quantity.value} × {props.price} = ${total.value}
-      </output>
-      <button
-        type="button"
-        aria-label="Increase quantity"
-        onClick={() => {
-          quantity.value = Math.min(9, quantity.value + 1);
-        }}
-      >
-        +
-      </button>
-    </section>
+    <template shadowrootmode="open">
+      <section class="estimator" part="estimator" aria-label="Quote estimator">
+        <button
+          type="button"
+          aria-label="Decrease quantity"
+          onClick={() => {
+            quantity.value = Math.max(1, quantity.value - 1);
+          }}
+        >
+          -
+        </button>
+        <output class="total" aria-live="polite">
+          {quantity.value} × {price} = ${total.value}
+        </output>
+        <button
+          type="button"
+          aria-label="Increase quantity"
+          onClick={() => {
+            quantity.value = Math.min(9, quantity.value + 1);
+          }}
+        >
+          +
+        </button>
+      </section>
+    </template>
   );
 }
 ```
 
-Add the element to the read-only page in `app/routes/index.tsx`:
+Add the component to the read-only page in `app/routes/index.tsx`:
 
 ```tsx
 // app/routes/index.tsx
 import type { PageProps } from '@openelement/router';
+import QuoteEstimator from '../components/quote-estimator.tsx';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
 
@@ -280,7 +277,7 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
       <p>{data.product}: {data.price} each, quantity {data.quantity}</p>
       <p>Total: {total}</p>
       <Terms {...data} />
-      <quote-estimator price={data.price}></quote-estimator>
+      <QuoteEstimator price={data.price} hydrate="idle" />
       <p><a href="/edit">Edit this quote</a></p>
     </main>
   );
@@ -289,10 +286,11 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
 
 How the island works:
 
-- The filename `quote-estimator.tsx` derives `<quote-estimator>`, so the page uses the tag without importing or registering it. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes, so `props: { price: number }` already exposes `price`; `properties.price` only overrides its default to `25`. Keep `openElement.properties` for default overrides, `reflect: true`, `attribute: false`, custom attribute names or non-primitive props. The page passes `price={data.price}`.
-- `signal(1)` stores the selected quantity. `computed(() => quantity.value * props.price)` derives the total. Template reads compile to individual update points, so a button click updates the output instead of rebuilding the component.
-- `styles: ['./quote-estimator.css']` is resolved relative to the module. Because `root: 'shadow'` uses server rendering and Declarative Shadow DOM by default, the server emits the CSS and initial markup inside `<template shadowrootmode="open">` without needing `ssr: true` or `dsd: true`. The browser paints the initial `1 × 25 = $25` before the island script loads; `hydrate: 'idle'` waits for browser idle time, then claims the existing DOM and enables the buttons.
-- With JavaScript disabled, the initial output and styles remain readable but the buttons are hidden by `:host(:not(:defined))`.
+- Zero-config component: `quote-estimator.tsx` default-exports a plain function and imports its stylesheet with `import './quote-estimator.css'`. Using `signal`, `computed` and a JSX event handler makes the compiler classify it as a live Custom Element, while components with no client state stay pure server HTML with `0 B` JavaScript. The compiler derives a deterministic tag from the module and component name; `oe explain app/components/quote-estimator.tsx` prints the exact tag, trigger, root mode, hydration strategy and bytes. The page renders the component through an ordinary JSX import, so no hand-written tag is needed.
+- `price = 25` is a typed prop with a parameter default. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes, so no property table is needed. `signal(1)` stores the selected quantity and `computed(() => quantity.value * price)` derives the total. Template reads compile to individual update points, so a button click updates the output instead of rebuilding the component.
+- Light DOM is the default root mode. Returning `<template shadowrootmode="open">` as the root JSX opts this component into native Declarative Shadow DOM: the server emits the initial markup and the imported `quote-estimator.css` inside the template, and the browser builds the shadow tree while parsing HTML, before any island script loads. The stylesheet stays scoped to that shadow root (standard CSS imports on Light DOM components land in the document instead), so `:host` applies to this component and `:host(:not(:defined))` hides the buttons until the element upgrades.
+- Hydration is chosen at the call site: `hydrate="idle"` waits for browser idle time, while `hydrate` defaults to `'load'` and also accepts `'visible'` (viewport entry) and `'only'` (browser-only, no server-rendered markup). The island claims the existing server DOM and enables the buttons; the browser paints the initial `1 × 25 = $25` before the script loads.
+- With JavaScript disabled, the initial output and styles remain readable while the buttons stay hidden through `:host(:not(:defined))`. For a component that participates in a surrounding native `<form>`, call `useFormInternals()` inside the component; the compiler automatically emits `static formAssociated = true` and returns the `ElementInternals` instance.
 
 ## Step 5: verify with JavaScript disabled and in production
 
@@ -318,6 +316,8 @@ Repeat steps 1–5 against the `npm start` URL. `npm run build` writes `dist-pub
 
 - Read [Forms](/guides/forms/) for named actions, multiple submit buttons, uploads, accessible error markup and CSRF.
 - Read [Routing](/core/routing/) for `head` functions, layouts, API routes, middleware and error boundaries.
-- Read [Components](/core/components/) for the full sidecar table, lifecycle hooks, context and slots.
+- Read [Components](/core/components/) for zero-config components, signals, lifecycle hooks, context and slots.
 - Read [Styling and DSD](/guides/styling/) for document styles, shadow styles, first-paint delivery and dark mode.
+- Compare openElement with Astro, SvelteKit, Remix and Lit in [Compare](/guides/compare/).
+- Check common questions in the [FAQ](/guides/faq/), and look up build or runtime failures in [Error codes](/errors/).
 - When you are ready to ship, follow [Deployment and runtimes](/guides/deployment/).

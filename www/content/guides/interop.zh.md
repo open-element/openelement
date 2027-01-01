@@ -139,8 +139,10 @@ export default function QuotePage() {
 
 必须在导入任何 `LitElement` 或 Lit 组件库模块**之前**导入 hydrate 模块，让水合补丁在组件类注册前安装。把 Lit SSR 与 Router 的选择性交互岛交付配合起来：首屏不加载 Lit 分块，只在交互岛激活时释放 `defer-hydration`。
 
+TSX 组件遵循 Beta 4 零配置模型，在调用点声明水合，例如从 `../components/quote-lane.tsx` 导入后写 `<QuoteLane hydrate="visible" />`。`LitElement` 类是类而不是 TSX 函数组件，因此下面这个可运行的 Lit 客户端模块保留模块级交付声明（`tag`、`root: 'shadow'`、`hydrate: 'visible'`、`ssr: false`），告诉 Router 何时拉取这个类模块。请把它理解为 Lit 类模块的交付接缝，而不是应用编写模型。对于 TSX 组件，`export const openElement` sidecar 在 Beta 4 中已废弃（`OEC9051`，[错误指南](/zh/errors/#OEC9051)）；`oe migrate beta4` 会把它改写为 ESM CSS 导入、原生 `<template shadowrootmode>` 根节点与调用点 `hydrate`（见 [Beta 3 → Beta 4 迁移指南](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md)）。
+
 ```ts
-// app/components/lit-quote.ts
+// app/components/lit-quote.ts — Lit 类模块交付接缝
 import '@openelement/router/lit/hydrate';
 import { hydrateLitElements } from '@openelement/router/lit/hydrate';
 import { LitQuoteWidget } from '../lit/lit-quote-widget.ts';
@@ -157,7 +159,7 @@ hydrateLitElements('lit-quote');
 export default LitQuoteWidget;
 ```
 
-为什么这个岛模块写 `ssr: false`？宿主标记来自 Lit 的服务端渲染（`renderLitQuote`），不是 Router 的页面渲染器。岛模块的职责是按所选 `hydrate` 策略（`visible`、`idle`、`load`、`media` 或 `only`）发送 Lit 客户端分块并原地释放水合；`ssr: false` 防止 Router 为同一个标签再输出一份宿主。保持 `root: 'shadow'`，因为 Lit SSR 默认生成开放 shadow root，而 `hydrateLitElements` 只遍历开放 shadow root（`element.shadowRoot`）。如果标签是延迟注册的，用 `await whenLitDefined('lit-quote')` 代替立即调用 `hydrateLitElements`。
+为什么这个类模块写 `ssr: false`？宿主标记来自 Lit 的服务端渲染（`renderLitQuote`），不是 Router 的页面渲染器。该模块的职责是按声明的 `hydrate` 触发时机发送 Lit 客户端分块并原地释放水合；`ssr: false` 防止 Router 为同一个标签再输出一份宿主。保持 `root: 'shadow'`，因为 Lit SSR 默认生成开放 shadow root，而 `hydrateLitElements` 只遍历开放 shadow root（`element.shadowRoot`）。如果标签是延迟注册的，用 `await whenLitDefined('lit-quote')` 代替立即调用 `hydrateLitElements`。
 
 在 SSR Lit 宿主带有 `defer-hydration` 期间，用 `:host(:not(:defined))` 与 `:host([defer-hydration])` 隐藏尚未就绪的控件，同时保留服务端绘制的只读内容；不要隐藏服务端输出本身，它应该在任何 Lit JavaScript 到达前完成首绘。
 
@@ -185,29 +187,41 @@ export const QuoteContext = createContext<WritableSignal<number> | undefined>(
 );
 ```
 
-祖先作用域元素为每棵子树拥有一个 signal，并通过 `attachContextProvider` 发布（在编译态提供方组件里，编译器上下文 intrinsic 也以 `provideContext` 暴露同一概念）。同页两个作用域就是两个彼此独立的 signal：
+祖先作用域组件为每棵子树拥有一个 signal，并通过 `attachContextProvider` 发布（在编译态提供方组件里，编译器上下文 intrinsic 也以 `provideContext` 暴露同一概念）。在 Beta 4 中这个作用域是零配置 TSX 组件：不需要 sidecar，`onConnect` 负责发布 signal，原生 `<template shadowrootmode="open"><slot /></template>` 通过声明式 Shadow DOM 影子根把 Light DOM 子节点投影回来。同页两个作用域就是两个彼此独立的 signal：
 
-```ts
-// app/components/quote-scope.tsx（类岛片段）
-import { attachContextProvider, signal, type WritableSignal } from '@openelement/element';
+```tsx
+// app/components/quote-scope.tsx
+import { attachContextProvider, onConnect, signal } from '@openelement/element';
 import { QuoteContext } from '../quote-context.ts';
 
-export const openElement = { tag: 'quote-scope', root: 'light', hydrate: 'load', ssr: false };
-
-export class QuoteScope extends HTMLElement {
-  readonly #quantity: WritableSignal<number> = signal(3);
-  #release: (() => void) | undefined;
-
-  connectedCallback() {
-    this.#release ??= attachContextProvider(this, QuoteContext, this.#quantity);
-  }
-
-  disconnectedCallback() {
-    this.#release?.();
-    this.#release = undefined;
-  }
+export default function QuoteScope() {
+  const quantity = signal(3);
+  onConnect((env) => attachContextProvider(env.host, QuoteContext, quantity));
+  return (
+    <template shadowrootmode="open">
+      <slot />
+    </template>
+  );
 }
 ```
+
+导入它，并在调用点声明水合，把两条轨道作为子节点放进去：
+
+```tsx
+// app/routes/index.tsx（片段）
+import QuoteScope from '../components/quote-scope.tsx';
+import QuoteLane from '../components/quote-lane.tsx';
+
+export default function QuotePage() {
+  return (
+    <QuoteScope hydrate="load">
+      <QuoteLane price={24} hydrate="visible" />
+    </QuoteScope>
+  );
+}
+```
+
+编译器会从模块名推导该作用域的自定义元素标签并写入构建账本（`oe explain` 会显示它）；`QuoteScope` 像普通 JSX 一样导入和调用，不需要手写标签或 sidecar。
 
 消费者通过 Community Context Protocol 请求 token。Lit 侧适配器是极薄的 `ReactiveController`，对 `lit` 与 `@openelement/element` 都没有运行时依赖：
 
@@ -233,7 +247,7 @@ class QuoteWidget extends LitElement {
 }
 ```
 
-`LitContextController` 同时接受 `Context<Signal<T>>`（订阅 `.subscribe(...)`，每次变更触发 `host.requestUpdate()`，并用 `.set(...)` 支持双向写入）和普通的 `Context<T>`。独立渲染或服务端 SSR 时没有提供方应答，`.value` 返回回退值，Lit 组件仍可由自己的属性渲染。`hostDisconnected()` 会取消信号订阅与提供方桥接；之后重连会重新请求最近的作用域，不会泄漏订阅。Element 消费者可以请求同一 token（或在编译态组件里使用 `useContext(QuoteContext)`），两条轨道随后读写同一个 signal。
+`LitContextController` 同时接受 `Context<Signal<T>>`（订阅 `.subscribe(...)`，每次变更触发 `host.requestUpdate()`，并用 `.set(...)` 支持双向写入）和普通的 `Context<T>`。独立渲染或服务端 SSR 时没有提供方应答，`.value` 返回回退值，Lit 组件仍可由自己的属性渲染。`hostDisconnected()` 会取消信号订阅与提供方桥接；之后重连会重新请求最近的作用域，不会泄漏订阅。Element 消费者可以请求同一 token（或在编译态零配置组件里使用 `useContext(QuoteContext)`），两条轨道随后读写同一个 signal。
 
 ### 样式 token 仍放在 `:root`
 
@@ -252,7 +266,7 @@ Element 组件的 shadow CSS 与 Lit 的 `static styles` 都读取 `var(--quote-
 
 ### 第 3 层：不透明元素的 `CustomEvent` 逃生舱
 
-当第三方元素无法共享你的上下文 token 时，使用原生冒泡、composed 事件并携带可序列化的普通数据。在编译态 Element 组件里，`emit` 是一行完成派发的 intrinsic：
+当第三方元素无法共享你的上下文 token 时，使用原生冒泡、composed 事件并携带可序列化的普通数据。在编译态零配置 Element 组件里，`emit` 是一行完成派发的 intrinsic（在事件处理器或顶层 `effect()` 中调用）：
 
 ```ts
 // Element 组件（放在事件处理器或顶层 effect 中）
@@ -292,41 +306,83 @@ export default defineConfig({
 }
 ```
 
-需要让 TypeScript 把导入的 `.css` 样式表类型化为 `StyleSheetLike` 时，把 `@openelement/element/css-modules` 加进 `compilerOptions.types`；它是仅类型的 `*.css` 环境声明，不解析任何运行时模块。`defineElement(Component, options)` 的第二个参数始终必填，没有选项时也要传 `{}`：
+需要让 TypeScript 把导入的 `.css` 样式表类型化为 `StyleSheetLike` 时，把 `@openelement/element/css-modules` 加进 `compilerOptions.types`；它是仅类型的 `*.css` 环境声明，不解析任何运行时模块。
+
+独立的 Vite 应用同样默认使用零配置组件：挂载 `element()` 后会运行同一套编译期存活分析（静态组件擦除为 0 B JS 的 HTML；活组件编译为 Custom Element），Light DOM 是默认根模式，编译器会从模块推导确定性标签。独立组件就是带 ESM 样式表导入的普通函数：
 
 ```tsx
 // src/counter.tsx
-import { defineElement, signal } from '@openelement/element';
+import { computed, signal } from '@openelement/element';
 import './counter.css';
 
-function Counter(props: { label: string }) {
+export default function Counter({ label = 'Count' }: { label?: string }) {
   const count = signal(0);
+  const double = computed(() => count.value * 2);
   return (
     <button type="button" onClick={() => count.value++}>
-      {props.label}: {count.value}
+      {label}: {count.value} (×2 = {double.value})
     </button>
   );
 }
+```
 
-export const CounterElement = defineElement(Counter, {
-  tag: 'proof-counter',
-  root: 'shadow',
+导入这个模块会按其确定性标签注册元素（例如 `src/counter.tsx` 推导为 `oe-counter`；项目安装 Router 时，`oe explain` 与 `oe cem` 会报告生成的标签）。TypeScript 基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性，默认值取自函数参数。Shadow DOM 需要显式开启：把 `<template shadowrootmode="open">`（或 `"closed"`）用作组件根 JSX 元素，该模块里的副作用 CSS 导入会挂到生成的 shadow root，而不是文档 head。
+
+### 第 2 层逃生舱：用于已发布组件包的 `defineElement`
+
+`defineElement(Component, options)` 是第 2 层逃生舱，面向可发布的 npm 组件包（公开标签属于外部 Web Component 契约）以及显式覆盖 `tag` 的场景。已发布的活模块**必须**显式声明 `tag`；活包模块缺少显式标签时，组件包构建会以 `OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED` 失败（[错误指南](/zh/errors/#OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED)）。options 参数始终必填，并且必须是静态字面量：
+
+```tsx
+// src/acme-counter.tsx — 已发布组件包模块
+import { defineElement, signal, useFormInternals } from '@openelement/element';
+import './acme-counter.css';
+
+function AcmeCounter({ label = 'Count' }: { label?: string }) {
+  const internals = useFormInternals();
+  const count = signal(0);
+  return (
+    <template shadowrootmode="open">
+      <button
+        type="button"
+        onClick={() => {
+          count.value++;
+          internals.setFormValue(String(count.value));
+        }}
+      >
+        {label}: {count.value}
+      </button>
+    </template>
+  );
+}
+
+export default defineElement(AcmeCounter, {
+  tag: 'acme-counter',
+  hydrate: 'visible',
   props: { label: { reflect: true } },
 });
 ```
 
-模块求值时编译器会注册 `proof-counter`。TypeScript 基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性；独立 `defineElement` 的 `props` 只在需要 `reflect: true`、`attribute: false` 或自定义 `attribute` 名时覆盖属性。Router 组件使用同一套推导，只有这些覆盖情形以及非基础类型 props 的显式条目才需要写 `openElement.properties`。`defineElement` 选项必须是静态字面量：`tag`（小写自定义元素名；省略时使用合成的 `oe-<模块名>-<hash>` 标签）、`root`（`'light' | 'shadow' | 'closed'`，默认 `'light'`）、`formAssociated`、`island` 与可选 `props`（每个属性 `{ attribute?: string | false; reflect?: boolean }`）。`styles` 不是 `defineElement` 选项；像上面那样用副作用导入 CSS，编译器会把它应用到元素根。若同名标签已经由不同的构造函数注册，求值时会抛错。完整选项规则和混合模块行为见[组件](/zh/core/components/)。
+模块求值时会注册 `acme-counter`。`DefineElementOptions` 接受：
+
+| 选项 | 作用 |
+| --- | --- |
+| `tag` | 公开自定义元素标签（小写 ASCII、带连字符）。已发布组件包必须声明；应用里可作为显式覆盖，省略时使用确定性的 `oe-<模块名>-<hash>` 合成标签。 |
+| `hydrate` | 调用方未在调用点传 `hydrate` 时的默认策略：`load`、`idle`、`visible` 或 `only`。 |
+| `props` | 逐属性覆盖 `{ attribute?: string \| false; reflect?: boolean }`。TypeScript 基础类型 props 会自动推导为响应式 kebab-case 属性；只在需要 `reflect: true`、`attribute: false` 或自定义属性名时才写这个表。 |
+| `island` | 面向不透明桥接的显式存活标记，只接受静态布尔值；独立 `defineElement` 模块本来就会生成活的 custom element。 |
+
+`root` 与 `formAssociated` 仅作为 Beta 4 兼容期已废弃选项继续接受：Shadow DOM 请改用 `<template shadowrootmode="open">`（或 `"closed"`）根元素，表单关联请改用 `useFormInternals()`。`styles` 永远不是 `defineElement` 选项：用副作用导入样式表（`import './acme-counter.css'`），编译器会把它应用到元素根。组件必须是同一模块内的本地具名函数声明；如果同名标签已经由不同的构造函数注册，求值时会抛错。完整第 2 层规则见[组件](/zh/core/components/)，旧包装的迁移见 [Beta 3 → Beta 4 迁移指南](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md)。
 
 在普通静态 HTML 中，从浏览器入口脚本导入一次模块，然后使用标签：
 
 ```html
-<proof-counter label="Count"></proof-counter>
+<acme-counter label="Count"></acme-counter>
 <script type="module" src="/src/main.ts"></script>
 ```
 
 ```ts
 // src/main.ts
-import './counter.tsx';
+import './acme-counter.tsx';
 ```
 
 在 React 应用里，从应用入口或组件文件导入模块完成注册，然后渲染自定义元素标签（JSX 不认识内置自定义元素类型时，可用 `createElement` 或补充标签类型声明）：
@@ -336,28 +392,30 @@ import { createElement } from 'react';
 import './counter.tsx';
 
 export function App() {
-  return createElement('proof-counter', { label: 'Count' });
+  return createElement('acme-counter', { label: 'Count' });
 }
 ```
 
-在 Vue 应用里，在应用入口导入同一模块一次，并在模板中使用标签；如果编译器给出警告，把 `proof-counter` 声明为自定义元素：
+在 Vue 应用里，在应用入口导入同一模块一次，并在模板中使用标签；如果编译器给出警告，把 `acme-counter` 声明为自定义元素：
 
 ```ts
 // src/main.ts
 import { createApp } from 'vue';
 import App from './App.vue';
-import './counter.tsx';
+import './acme-counter.tsx';
 
 createApp(App).mount('#app');
 ```
 
 ```html
 <!-- src/App.vue template -->
-<proof-counter label="Count"></proof-counter>
+<acme-counter label="Count"></acme-counter>
 ```
 
-基础类型 props 会自动推导为响应式 kebab-case 属性（Router 组件用 `openElement.properties`，独立 `defineElement` 用 `props`；只在覆盖声明或非基础类型时才需要写）；数组、对象或函数请在元素连接后通过 DOM 引用设置 property，并用 `addEventListener` 监听 `CustomEvent`。非基础类型不要写进 attribute。
+基础类型 props 会自动推导为响应式 kebab-case 属性；数组、对象或函数请在元素连接后通过 DOM 引用设置 property，并用 `addEventListener` 监听 `CustomEvent`。非基础类型不要写进 attribute。
 
 ## 部署提示
 
-把 `lit`、`@lit-labs/ssr` 与 Lit 组件 bundle 留在服务端图里，只通过岛策略（例如 `hydrate: 'visible'`）加载客户端水合分块。没有 Lit 岛的页面就不会发送任何 Lit 字节。服务端/客户端拆分与缓存清单见[部署与运行时](/zh/guides/deployment/)，共享 token 与暗色模式见[样式与 DSD](/zh/guides/styling/)。
+把 `lit`、`@lit-labs/ssr` 与 Lit 组件 bundle 留在服务端图里，只通过岛策略（例如 `<QuoteLane hydrate="visible" />` 或 Lit 类模块的 `hydrate: 'visible'` 声明）加载客户端水合分块。没有 Lit 岛的页面就不会发送任何 Lit 字节。服务端/客户端拆分与缓存清单见[部署与运行时](/zh/guides/deployment/)，共享 token 与暗色模式见[样式与 DSD](/zh/guides/styling/)。
+
+另见：[组件](/zh/core/components/)、[样式与 DSD](/zh/guides/styling/)、[表单](/zh/guides/forms/)、[选型对比](/zh/guides/compare/)、[常见问题](/zh/guides/faq/) 与带锚点的[错误指南](/zh/errors/)。

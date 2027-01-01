@@ -37,15 +37,10 @@ export function HomeHero(props: HomePageProps) {
   const startHref = zh ? '/zh/start/getting-started/' : '/start/getting-started/';
   const docsLandingHref = zh ? '/zh/docs/' : '/docs/';
   const releaseHref = zh ? '/zh/changelog/' : '/changelog/';
-  const glossIslandHref = zh ? '/zh/core/components/' : '/core/components/';
-  const glossDsdHref = zh
-    ? '/zh/guides/styling/#dsdssr-与表单边界'
-    : '/guides/styling/#dsd-ssr-and-form-boundaries';
-  const glossHydrationHref = zh ? '/zh/core/components/' : '/core/components/';
   const releaseVersion = 'v' + SITE_RELEASE;
   return (
     <section class='oe-hero pt-5' aria-labelledby='hero-title'>
-      <div class='oe-hero-grid mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-8 pb-9 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]'>
+      <div class='oe-hero-grid mx-auto grid w-[min(78rem,calc(100%-2*var(--site-gutter)))] grid-cols-1 items-start gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-8 pb-9 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)]'>
         <div class='oe-hero-intro min-w-0 lg:col-start-1 lg:row-start-1'>
           <a
             class='oe-release badge h-[34px] gap-2 rounded-lg border-border px-3 text-[13px] font-medium text-foreground no-underline hover:bg-muted'
@@ -147,7 +142,7 @@ export function HomeHero(props: HomePageProps) {
         </div>
 
         <figure
-          class='oe-window card min-w-0 gap-0 overflow-hidden rounded-lg border border-border bg-card py-0 shadow-none ring-0 lg:col-start-2 lg:row-span-2 lg:row-start-1'
+          class='oe-window card min-w-0 gap-0 overflow-hidden rounded-lg border border-border bg-card py-0 shadow-none ring-0 lg:col-start-2 lg:row-start-1'
           id='home-live-demo'
         >
           <figcaption class='oe-window-head flex items-baseline justify-between gap-4 px-5 pt-4 pb-1.5 font-mono text-xs'>
@@ -324,48 +319,6 @@ export function HomeHero(props: HomePageProps) {
             </div>
           </div>
         </figure>
-
-        <dl class='oe-gloss mt-5 grid grid-cols-1 gap-x-3 gap-y-2 text-[13px] leading-normal lg:col-start-1 lg:row-start-2 lg:mt-0 lg:grid-cols-[9.75rem_minmax(0,1fr)]'>
-          <dt>
-            <a
-              class='text-foreground underline underline-offset-4 hover:decoration-2'
-              href={glossIslandHref}
-            >
-              {zh ? '交互岛（island）' : 'Island'}
-            </a>
-          </dt>
-          <dd class='m-0 text-muted-foreground'>
-            {zh
-              ? '一个自行水合的交互组件；页面其余部分已经可读，不必等它。'
-              : 'one interactive component that hydrates on its own after the page is already readable.'}
-          </dd>
-          <dt class='max-sm:mt-1'>
-            <a
-              class='text-foreground underline underline-offset-4 hover:decoration-2'
-              href={glossDsdHref}
-            >
-              {zh ? '声明式 Shadow DOM（DSD）' : 'Declarative Shadow DOM'}
-            </a>
-          </dt>
-          <dd class='m-0 text-muted-foreground'>
-            {zh
-              ? '浏览器能在脚本加载前直接从 HTML 渲染影子树。'
-              : 'lets the browser render a shadow root from HTML before JavaScript loads.'}
-          </dd>
-          <dt class='max-sm:mt-1'>
-            <a
-              class='text-foreground underline underline-offset-4 hover:decoration-2'
-              href={glossHydrationHref}
-            >
-              {zh ? '水合' : 'Hydration'}
-            </a>
-          </dt>
-          <dd class='m-0 text-muted-foreground'>
-            {zh
-              ? '浏览器把交互逻辑绑定到服务端已经渲染好的 HTML 上。'
-              : 'makes an island’s existing HTML interactive.'}
-          </dd>
-        </dl>
       </div>
     </section>
   );

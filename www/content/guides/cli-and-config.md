@@ -17,10 +17,33 @@ Run commands from the application directory.
 | `oe build` | `--diagnostics=json`, `--diagnostics-file=<path>` | Runs the production build: route/island scan, client bundle and SSR/SSG phases. Writes the build workspace to `dist/` (including `dist/server/` when a request-time entry is needed and `publish-manifest.json`) and the verified public snapshot to `dist-public/`. Exit code 0 on success, 1 on failure. |
 | `oe start` | `--mode=start` (default), `--mode=preview` (or `--mode preview`), `--debug`, `--help` / `-h` | Verifies and serves the built output. Default `start` mode serves `dist-public/` plus request-time routes from `dist/server/index.js` using the `node:http` fetch server; it needs no Vite runtime. `--mode=preview` serves a purely static build locally and refuses a build that contains `dist/server/index.js`. Both modes exit 1 when `dist/` is missing. |
 | `oe publish --check` | `--check` (required; no other arguments) | Verifies `dist-public/` against `dist/publish-manifest.json` and prints the verified file count. Any other usage prints `Usage: oe publish --check` and exits 2; a verification failure prints the error and exits 1. |
+| `oe explain [target] [--json]` | `--json`, `--help` / `-h` | Explains one component file, route file, route path, or the whole project: static vs live verdict, exact trigger line/symbol, generated deterministic tag, root mode, default hydrate strategy, attached stylesheets, driver tier (direct vs feature-sliced) and measured closure bytes from the build ledger. `--json` prints the stable `openelement.explain/1` document. Exits 1 when the report contains errors. |
+| `oe doctor [--json] [--strict]` | `--json`, `--strict`, `--help` / `-h` | Runs read-only project health checks: Node.js floor (22.12, raised to 22.18 when `@openelement/oros` is installed), installed framework package versions and alignment, optional peer readiness (`vite`, `typescript`, `postcss`, and `lit` when the Lit adapter is used), Vite config and directory conventions, deprecated Beta 3 authoring declarations, and the canonical route/component scan. `--strict` fails on warnings as well as errors; `--json` prints the stable `openelement.doctor/1` document. |
+| `oe cem [--out <path>] [--json]` | `--out <path>` (default `custom-elements.json`; `-` prints to stdout), `--json`, `--help` / `-h` | Emits a standard Custom Elements Manifest (CEM schema `1.0.0`) for the project's live components: tag, attributes and properties, events, slots, CSS parts, and `openElement` facts (liveness, root mode, default hydrate strategy, form association, styles and driver). Static server components are omitted. |
+| `oe migrate beta4 [paths...]` | `--dry-run`, `--json`, `--help` / `-h` | Runs the TypeScript-AST Beta 3 → Beta 4 codemod over the given files/directories, or over the project source tree when no path is passed: converts legacy Beta 3 component declarations into ESM CSS imports, `<template shadowrootmode>` roots and call-site `hydrate`, rewrites hand-written local tags into imported JSX, and strips redundant `globalThis.` prefixes on the tiered allowlist. Idempotent; `--dry-run` prints a unified diff and `--json` prints the `openelement.migrate/1` document. Semantics it cannot encode leave a `// TODO(openelement beta4): ...` comment and a structured report entry. |
 | `oe version` | `--version`, `-v` | Prints the installed `@openelement/router` version. Also available as `oe --version` / `oe -v`. |
 | `oe help` | `--help`, `-h` | Prints the top-level usage. Also available as `oe --help` / `oe -h`. |
 
 `oe build --diagnostics=json` writes one JSON diagnostics report line to stderr when the build produced any diagnostics (warnings or a failure); `--diagnostics-file=<path>` writes the same report document to a file. Both channels can be combined, and a build with nothing to report writes nothing. `--diagnostics` requires `=json`, and an unsupported value fails the build with a usage error. `--publish-partial` is an internal pipeline flag used by composed site builds; application builds should not pass it.
+
+### Beta 4 authoring and diagnostics commands
+
+`oe explain`, `oe doctor`, `oe cem` and `oe migrate beta4` are non-interactive (including under non-TTY stdin) and support `--json`. Every diagnostic they emit uses the same `openelement.diagnostics/1` envelope with machine-readable `code`, `severity`, `loc` (`file`, `line`, `column`), `reason` and `fix` fields.
+
+```sh
+oe explain app/components/my-counter.tsx
+oe explain /about --json
+oe doctor
+oe doctor --strict --json
+oe cem --out custom-elements.json
+oe migrate beta4 --dry-run app
+oe migrate beta4 --json app
+```
+
+- `oe explain` reads the canonical compiler liveness classifier, route scanner and build ledger. Use it when a component behaves differently from what you expect: it names the exact trigger, generated tag, root mode, hydrate strategy, attached stylesheets, driver tier and measured closure bytes. `oe explain` with no target summarizes the whole project.
+- `oe doctor` is read-only. A clean project reports green checks; a deprecated Beta 3 declaration or a route/component scan warning becomes a warning diagnostic, and `--strict` turns any warning into a non-zero exit, which makes it the right pre-commit or CI gate after running `oe migrate beta4`.
+- `oe cem` writes a standard Custom Elements Manifest for live components only; static server components (`0 B` JS) are not custom elements and are omitted. Commit or publish the manifest when you ship a design system or need editor/agent metadata.
+- `oe migrate beta4` rewrites code through the TypeScript AST, never regexes. Run it with `--dry-run` first to inspect the unified diff, then apply it. It reports every change in `openelement.migrate/1` and records any non-encodable semantic (for example a hydration strategy with no call site) as a `TODO(openelement beta4)` comment plus a `todos` entry.
 
 ### Start and preview modes
 
@@ -39,6 +62,10 @@ oe start
 OPEN_ELEMENT_PORT=8080 OPEN_ELEMENT_HOST=127.0.0.1 oe start
 oe start --mode=preview --port 4173 --strictPort
 oe publish --check
+oe explain app/components/my-counter.tsx --json
+oe doctor --strict
+oe cem --out custom-elements.json
+oe migrate beta4 --dry-run app
 oe version
 ```
 
@@ -85,9 +112,11 @@ Every framework option is passed directly to `openElement({ ... })`:
 | Build output | `build?: { outDir?: string; manifestBudget?: Record<string, number> }` |
 | Middleware | `middleware?: { cors?, corsOrigin?, corsOriginModule?, requestId?, logger?, securityHeaders?, csp?: { policy?, nonce?, reportOnly? }, use? }` |
 | CSRF | `csrf?: false \| { allowedOrigins?: readonly string[] }` |
-| Build extras | `budgets?`, `ledger?`, `adapters?`, `criticalAssets?`, `ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`, `ssr?: { noExternal? }`, `island?: { upgradeStrategy? }` |
+| Build extras | `budgets?`, `ledger?`, `adapters?`, `criticalAssets?`, `ssg?: { dynamicRouteFailure?: 'fail' \| 'warn' }`, `ssr?: { noExternal? }`, `island?: { upgradeStrategy? }` (legacy build-wide fallback for non-zero-config island declarations) |
 
 The old inline `html` key is rejected by `openElement()`; use `head` or the `app/head.tsx` convention instead. Defaults owned by file conventions are: design tokens at `app/styles/tokens.css` (included in the document head unless listed in `tailwind.theme`), layout at `app/layout.tsx`, structural head at `app/head.tsx`, and site title from `package.json`'s `name`.
+
+Zero-config live components default to `hydrate: 'load'`. Callers override hydration per instance on the JSX call site with `hydrate="idle"`, `hydrate="visible"` or `hydrate="only"`; no component-level hydration field is needed. The `island.upgradeStrategy` option remains accepted as a legacy build-wide fallback for non-zero-config island declarations during the Beta 4 compatibility window.
 
 `head.scripts` accepts structured external script descriptors only:
 
@@ -111,6 +140,10 @@ export default defineConfig({
 ```
 
 Each entry supports `src` (required), `defer`, `crossOrigin` (`anonymous` or `use-credentials`), `integrity` and `injectsIslands` (defaults `true`; set `false` for static chrome scripts that never create custom elements so zero-island pages stay zero-JS). Inline script code is not accepted in `head.scripts`; use a file in `public/` or `app/head.tsx` for structural head content.
+
+## Beta 3 → Beta 4 migration note
+
+Beta 4 unifies application authoring around zero-config TSX components: plain component functions, `import './x.css'` side-effect stylesheet imports, native `<template shadowrootmode="open">` (or `"closed"`) shadow roots, and call-site `hydrate="..."`. The Beta 3 forms — an `export const openElement = { ... }` sidecar, hand-written lowercase live island tags, redundant `globalThis.` prefixes, and the deprecated `defineElement` `root` / `formAssociated` options — remain accepted during the Beta 4 dual-track window with structured deprecation warnings (`OEC9051` for sidecars, `OEC9058` for hand-written tags) until Beta 5 / 1.0 RC, when they are removed. Run `oe migrate beta4` to convert the application, then `oe doctor --strict` to confirm zero remaining sidecars. See [Error codes](/errors/#OEC9051) for the warnings and the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md) for the step-by-step matrix and rollback rules.
 
 ## @openelement/create CLI flags
 
@@ -141,13 +174,15 @@ The CLI runs without prompts and supports these flags:
 
 | Template | Files and behavior |
 | --- | --- |
-| `showcase` (default) | 20 files: `.gitignore`, `.node-version` (`22.12.0`), `AGENTS.md`, `README.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `app/styles/theme.css`, `app/head.tsx`, `app/layout.tsx`, `app/routes/{index,about,404}.tsx`, `app/routes/api/ping.ts`, `app/components/{my-counter,live-timer}.tsx` with their `.css` files, `public/openelement-mark.svg`, and `tests/ping.test.ts`. Scripts: `dev`, `build`, `start`, `test`, `typecheck`, `lint`, `fmt`. |
+| `showcase` (default) | 19 files: `.gitignore`, `.node-version` (`22.12.0`), `AGENTS.md`, `README.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `app/head.tsx`, `app/styles/theme.css`, `app/components/site-shell.tsx`, `app/components/{my-counter.tsx,my-counter.css,live-timer.tsx}`, `app/routes/{index,about,404}.tsx`, `app/routes/api/ping.ts`, `public/openelement-mark.svg` and `tests/ping.test.ts`. Both islands are zero-config: `my-counter.tsx` imports its CSS and uses `ref`, while `live-timer.tsx` uses a top-level `effect()` and is called as `<LiveTimer hydrate="only" />`. Scripts: `dev`, `build`, `start`, `test`, `typecheck`, `lint`, `fmt`. |
 | `http` | 12 files: `.gitignore`, `.node-version` (`22.12.0`), `README.md`, `AGENTS.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `render.ts`, `page.ts`, `public/app.css`, `tests/render.test.ts`, and `server.ts`. Only `server.ts` and `package.json` differ by `--http`: `wintercg` uses `createRouteMiddleware` from `@openelement/router/http` with a lean `fetchHandler(request)` default export; `fetch` uses the same middleware plus an async three-argument `(request, env?, platform?)` handler; `hono` exports a Hono app directly and is the only mode that imports `hono` and declares it as a direct dependency. Build uses `httpApp({ server: 'server.ts', prerender: ['/'] })`, writing the prerendered page to `dist-public/` and the server entry to `dist/server/index.js`. |
 | `oros` | A documentation site starter built on `@openelement/oros >=0.2.2` (the only package it declares, in `devDependencies`). Node.js 22.18+ required; `.node-version` pins `22.18.0`. Scripts: `dev`, `build`, `preview`, `manual` (run the Oros CLI). Scaffolds `docs/index.md`, `docs/guide.md`, `docs/api.md` and Chinese counterparts under `docs/zh/`, plus `oros.config.mjs` (`title`, `base`, `search`). Edit `docs/index.md` or `docs/zh/index.md` and configure `oros.config.mjs` for title, base path and search. |
 
 ## Testing patterns
 
 The starter's `test` script is `node --experimental-strip-types --test` on Node.js 22.12 and newer. The flag strips TypeScript types but does **not** transform JSX, so files Node executes directly under this runner should be `.ts` or `.mjs`; keep JSX pages out of direct Node imports and test their logic, built output or browser behavior instead.
+
+For CI and agent workflows, `oe doctor --json` reports project health as one `openelement.doctor/1` document and `oe explain <target> --json` reports a component or route's live/static verdict, generated tag, hydration strategy and measured build-ledger bytes as `openelement.explain/1`. Both exit non-zero on errors, so a pipeline can gate on them. When a build or test failure carries a code — for example `OE-ROUTE-006` for a route conflict or `OE_FORM_UNCOMPILED` for an uncompiled `<Form>` — look it up in [Error codes](/errors/).
 
 ### Pages, loaders and actions
 
@@ -256,3 +291,5 @@ test('island hydrates and updates its DSD content', async ({ page }) => {
 ```
 
 You can also assert the server rendered DSD markup without a browser: read `dist-public/index.html` and check for `<template shadowrootmode="open">` (or `"closed"`) and the expected initial text. Test custom element registration by checking `customElements.get('my-counter')`, and call `customElements.whenDefined('my-counter')` when a test must wait for a deferred island chunk. For the closed root mode, assert visual output and `::part()` styling instead of reading `element.shadowRoot` (which is `null` by design). Run the production build (`npm run build && npm start`) for the browser tests so they exercise the same deployable artifacts you will ship.
+
+Related guides: [Routing](/core/routing/), [Forms](/guides/forms/), [Deployment and runtimes](/guides/deployment/), [Compare with other frameworks](/guides/compare/) and the [FAQ](/guides/faq/).

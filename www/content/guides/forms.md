@@ -119,7 +119,7 @@ export default function Guestbook({ data, actionData }: PageProps<typeof loader,
 | `class` | `string` | Class attribute on the native form. |
 | `children` | `unknown` | Form controls and markup. |
 
-Anything else belongs on the native controls. Calling `Form` at runtime without compiling the route throws `OE_FORM_UNCOMPILED`; the build plugin must process the route module.
+Anything else belongs on the native controls. Calling `Form` at runtime without compiling the route throws [`OE_FORM_UNCOMPILED`](/errors/#OE_FORM_UNCOMPILED); the build plugin must process the route module.
 
 When scripts are available, the enhancement layer intercepts eligible submissions:
 
@@ -234,9 +234,9 @@ export default function Guestbook({
 }
 ```
 
-- `action` and `actions` cannot both be exported (`OE-ROUTE-002`).
+- `action` and `actions` cannot both be exported ([`OE-ROUTE-002`](/errors/#OE-ROUTE-002)).
 - The `?/name` selector is read from the first search parameter key beginning with `/`; the parameter's value is ignored, so ordinary query parameters may come before it. When a successful action falls back to the current-URL PRG target (a plain success return instead of an explicit `redirect()`), the `?/name` marker is stripped while other query parameters stay; an explicit `redirect()` uses its own target unchanged. An unknown named action answers 404 (JSON `application/problem+json` on the fetch channel, a status page on the native channel).
-- A literal `<Form action="?/save">` is checked at build time: if `actions` does not declare `save`, the build fails with `OE-ROUTE-004`. Dynamically built `?/name` selectors are checked at request time.
+- A literal `<Form action="?/save">` is checked at build time: if `actions` does not declare `save`, the build fails with [`OE-ROUTE-004`](/errors/#OE-ROUTE-004). Dynamically built `?/name` selectors are checked at request time.
 - `PageProps<typeof loader, typeof actions>` infers `actionData` as a union of the failure payload types returned by the named actions, which is why the example narrows it before reading `error` and `note`.
 
 ## Multipart uploads
@@ -274,11 +274,41 @@ export async function action({ formData }: ActionContext) {
 - Page action POST bodies are limited to 10 MiB. An oversized body receives `413` (`Payload Too Large`): plain text on the native form channel and `application/problem+json` on the JSON/fetch channel. Larger uploads belong in an API route with explicit limits and streaming/validation, not in a page action.
 - Validate file type and size on the server, choose your own storage key, and handle partial writes. CSRF applies to multipart uploads exactly as to other action writes.
 
+## Form-associated custom elements
+
+A compiled component becomes a form-associated custom element when it calls `useFormInternals()`:
+
+```tsx
+// app/components/quantity-stepper.tsx
+import { signal, useFormInternals } from '@openelement/element';
+
+export default function QuantityStepper() {
+  const internals = useFormInternals();
+  const quantity = signal(1);
+  const update = (next: number) => {
+    quantity.value = next;
+    internals.setFormValue(String(next));
+    if (next < 1) internals.setValidity({ rangeUnderflow: true }, 'Choose 1 or more');
+    else internals.setValidity({});
+  };
+
+  return (
+    <template shadowrootmode="open">
+      <button type="button" aria-label="Decrease quantity" onClick={() => update(quantity.value - 1)}>−</button>
+      <output aria-live="polite">{quantity.value}</output>
+      <button type="button" aria-label="Increase quantity" onClick={() => update(quantity.value + 1)}>+</button>
+    </template>
+  );
+}
+```
+
+`const internals = useFormInternals()` returns the platform `ElementInternals` and automatically emits `static formAssociated = true` on the generated Custom Element; no wrapper declaration is needed. Call `internals.setFormValue(...)` to participate in form submission and `internals.setValidity(...)` to expose constraint validation. Because an `ElementInternals` control cannot associate with a form before its script loads, keep the `<form>` and its native inputs in the Light DOM whenever submission must work without JavaScript; see [Components](/core/components/) and [Styling and DSD](/guides/styling/). `<Form>` enhancement scans open shadow roots, so a `<Form>` inside an open shadow component is enhanced while native submission remains the fallback.
+
 ## Static hosting and CSRF
 
 GET can be generated statically, but POST always needs a server. A page with an action still emits static HTML at build time, and the build also emits `dist/server/index.js`; deploy that server entry with your request-time host. Uploading only `dist-public/` to a static host cannot process submissions. If the form needs state across pages, use a request-time page (`render = 'dynamic'`) or a loader that reads cookies.
 
-CSRF needs no hidden field. Router checks every non-GET/HEAD/OPTIONS page action for a same-origin request: it validates `Origin`, falls back to `Sec-Fetch-Site` and `Referer` when `Origin` is missing, and answers 403 when none proves same-origin. Browser forms (native and enhanced) send the headers the check expects. Scripted clients such as `curl` or server-to-server tests must send a same-origin `Origin` header or `Sec-Fetch-Site: same-origin`, or use a route exemption. For a trusted cross-origin partner, set `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })`; malformed entries fail with `OE_CSRF_INVALID_ALLOWED_ORIGIN`. `csrf: false` and `OPEN_ELEMENT_DISABLE_CSRF=1` are explicit opt-outs for writes; use them only when the application verifies credentials on every write entry itself. Framework options have one home: the single `openElement({ ... })` call in `vite.config.ts`. See [Security](/guides/security/) for proxy, origin and exemption details.
+CSRF needs no hidden field. Router checks every non-GET/HEAD/OPTIONS page action for a same-origin request: it validates `Origin`, falls back to `Sec-Fetch-Site` and `Referer` when `Origin` is missing, and answers 403 when none proves same-origin. Browser forms (native and enhanced) send the headers the check expects. Scripted clients such as `curl` or server-to-server tests must send a same-origin `Origin` header or `Sec-Fetch-Site: same-origin`, or use a route exemption. For a trusted cross-origin partner, set `openElement({ csrf: { allowedOrigins: ['https://partner.example'] } })`; malformed entries fail with [`OE_CSRF_INVALID_ALLOWED_ORIGIN`](/errors/#OE_CSRF_INVALID_ALLOWED_ORIGIN). `csrf: false` and `OPEN_ELEMENT_DISABLE_CSRF=1` are explicit opt-outs for writes; use them only when the application verifies credentials on every write entry itself. Framework options have one home: the single `openElement({ ... })` call in `vite.config.ts`. See [Security](/guides/security/) for proxy, origin and exemption details.
 
 ## Test the form
 
@@ -290,4 +320,4 @@ Cover at least four paths in a browser, plus one production run:
 4. Remove `name` or corrupt a value with developer tools and confirm the server still validates it.
 5. Run `npm run build && npm start` and repeat once against the production build, because the static preview and the request-time POST path are different. Check `dist/server/index.js` is deployed alongside `dist-public/`.
 
-The [tutorial](/start/tutorial/) builds this form flow end to end, and [CLI, configuration and testing](/guides/cli-and-config/) shows runnable test patterns for pages, actions and disabled-JavaScript checks.
+The [tutorial](/start/tutorial/) builds this form flow end to end, and [CLI, configuration and testing](/guides/cli-and-config/) shows runnable test patterns for pages, actions and disabled-JavaScript checks. See [Security](/guides/security/) for the origin policy, [Compare](/guides/compare/) and [FAQ](/guides/faq/) for trade-offs and common questions, and [Error codes](/errors/) for every diagnostic.

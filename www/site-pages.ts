@@ -7,11 +7,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
-import { errorCodes as elementErrors } from '@openelement/element';
-import { errorCodes as routerErrors } from '@openelement/router';
 import { buildArticles } from '@openelement/oros/generator';
 import {
   alternateSitePath,
+  editPageHref,
   headerNavItems,
   isZhLang,
   publicUrlPath,
@@ -22,7 +21,7 @@ import {
 import { pageHead } from './head.ts';
 import { OROS_RELEASE, SITE_RELEASE } from './releases.ts';
 import { parseChangelog } from './changelog.ts';
-import { groupedErrorCodes } from './error-codes.ts';
+import { errorGuide } from './error-guide.ts';
 import {
   moduleSpecifier,
   navGroups,
@@ -42,6 +41,8 @@ interface PageSpec {
   description: { en: string; zh: string };
   lede: { en: string; zh: string };
   sectionLabel: { en: string; zh: string };
+  /** Repository-relative source that generates this synthetic page. */
+  sourcePath: string;
   component:
     | 'BlogIndex'
     | 'ChangelogPage'
@@ -65,6 +66,7 @@ const PAGES: readonly PageSpec[] = [
       zh: '关于浏览器原生应用设计与 openElement 官网的记录。',
     },
     sectionLabel: { en: 'Blog', zh: '博客' },
+    sourcePath: 'www/components/site-pages.tsx',
     component: 'BlogIndex',
     outline: [],
   },
@@ -80,6 +82,7 @@ const PAGES: readonly PageSpec[] = [
       zh: '当前 openElement 版本线的发行说明。',
     },
     sectionLabel: { en: 'Project', zh: '项目' },
+    sourcePath: 'www/components/site-pages.tsx',
     component: 'ChangelogPage',
     outline: [{ id: `version-${SITE_RELEASE}`, label: SITE_RELEASE, level: 2 }],
   },
@@ -95,6 +98,7 @@ const PAGES: readonly PageSpec[] = [
       zh: '人与编码 Agent 遵循同一套规则：描述行为、验证它，并报告你运行了什么。',
     },
     sectionLabel: { en: 'Project', zh: '项目' },
+    sourcePath: 'www/components/site-pages.tsx',
     component: 'ContributingPage',
     outline: [
       { id: 'development-setup', label: 'Development setup', level: 2 },
@@ -114,6 +118,7 @@ const PAGES: readonly PageSpec[] = [
       zh: 'openElement 当前聚焦的方向，以及有意保持的边界。',
     },
     sectionLabel: { en: 'Project', zh: '项目' },
+    sourcePath: 'www/components/site-pages.tsx',
     component: 'RoadmapPage',
     outline: [
       { id: 'today', label: 'Available today', level: 2 },
@@ -133,6 +138,7 @@ const PAGES: readonly PageSpec[] = [
       zh: '查阅公开 API 的导入路径、类型签名与错误代码。',
     },
     sectionLabel: { en: 'Reference', zh: '参考' },
+    sourcePath: 'www/components/site-pages.tsx',
     component: 'ReferenceIndexPage',
     outline: [
       { id: 'browse-the-api', label: 'Browse the API', level: 2 },
@@ -141,16 +147,17 @@ const PAGES: readonly PageSpec[] = [
   },
   {
     route: '/errors',
-    title: { en: 'Error Codes', zh: '错误代码索引' },
+    title: { en: 'Error codes & troubleshooting', zh: '错误代码与排查' },
     description: {
-      en: 'The openElement build and runtime error codes emitted by Element and Router.',
-      zh: 'Element 与 Router 在构建期和运行期使用的 openElement 错误代码。',
+      en: 'Anchored troubleshooting guide for every openElement compiler, CLI, build and runtime diagnostic code, with cause, fix and before/after examples.',
+      zh: '为每个 openElement 编译器、CLI、构建与运行时诊断代码提供稳定锚点、原因、修复和前后示例的排查指南。',
     },
     lede: {
-      en: 'Structured error codes for build-time and runtime diagnostics.',
-      zh: '构建期与运行期诊断使用的结构化错误代码。',
+      en: 'Every diagnostic code with a permanent anchor, a cause, a fix and before/after examples for the most common Beta 4 failures.',
+      zh: '每个诊断代码都有永久锚点、原因与修复，并为常见 Beta 4 问题提供修复前后示例。',
     },
     sectionLabel: { en: 'Reference', zh: '参考' },
+    sourcePath: 'www/error-guide.ts',
     component: 'ErrorsHubPage',
     outline: [],
   },
@@ -193,9 +200,6 @@ export function sitePages(): OpenElementAdapter {
       const entries = parseChangelog(await readFile(CHANGELOG, 'utf8'));
       const latestHtml = await renderLatestChangelog(entries);
       const history = entries.map((entry) => ({ version: entry.version }));
-      const errorGroups = groupedErrorCodes([...elementErrors, ...routerErrors]).map(
-        ([title, list]) => ({ title, items: list.map((code) => ({ code })) }),
-      );
       const routes = [];
       for (const lang of ['en', 'zh']) {
         const zh = isZhLang(lang);
@@ -206,18 +210,20 @@ export function sitePages(): OpenElementAdapter {
           const title = page.title[zh ? 'zh' : 'en'];
           const lede = page.lede[zh ? 'zh' : 'en'];
           const description = page.description[zh ? 'zh' : 'en'];
-          const outline = page.outline.map((item) => ({
-            ...item,
-            label: zh ? (OUTLINE_LABELS[item.id] ?? item.label) : item.label,
-          }));
+          const guide = page.component === 'ErrorsHubPage' ? errorGuide(lang) : undefined;
+          const outline = guide
+            ? guide.outline
+            : page.outline.map((item) => ({
+                ...item,
+                label: zh ? (OUTLINE_LABELS[item.id] ?? item.label) : item.label,
+              }));
           const extraProps: Record<string, unknown> =
-            page.component === 'ChangelogPage'
-              ? { history }
-              : page.component === 'ErrorsHubPage'
-                ? { groups: errorGroups }
-                : {};
-          const trusted: Record<string, string> =
-            page.component === 'ChangelogPage' ? { latestHtml } : {};
+            page.component === 'ChangelogPage' ? { history } : {};
+          const trusted: Record<string, string> = guide
+            ? { errorGuideHtml: guide.html }
+            : page.component === 'ChangelogPage'
+              ? { latestHtml }
+              : {};
           const props = propsSource(
             {
               lang,
@@ -233,6 +239,7 @@ export function sitePages(): OpenElementAdapter {
               rail: railItems(outline, lang),
               showRail: outline.length > 0,
               showPager: false,
+              editHref: editPageHref(page.sourcePath),
               ...extraProps,
             },
             trusted,

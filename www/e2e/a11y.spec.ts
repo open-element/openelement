@@ -51,8 +51,9 @@ test('representative page templates and interactive states have zero axe violati
     '/reference/',
     '/reference/element/',
     '/reference/router/',
-    '/reference/errors/',
     '/errors/',
+    '/guides/compare/',
+    '/guides/faq/',
     '/blog/',
     '/blog/why-build-a-new-web-components-framework/',
     '/changelog/',
@@ -66,6 +67,9 @@ test('representative page templates and interactive states have zero axe violati
     '/zh/docs/',
     '/zh/core/components/',
     '/zh/reference/element/',
+    '/zh/errors/',
+    '/zh/guides/compare/',
+    '/zh/guides/faq/',
     '/zh/guides/styling/',
   ];
   for (const route of routes) {
@@ -599,8 +603,8 @@ test('search excerpts render only text and mark from Pagefind HTML', async ({ pa
   expect(excerpt.html).not.toContain('<template');
   expect(excerpt.html).not.toContain('<script');
   expect(excerpt.html).not.toContain('<img');
-  expect(excerpt.html).not.toContain('<info-card');
-  expect(excerpt.text).toContain('<info-card');
+  expect(excerpt.html).not.toContain('<InfoCard');
+  expect(excerpt.text).toContain('<InfoCard');
 });
 
 test('theme controls restore System at 320px, sync OS changes, meta and other tabs', async ({

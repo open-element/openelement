@@ -60,7 +60,7 @@ export default defineConfig({
 
 ## 普通 CSS、CSS 模块与 Shadow Root 样式
 
-Light DOM 的页面和服务器组件可以直接导入 CSS，交给 Vite 处理并进入文档样式表：
+Light DOM 页面和静态组件可以直接导入 CSS，交给 Vite 处理并进入文档样式表：
 
 ```tsx
 // app/components/price-note.tsx
@@ -71,18 +71,20 @@ export default function PriceNote(props: { price: number }) {
 }
 ```
 
-Shadow Root 内的样式不会自动继承文档样式表，而是通过 sidecar 的 `styles` 声明，路径相对组件模块：
+Shadow Root 不会自动继承文档样式表。Shadow DOM 通过标准 HTML 声明式 Shadow DOM 语法开启：把 `<template shadowrootmode="open">`（或 `"closed"`）作为组件根 JSX 返回，并在同一模块里用普通的副作用导入声明样式：
 
 ```tsx
 // app/components/my-counter.tsx
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'idle',
-  styles: ['./my-counter.css'],
-};
+import { signal } from '@openelement/element';
+import './my-counter.css';
 
 export default function MyCounter() {
-  // ...
+  const count = signal(0);
+  return (
+    <template shadowrootmode="open">
+      <button type="button" onClick={() => count.value++}>已点击 {count.value} 次</button>
+    </template>
+  );
 }
 ```
 
@@ -97,13 +99,15 @@ export default function MyCounter() {
 }
 ```
 
-`styles` 必须是静态的 `.css` 路径数组，不能拼接字符串或使用展开运算符。服务端渲染的 shadow 组件会把对应样式随声明式 Shadow DOM 提供；仅客户端的 shadow 组件（`ssr: false` 或 `hydrate: 'only'`）在模块加载时导入并应用到自己的根。Light DOM 组件也可以声明 `styles`，此时样式会以 `@scope (<tag>)` 包裹后进入文档；页面和服务器组件里直接 `import './x.css'` 的样式则是不加 scope 的普通文档样式。
+编译器会把 Shadow DOM 组件的副作用 CSS 导入挂到该组件的 shadow root：服务端输出会在 DSD 模板内带上带标记的外部链接（`<link rel="stylesheet" href="..." data-oe-static-styles />`），仅客户端或新建的根则用 `CSSStyleSheet` 采用同一份样式表。它们不会污染文档 `<head>`。Light DOM 组件的副作用 CSS 导入则进入文档样式表，需要限定作用域时可以使用独立的类名、CSS 模块或原生 `@scope`。标准 DSD 属性（`shadowrootdelegatesfocus`、`shadowrootclonable`、`shadowrootserializable`）会原样透传；只有根 `<template shadowrootmode>` 会触发 Shadow DOM，不带 `shadowrootmode` 的普通 `<template>` 仍然是标准 HTML 模板。
 
-在 Router 之外使用独立 `defineElement` 模块时没有 `styles` 选项。请在模块里用副作用导入样式表（`import './counter.css'`），编译器会把该 CSS 内联并应用到元素根。`@openelement/element/css-modules` 导出是仅类型的 `*.css` 环境声明：它声明导入样式表的默认导出是 `StyleSheetLike`（浏览器里的 `CSSStyleSheet` 或 SSR 样式表 shim）。需要 TypeScript 使用这种样式表类型时，把 `@openelement/element/css-modules` 放进 tsconfig 的 `compilerOptions.types`；它不解析任何运行时模块，也不会向打包产物写入内容。
+在 Router 之外使用独立 `defineElement` 模块时（包括已发布的组件包），没有 `styles` 选项。请在模块里用副作用导入样式表（`import './counter.css'`），编译器会把该 CSS 内联并应用到元素根。`@openelement/element/css-modules` 导出是仅类型的 `*.css` 环境声明：它声明导入样式表的默认导出是 `StyleSheetLike`（浏览器里的 `CSSStyleSheet` 或 SSR 样式表 shim）。需要 TypeScript 使用这种样式表类型时，把 `@openelement/element/css-modules` 放进 tsconfig 的 `compilerOptions.types`；它不解析任何运行时模块，也不会向打包产物写入内容。
+
+> **从 Beta 3 升级：** `export const openElement = { styles: [...] }` sidecar 数组在 Beta 4 中已废弃，仍会被接受并给出 [`OEC9051`](/zh/errors/#OEC9051) 警告，直到 Beta 5 / 1.0 RC 删除。运行 `oe migrate beta4` 可把它替换为 `import './x.css'`、原生 `<template shadowrootmode>` 根与调用点 `hydrate` 属性；详见 [Beta 3 → Beta 4 迁移指南](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md)。
 
 ## DSD 首绘内联
 
-在 `root: 'shadow'`（开放）上，服务端渲染默认就使用声明式 Shadow DOM，因此服务端会把组件标记和样式放进 `<template shadowrootmode="open">`；`root: 'closed'` 输出同样结构，只是 `shadowrootmode="closed"`。对 shadow 根来说 `ssr: true` 和 `dsd: true` 是冗余的；仅客户端组件写 `ssr: false`（或 `hydrate: 'only'`），需要关闭 DSD 时写 `dsd: false`。浏览器解析 HTML 时就建立 shadow 树，因此首屏在交互岛脚本加载前就能绘制。对于服务端渲染的 shadow 组件，Router 会在模板里输出带标记的外部样式链接：
+组件返回根 `<template shadowrootmode="open">`（或 `shadowrootmode="closed"`）时，服务端渲染默认使用声明式 Shadow DOM：服务端把组件标记和导入的样式放进 `<template shadowrootmode="open">`（或 `"closed"`）。浏览器解析 HTML 时就建立 shadow 树，因此首屏在交互岛脚本加载前就能绘制。Router 会把组件声明的样式表以带标记的外部链接输出到模板里：
 
 ```html
 <template shadowrootmode="open">
@@ -112,7 +116,7 @@ export default function MyCounter() {
 </template>
 ```
 
-`data-oe-static-styles` 标记表示框架规范的样式交付节点。外部链接仍可能需要一次额外的样式表请求才能完成带样式的首绘。框架的接管遍历和静态兄弟节点解析同时接受带标记的 `<link>` 与内容相同的内联 `<style data-oe-static-styles>`，所以构建可以把首屏关键组件 CSS 内联进 DSD 模板，并删除文档里重复的链接：
+`data-oe-static-styles` 标记表示框架规范的样式交付节点。外部链接仍可能需要一次额外的样式表请求才能完成带样式的首绘。框架的接管遍历和静态兄弟节点解析同时接受带标记的 `<link>` 与内容相同的内联 `<style data-oe-static-styles>` 节点，所以构建可以把首屏关键组件 CSS 内联进 DSD 模板，并删除文档里重复的链接：
 
 ```html
 <template shadowrootmode="open">
@@ -121,7 +125,17 @@ export default function MyCounter() {
 </template>
 ```
 
-本站构建对首屏 DSD 宿主做了这样的后处理（无 JavaScript 时的交付内容见[快速开始](/zh/start/getting-started/)）。在你的应用里，只应内联首屏需要的小型组件样式；较大的样式表更适合内容哈希的外部链接和长期缓存，发布清单已经把哈希命名的 `/client/assets/*` 文件标为 immutable。严格的内容安全策略还需要在 `style-src` 中允许内联 `<style>`；外部链接则走普通样式表策略。独立 `defineElement` 的 shadow 模块没有宿主样式表 URL 解析器，因此它的 SSR 输出会直接把导入的 CSS 写成 `<style data-oe-static-styles>`。
+本站构建保持严格的 `style-src 'self'` CSP，因此首屏 DSD 宿主会在模板内链接外置的精简组件样式表（例如 `/assets/oe-hero-island.css`），而不是内联样式（无 JavaScript 时的交付内容见[快速开始](/zh/start/getting-started/)）。在你的应用里，只应内联首屏需要的小型组件样式；较大的样式表更适合内容哈希的外部链接和长期缓存，发布清单已经把哈希命名的 `/client/assets/*` 文件标为 immutable。严格的内容安全策略还需要在 `style-src` 中允许内联 `<style>`（或提供 nonce）；外部链接则走普通样式表策略。独立 `defineElement` 的 shadow 模块没有宿主样式表 URL 解析器，因此它的 SSR 输出会直接把导入的 CSS 写成 `<style data-oe-static-styles>`。
+
+交互岛模块何时加载由 JSX 调用点控制，而不是写在组件里：`hydrate="load"` 是默认值，`hydrate="idle"` 等浏览器空闲，`hydrate="visible"` 等元素进入视口，`hydrate="only"` 表示仅客户端渲染并跳过服务端标记。静态组件不发送任何 JavaScript，也永远不会水合。
+
+```tsx
+import MyCounter from '../components/my-counter';
+
+export default function Page() {
+  return <MyCounter hydrate="visible" />;
+}
+```
 
 ## `:root` 自定义属性与 `::part()`
 
@@ -207,13 +221,38 @@ openElement({
 
 ## DSD、SSR 与表单边界
 
-在 `root: 'shadow'` 的组件上，服务端渲染与声明式 Shadow DOM 都是默认值，服务端会把内容和样式放进声明式 Shadow DOM。浏览器解析 HTML 时就能建立 shadow 树并显示首屏内容；脚本到达后，组件原地接管已有 DOM，而不是清空重建。`hydrate` 只决定脚本何时加载：`idle` 等空闲，`visible` 等进入视口，`load` 随页面加载，`media` 等媒体查询匹配，`none` 不发送客户端分块。如果写成 `ssr: false` 或 `hydrate: 'only'`，服务端不会输出组件内容，`styles` 由客户端模块导入。`dsd` 只对 shadow 根有意义，开启 SSR 时默认即为 true；Light DOM 输出就是普通 HTML。封闭 shadow root 同样会收到 DSD 标记并支持 `::part()` 样式，只是 `shadowRoot` 属性对脚本隐藏。
+组件返回根 `<template shadowrootmode="open">`（或 `"closed"`）时，服务端渲染与声明式 Shadow DOM 就是该 Shadow DOM 组件的默认值。浏览器解析 HTML 时就会建立 shadow 树并显示首屏内容；脚本到达后，组件原地接管已有 DOM，而不是清空重建。调用点 `hydrate` 只决定脚本何时加载。静态组件发送 `0 B` JavaScript；`hydrate="only"` 表示仅客户端渲染并跳过服务端标记，样式随客户端模块到达。封闭 shadow root 同样会收到 DSD 标记并支持 `::part()` 样式，只是 `shadowRoot` 属性对脚本隐藏。
 
-表单要单独看。整个 `<form>` 和原生控件都在同一个 Shadow Root 内时，声明式 shadow 里的表单在无 JavaScript 时仍可原生提交。但如果外层 Light DOM 里有 `<form>`，而控件藏在自定义元素内部，那么值不会自动进入该表单：组件需要声明 `formAssociated: true`，并在升级后通过 `ElementInternals` 实现取值。sidecar 里的 `formAssociated: true` 会让生成宿主关联表单；表单值是名为 `value` 的字符串声明属性，可选的布尔属性 `required` 和 `disabled` 会镜像校验与 fieldset 禁用状态。依赖 ElementInternals 的控件在脚本未加载时无法完成关联；若表单必须在无 JavaScript 环境下可靠提交，最稳妥的是把 `<form>` 和原生输入留在 Light DOM。补充一点：`<Form>` 增强层会扫描开放 shadow root，因此开放 shadow 组件里的表单也能得到增强，同时原生提交始终是回退路径。
+表单要单独看。整个 `<form>` 和原生控件都在同一个 Shadow Root 内时，声明式 shadow 里的表单在无 JavaScript 时仍可原生提交。但如果外层 Light DOM 里有 `<form>`，而控件藏在自定义元素内部，那么值不会自动进入该表单。在组件里调用 `useFormInternals()` 会把它标记为活组件，并自动在生成的 Custom Element 类上输出 `static formAssociated = true`；它返回平台的 `ElementInternals` 实例，组件可借此调用 `internals.setFormValue(...)` 与 `internals.setValidity(...)`：
+
+```tsx
+// app/components/quantity-field.tsx
+import { signal, useFormInternals } from '@openelement/element';
+
+export default function QuantityField() {
+  const internals = useFormInternals();
+  const quantity = signal(1);
+  return (
+    <template shadowrootmode="open">
+      <button
+        type="button"
+        onClick={() => {
+          quantity.value += 1;
+          internals.setFormValue(String(quantity.value));
+        }}
+      >
+        数量：{quantity.value}
+      </button>
+    </template>
+  );
+}
+```
+
+依赖 `ElementInternals` 的控件在脚本未加载时无法完成关联；若表单必须在无 JavaScript 环境下可靠提交，最稳妥的是把 `<form>` 和原生输入留在 Light DOM。补充一点：`<Form>` 增强层会扫描开放 shadow root，因此开放 shadow 组件里的表单也能得到增强，同时原生提交始终是回退路径。组件模型、表单检查清单与诊断代码见[组件](/zh/core/components/)、[表单](/zh/guides/forms/)和[错误代码](/zh/errors/)。
 
 ## 无 JavaScript 与渐进增强
 
-无 JavaScript 时能显示什么，取决于服务端已经输出了什么。静态页面和带 `ssr` 的 shadow 组件都有完整 HTML 与样式；文档样式表在 `<head>` 中链接，DSD 模板自带 shadow 样式，因此首屏不依赖脚本。不要用脚本给整页加 `hidden` 再等它显示，也不要把关键内容只放进客户端组件。
+无 JavaScript 时能显示什么，取决于服务端已经输出了什么。静态页面和服务端渲染的 Shadow DOM 组件都有完整 HTML 与样式；文档样式表在 `<head>` 中链接，DSD 模板自带 shadow 样式，因此首屏不依赖脚本。不要用脚本给整页加 `hidden` 再等它显示，也不要把关键内容只放进客户端组件。
 
 渐进增强可以借助选择器表达：`:host(:not(:defined))` 在元素尚未升级时生效，用来隐藏还没绑定事件的按钮或保留只读文本；`:defined` 在升级后生效；`@media (scripting: none)` 可以隐藏“正在加载”之类的提示；`@media (prefers-reduced-motion: reduce)` 应关闭非必要动效。起步模板的 `my-counter.css` 用 `:host(:not(:defined))` 在水合前隐藏按钮，同时保留服务端渲染的计数；`theme.css` 还用 `@media (scripting: none)` 与 `live-timer:defined` 让计时器的说明文字在无脚本时仍然可读。
 

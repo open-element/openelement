@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/%40openelement%2Fcreate)](https://www.npmjs.com/package/@openelement/create) ![Node.js 22.12+](https://img.shields.io/badge/node-%3E%3D22.12-339933) ![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
-[Documentation](https://openelement.org/start/getting-started/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [CLI & Config](https://openelement.org/guides/cli-and-config/)
+[Documentation](https://openelement.org/start/getting-started/) · [Why openElement](https://openelement.org/blog/why-build-a-new-web-components-framework/) · [CLI & Config](https://openelement.org/guides/cli-and-config/) · [Compare](https://openelement.org/guides/compare/) · [FAQ](https://openelement.org/guides/faq/) · [Error Codes](https://openelement.org/errors/)
 
 `@openelement/create` is the project scaffolding CLI for openElement applications. The default `showcase` starter is a clean 19-file, zero-bloat app: a `vite.config.ts` with one `openElement()` call, Tailwind v4 design tokens in `app/styles/theme.css`, zero-JS static pages, Light DOM islands with zero-config TSX components, an `/api/ping` server route, and `node --test` coverage. The `http` template generates an explicit HTTP application with a shared page and one of three server entries selected by `--http`; `oros` scaffolds a documentation site. Every lifecycle script is plain Node and the manifest has no `packageManager` pin.
 
@@ -12,7 +12,7 @@
 
 | Template | Bootstrap | What you get |
 | --- | --- | --- |
-| `showcase` (default) | `npm create @openelement my-app` | 19-file zero-bloat starter: `vite.config.ts`, Tailwind v4 `app/styles/theme.css`, zero-JS static pages, zero-config Light DOM islands (`my-counter`, `live-timer`), `/api/ping`, and `node --test` coverage |
+| `showcase` (default) | `npm create @openelement my-app` | 19-file zero-bloat starter: `vite.config.ts`, `app/head.tsx`, Tailwind v4 `app/styles/theme.css`, shared static `site-shell.tsx`, zero-JS static pages, zero-config Light DOM islands (`my-counter`, `live-timer`), `/api/ping`, and `node --test` coverage |
 | `http` | `npm create @openelement my-app -- --template http` | Shared page and document serializer with one server entry: `wintercg` (default), `hono`, or `fetch` via `--http`; implies `--template http` |
 | `oros` | `npm create @openelement@latest my-docs -- --template oros` | Oros documentation site with English and Chinese guides, search and the Basecoat theme; requires Node.js 22.18+ |
 
@@ -48,6 +48,40 @@ Start the dev server from the generated project. Edit the heading in
 server, run `npm run build` and `npm start`, then open the production URL.
 The build writes an uploadable public directory at `dist-public/` and a
 request-time server at `dist/server/`. [Build and preview](https://openelement.org/start/getting-started/#build-and-preview)
+
+### Beta 4 authoring in the showcase starter
+
+Components are zero-config TSX functions — no sidecar object and no
+`defineElement` call in application code. The compiler classifies each function
+at build time: static components such as `app/components/site-shell.tsx` erase
+to HTML (`0 B` JS); live components become native Custom Elements when they use
+`signal`/`effect`, `ref()`, lifecycle hooks or JSX event handlers. Light DOM is
+the default (`app/components/my-counter.tsx` imports `./my-counter.css`), and
+Shadow DOM is opted into by returning `<template shadowrootmode="open">` as the
+component root.
+
+Hydration is chosen at the JSX call site: `<MyCounter />` loads by default
+(`'load'`); add `hydrate="idle"`, `hydrate="visible"` or `hydrate="only"` as
+needed (`<LiveTimer hydrate="only" />` in `app/routes/index.tsx`). Browser APIs
+are written directly inside client scopes — for example `setInterval()` and
+`performance.now()` inside the top-level `effect()` in
+`app/components/live-timer.tsx` — without `globalThis.` prefixes.
+
+After scaffolding, use the built-in CLI to inspect and verify the project:
+
+```sh
+npx oe explain app/components/my-counter.tsx
+npx oe doctor --strict
+npx oe cem --out custom-elements.json
+```
+
+`oe explain` reports the static/live verdict, trigger, deterministic tag, root
+mode, hydration strategy, styles, driver tier and measured bytes (`--json` for
+tools); `oe doctor` checks Node/package/peer/config health; `oe cem` exports a
+Custom Elements Manifest for live components. Projects coming from Beta 3 can
+run `oe migrate beta4 --dry-run` then `oe migrate beta4` to convert sidecars,
+hand-written island tags and redundant `globalThis.` prefixes — see the
+[Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md).
 
 ### Create a documentation site
 
@@ -195,8 +229,11 @@ builds the starter against the checkout’s packages.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
   - `app/components/` — the shared static `site-shell.tsx` plus the two
-    zero-config islands (`my-counter` hydrating on load, `live-timer`
-    client-only via `<LiveTimer hydrate="only" />`)
+    zero-config islands (`my-counter` hydrating on load with its standard
+    `import "./my-counter.css"`, `live-timer` client-only via
+    `<LiveTimer hydrate="only" />`)
+  - `app/head.tsx` — structural document-head entries (for example the
+    `color-scheme` meta)
   - `app/styles/theme.css` — the @theme role sheet, Tailwind-ON single-default
     scaffold form (dark values ride
     `prefers-color-scheme`)

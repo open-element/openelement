@@ -108,14 +108,19 @@ test('404, robots and _headers ship in the public tree', () => {
   expect(headers).not.toContain("style-src 'self' 'unsafe-inline'");
 });
 
-test('the published redirects file keeps no legacy Beta 2 rules', () => {
+test('the published redirects file keeps only the canonical /errors/ 301 aliases', () => {
   const source = read('_redirects');
   const rules = source
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => line.split(/\s+/));
-  expect(rules).toEqual([]);
+  expect(rules).toEqual([
+    ['/reference/errors', '/errors/', '301'],
+    ['/reference/errors/', '/errors/', '301'],
+    ['/zh/reference/errors', '/zh/errors/', '301'],
+    ['/zh/reference/errors/', '/zh/errors/', '301'],
+  ]);
   expect(source).not.toContain('/guide/');
   expect(source).not.toContain('/reference/compiler');
 });

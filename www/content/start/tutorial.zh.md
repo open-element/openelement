@@ -19,7 +19,7 @@ export function calculate(price: number, quantity: number): number {
 }
 ```
 
-再写一个只在服务端使用的条款组件。它没有 `openElement` sidecar，也没有信号或事件处理，因此会被编译成纯 HTML，不向浏览器发送组件代码：
+再写一个只在服务端使用的条款组件。它没有信号、响应式状态或事件处理，因此会被编译成纯 HTML，不向浏览器发送组件代码：
 
 ```tsx
 // app/components/terms.tsx
@@ -185,7 +185,7 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 
 脚本未加载时，它仍然是一张普通表单，走上面的原生路径。脚本启用后，增强层会拦截同源 POST，发送同样的 `FormData`（包括提交按钮的 name/value），收到完整的 422 或重定向后的 HTML，并在原地替换页面内容与更新地址栏。两条路径进入同一个 `action`，因此校验与跳转逻辑只需要维护一份。
 
-## 第四步：添加带 signal、computed 与 DSD 样式的交互岛
+## 第四步：添加带 signal、computed 与原生 DSD 的交互岛
 
 再添加一个交互岛，让读者在提交表单前先本地试算数量。新建 `app/components/quote-estimator.css`：
 
@@ -217,51 +217,48 @@ export default function EditQuote({ data, actionData }: PageProps<typeof loader,
 ```tsx
 // app/components/quote-estimator.tsx
 import { computed, signal } from '@openelement/element';
+import './quote-estimator.css';
 
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'idle',
-  styles: ['./quote-estimator.css'],
-  properties: { price: { default: 25 } },
-};
-
-export default function QuoteEstimator(props: { price: number }) {
+export default function QuoteEstimator({ price = 25 }: { price?: number }) {
   const quantity = signal(1);
-  const total = computed(() => quantity.value * props.price);
+  const total = computed(() => quantity.value * price);
 
   return (
-    <section class="estimator" part="estimator" aria-label="报价估算">
-      <button
-        type="button"
-        aria-label="减少数量"
-        onClick={() => {
-          quantity.value = Math.max(1, quantity.value - 1);
-        }}
-      >
-        -
-      </button>
-      <output class="total" aria-live="polite">
-        {quantity.value} × {props.price} = ${total.value}
-      </output>
-      <button
-        type="button"
-        aria-label="增加数量"
-        onClick={() => {
-          quantity.value = Math.min(9, quantity.value + 1);
-        }}
-      >
-        +
-      </button>
-    </section>
+    <template shadowrootmode="open">
+      <section class="estimator" part="estimator" aria-label="报价估算">
+        <button
+          type="button"
+          aria-label="减少数量"
+          onClick={() => {
+            quantity.value = Math.max(1, quantity.value - 1);
+          }}
+        >
+          -
+        </button>
+        <output class="total" aria-live="polite">
+          {quantity.value} × {price} = ${total.value}
+        </output>
+        <button
+          type="button"
+          aria-label="增加数量"
+          onClick={() => {
+            quantity.value = Math.min(9, quantity.value + 1);
+          }}
+        >
+          +
+        </button>
+      </section>
+    </template>
   );
 }
 ```
 
-在只读页面 `app/routes/index.tsx` 里加入这个元素：
+在只读页面 `app/routes/index.tsx` 里加入这个组件：
 
 ```tsx
 // app/routes/index.tsx
 import type { PageProps } from '@openelement/router';
+import QuoteEstimator from '../components/quote-estimator.tsx';
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
 
@@ -278,7 +275,7 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
       <h1>只读报价</h1>
       <p>{data.product}：单价 {data.price} 元，数量 {data.quantity}；合计 {total} 元</p>
       <Terms {...data} />
-      <quote-estimator price={data.price}></quote-estimator>
+      <QuoteEstimator price={data.price} hydrate="idle" />
       <p><a href="/edit">编辑报价</a></p>
     </main>
   );
@@ -287,10 +284,11 @@ export default function QuotePage({ data }: PageProps<typeof loader>) {
 
 这个岛的工作方式：
 
-- 文件名 `quote-estimator.tsx` 推导出标签 `<quote-estimator>`，页面里直接写标签即可，不需要导入或注册。TypeScript 的基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性，因此 `props: { price: number }` 已经暴露了 `price`；`properties.price` 只是把默认值覆盖为 `25`。`openElement.properties` 仅用于默认值覆盖、`reflect: true`、`attribute: false`、自定义属性名或非基础类型 props。页面传入 `price={data.price}`。
-- `signal(1)` 保存当前数量，`computed(() => quantity.value * props.price)` 派生总价。模板中的读取会被编译成独立更新点，点击按钮只更新输出，不会重建整个组件。
-- `styles: ['./quote-estimator.css']` 相对组件模块解析。因为 `root: 'shadow'` 默认使用服务端渲染与声明式 Shadow DOM，服务端会把样式和初始标记放进 `<template shadowrootmode="open">`，无需再写 `ssr: true` 或 `dsd: true`。浏览器在脚本加载前就能画出 `1 × 25 = $25`；`hydrate: 'idle'` 等浏览器空闲时再接管已有 DOM 并启用按钮。
-- 禁用 JavaScript 时，初始输出和样式仍然可读，按钮由 `:host(:not(:defined))` 隐藏。
+- 零配置组件：`quote-estimator.tsx` 默认导出普通函数，并用 `import './quote-estimator.css'` 导入样式表。组件使用了 `signal`、`computed` 和 JSX 事件处理，编译器会把它归类为存活的 Custom Element；没有客户端状态的组件则保持纯服务端 HTML 与 `0 B` JavaScript。编译器会根据模块与组件名推导出确定性标签，`oe explain app/components/quote-estimator.tsx` 会打印实际标签、存活触发点、根模式、水合策略与字节数。页面通过普通的 JSX 导入渲染组件，不需要手写标签。
+- `price = 25` 是带参数默认值的类型化 prop。TypeScript 基础类型 props（`string`、`number`、`boolean`）会自动推导为响应式 kebab-case 属性，不需要属性表。`signal(1)` 保存当前数量，`computed(() => quantity.value * price)` 派生总价。模板中的读取会被编译成独立更新点，点击按钮只更新输出，不会重建整个组件。
+- 默认根模式是 Light DOM。把 `<template shadowrootmode="open">` 作为根 JSX 会让这个组件选择原生声明式 Shadow DOM：服务端把初始标记和导入的 `quote-estimator.css` 一起放进模板，浏览器在解析 HTML 时、任何交互岛脚本加载前就建立 shadow 树。该样式表只作用于这棵 shadow 树（Light DOM 组件上的普通 CSS 导入则进入文档样式表），所以 `:host` 会命中这个组件，`:host(:not(:defined))` 会在元素升级前隐藏按钮。
+- 水合策略写在调用点：`hydrate="idle"` 等浏览器空闲时再激活；`hydrate` 默认是 `'load'`，还支持 `'visible'`（进入视口）和 `'only'`（仅浏览器渲染，不输出服务端标记）。交互岛接管已有服务端 DOM 并启用按钮，浏览器在脚本加载前就能画出初始的 `1 × 25 = $25`。
+- 禁用 JavaScript 时，初始输出和样式仍然可读，按钮继续由 `:host(:not(:defined))` 隐藏。如果组件需要参与外层的原生 `<form>`，在组件内调用 `useFormInternals()`：编译器会自动发出 `static formAssociated = true`，并返回 `ElementInternals` 实例。
 
 ## 第五步：禁用 JavaScript 验证与生产构建
 
@@ -316,6 +314,8 @@ npm start
 
 - 读[表单](/zh/guides/forms/)了解具名 action、多个提交按钮、上传、无障碍错误标记和 CSRF。
 - 读[路由与数据](/zh/core/routing/)了解 `head` 函数、布局、API 路由、中间件和错误边界。
-- 读[组件](/zh/core/components/)查看完整 sidecar 字段表、生命周期钩子、上下文与插槽。
+- 读[组件](/zh/core/components/)了解零配置组件、信号、生命周期钩子、上下文与插槽。
 - 读[样式与 DSD](/zh/guides/styling/)了解文档样式、shadow 样式、首绘交付和暗色模式。
+- 在[对比](/zh/guides/compare/)中查看 openElement 与 Astro、SvelteKit、Remix、Lit 的取舍。
+- 常见问题见 [FAQ](/zh/guides/faq/)，构建或运行错误可在[错误代码](/zh/errors/)中查找。
 - 准备上线时，按[部署与运行时](/zh/guides/deployment/)操作。

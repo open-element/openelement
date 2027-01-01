@@ -73,6 +73,8 @@ export function siteNavigation() {
       '/guides/deployment/',
       '/guides/interop/',
       '/guides/cli-and-config/',
+      '/guides/compare/',
+      '/guides/faq/',
     ],
     Blog: [],
     Reference: ['/reference/', '/reference/element/', '/reference/router/', '/errors/'],

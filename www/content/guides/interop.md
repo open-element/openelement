@@ -139,8 +139,10 @@ export default function QuotePage() {
 
 Import the hydrate module **before** any `LitElement` or Lit-based component library module so the hydrate patch is installed before the component class registers. Pair Lit SSR with Router's selective island delivery: keep the Lit chunk off first paint and release `defer-hydration` only when the island activates.
 
+TSX components follow the Beta 4 zero-config model and take hydration at the call site, for example `<QuoteLane hydrate="visible" />` imported from `../components/quote-lane.tsx`. A `LitElement` class is not a TSX function component, so the working Lit client module below keeps a module-level delivery declaration (`tag`, `root: 'shadow'`, `hydrate: 'visible'`, `ssr: false`) that tells Router when to fetch the class module. Treat it as the Lit class-module delivery seam, not as the application authoring model. For TSX components, `export const openElement` sidecars are deprecated (`OEC9051`, [error guide](/errors/#OEC9051)); `oe migrate beta4` rewrites them to ESM CSS imports, native `<template shadowrootmode>` roots and call-site `hydrate` (see the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md)).
+
 ```ts
-// app/components/lit-quote.ts
+// app/components/lit-quote.ts — Lit class-module delivery seam
 import '@openelement/router/lit/hydrate';
 import { hydrateLitElements } from '@openelement/router/lit/hydrate';
 import { LitQuoteWidget } from '../lit/lit-quote-widget.ts';
@@ -157,7 +159,7 @@ hydrateLitElements('lit-quote');
 export default LitQuoteWidget;
 ```
 
-Why `ssr: false` on this island module? The host markup comes from Lit's server render (`renderLitQuote`), not from Router's page renderer. The island module's job is to ship the Lit client chunk at the chosen `hydrate` trigger (`visible`, `idle`, `load`, `media` or `only`) and release hydration in place; setting `ssr: false` prevents Router from emitting a second host for the same tag. Keep `root: 'shadow'` because Lit SSR defaults to an open shadow root, and `hydrateLitElements` only traverses open shadow roots (`element.shadowRoot`). For a lazily registered tag, call `await whenLitDefined('lit-quote')` instead of the immediate `hydrateLitElements` call.
+Why `ssr: false` on this class module? The host markup comes from Lit's server render (`renderLitQuote`), not from Router's page renderer. The module's job is to ship the Lit client chunk at the declared `hydrate` trigger and release hydration in place; setting `ssr: false` prevents Router from emitting a second host for the same tag. Keep `root: 'shadow'` because Lit SSR defaults to an open shadow root, and `hydrateLitElements` only traverses open shadow roots (`element.shadowRoot`). For a lazily registered tag, call `await whenLitDefined('lit-quote')` instead of the immediate `hydrateLitElements` call.
 
 While an SSR Lit host carries `defer-hydration`, style its controls with `:host(:not(:defined))` and `:host([defer-hydration])` so the server-painted content stays readable and non-interactive controls stay hidden until hydration. Do not hide the server-rendered output itself; it should paint before any Lit JavaScript arrives.
 
@@ -185,29 +187,41 @@ export const QuoteContext = createContext<WritableSignal<number> | undefined>(
 );
 ```
 
-An ancestor scope element owns one signal per subtree and publishes it with `attachContextProvider` (also available as `provideContext` inside a compiled provider component through the compiler's context intrinsic). Two scopes on one page mean two independent signals:
+An ancestor scope component owns one signal per subtree and publishes it with `attachContextProvider` (also available as `provideContext` inside a compiled provider component through the compiler's context intrinsic). In Beta 4 the scope is a zero-config TSX component: no sidecar, `onConnect` publishes the signal, and a native `<template shadowrootmode="open"><slot /></template>` returns its light children through a Declarative Shadow DOM shadow root. Two scopes on one page mean two independent signals:
 
-```ts
-// app/components/quote-scope.tsx (class-island excerpt)
-import { attachContextProvider, signal, type WritableSignal } from '@openelement/element';
+```tsx
+// app/components/quote-scope.tsx
+import { attachContextProvider, onConnect, signal } from '@openelement/element';
 import { QuoteContext } from '../quote-context.ts';
 
-export const openElement = { tag: 'quote-scope', root: 'light', hydrate: 'load', ssr: false };
-
-export class QuoteScope extends HTMLElement {
-  readonly #quantity: WritableSignal<number> = signal(3);
-  #release: (() => void) | undefined;
-
-  connectedCallback() {
-    this.#release ??= attachContextProvider(this, QuoteContext, this.#quantity);
-  }
-
-  disconnectedCallback() {
-    this.#release?.();
-    this.#release = undefined;
-  }
+export default function QuoteScope() {
+  const quantity = signal(3);
+  onConnect((env) => attachContextProvider(env.host, QuoteContext, quantity));
+  return (
+    <template shadowrootmode="open">
+      <slot />
+    </template>
+  );
 }
 ```
+
+Import it and compose the lanes as children with call-site hydration:
+
+```tsx
+// app/routes/index.tsx (excerpt)
+import QuoteScope from '../components/quote-scope.tsx';
+import QuoteLane from '../components/quote-lane.tsx';
+
+export default function QuotePage() {
+  return (
+    <QuoteScope hydrate="load">
+      <QuoteLane price={24} hydrate="visible" />
+    </QuoteScope>
+  );
+}
+```
+
+The compiler derives the scope's custom-element tag from the module and records it in the build ledger (`oe explain` shows it); `QuoteScope` is imported and called as standard JSX, with no hand-written tag or sidecar.
 
 Consumers request the token over the Community Context Protocol. On the Lit side the adapter is a thin `ReactiveController` with no runtime dependency on `lit` or `@openelement/element`:
 
@@ -233,7 +247,7 @@ class QuoteWidget extends LitElement {
 }
 ```
 
-`LitContextController` accepts both `Context<Signal<T>>` (it subscribes to `.subscribe(...)`, triggers `host.requestUpdate()` on every change, and exposes `.set(...)` for two-way writes) and a plain `Context<T>`. When rendered standalone or on the server during SSR, no provider answers and `.value` returns the fallback, so the Lit component still renders from its own property. `hostDisconnected()` unsubscribes the signal and the provider bridge; a later reconnect re-requests the nearest scope without leaking subscriptions. Element consumers can request the same token (or use `useContext(QuoteContext)` in a compiled component); both lanes then read and write the same signal.
+`LitContextController` accepts both `Context<Signal<T>>` (it subscribes to `.subscribe(...)`, triggers `host.requestUpdate()` on every change, and exposes `.set(...)` for two-way writes) and a plain `Context<T>`. When rendered standalone or on the server during SSR, no provider answers and `.value` returns the fallback, so the Lit component still renders from its own property. `hostDisconnected()` unsubscribes the signal and the provider bridge; a later reconnect re-requests the nearest scope without leaking subscriptions. Element consumers can request the same token (or use `useContext(QuoteContext)` in a compiled zero-config component); both lanes then read and write the same signal.
 
 ### Styling tokens stay on `:root`
 
@@ -252,7 +266,7 @@ Both the Element component's shadow CSS and Lit's `static styles` read `var(--qu
 
 ### Tier 3: `CustomEvent` escape hatch for opaque elements
 
-When a third-party element cannot share your context token, use a native bubbling, composed event with plain serializable data. In a compiled Element component, `emit` is the one-line dispatch intrinsic:
+When a third-party element cannot share your context token, use a native bubbling, composed event with plain serializable data. In a compiled zero-config Element component, `emit` is the one-line dispatch intrinsic (call it inside an event handler or a top-level `effect()`):
 
 ```ts
 // Element component (inside an event handler or a top-level effect)
@@ -292,41 +306,83 @@ Configure TypeScript for the JSX runtime in the consuming project:
 }
 ```
 
-When TypeScript should type imported `.css` sheets as `StyleSheetLike`, add `@openelement/element/css-modules` to `compilerOptions.types`; it is a types-only ambient declaration and resolves no runtime module. In `defineElement(Component, options)`, the options argument is always required — pass `{}` when you have no options:
+When TypeScript should type imported `.css` sheets as `StyleSheetLike`, add `@openelement/element/css-modules` to `compilerOptions.types`; it is a types-only ambient declaration and resolves no runtime module.
+
+Zero-config components are the default in standalone Vite apps too: mounting `element()` runs the same compile-time liveness classifier (static components erase to HTML with 0 B JS; live components become Custom Elements), Light DOM is the default root, and the compiler derives a deterministic tag from the module. A standalone component is just a function with an ESM stylesheet import:
 
 ```tsx
 // src/counter.tsx
-import { defineElement, signal } from '@openelement/element';
+import { computed, signal } from '@openelement/element';
 import './counter.css';
 
-function Counter(props: { label: string }) {
+export default function Counter({ label = 'Count' }: { label?: string }) {
   const count = signal(0);
+  const double = computed(() => count.value * 2);
   return (
     <button type="button" onClick={() => count.value++}>
-      {props.label}: {count.value}
+      {label}: {count.value} (×2 = {double.value})
     </button>
   );
 }
+```
 
-export const CounterElement = defineElement(Counter, {
-  tag: 'proof-counter',
-  root: 'shadow',
+Importing this module registers the element under its deterministic tag (for example `oe-counter` for `src/counter.tsx`; Router's `oe explain` and `oe cem` report generated tags when Router is installed in the project). Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes with defaults from the parameter. Shadow DOM is opt-in by returning `<template shadowrootmode="open">` (or `"closed"`) as the root JSX element; side-effect CSS imports in that module attach to the generated shadow root instead of the document head.
+
+### Layer-2 escape hatch: `defineElement` for published component packages
+
+`defineElement(Component, options)` is the Layer-2 escape hatch for publishable npm component packages (where the public tag is the external Web Component contract) and explicit `tag` overrides. Published live modules **must** declare an explicit `tag`; a live package module without one fails the package build with `OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED` ([error guide](/errors/#OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED)). The options argument is always required and must be a static literal:
+
+```tsx
+// src/acme-counter.tsx — published component package module
+import { defineElement, signal, useFormInternals } from '@openelement/element';
+import './acme-counter.css';
+
+function AcmeCounter({ label = 'Count' }: { label?: string }) {
+  const internals = useFormInternals();
+  const count = signal(0);
+  return (
+    <template shadowrootmode="open">
+      <button
+        type="button"
+        onClick={() => {
+          count.value++;
+          internals.setFormValue(String(count.value));
+        }}
+      >
+        {label}: {count.value}
+      </button>
+    </template>
+  );
+}
+
+export default defineElement(AcmeCounter, {
+  tag: 'acme-counter',
+  hydrate: 'visible',
   props: { label: { reflect: true } },
 });
 ```
 
-The compiler registers `proof-counter` when the module is evaluated. Primitive TypeScript props (`string`, `number`, `boolean`) are inferred automatically as reactive kebab-case attributes; standalone `props` only overrides a property with `reflect: true`, `attribute: false`, or a custom `attribute` name. Router components use the same inference and need `openElement.properties` only for those overrides, plus explicit entries for non-primitive props. `defineElement` options are static literals: `tag` (lowercase custom-element name; omit only if the synthesized `oe-<module-stem>-<hash>` tag is acceptable), `root` (`'light' | 'shadow' | 'closed'`, default `'light'`), `formAssociated`, `island` and optional `props` (`{ attribute?: string | false; reflect?: boolean }` per property). `styles` is not a `defineElement` option; import CSS as a side effect as above and the compiler adopts it into the element root. If the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the full option rules and mixed-module behavior.
+`acme-counter` is registered when the module is evaluated. `DefineElementOptions` accepts:
+
+| Option | Meaning |
+| --- | --- |
+| `tag` | Public custom-element tag (lowercase ASCII with a hyphen). Required for published component packages; optional as an explicit override in an app, where an omitted tag uses a deterministic `oe-<module-stem>-<hash>` synthesis. |
+| `hydrate` | Default strategy when the caller does not pass `hydrate` at the call site: `load`, `idle`, `visible` or `only`. |
+| `props` | Per-property overrides `{ attribute?: string \| false; reflect?: boolean }`. Primitive TypeScript props are inferred automatically as reactive kebab-case attributes; use this only for `reflect: true`, `attribute: false` or a custom attribute name. |
+| `island` | Explicit liveness marker accepted as a static boolean for opaque bridges; a standalone `defineElement` module already emits a live custom element. |
+
+`root` and `formAssociated` remain accepted only as deprecated Beta 4 compatibility options: declare Shadow DOM with a `<template shadowrootmode="open">` (or `"closed"`) root and form association with `useFormInternals()` instead. `styles` is never a `defineElement` option: import CSS as a side effect (`import './acme-counter.css'`) and the compiler adopts it into the element root. The component must be a local named function declaration in the same module, and if the same tag is already registered with a different constructor, evaluation throws. See [Components](/core/components/) for the Layer-2 rules and the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md) for migrating legacy wrappers.
 
 In plain static HTML, import the module from a browser entry script once and then use the tag:
 
 ```html
-<proof-counter label="Count"></proof-counter>
+<acme-counter label="Count"></acme-counter>
 <script type="module" src="/src/main.ts"></script>
 ```
 
 ```ts
 // src/main.ts
-import './counter.tsx';
+import './acme-counter.tsx';
 ```
 
 In a React app, import the module from the application entry or component file so it registers, then render the custom-element tag (use `createElement` or declare the tag for TypeScript when JSX does not know intrinsic custom elements):
@@ -336,28 +392,30 @@ import { createElement } from 'react';
 import './counter.tsx';
 
 export function App() {
-  return createElement('proof-counter', { label: 'Count' });
+  return createElement('acme-counter', { label: 'Count' });
 }
 ```
 
-In a Vue app, import the same module once in the app entry and use the tag in the template; tell Vue's compiler that `proof-counter` is a custom element if it warns:
+In a Vue app, import the same module once in the app entry and use the tag in the template; tell Vue's compiler that `acme-counter` is a custom element if it warns:
 
 ```ts
 // src/main.ts
 import { createApp } from 'vue';
 import App from './App.vue';
-import './counter.tsx';
+import './acme-counter.tsx';
 
 createApp(App).mount('#app');
 ```
 
 ```html
 <!-- src/App.vue template -->
-<proof-counter label="Count"></proof-counter>
+<acme-counter label="Count"></acme-counter>
 ```
 
-Primitive props are inferred automatically as reactive kebab-case attributes (`openElement.properties` in Router components, `props` in standalone `defineElement`, needed only for overrides or non-primitive values); for arrays, objects or functions set DOM properties on the element reference after it connects, and listen for `CustomEvent`s with `addEventListener`. Non-primitive values stay out of attributes.
+Primitive props are inferred automatically as reactive kebab-case attributes; for arrays, objects or functions set DOM properties on the element reference after it connects, and listen for `CustomEvent`s with `addEventListener`. Non-primitive values stay out of attributes.
 
 ## Deployment note
 
-Keep `lit`, `@lit-labs/ssr` and Lit component bundles in the server graph and load the client hydrate chunk only through the island policy (for example `hydrate: 'visible'`). Pages without Lit islands then ship no Lit bytes. See [Deployment and runtimes](/guides/deployment/) for the server/client split and caching checklist, and [Styling and DSD](/guides/styling/) for shared tokens and dark mode.
+Keep `lit`, `@lit-labs/ssr` and Lit component bundles in the server graph and load the client hydrate chunk only through the island policy (for example `<QuoteLane hydrate="visible" />` or the Lit class module's `hydrate: 'visible'` declaration). Pages without Lit islands then ship no Lit bytes. See [Deployment and runtimes](/guides/deployment/) for the server/client split and caching checklist, and [Styling and DSD](/guides/styling/) for shared tokens and dark mode.
+
+See also: [Components](/core/components/), [Styling and DSD](/guides/styling/), [Forms](/guides/forms/), [Compare](/guides/compare/), [FAQ](/guides/faq/) and the anchored [error guide](/errors/).

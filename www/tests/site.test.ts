@@ -185,16 +185,30 @@ test('the examples showcase and /examples/ pages are removed', () => {
 });
 
 test('public reference and search artifacts are generated', () => {
-  const index = readJson<{ errorCodes: string[]; entries: { entry: string }[] }>(
-    'reference-index.json',
-  );
+  const index = readJson<{
+    errorCodes: string[];
+    entries: { entry: string; symbols: { name: string }[] }[];
+  }>('reference-index.json');
   expect(index.errorCodes).toContain('OE-ROUTE-006');
+  expect(index.errorCodes).toContain('OE_CSRF_INVALID_ALLOWED_ORIGIN');
+  expect(index.errorCodes).toContain('OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED');
+  expect(index.errorCodes).toContain('OE_MIGRATE_SIDECAR_INVALID');
+  for (const code of ['OEC9043', 'OEC9050', 'OEC9051', 'OEC9058']) {
+    expect(index.errorCodes, code).toContain(code);
+  }
   expect(index.entries.some((entry) => entry.entry === '@openelement/element')).toBe(true);
+  expect(
+    index.entries
+      .find((entry) => entry.entry === '@openelement/element')
+      ?.symbols.some((symbol) => symbol.name === 'useFormInternals'),
+  ).toBe(true);
   for (const file of ['pagefind/pagefind.js', 'sitemap.xml', 'llms.txt', 'assets/inter.woff2']) {
     expect(existsSync(join(output, file)), file).toBe(true);
   }
-  expect(read('reference/errors/index.html')).toContain('OE-ROUTE-006');
-  expect(read('reference/errors/index.html')).toContain('data-pagefind-body');
+  expect(read('errors/index.html')).toContain('OE-ROUTE-006');
+  expect(read('errors/index.html')).toContain('data-pagefind-body');
+  expect(existsSync(join(output, 'reference/errors'))).toBe(false);
+  expect(existsSync(join(output, 'zh/reference/errors'))).toBe(false);
 });
 
 test('current guides have no unresolved content placeholders', () => {
@@ -209,6 +223,8 @@ test('current guides have no unresolved content placeholders', () => {
     'guides/deployment',
     'guides/interop',
     'guides/cli-and-config',
+    'guides/compare',
+    'guides/faq',
   ]) {
     for (const prefix of ['', 'zh/']) {
       const html = read(prefix + path + '/index.html');
@@ -253,7 +269,8 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
   expect(en).toContain('npm create @openelement my-app');
   expect(en).toContain('Requires Node.js 22.12+.');
   expect(en).toContain('oe-release badge');
-  expect(en).toContain('oe-gloss');
+  expect(en).not.toContain('oe-gloss');
+  expect(zh).not.toContain('oe-gloss');
   expect(en).toContain('oe-evidence-grid');
   expect(en).toContain('From source to browser');
   expect(en).toContain('Two lanes, one DOM.');
@@ -330,8 +347,6 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
     expect(html).toContain('card ');
     expect(html).toContain('tabs ');
     expect(html).toContain('data-variant="line"');
-    // The mobile order puts the product window before the glossary in the DOM.
-    expect(html.indexOf('id="home-live-demo"')).toBeLessThan(html.indexOf('oe-gloss'));
   }
   expect(en).toContain('Lit Adapter is opt-in: 0 bytes on pages without Lit islands.');
   expect(zh).toContain('Lit Adapter 默认不启用：没有 Lit 岛的页面加载 0 字节。');
@@ -963,7 +978,7 @@ test('theme preference runs before first paint and all internal links resolve', 
   }
 });
 
-test('the old site chrome is restored: Docs/Blog header, locale→search→theme→GitHub→menu, old footer', () => {
+test('the old site chrome is restored: Docs/Blog header, locale→search→theme→GitHub→menu, footer with Discussions', () => {
   const home = read('index.html');
   const header = home.slice(home.indexOf('<header'), home.indexOf('</header>'));
   expect(header).toContain('class="oe-header');
@@ -1009,14 +1024,16 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
     expect(footer, href).toContain('href="' + href + '"');
   }
   expect(footer).toContain('MIT License');
-  // The new project links (GitHub, examples, llms.txt) moved out of the old
-  // footer; /docs/ carries them instead.
-  expect(footer).not.toContain('GitHub');
+  expect(footer).toContain('href="https://github.com/open-element/openelement/discussions"');
+  expect(footer).toContain('GitHub Discussions');
+  // The old footer keeps its compact link set; /docs/ carries examples and
+  // llms.txt instead.
   expect(footer).not.toContain('Agent contract');
   expect(footer).not.toContain('llms.txt');
   expect(footer).not.toContain('Oros 0.2.2');
   const docsHub = read('docs/index.html');
   expect(docsHub).toContain('https://github.com/open-element/openelement');
+  expect(docsHub).toContain('https://github.com/open-element/openelement/discussions');
   expect(docsHub).toContain('Examples in the repository');
   expect(docsHub).not.toContain('href="/examples/"');
   expect(docsHub).toContain('llms.txt');
@@ -1033,7 +1050,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
   expect(home).toContain('oe-release badge');
   expect(home).toContain('oe-hero-title');
   expect(home).toContain('id="home-install-command"');
-  expect(home).toContain('oe-gloss');
+  expect(home).not.toContain('oe-gloss');
   expect(home).toContain('oe-window');
   expect(home).toContain('oe-evidence');
   expect(home).toContain('oe-steps');
@@ -1145,6 +1162,8 @@ test('docs and reference use the old three-column reading shell with a rail and 
     '/guides/deployment/',
     '/guides/interop/',
     '/guides/cli-and-config/',
+    '/guides/compare/',
+    '/guides/faq/',
   ]);
   expect(groupLinks(doc, 'Reference')).toEqual([
     '/reference/',
@@ -1168,14 +1187,23 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(reference).toContain('data-ref-filter');
   expect(reference).toContain('data-ref-input');
   expect(reference).toContain('class="oe-ref-jumps');
-  expect(reference).toContain('class="oe-ref-entry');
+  expect(reference).toContain('class="oe-ref-topic');
   expect(reference).toContain('id="api-element"');
+  expect(reference).toContain('id="api-element-reactivity"');
   expect(reference).toContain('data-symbol="defineelement"');
   expect(reference).toContain('data-symbol="emit"');
   expect(reference).toContain('data-symbol="emitoptions"');
   expect(reference).toContain('>EmitOptions<');
   expect(reference).toContain('class="oe-reference-list');
-  expect(reference).toContain('href="#api-element"');
+  expect(reference).toContain('href="#api-element-reactivity"');
+  for (const topic of ['reactivity', 'lifecycle', 'context-forms', 'html', 'layer2']) {
+    expect(reference, topic).toContain(`data-ref-topic="${topic}"`);
+  }
+  expect(reference).toContain('Reactivity &amp; Signals');
+  expect(reference).toContain('See guide →');
+  expect(reference).toContain('href="/core/components/"');
+  expect(reference).toContain('href="/guides/forms/"');
+  expect(reference).toContain('href="/guides/interop/"');
   // The seven previously missing public entries are listed.
   for (const entry of [
     '@openelement/element/css-modules',
@@ -1209,14 +1237,80 @@ test('docs and reference use the old three-column reading shell with a rail and 
   ]) {
     expect(routerReference, symbol).toContain('>' + symbol + '<');
   }
+  for (const topic of ['config', 'routing', 'forms', 'ssr', 'cli']) {
+    expect(routerReference, topic).toContain(`data-ref-topic="${topic}"`);
+  }
+  expect(routerReference).toContain('Configuration &amp; Plugins');
+  expect(routerReference).toContain('SSR &amp; Adapters (Lit)');
+  expect(routerReference).toContain('href="/guides/cli-and-config/"');
+  expect(routerReference).toContain('href="/errors/"');
+  const zhReference = read('zh/reference/element/index.html');
+  expect(zhReference).toContain('响应式与 Signal');
+  expect(zhReference).toContain('创建 Element 暴露的带品牌标记的可写 signal。');
+  expect(zhReference).toContain('href="/zh/core/components/"');
+  expect(zhReference).toContain('查看指南 →');
+  expect(zhReference).not.toContain('Create a branded derived signal.');
+  expect(zhReference).not.toContain('Provide a plain protocol value');
+  expect(zhReference).not.toContain('Publish multiple writes as one reactive transaction.');
+  expect(zhReference).not.toContain('Compiler-recognized EVENT-DISPATCH intrinsic');
+  const zhRouterReference = read('zh/reference/router/index.html');
+  expect(zhRouterReference).toContain('配置与插件');
+  expect(zhRouterReference).toContain('创建完整的 OpenElement Vite 插件集合');
+  expect(zhRouterReference).toContain('href="/zh/guides/cli-and-config/"');
+  expect(zhRouterReference).not.toContain('Options for the `openElement()` unified Vite entry');
+  expect(zhRouterReference).not.toContain('Stable diagnostic identifiers exposed by Router.');
   const llms = read('llms.txt');
   for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead', 'EmitOptions']) {
     expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
   }
-  const errors = read('reference/errors/index.html');
-  expect(errors).toContain('class="oe-error-list');
+  expect(llms).toContain('https://openelement.org/guides/compare/');
+  expect(llms).toContain('https://openelement.org/guides/faq/');
+  expect(llms).toContain('https://openelement.org/errors/');
+  expect(llms).not.toContain('/reference/errors');
+  expect(llms).toContain('- OEC9043');
+  expect(llms).toContain('- OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED');
+  const errors = read('errors/index.html');
+  expect(errors).toContain('class="oe-error-guide"');
+  expect(errors).toContain('data-error-family="compiler"');
   expect(errors).toContain('OE-ROUTE-006');
-  expect(errors).toContain('href="#errors-oe-route"');
+  for (const code of [
+    'OEC9043',
+    'OEC9050',
+    'OEC9051',
+    'OEC9052',
+    'OEC9053',
+    'OEC9054',
+    'OEC9055',
+    'OEC9056',
+    'OEC9057',
+    'OEC9058',
+    'OE-ROUTE-001',
+    'OE-ROUTE-006',
+    'OE-ROUTE-010',
+    'OE-MIGRATE-001',
+    'OE-MIGRATE-002',
+    'OE_MIGRATE_SIDECAR_INVALID',
+    'OE_CSRF_INVALID_ALLOWED_ORIGIN',
+    'OE_FORM_UNCOMPILED',
+    'OE_SSG_CSP_META_UNSUPPORTED',
+    'OE_COMPONENT_PACKAGE_BUILD_TAG_REQUIRED',
+  ]) {
+    expect(errors, code).toContain(`id="${code}"`);
+    expect(errors, code).toContain(`href="#${code}"`);
+  }
+  expect(errors).toContain('Cause');
+  expect(errors).toContain('Fix');
+  expect(errors).toContain('Before');
+  expect(errors).toContain('After');
+  expect(errors).toContain('class="oe-error-diff');
+  const zhErrors = read('zh/errors/index.html');
+  expect(zhErrors).toContain('原因');
+  expect(zhErrors).toContain('修复');
+  expect(zhErrors).toContain('修复前');
+  expect(zhErrors).toContain('修复后');
+  expect(zhErrors).toContain('id="OEC9043"');
+  expect(zhErrors).toContain('id="OE_CSRF_INVALID_ALLOWED_ORIGIN"');
+  expect(zhErrors).toContain('class="oe-error-diff');
   // Reference descriptions/signatures stay at a readable measure.
   expect(reference).toContain('max-w-[70ch]');
 });
@@ -1252,6 +1346,15 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     'href="/blog/why-build-a-new-web-components-framework/"',
   );
   const docs = read('docs/index.html');
+  expect(docs).toContain('>Glossary<');
+  for (const term of ['Island', 'Declarative Shadow DOM (DSD)', 'Hydration']) {
+    expect(docs, 'glossary ' + term).toContain(term);
+  }
+  const zhDocsPage = read('zh/docs/index.html');
+  expect(zhDocsPage).toContain('术语表');
+  for (const term of ['交互岛', '声明式 Shadow DOM', '水合']) {
+    expect(zhDocsPage, 'zh glossary ' + term).toContain(term);
+  }
   for (const href of [
     '/start/getting-started/',
     '/start/tutorial/',
@@ -1263,13 +1366,19 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
     '/guides/deployment/',
     '/guides/interop/',
     '/guides/cli-and-config/',
+    '/guides/compare/',
+    '/guides/faq/',
     '/reference/',
     '/errors/',
   ]) {
     expect(docs, href).toContain('href="' + href + '"');
   }
   expect(docs).not.toContain('href="/examples/"');
+  expect(docs).toContain('https://github.com/open-element/openelement/discussions');
   expect(read('zh/docs/index.html')).not.toContain('href="/zh/examples/"');
+  expect(read('zh/docs/index.html')).toContain(
+    'https://github.com/open-element/openelement/discussions',
+  );
   for (const [route, section] of [
     ['blog', '/blog/'],
     ['changelog', '/changelog/'],
@@ -1296,6 +1405,10 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   const contributing = read('contributing/index.html');
   expect(contributing).toContain('pnpm install --frozen-lockfile');
   expect(contributing).toContain('git commit -s');
+  expect(contributing).toContain('https://github.com/open-element/openelement/discussions');
+  expect(read('zh/contributing/index.html')).toContain(
+    'https://github.com/open-element/openelement/discussions',
+  );
   const roadmap = read('roadmap/index.html');
   expect(roadmap).not.toMatch(
     /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/,
@@ -1307,6 +1420,123 @@ test('the old IA pages exist in both locales with unique titles and the blog mov
   expect(referenceIndex).toContain('href="/errors/"');
   const errorHub = read('errors/index.html');
   expect(errorHub).toContain('OE-ROUTE-006');
+  expect(errorHub).not.toContain('href="/reference/errors');
+  expect(read('zh/errors/index.html')).not.toContain('href="/zh/reference/errors');
+});
+
+test('compare and FAQ guides ship in both locales through the docs sidebar, docs page and sitemap', () => {
+  const expectations = [
+    [
+      'guides/compare/index.html',
+      [
+        'Compare openElement',
+        'Astro',
+        'SvelteKit',
+        'Remix / React Router',
+        'Lit',
+        'When to choose openElement',
+        'When to choose Astro instead',
+        'When to choose Lit instead',
+      ],
+      [],
+    ],
+    [
+      'zh/guides/compare/index.html',
+      [
+        '对比 openElement',
+        'Astro',
+        'SvelteKit',
+        'Remix / React Router',
+        'Lit',
+        '何时选择 openElement',
+        '何时改选 Astro',
+        '何时改选 Lit',
+      ],
+      [],
+    ],
+    [
+      'guides/faq/index.html',
+      [
+        'FAQ',
+        'Why Web Components?',
+        'Light DOM vs Shadow DOM?',
+        'Do I need',
+        'How big is the runtime?',
+        'Beta 4 → 1.0',
+        'Where do I ask questions',
+        'defineElement',
+      ],
+      [],
+    ],
+    [
+      'zh/guides/faq/index.html',
+      [
+        '常见问题',
+        '为什么选择 Web Components',
+        '用 Light DOM 还是 Shadow DOM',
+        'defineElement',
+        '运行时有多大',
+        'Beta 4 → 1.0',
+        'GitHub Discussions',
+      ],
+      [],
+    ],
+  ] as const;
+  for (const [file, required, optional] of expectations) {
+    const html = read(file);
+    for (const text of required) expect(html, `${file} contains ${text}`).toContain(text);
+    for (const text of optional) expect(html, `${file} contains ${text}`).toContain(text);
+    expect(html, file + ' topic/faq content').toMatch(/<h2/);
+  }
+  const sitemap = read('sitemap.xml');
+  for (const path of [
+    '/guides/compare/',
+    '/guides/faq/',
+    '/zh/guides/compare/',
+    '/zh/guides/faq/',
+  ]) {
+    expect(sitemap, path).toContain(path);
+  }
+  for (const [file, prefix] of [
+    ['docs/index.html', ''],
+    ['zh/docs/index.html', '/zh'],
+  ] as const) {
+    const html = read(file);
+    expect(html, file).toContain(`href="${prefix}/guides/compare/"`);
+    expect(html, file).toContain(`href="${prefix}/guides/faq/"`);
+  }
+  const zhDocs = read('zh/docs/index.html');
+  expect(zhDocs).toContain('href="/zh/guides/compare/"');
+  expect(zhDocs).toContain('href="/zh/guides/faq/"');
+});
+
+test('doc pages link to their exact GitHub source and synthetic pages link to their generator', () => {
+  const doc = read('core/components/index.html');
+  expect(doc).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/core/components.md"',
+  );
+  expect(doc).toContain('Edit this page on GitHub');
+  const zhDoc = read('zh/core/components/index.html');
+  expect(zhDoc).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/core/components.zh.md"',
+  );
+  expect(zhDoc).toContain('在 GitHub 上编辑此页');
+  expect(read('reference/element/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/reference.ts"',
+  );
+  expect(read('errors/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/error-guide.ts"',
+  );
+  expect(read('zh/errors/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/error-guide.ts"',
+  );
+  expect(read('contributing/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/components/site-pages.tsx"',
+  );
+  expect(read('guides/compare/index.html')).toContain(
+    'href="https://github.com/open-element/openelement/edit/main/www/content/guides/compare.md"',
+  );
+  expect(read('404.html')).not.toContain('Edit this page on GitHub');
 });
 
 test('every page carries page-specific Open Graph, Twitter, canonical, hreflang and unique titles', () => {
@@ -1316,7 +1546,11 @@ test('every page carries page-specific Open Graph, Twitter, canonical, hreflang 
     ['core/components/index.html', 'https://openelement.org/core/components/', 'en'],
     ['zh/core/components/index.html', 'https://openelement.org/zh/core/components/', 'zh-CN'],
     ['reference/element/index.html', 'https://openelement.org/reference/element/', 'en'],
-    ['reference/errors/index.html', 'https://openelement.org/reference/errors/', 'en'],
+    ['guides/compare/index.html', 'https://openelement.org/guides/compare/', 'en'],
+    ['guides/faq/index.html', 'https://openelement.org/guides/faq/', 'en'],
+    ['zh/guides/compare/index.html', 'https://openelement.org/zh/guides/compare/', 'zh-CN'],
+    ['zh/guides/faq/index.html', 'https://openelement.org/zh/guides/faq/', 'zh-CN'],
+    ['zh/errors/index.html', 'https://openelement.org/zh/errors/', 'zh-CN'],
     ['docs/index.html', 'https://openelement.org/docs/', 'en'],
     [
       'blog/why-build-a-new-web-components-framework/index.html',
@@ -1428,7 +1662,7 @@ test('internal links use the canonical trailing-slash form, resolve, and every h
   }
 });
 
-test('_headers covers immutable assets, brand caching and security; no legacy redirects remain', () => {
+test('_headers covers immutable assets, brand caching and security; error aliases redirect 301', () => {
   const headers = read('_headers');
   expect(headers).toMatch(/\/assets\/\*\s*\n\s+Cache-Control: public, max-age=31536000, immutable/);
   expect(headers).toMatch(/\/brand\/\*\s*\n\s+Cache-Control: public, max-age=604800/);
@@ -1436,12 +1670,17 @@ test('_headers covers immutable assets, brand caching and security; no legacy re
   expect(headers).not.toContain('/preference.js');
   expect(headers).not.toContain('/search.js');
   const redirects = read('_redirects');
-  expect(
-    redirects
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#')),
-  ).toEqual([]);
+  const rules = redirects
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/));
+  expect(rules).toEqual([
+    ['/reference/errors', '/errors/', '301'],
+    ['/reference/errors/', '/errors/', '301'],
+    ['/zh/reference/errors', '/zh/errors/', '301'],
+    ['/zh/reference/errors/', '/zh/errors/', '301'],
+  ]);
 });
 
 test('site scripts split into first-frame boot, deferred controls and a sub-1 KB lazy search trigger', () => {

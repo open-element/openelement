@@ -1,3 +1,6 @@
-# No legacy redirects: every public route is served directly at its canonical
-# trailing-slash URL. Kept as a minimal Cloudflare Pages file for the no-store
-# cache rule in `_headers`.
+# Legacy error-index aliases: `/errors/` is the single canonical anchored error
+# guide in both locales. 301 both slash spellings to the canonical page.
+/reference/errors /errors/ 301
+/reference/errors/ /errors/ 301
+/zh/reference/errors /zh/errors/ 301
+/zh/reference/errors/ /zh/errors/ 301

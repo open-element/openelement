@@ -49,8 +49,8 @@ direct function pages, Oros 0.2.2 content generation, compiled Element
 islands, Tailwind v4 + CSS-only Basecoat, and the same production build.
 
 The homepage is the old information architecture in the old visual world:
-release chip, two-line display title, install command, glossary and product
-window on the first screen; the evidence strip; “From source to browser”;
+release chip, two-line display title, install command and product window on
+the first screen; the evidence strip; “From source to browser”;
 the two-lane exhibit; the “Why openElement” section; the closing “Build your
 first app” band. Code excerpts in the product window are pre-highlighted by
 Shiki at build time with the shared `.shiki.css-variables` token palette.
@@ -86,16 +86,23 @@ is `clamp(2rem, 4vw, 2.75rem)` at 600, docs H2 is 30px/600, steps H3 is
   bottom border; brand left, centred Docs/Blog navigation, and the right-side
   order locale → search → theme controls → GitHub → native mobile menu.
 - Homepage hero: two columns at desktop (~0.9fr / 1fr), single column below
-  1024px; the product window follows the intro and precedes the glossary on
-  mobile, while desktop places the glossary in the left column under the
-  intro. The evidence strip, “From source to browser”, the two-lane exhibit,
-  proof links and the closing band follow.
+  1024px; the product window follows the intro on mobile and sits beside it
+  on desktop. The evidence strip, “From source to browser”, the two-lane
+  exhibit, proof links and the closing band follow. Concept definitions live
+  in the manual glossary (`/docs/`), not in the hero.
 - Docs: sidebar `clamp(12.5rem, 18vw, 16.5rem)`, reading column up to 47.5rem,
   outline rail `clamp(12rem, 15vw, 13.5rem)`; the sidebar is one responsive
   `<details open>` DOM (always expanded on desktop, collapsible below 1024px)
   and the rail is a native `<details>` below 1024px. Sidebar groups are Start / Core / Guides /
   Reference / Project; Blog lives in the header and footer, not the docs
   sidebar.
+- Error reference: `/errors/` (and `/zh/errors/`) is the single canonical
+  anchored troubleshooting guide generated from `www/error-codes.ts`; the old
+  `/reference/errors/` URLs 301 there.
+- API reference pages are grouped by topic with runnable Beta 4 snippets,
+  guide links and localized Chinese descriptions; doc footers carry an
+  “Edit this page on GitHub” link and GitHub Discussions links live in the
+  footer and Contributing/Docs pages.
 - Header nav has only **Docs** (`/docs/`) and **Blog** (`/blog/`), with active
   state spanning the documentation or blog subtree. The footer carries Docs
   (Documentation, Getting Started, API Reference, Error Codes) and Project

@@ -17,6 +17,7 @@ import type { OpenElementAdapter } from '@openelement/router/vite';
 import { buildArticles, indexSite, type Article } from '@openelement/oros/generator';
 import { rssXml } from '../oros/src/application/feed.ts';
 import {
+  editPageHref,
   headerNavItems,
   isZhLang,
   publicUrlPath,
@@ -271,6 +272,7 @@ export function siteDocs(): OpenElementAdapter {
             rail,
             showRail: outline.length > 0,
             showPager: Boolean(pager.prev || pager.next),
+            editHref: editPageHref('www/content/' + article.path.replace(/^\//, '') + '.md'),
             ...(pager.prev ? { prevHref: pager.prev.href, prevLabel: pager.prev.label } : {}),
             ...(pager.next ? { nextHref: pager.next.href, nextLabel: pager.next.label } : {}),
           },

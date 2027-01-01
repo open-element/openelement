@@ -384,7 +384,7 @@ test('absence of JavaScript leaves the hero, docs and language switch readable',
       page.getByRole('heading', { name: 'Declare an interactive component' }),
     ).toBeVisible();
     await page.getByRole('link', { name: '中文' }).click();
-    await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '声明交互组件' })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -399,7 +399,7 @@ test('docs search and docs language switch work with JavaScript', async ({ page 
   await expect(page.locator('dialog')).not.toBeVisible();
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
-  await expect(page.getByRole('heading', { name: '声明一个交互组件' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '声明交互组件' })).toBeVisible();
 });
 
 test('saved dark preference is applied before first paint', async ({ page }) => {
@@ -644,7 +644,11 @@ test('the old header and footer are the only site chrome: Docs/Blog nav and two-
     'Changelog',
     'Contributing',
     'Roadmap',
+    'GitHub Discussions',
   ]);
+  await expect(
+    footer.locator('a[href="https://github.com/open-element/openelement/discussions"]'),
+  ).toBeVisible();
 });
 
 test('the old IA pages render and the docs sidebar has Project but no Blog group', async ({
@@ -806,9 +810,10 @@ test('docs and error pages do not overflow at intermediate widths', async ({ pag
   const routes = [
     '/core/components/',
     '/errors/',
+    '/guides/compare/',
+    '/guides/faq/',
     '/guides/forms/',
     '/guides/security/',
-    '/reference/errors/',
   ];
   for (const width of [390, 600, 768, 800, 1024, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });

@@ -257,6 +257,7 @@ export function SiteFooter(props: { lang: string }) {
   const changelogHref = sectionHref('/changelog/', props.lang);
   const contributingHref = sectionHref('/contributing/', props.lang);
   const roadmapHref = sectionHref('/roadmap/', props.lang);
+  const discussionsHref = REPO + '/discussions';
   const licenseHref = REPO + '/blob/main/LICENSE';
   const footerLink = FOOTER_LINK;
   const footerGrid = `${WRAP} grid grid-cols-2 gap-6 px-0 py-8 sm:px-8 md:gap-12 md:py-10`;
@@ -299,6 +300,9 @@ export function SiteFooter(props: { lang: string }) {
           </a>
           <a class={footerLink} href={roadmapHref}>
             {zh ? '路线图' : 'Roadmap'}
+          </a>
+          <a class={footerLink} href={discussionsHref} target='_blank' rel='noopener noreferrer'>
+            {zh ? 'GitHub 讨论' : 'GitHub Discussions'}
           </a>
         </nav>
       </div>
@@ -360,6 +364,7 @@ export interface DocShellProps {
   nextHref?: string;
   nextLabel?: string;
   showPager?: boolean;
+  editHref?: string;
   body?: TrustedHtml;
   children?: string;
 }
@@ -495,6 +500,19 @@ export default function DocShell(props: DocShellProps) {
                   </a>
                 ) : null}
               </nav>
+            ) : null}
+            {props.editHref ? (
+              <p class='oe-edit-page mt-8 text-sm text-muted-foreground' data-pagefind-ignore>
+                <a
+                  class='inline-flex min-h-11 items-center gap-1 text-muted-foreground underline underline-offset-4 hover:text-foreground'
+                  href={props.editHref}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                >
+                  {zh ? '在 GitHub 上编辑此页' : 'Edit this page on GitHub'}
+                  <span aria-hidden='true'>↗</span>
+                </a>
+              </p>
             ) : null}
           </div>
         </main>

@@ -49,7 +49,7 @@ That is not a blank-widget benchmark. The Element lane lands 23,340 B raw / 9,52
 
 ## 10/10 TSX ergonomics without VDOM or `$` magic
 
-Beta 3 removes ceremony without introducing a virtual DOM or compiler-only magic syntax. One `vite.config.ts` owns Vite and framework options; components use ordinary TSX function declarations and TypeScript prop types.
+The Beta 4 authoring contract removes ceremony without introducing a virtual DOM or compiler-only magic syntax. One `vite.config.ts` owns Vite and framework options; components are ordinary zero-config TSX functions with TypeScript prop types, so application code needs no wrapper object.
 
 ```ts
 // vite.config.ts
@@ -72,12 +72,7 @@ export default defineConfig({
 ```tsx
 // app/components/seat-picker.tsx
 import { computed, effect, emit, signal } from '@openelement/element';
-
-export const openElement = {
-  root: 'shadow',
-  hydrate: 'visible',
-  styles: ['./seat-picker.css'],
-};
+import './seat-picker.css';
 
 export default function SeatPicker({ price = 24, max = 12 }: { price?: number; max?: number }) {
   const seats = signal(1);
@@ -92,55 +87,70 @@ export default function SeatPicker({ price = 24, max = 12 }: { price?: number; m
   });
 
   return (
-    <section part="picker" aria-label="Seat picker">
-      <button
-        type="button"
-        aria-label="Remove one seat"
-        onClick={() => {
-          seats.value = Math.max(1, seats.value - 1);
-        }}
-      >
-        −
-      </button>
-      <output aria-live="polite">
-        {seats.value} × ${price} = ${total.value}
-      </output>
-      <button
-        type="button"
-        aria-label="Add one seat"
-        onClick={() => {
-          seats.value = Math.min(max, seats.value + 1);
-        }}
-      >
-        +
-      </button>
-    </section>
+    <template shadowrootmode="open">
+      <section part="picker" aria-label="Seat picker">
+        <button
+          type="button"
+          aria-label="Remove one seat"
+          onClick={() => {
+            seats.value = Math.max(1, seats.value - 1);
+          }}
+        >
+          −
+        </button>
+        <output aria-live="polite">
+          {seats.value} × ${price} = ${total.value}
+        </output>
+        <button
+          type="button"
+          aria-label="Add one seat"
+          onClick={() => {
+            seats.value = Math.min(max, seats.value + 1);
+          }}
+        >
+          +
+        </button>
+      </section>
+    </template>
   );
 }
 ```
 
-Use it from a page with inferred attributes: `<seat-picker price="24" max="12"></seat-picker>`.
+Use it from a page by importing the component and choosing hydration at the call site:
+
+```tsx
+// app/routes/index.tsx
+import SeatPicker from '../components/seat-picker';
+
+export default function HomePage() {
+  return <SeatPicker price={24} max={12} hydrate="visible" />;
+}
+```
 
 - **One config file.** `openElement({ tailwind, head })` lives in `vite.config.ts`; there is no second framework config file to keep in sync.
-- **Minimal sidecar.** `root: 'shadow'` plus `hydrate: 'visible'` and `styles` is enough. `ssr: true` and `dsd: true` are redundant: a shadow root uses server rendering and Declarative Shadow DOM by default.
-- **Inferred primitive props.** TypeScript `props: { price?: number; max?: number }` automatically creates reactive `price` and `max` attributes with kebab-case names and primitive coercion. `openElement.properties` is only needed to override defaults, set `reflect: true`, disable an attribute with `attribute: false`, rename an attribute, or declare non-primitive props.
+- **Zero-config components, platform-first.** The compiler classifies each function at build time: a module with no client interaction becomes a static server component (0 B JS), while signals, lifecycle hooks, events or refs make it a live native Custom Element island. Light DOM is the default; returning `<template shadowrootmode="open">` (or `"closed"`) opts into Shadow DOM, and `import './seat-picker.css'` attaches the stylesheet inside that shadow root instead of the document head.
+- **Inferred primitive props.** TypeScript `props: { price?: number; max?: number }` automatically creates reactive `price` and `max` attributes with kebab-case names, primitive coercion and defaults from destructured parameters. Application components need no property table; published packages use the Layer-2 `defineElement` escape hatch only for external contract metadata such as an explicit public `tag`, a default `hydrate` strategy, or `reflect` / `attribute` overrides.
+- **Call-site hydration.** Every live component defaults to `hydrate="load"`; a caller can pass `hydrate="idle"`, `"visible"` or `"only"` on one JSX call site without changing the component. `hydrate` is compiler-reserved, so a user prop with that name fails closed; the deterministic generated tag is recorded in the build ledger and surfaced by `oe explain`.
 - **Scoped effects, no wrapper.** A top-level `effect()` inside a compiled component automatically skips SSR, starts on connect, and disposes its subscriptions and returned cleanup on disconnect. `onConnect` remains for imperative host setup and DOM listeners.
 - **One-line native events.** `emit('seat-change', { seats: seats.value, total: total.value })` compiles to `host.dispatchEvent(new CustomEvent(...))` on the element host with `bubbles: true` and `composed: true`, and adds no shared runtime helper. Pass `EmitOptions` (`bubbles`, `composed`, `cancelable`) only when you need to override those defaults.
+- **Form association and explainability.** Calling `useFormInternals()` inside a component automatically emits `static formAssociated = true` and returns the platform `ElementInternals`. `oe explain <file-or-route>` reports the static/live verdict, trigger, generated tag, root mode, hydration, styles, driver tier and bytes; `oe doctor` checks project health; `oe cem` emits a Custom Elements Manifest.
+
+New app code does not use sidecars: the Beta 3 `export const openElement = { ... }` object and hand-written live tags are deprecated in Beta 4, still compile with `OEC9051`/`OEC9058` warnings during the dual-track window, and are rewritten by `oe migrate beta4` (see the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md)).
 
 ## How `hydrate` → `upgrade` → `claim` → `signal` works
 
 The lifecycle follows browser primitives rather than a parallel framework runtime:
 
-1. **`hydrate` schedules delivery.** The sidecar's strategy (`load`, `idle`, `visible`, `media`, `only` or `none`) decides when the browser fetches and evaluates that island's module chunk. The HTML and Declarative Shadow DOM have already painted; `none` emits no client chunk at all, and `visible` keeps the chunk off first paint.
+1. **`hydrate` schedules delivery.** The call-site strategy decides when the browser fetches and evaluates that island's module chunk: `load` (the default), `idle`, `visible` or `only` (browser-only, skips SSR markup). The HTML and native Declarative Shadow DOM have already painted; `visible` and `idle` keep the chunk off first paint, and static components emit no chunk at all.
 2. **`upgrade` is the browser's own Custom Element upgrade.** Evaluating the island module calls `customElements.define`, which upgrades existing hosts in place through the native lifecycle. Before that upgrade, document-level capture records early clicks and replays them once the element connects, so an interaction during script fetch is not dropped.
 3. **`claim` adopts existing DOM with zero VDOM.** The compiler generates a claim function for each component. It validates the server-rendered structure and node identity, then attaches event listeners and reactive bindings to the existing DOM instead of clearing and rebuilding it. Input drafts, focus and selection survive because the nodes are never replaced.
 4. **`signal` drives fine-grained updates.** After claim, signal reads compile to specific DOM writes. There is no component re-render and no serialized framework state tree; the DOM is the state. If the structure has been tampered with, the production happy path fails closed for unsafe shapes, and only a recoverable mid-tree mismatch dynamically imports the `claim-recovery` chunk to dispose partial subscriptions and recover safely.
 
-This is also why openElement does not need a walled-garden resumability format. Resumability typically serializes a framework-owned event graph and application state into HTML and requires the framework runtime to replay it. openElement instead uses native `customElements.define` upgrade and compiler-generated claim, and stays interoperable with the wider platform: `:root` CSS custom properties cross shadow boundaries, native `CustomEvent`s carry plain data without a bridge, and standalone elements work anywhere through `defineElement(Comp, { root: 'shadow' })`. A Lit component, a compiled Element island and ordinary HTML can share one page without sharing a runtime.
+This is also why openElement does not need a walled-garden resumability format. Resumability typically serializes a framework-owned event graph and application state into HTML and requires the framework runtime to replay it. openElement instead uses native `customElements.define` upgrade and compiler-generated claim, and stays interoperable with the wider platform: `:root` CSS custom properties cross shadow boundaries, native `CustomEvent`s carry plain data without a bridge, native Shadow DOM uses `<template shadowrootmode>`, and standalone components work anywhere as standard Custom Elements. A Lit component, a compiled Element island and ordinary HTML can share one page without sharing a runtime.
 
 ## Get started
 
-Beta 3 is available on the `1.0.0-beta.3` line:
+The Beta 4 authoring contract ships on the current `1.0.0-beta.3` line:
 
 ```sh
 npm create @openelement my-app
@@ -149,5 +159,6 @@ npm run dev
 ```
 
 - [Getting started](/start/getting-started/) walks through the starter, your first page and a compiled island.
-- [Components](/core/components/) covers the sidecar, inferred props, signals, scoped effects, `emit`, context and standalone `defineElement`.
+- [Components](/core/components/) covers zero-config components, call-site hydration, native DSD, inferred props, signals, scoped effects, `emit`, context and the Layer-2 `defineElement` escape hatch for publishable packages.
 - [Lit and standalone interop](/guides/interop/) shows shared tokens, native events, Lit DSD SSR and running Element outside Router.
+- [Compare openElement](/guides/compare/) and the [FAQ](/guides/faq/) cover trade-offs and common questions; the [error guide](/errors/) documents every diagnostic code.

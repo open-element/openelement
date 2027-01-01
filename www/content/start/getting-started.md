@@ -32,7 +32,7 @@ Use `npm create @openelement my-http-app -- --template http --http=fetch` for th
 
 ## Explore the starter
 
-The default `showcase` starter scaffolds 20 files. Every generated file belongs to the project; delete or edit them directly:
+The default `showcase` starter scaffolds 19 files. Every generated file belongs to the project; delete or edit them directly:
 
 ```text
 .gitignore
@@ -41,10 +41,10 @@ AGENTS.md                # working notes for coding agents
 README.md                # starter guide and verification commands
 app/
   components/
-    live-timer.css       # shadow styles for the client-only timer
-    live-timer.tsx       # client-only timer island (hydrate: 'only', ssr: false)
-    my-counter.css       # shadow styles for the counter island
-    my-counter.tsx       # DSD shadow island; hydrates on idle
+    live-timer.tsx       # client-only timer island using a top-level effect()
+    my-counter.css       # styles imported by the counter component
+    my-counter.tsx       # zero-config Light DOM counter island
+    site-shell.tsx       # shared static shell (header, main, footer)
   routes/
     api/
       ping.ts            # /api/ping — request-time JSON handler
@@ -54,7 +54,6 @@ app/
   styles/
     theme.css             # Tailwind v4 @theme tokens and base styles
   head.tsx                # array of site-wide <head> entries (color-scheme meta)
-  layout.tsx              # app-layout shell with currentPath and <slot>
 package.json              # dev/build/start/test/typecheck/lint/fmt scripts
 public/
   openelement-mark.svg    # favicon and header mark
@@ -64,7 +63,7 @@ tsconfig.json
 vite.config.ts            # Vite config; openElement({...}) holds framework options
 ```
 
-Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components with an `openElement` sidecar; `my-counter.tsx` declares `my-counter.css` in `styles`, while `live-timer.tsx` is the client-only timer. `app/layout.tsx` is registered automatically as the `app-layout` element and wraps each page; it receives `currentPath` so navigation can mark the active link. `app/head.tsx` default-exports an array of structural head entries (or a function returning one), such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`. `vite.config.ts`'s `openElement({...})` call is the one home for framework options (`tailwind.theme` and default `head` metadata).
+Files in `app/routes` map to URLs, and each page module default-exports a page function. `app/components` holds both plain server components and interactive components: both are zero-config TSX functions, and the compiler classifies each one as static or live from its source. `my-counter.tsx` is a Light DOM component that imports `./my-counter.css` and uses `signal` plus a `ref` handle; `live-timer.tsx` is a browser-only timer driven by a top-level `effect()`. Pages compose components with ordinary JSX imports — `import MyCounter from '../components/my-counter'` and `<MyCounter />` — so TypeScript checks props at the call site and no hand-written custom-element tag is needed. `site-shell.tsx` is a static component imported by the pages; an optional `app/layout.tsx` registered as `app-layout` remains available as a framework convention. `app/head.tsx` default-exports an array of structural head entries (or a function returning one), such as `{ meta: { name: 'color-scheme', content: 'light dark' } }`. `vite.config.ts`'s `openElement({...})` call is the one home for framework options (`tailwind.theme` and default `head` metadata).
 
 The starter's `package.json` scripts are:
 
@@ -80,10 +79,12 @@ The starter's `package.json` scripts are:
 
 ## Edit the first page
 
-Replace `app/routes/index.tsx` with this page. `head` supplies the document metadata, and the default-exported function returns the markup:
+Replace `app/routes/index.tsx` with this page. `head` supplies the document metadata, the default-exported function returns the markup, and the counter is imported as a normal JSX component:
 
 ```tsx
 // app/routes/index.tsx
+import MyCounter from '../components/my-counter';
+
 export const head = {
   title: 'My first page',
   description: 'Rendered at build time, readable before scripts load.',
@@ -99,31 +100,26 @@ export default function HomePage() {
           see this page update in development.
         </p>
       </div>
-      <my-counter></my-counter>
+      <MyCounter />
     </main>
   );
 }
 ```
 
-The development server reloads `/`. Changing `head.title` changes the browser tab title; `description` becomes `<meta name="description">`. No wrapper call is needed: a route module exports its page function directly, and `head` is a plain object. The page remains static: its HTML is complete before scripts arrive, and only `<my-counter>` adds client JavaScript.
+The development server reloads `/`. Changing `head.title` changes the browser tab title; `description` becomes `<meta name="description">`. No wrapper call is needed: a route module exports its page function directly, and `head` is a plain object. The page remains static: its HTML is complete before scripts arrive, and only `<MyCounter />` adds client JavaScript.
 
 ## Edit the first island
 
-The home page renders `<my-counter></my-counter>`. Open `app/components/my-counter.tsx`. Its sidecar decides how the component reaches the browser, and the component body uses signals for local state:
+The home page renders `<MyCounter />`. Open `app/components/my-counter.tsx`. It is a zero-config component: there is no metadata object and no wrapper call. The compiler sees `signal`, `ref` and the click handlers in the source, classifies the component as live, compiles it to a native Custom Element and defaults it to Light DOM:
 
 ```tsx
 // app/components/my-counter.tsx
-import { signal } from '@openelement/element';
-
-export const openElement = {
-  hydrate: 'idle',
-  root: 'shadow',
-  styles: ['./my-counter.css'],
-};
+import { ref, signal } from '@openelement/element';
+import './my-counter.css';
 
 export default function MyCounter() {
   const count = signal(0);
-  const label = count.value === 1 ? 'click' : 'clicks';
+  const incBtn = ref<HTMLButtonElement>();
 
   return (
     <div class="inline-flex min-h-11 items-center gap-2">
@@ -135,26 +131,25 @@ export default function MyCounter() {
       >
         -
       </button>
-      <span id="count" aria-live="polite" class="min-w-[2ch] text-center text-xl font-semibold tabular-nums">
+      <output aria-live="polite" class="min-w-[2ch] text-center text-xl font-semibold tabular-nums">
         {count.value}
-      </span>
+      </output>
       <button
+        ref={incBtn}
         type="button"
         class="counter-step"
-        id="increment"
         aria-label="Increase count (+)"
         onClick={() => count.value++}
       >
         +
       </button>
-      <span class="text-sm text-ink-soft">{label}</span>
       <button
         type="button"
         aria-label="Reset count"
         disabled={count.value === 0}
-        onClick={({ currentTarget: reset }: Event) => {
+        onClick={() => {
           count.value = 0;
-          (reset as HTMLElement).parentElement?.querySelector<HTMLButtonElement>('#increment')?.focus();
+          incBtn.current?.focus();
         }}
       >
         Reset
@@ -164,14 +159,48 @@ export default function MyCounter() {
 }
 ```
 
-Save the file and change the button text or the derived `label` expression. The sidecar fields control delivery:
+Save the file and change the button text or the derived values. A few Beta 4 rules explain how the component reaches the browser:
 
-- `root: 'shadow'` uses an open Shadow Root; omit it or use `'light'` to render into the document tree with document styles, or `'closed'` to hide `element.shadowRoot` from script.
-- `hydrate: 'idle'` activates the component when the browser is idle. Other values are `load`, `visible`, `media`, `only` and `none`; omitted, it falls back to the build's `island.upgradeStrategy`, which defaults to `idle`.
-- `root: 'shadow'` uses server rendering and Declarative Shadow DOM by default, so the server emits the template with the initial count and the content is visible before scripts load. The redundant `ssr: true` and `dsd: true` flags are omitted.
-- `styles` lists CSS files relative to the component module; server-rendered shadow components deliver them with the template.
+- **Automatic liveness.** A component that uses signals, lifecycle hooks, `ref`, `useFormInternals`, `emit`, context hooks or JSX event handlers compiles to a live Custom Element. A component with none of those compiles to plain server HTML and ships `0 B` of component JavaScript.
+- **Light DOM by default.** The host renders into the document tree and inherits document styles. That is why `import './my-counter.css'` is ordinary component CSS. To opt into Shadow DOM, return `<template shadowrootmode="open">` (or `"closed"`) as the component's root JSX element; CSS imports in that component then attach to its shadow root instead of polluting the document head.
+- **Call-site hydration.** Hydration is chosen where the component is used, not inside the component. `<MyCounter />` defaults to `hydrate="load"`; pass `hydrate="idle"`, `hydrate="visible"` or `hydrate="only"` to change when the chunk loads. `hydrate="only"` is browser-only and keeps the server-rendered markup out of the page, so provide a placeholder or `<noscript>` fallback.
+- **Direct DOM APIs.** `ref<T>()` creates a stable handle for one element in the template, and a top-level `effect(fn)` is connection-scoped: it skips SSR, starts on connect, disposes on disconnect and restarts on reconnect. Use direct `Math`, `setInterval`, `window`, `document` and `localStorage` calls inside `effect()`, `onConnect()` or event handlers; `globalThis.*` prefixes are unnecessary.
+- **Form-associated elements.** Calling `useFormInternals()` inside a component automatically emits `static formAssociated = true` on the generated Custom Element and returns the `ElementInternals` instance for `setFormValue()` and validation. No `formAssociated` declaration is needed.
+- **Deterministic tags.** The compiler derives a deterministic tag from the component/module name and records it in the build ledger. Use the JSX import rather than spelling the tag by hand; tag collisions fail the build with a located diagnostic, and `oe explain` reports the generated tag.
 
-The filename `my-counter.tsx` derives the `<my-counter>` tag; no manual registration is needed in a Router app. For a client-only contrast, `live-timer.tsx` sets `hydrate: 'only'`, `ssr: false` and `dsd: false`, so it exists only in the browser and imports `styles` on the client; its `onConnect` callback starts an interval and returns a cleanup.
+For a browser-only contrast, `live-timer.tsx` uses a top-level `effect()` that starts an interval and returns its cleanup, with direct browser globals inside that client-only scope:
+
+```tsx
+// app/components/live-timer.tsx
+import { effect, signal } from '@openelement/element';
+
+export default function LiveTimer() {
+  const elapsed = signal('0.0');
+
+  effect(() => {
+    const id = setInterval(() => {
+      elapsed.value = (performance.now() / 1000).toFixed(1);
+    }, 100);
+    return () => clearInterval(id);
+  });
+
+  return (
+    <div role="timer">
+      <span>{elapsed.value}</span> seconds on this page
+    </div>
+  );
+}
+```
+
+The starter renders it with `<LiveTimer hydrate="only" />` so the page ships a static placeholder and the timer script loads only for that island. Inspect either component from the project directory with the CLI:
+
+```sh
+npx oe explain app/components/my-counter.tsx   # verdict, trigger, tag, root, hydrate, styles, bytes
+npx oe doctor --strict                         # project health; fails on deprecated declarations
+npx oe cem --out custom-elements.json          # Custom Elements Manifest for live components
+```
+
+**Upgrading from Beta 3.** `export const openElement = { ... }` sidecars, hand-written live component tags and redundant `globalThis.` prefixes are deprecated in Beta 4; they keep working with `OEC9051`/`OEC9058` warnings until Beta 5 / 1.0 RC. Run `oe migrate beta4` (with `--dry-run` first) to convert them, and see the [Beta 3 → Beta 4 migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md) for the full compatibility and rollback matrix.
 
 ## Build and preview
 
@@ -186,7 +215,7 @@ npm start
 
 `npm test` runs `tests/ping.test.ts` with `node --experimental-strip-types --test`, so TypeScript tests work on Node.js 22.12 as well as newer releases. `npm run build` writes two things: `dist/` is the build workspace (it contains `publish-manifest.json` and the private `dist/server/` request-time entry), and `dist-public/` is the verified public snapshot you upload. Never upload `dist/server/`, `dist/`, `.openElement/` or `publish-manifest.json` as static assets; only `dist-public/` belongs on a static host or CDN. `npm start` serves `dist-public/` and request-time routes from `dist/server/index.js`, without needing Vite at runtime.
 
-A pure static build omits `dist/server/` and can be previewed locally with `npx oe start --mode=preview`, which refuses a build that has a request-time server. Before uploading public files, run `npx oe publish --check` to compare `dist-public/` with the build's publish manifest.
+A pure static build omits `dist/server/` and can be previewed locally with `npx oe start --mode=preview`, which refuses a build that has a request-time server. Before uploading public files, run `npx oe publish --check` to compare `dist-public/` with the build's publish manifest. Use `npx oe explain <file-or-route>` to inspect a component or route's static/live verdict, generated tag, root mode, hydration strategy, attached styles, driver tier and measured bytes; `npx oe doctor` checks the project's Node floor, package versions, peers, conventions, deprecated declarations and scan diagnostics.
 
 ## Common first-run problems
 
@@ -195,6 +224,8 @@ A pure static build omits `dist/server/` and can be previewed locally with `npx 
 - **`oe` is not found or dependencies are missing.** The scaffolder installs dependencies by default. If you passed `--no-install`, or an install failed, run your package manager's install command once and reuse that same package manager for `dev`, `build`, `start` and `test`.
 - **Port 5173 is already in use.** Stop the other dev server, pass another port with `npm run dev -- --port 5174`, or use `--strictPort` when you want the command to fail instead of choosing another port.
 - **A page shows raw markup before becoming interactive.** That is expected: the server HTML and Declarative Shadow DOM paint first, then the island's chunk loads on its hydration trigger. With JavaScript disabled, the initial count, text and styles remain readable.
+- **A browser or DOM global fails the build (`OEC9043`).** Top-level setup and SSR render expressions cannot read browser globals. Move `window`, `document`, `setInterval` and similar calls into `effect()`, `onConnect()`, `onDispose()` or a JSX event handler, and write them directly instead of through `globalThis.`. Look up the diagnostic in the [error guide](/errors/#OEC9043).
+- **A hand-written tag or deprecated Beta 3 declaration produces a warning.** `OEC9058` means a route uses a hand-written live tag; import the component and render `<MyComponent />` instead. `OEC9051` means a component still carries a deprecated Beta 3 declaration; run `oe migrate beta4` and see the [migration guide](https://github.com/open-element/openelement/blob/main/docs/architecture/beta4-migration.md).
 - **A framework option is rejected at startup or build.** Framework options have one home: the `openElement({ ... })` call in `vite.config.ts`. Unknown keys fail with the accepted-key list, and the retired inline `html` key must be written as `head`.
 - **`/api/ping` works in dev but returns 404 after deploying only `dist-public/`.** File API routes and form posts need the request-time server. Deploy `dist/server/index.js` with `oe start` or your own WinterCG host; static-only hosting serves only the prebuilt GET pages.
 - **A test importing a `.tsx` file fails under Node's test runner.** `--experimental-strip-types` strips TypeScript but does not transform JSX. Keep Node-run tests in `.ts` modules (or test the built output/browser); see [CLI, configuration and testing](/guides/cli-and-config/).
@@ -202,6 +233,8 @@ A pure static build omits `dist/server/` and can be previewed locally with `npx 
 ## Next steps
 
 - Follow the [tutorial](/start/tutorial/) to build a quote application with loaders, actions, progressive form enhancement and an interactive island.
-- Read [Components](/core/components/) for the sidecar fields, signals, lifecycle hooks and context.
+- Read [Components](/core/components/) for liveness inference, call-site hydration, native DSD roots, signals, lifecycle hooks, context and forms.
 - Read [Routing](/core/routing/) for file routes, dynamic parameters, `head`, API routes and error boundaries.
+- Compare openElement with other frameworks in [Compare](/guides/compare/) and read the [FAQ](/guides/faq/).
 - Continue with [Forms](/guides/forms/), [Styling and DSD](/guides/styling/), [Security](/guides/security/) and [Deployment and runtimes](/guides/deployment/).
+- When a build or request fails, look up its code in the [error guide](/errors/).

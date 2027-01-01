@@ -30,6 +30,8 @@ npx oe publish --check
 
 The command verifies that `dist-public/` matches the file inventory, sizes and SHA-256 digests recorded in `dist/publish-manifest.json`, and that the record is complete and owned by this project. A missing, stale, foreign or partial snapshot fails closed with a non-zero exit code; rebuild with `oe build` instead of uploading an unverified directory.
 
+Before building, run `oe doctor` to check the Node floor, package alignment, conventions, optional peers and deprecated Beta 3 authoring forms; `oe build --diagnostics=json` writes one machine-readable diagnostics report for CI, and `oe explain <file-or-route>` explains a component's static/live verdict, generated tag, hydration strategy and measured closure bytes from the build ledger. Look up any diagnostic code in [Error codes](/errors/).
+
 The build records the static cache policy in the publish manifest and serves the same values from `oe start` and static preview:
 
 | File class | `Cache-Control` |
@@ -51,7 +53,7 @@ Pretty URLs map to directory indexes (`about/index.html` for `/about/`), and the
 
 Pure static output does not pass through `app/middleware.ts` or the request-time built-in security headers. Configure response headers at the host layer: Cloudflare Pages and Netlify support `_headers` files, and nginx/Fastly/CDN rules work similarly. Include at least the full policy and header set you need, especially `Content-Security-Policy` with `frame-ancestors`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` and frame protections.
 
-You can also have the build write a `<meta http-equiv="Content-Security-Policy">` into prerendered HTML by setting `middleware.csp.policy` in `openElement()`. The meta form cannot enforce `frame-ancestors`, `report-uri`, `report-to` or `sandbox`, and `reportOnly` has no meta equivalent, so those configurations fail the build with `OE_SSG_CSP_META_UNSUPPORTED`; `nonce` is ignored for static output and logs a warning. Prefer host response headers for purely static deployments; see [Security](/guides/security/) for the full CSP and header details.
+You can also have the build write a `<meta http-equiv="Content-Security-Policy">` into prerendered HTML by setting `middleware.csp.policy` in `openElement()`. The meta form cannot enforce `frame-ancestors`, `report-uri`, `report-to` or `sandbox`, and `reportOnly` has no meta equivalent, so those configurations fail the build with [OE_SSG_CSP_META_UNSUPPORTED](/errors/#OE_SSG_CSP_META_UNSUPPORTED); `nonce` is ignored for static output and logs a warning. Prefer host response headers for purely static deployments; see [Security](/guides/security/) for the full CSP and header details.
 
 For local verification of a pure static build, use:
 
@@ -229,13 +231,14 @@ export default await createHonoAdapter((request, env, platform) =>
 );
 ```
 
-If `hono` cannot be resolved, the adapter throws a classifiable `OpenElementError` with code `OE_ADAPTER_HONO_MISSING` and a reinstall hint; a dependency that resolves but throws while loading reports `OE_ADAPTER_HONO_LOAD_FAILED` instead. Both keep the original failure as `cause`.
+If `hono` cannot be resolved, the adapter throws a classifiable `OpenElementError` with code [OE_ADAPTER_HONO_MISSING](/errors/#OE_ADAPTER_HONO_MISSING) and a reinstall hint; a dependency that resolves but throws while loading reports [OE_ADAPTER_HONO_LOAD_FAILED](/errors/#OE_ADAPTER_HONO_LOAD_FAILED) instead. Both keep the original failure as `cause`.
 
 ## Caching, reverse proxies and deployment checklist
 
 Use this checklist before exposing a production deployment:
 
-- **Verify the snapshot:** `oe build` then `npx oe publish --check`; upload only `dist-public/` and deploy `dist/server/` privately when the app has request-time routes or actions.
+- **Verify the snapshot:** run `oe doctor`, then `oe build` and `npx oe publish --check`; upload only `dist-public/` and deploy `dist/server/` privately when the app has request-time routes or actions.
+- **Inspect and document components:** `oe explain <file-or-route>` confirms a component's static/live verdict, generated tag, root mode, hydration strategy and measured closure bytes; `oe cem --out custom-elements.json` emits a standard Custom Elements Manifest for the live components. Look up any diagnostic code in [Error codes](/errors/).
 - **Preserve the cache split:** hashed `/client/assets/*` and `/client/islands/*` files are immutable for one year; HTML and stable public files are `no-cache`. Do not cache HTML with the same long TTL as hashed assets.
 - **Deploy HTML and server together:** new HTML can reference new hashed chunks and the matching `dist/server/entry.js`; upload assets first, then switch documents and server, and keep the previous generation available for open tabs during the rollback window.
 - **Terminate TLS at a trusted proxy:** set `OPEN_ELEMENT_HOST=127.0.0.1`, bind the proxy to the public interface, and configure `OPEN_ELEMENT_PUBLIC_ORIGIN` (preferred) or `OPEN_ELEMENT_TRUST_PROXY=1` only when the proxy is the sole path to the port. Never enable proxy trust on a directly reachable port.
@@ -245,4 +248,4 @@ Use this checklist before exposing a production deployment:
 - **Health checks and logs:** expose a lightweight static or API health path, monitor process output (the CLI prints actionable startup and request errors), and remember `--debug` for a startup stack trace when diagnosing a failed boot.
 - **Error documents and 404s:** keep `404.html` handled as a 404 response, not as an SPA fallback; do not rewrite unknown paths to `index.html`.
 
-See [Security](/guides/security/) for the origin-policy details, [CLI, configuration and testing](/guides/cli-and-config/) for every CLI flag and configuration option, and [Lit and standalone interop](/guides/interop/) when Lit or standalone components are part of the deployment.
+See [Security](/guides/security/) for the origin-policy details, [CLI, configuration and testing](/guides/cli-and-config/) for every CLI flag and configuration option, [Lit and standalone interop](/guides/interop/) when Lit or standalone components are part of the deployment, [Compare with other frameworks](/guides/compare/) for architecture trade-offs, and the [FAQ](/guides/faq/) for common deployment questions.

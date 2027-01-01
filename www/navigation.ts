@@ -75,6 +75,13 @@ export const HEADER_NAV = [
 
 export const LOCALE_HREFLANG: Record<SiteLang, string> = { en: 'en', zh: 'zh-CN' };
 
+export const REPO_EDIT_BASE = 'https://github.com/open-element/openelement/edit/main/';
+
+/** "Edit this page on GitHub" link for a repository-relative source path. */
+export function editPageHref(sourcePath: string): string {
+  return REPO_EDIT_BASE + sourcePath.replace(/^\/+/, '');
+}
+
 export function isZhLang(lang: string): boolean {
   return lang.toLowerCase().startsWith('zh');
 }
