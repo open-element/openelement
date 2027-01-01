@@ -48,21 +48,10 @@
   "dependencies": {
     "@openelement/protocol": "workspace:*"
   },
-  "peerDependencies": {
-    "postcss": ">=8.5.34",
-    "typescript": ">=6.0.2"
-  },
-  "peerDependenciesMeta": {
-    "postcss": {
-      "optional": true
-    },
-    "typescript": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
     "@lit/context": "1.1.6",
+    "@openelement/compiler": "workspace:*",
     "@preact/signals-core": "^1.12.1",
     "@types/node": "26.5.0",
     "lit": "3.3.3",
