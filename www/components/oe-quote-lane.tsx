@@ -7,15 +7,6 @@ import { QUOTE_QUANTITY_CONTEXT } from './oe-quote-context.tsx';
  * by the nearest ancestor `<oe-quote-scope>` over the Community Context
  * Protocol, falling back to local state when rendered standalone.
  */
-export const openElement = {
-  root: 'light',
-  hydrate: 'visible',
-  properties: {
-    price: { default: 24 },
-    lang: { default: 'en' },
-  },
-};
-
 interface ContextRequestEvent extends Event {
   context: symbol;
   contextTarget: EventTarget;

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
 import assert from 'node:assert/strict';
@@ -7,9 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ledgerModuleSource, refreshHeroMetrics } from './site-metrics.ts';
 import { EMPTY_SITE_METRICS } from './site-metrics-format.ts';
-import { inlineDsdStyles } from './inline-dsd-styles.ts';
-import { chromeFooterHtml, chromeHeaderHtml } from './site-html.ts';
-import { buildSiteScripts, siteScriptTags } from './site-scripts.ts';
+import { buildSiteScripts } from './site-scripts.ts';
+import { LIT_QUOTE_CSS, LIT_QUOTE_CSS_URL } from './lit/lit-quote-css-asset.ts';
 
 const root = new URL('./', import.meta.url);
 const siteScripts = buildSiteScripts();
@@ -59,24 +58,6 @@ const build = (env = process.env) =>
   );
 
 const finalizeHtml = async () => {
-  await inlineDsdStyles(publicDir);
-  // The error document is a host-level convention, not a page route: install
-  // it after the remembered-page pass so it never enters the ledger, sitemap
-  // or page manifests. Cloudflare Pages serves a top-level 404.html with
-  // status 404 instead of its single-page-application fallback.
-  const notFoundSource = fileURLToPath(new URL('./not-found.html', import.meta.url));
-  const notFoundTarget = join(publicDir, '404.html');
-  await cp(notFoundSource, notFoundTarget);
-  // The error document shares the site's real chrome (brand, Docs/Blog nav,
-  // and the right-side order locale → search → theme controls → GitHub →
-  // native mobile menu, plus the footer). Injecting the same builders here
-  // keeps 404 visually identical to every other page.
-  const notFoundTemplate = await readFile(notFoundTarget, 'utf8');
-  const notFoundHtml = notFoundTemplate
-    .replace('<!--OE_HEADER-->', chromeHeaderHtml('en', '/404', '/zh/'))
-    .replace('<!--OE_FOOTER-->', chromeFooterHtml('en'))
-    .replace('<!--OE_SCRIPTS-->', siteScriptTags(siteScripts));
-  await writeFile(notFoundTarget, notFoundHtml);
   // Vite emits the hashed scripts into the raw `dist/` build; the Router
   // public snapshot copies declared inputs, so install the same hashed assets
   // into the finalized deployment tree here (like 404.html and inlined DSD).
@@ -85,6 +66,9 @@ const finalizeHtml = async () => {
     await mkdir(join(target, '..'), { recursive: true });
     await writeFile(target, script.code);
   }
+  const litStyleTarget = join(publicDir, LIT_QUOTE_CSS_URL);
+  await mkdir(join(litStyleTarget, '..'), { recursive: true });
+  await writeFile(litStyleTarget, LIT_QUOTE_CSS);
   await refreshHeroMetrics(publicDir);
   await refreshLedgerHtml(publicDir);
 };

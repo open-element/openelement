@@ -1,43 +1,21 @@
-import { attachContextProvider, signal, type WritableSignal } from '@openelement/element';
+import { attachContextProvider, onConnect, signal } from '@openelement/element';
 import { QUOTE_QUANTITY_CONTEXT } from './oe-quote-context.tsx';
 
 /**
  * Ancestor WCCG Context scope for "Two Lanes, One DOM".
  *
- * Implemented as a tiny class-based custom element (no shadow root, no
- * template) so the server-rendered host simply preserves its light-DOM lane
- * children and the client only pays for the provider bridge. Each instance
- * owns one per-subtree `Signal<number>` and announces it over the Community
- * Context Protocol (`context-request`), so independent scopes on one page stay
- * fully isolated and neither lane needs a document-level event bus.
+ * A zero-config shadow component whose light children are projected through a
+ * native DSD `<slot>`: `attachContextProvider` publishes one per-subtree
+ * `Signal<number>` over the Community Context Protocol, so the compiled
+ * Element lane and the Lit lane read the same signal and sibling scopes stay
+ * isolated without a document-level event bus.
  */
-export const openElement = {
-  tag: 'oe-quote-scope',
-  root: 'light',
-  hydrate: 'load',
-  ssr: false,
-};
-
-const ScopeBase: typeof HTMLElement =
-  typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
-
-export class QuoteScopeElement extends ScopeBase {
-  readonly #quantity: WritableSignal<number> = signal(3);
-  #release: (() => void) | undefined;
-
-  connectedCallback(): void {
-    if (this.#release) return;
-    this.#release = attachContextProvider(this, QUOTE_QUANTITY_CONTEXT, this.#quantity);
-  }
-
-  disconnectedCallback(): void {
-    this.#release?.();
-    this.#release = undefined;
-  }
+export default function QuoteScope() {
+  const quantity = signal(3);
+  onConnect((env) => attachContextProvider(env.host, QUOTE_QUANTITY_CONTEXT, quantity));
+  return (
+    <template shadowrootmode='open'>
+      <slot />
+    </template>
+  );
 }
-
-if (typeof customElements !== 'undefined' && !customElements.get('oe-quote-scope')) {
-  customElements.define('oe-quote-scope', QuoteScopeElement);
-}
-
-export default QuoteScopeElement;

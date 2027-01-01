@@ -21,6 +21,10 @@ export interface PageHeadInput {
   /** Public path with a trailing slash, e.g. `/core/components/` or `/zh/`. */
   path: string;
   lang: string;
+  /** Open Graph object type; articles use `article`, everything else `website`. */
+  ogType?: 'website' | 'article';
+  /** JSON-LD structured-data documents for the page. */
+  structuredData?: readonly Record<string, unknown>[];
   /** Error documents keep social fields and robots=noindex, never canonical/hreflang. */
   error?: boolean;
 }
@@ -32,6 +36,7 @@ export interface SitePageHead {
   meta: { property?: string; name?: string; content: string }[];
   canonical?: string;
   alternates?: { href: string; hreflang: string }[];
+  structuredData?: readonly Record<string, unknown>[];
 }
 
 /** Branded document title; the brand suffix keeps the site name in every title. */
@@ -87,8 +92,8 @@ export function pageHead(input: PageHeadInput): SitePageHead {
     { name: 'color-scheme', content: 'light dark' },
     { property: 'og:title', content: title },
     { property: 'og:description', content: input.description },
-    { property: 'og:url', content: input.error ? SITE_ORIGIN + '/404' : canonical },
-    { property: 'og:type', content: 'website' },
+    ...(input.error ? [] : [{ property: 'og:url', content: canonical }]),
+    { property: 'og:type', content: input.ogType ?? 'website' },
     { property: 'og:site_name', content: SITE_NAME },
     { property: 'og:locale', content: zh ? 'zh_CN' : 'en_US' },
     { property: 'og:image', content: OG_IMAGE },
@@ -113,5 +118,6 @@ export function pageHead(input: PageHeadInput): SitePageHead {
     meta,
     canonical: canonicalUrl,
     alternates,
+    ...(input.structuredData === undefined ? {} : { structuredData: input.structuredData }),
   };
 }

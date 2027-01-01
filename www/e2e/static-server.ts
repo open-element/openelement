@@ -23,7 +23,10 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
-import { tryStatic } from '../../packages/router/src/vite/internal/static-serve.ts';
+import {
+  tryErrorDocument,
+  tryStatic,
+} from '../../packages/router/src/vite/internal/static-serve.ts';
 import { findPort } from '../../tools/lib/static-server.ts';
 
 const args: Record<string, string> = {};
@@ -99,19 +102,14 @@ function applyHeaders(pathname: string, headers: Headers): void {
   }
 }
 
-async function errorDocument(): Promise<Response> {
-  try {
-    const body = await readFile(join(ROOT, '404.html'));
-    return new Response(body, {
-      status: 404,
-      headers: { 'content-type': 'text/html; charset=UTF-8' },
-    });
-  } catch {
-    return new Response('Not found', {
+function errorDocument(pathname: string): Response {
+  return (
+    tryErrorDocument(ROOT, pathname) ??
+    new Response('Not found', {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=UTF-8' },
-    });
-  }
+    })
+  );
 }
 
 const port = await findPort(PORT);
@@ -129,7 +127,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     let result = tryStatic(ROOT, url.pathname);
-    if (!result) result = await errorDocument();
+    if (!result) result = errorDocument(url.pathname);
     const headers = new Headers(result.headers);
     applyHeaders(url.pathname, headers);
     response.writeHead(result.status, Object.fromEntries(headers.entries()));

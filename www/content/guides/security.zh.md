@@ -87,7 +87,7 @@ import { csp, securityHeaders } from '@openelement/router/middleware';
 
 export default [
   securityHeaders({ headers: { 'X-Frame-Options': 'SAMEORIGIN' } }),
-  csp("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"),
+  csp("default-src 'self'; script-src 'self'; style-src 'self'"),
 ];
 ```
 

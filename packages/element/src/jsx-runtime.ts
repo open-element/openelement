@@ -74,6 +74,11 @@ export declare namespace JSX {
      * component call without widening the component's own props contract.
      */
     hydrate?: IslandHydrateStrategy;
+    /**
+     * Slotted / projected children (e.g. a shadow DSD `<slot />` host with no
+     * declared JS props). Accepted without widening the component's own props.
+     */
+    children?: unknown;
   }
 
   interface ElementAttributesProperty {

@@ -304,7 +304,8 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain('aria-selected');
-    expect(html).toContain('<oe-quote-scope class="contents">');
+    expect(html).toContain('<oe-quote-scope data-island-activate="load">');
+    expect(html).toContain('<template shadowrootmode="open"><slot></slot></template>');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
     expect(html).not.toContain('oe-quote-change');
@@ -422,8 +423,8 @@ test('homepage metrics come from the same production build and the measured chun
   expect(en).toContain(`data-element-bytes="${metrics.lanes.element.closureRawBytes}"`);
   expect(en).toContain(`data-lit-bytes="${metrics.lanes.lit.closureRawBytes}"`);
   const laneCost = en.slice(en.indexOf('data-lane-cost'), en.indexOf('data-lane-cost') + 2000);
-  const elementBar = /data-lane="element"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
-  const litBar = /data-lane="lit"[\s\S]*?style="width:(\d+)%"/.exec(laneCost)?.[1];
+  const elementBar = /data-lane="element"[\s\S]*?<rect width="(\d+)"/.exec(laneCost)?.[1];
+  const litBar = /data-lane="lit"[\s\S]*?<rect width="(\d+)"/.exec(laneCost)?.[1];
   expect(Number(elementBar)).toBeGreaterThan(0);
   expect(Number(litBar)).toBe(100);
   expect(Number(elementBar)).toBeLessThan(Number(litBar));
@@ -474,7 +475,8 @@ test('the quote lanes share an ancestor WCCG context with no DOM event bus', () 
   expect(scope).toContain('attachContextProvider');
   expect(lane).toContain('context-request');
   expect(widget).toContain('LitContextController');
-  expect(read('index.html')).toContain('<oe-quote-scope class="contents">');
+  expect(read('index.html')).toContain('<oe-quote-scope data-island-activate="load">');
+  expect(read('index.html')).toContain('<template shadowrootmode="open"><slot></slot></template>');
   for (const file of fileNames(join(output, 'client'))) {
     if (!file.endsWith('.js')) continue;
     expect(read(file), file).not.toContain('oe-quote-change');
@@ -561,7 +563,10 @@ test('blog posts quote the verified build metrics', () => {
     expect(doc).toContain(`**${comma(metrics.homepageJs.gzipBytes)} B**`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandRawBytes)} B`);
     expect(doc).toContain(`${comma(metrics.homepageJs.eagerIslandGzipBytes)} B`);
-    expect(doc).toContain('12,808 B');
+    expect(doc).toContain('968 B');
+    expect(doc).toContain('612 B');
+    expect(doc).toContain('5,274 B');
+    expect(doc).toContain('2,190 B');
     expect(doc).toContain('434 B');
     expect(doc).not.toMatch(/\bKB\b/);
     expect(doc).toContain('export default function SeatPicker({ price = 24, max = 12 }');
@@ -574,6 +579,26 @@ test('blog posts quote the verified build metrics', () => {
   expect(blogZh).toContain('纯客户端 Lit');
   for (const doc of [blogEn, blogZh]) {
     for (const stale of [
+      '24,302',
+      '9,953',
+      '25,593',
+      '10,425',
+      '28,388',
+      '10,992',
+      '38,426',
+      '15,411',
+      '48,666',
+      '19,857',
+      '12,808',
+      '4,635',
+      '13,793',
+      '5,032',
+      '9,169',
+      '3,854',
+      '10,240',
+      '4,446',
+      '4,086',
+      '1,039',
       '25,632',
       '10,439',
       '25,282',
@@ -680,22 +705,22 @@ test('island JS and snapshot formatters select the locale homepage metrics', () 
   expect(snapshotZh).not.toContain('1,111 B');
 });
 
-test('DSD carries only thin component CSS — no document Tailwind or Basecoat sheet', () => {
+test('DSD links only thin component CSS — no inline style, Tailwind or Basecoat sheet', () => {
   const dsd = metrics.hero.en.dsdHtml;
-  expect(dsd).toContain('<style data-oe-static-styles>');
+  expect(dsd).toContain('<link rel="stylesheet" href="/assets/oe-hero-island.css">');
+  expect(dsd).not.toContain('<style');
   expect(dsd).not.toContain('--tw-');
   expect(dsd).not.toContain('tailwindcss');
-  expect(dsd).not.toMatch(/<link[^>]*data-oe-static-styles/);
-  const styles = [...dsd.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]!);
-  expect(styles.length).toBeGreaterThan(0);
-  const inlineCss = styles.join('\n');
+  const inlineCss = read('assets/oe-hero-island.css');
   expect(inlineCss).toContain(':host');
   expect(Buffer.byteLength(inlineCss)).toBeLessThan(10_000);
   expect(inlineCss).not.toContain('tailwindcss');
   expect(inlineCss).not.toContain('basecoat');
   expect(inlineCss).not.toContain('--tw-');
-  // The duplicate document-level static-style links are removed after inlining.
-  expect(read('index.html')).not.toMatch(/<link[^>]*data-oe-static-styles/);
+  // Both DSD islands use external stylesheets; no document carries inline CSS.
+  const home = read('index.html');
+  expect(home).toContain('<link rel="stylesheet" href="/assets/lit-quote.');
+  expect(home).not.toContain('<style');
   expect(read('site.css')).toContain('tailwindcss');
   expect(read('site.css')).toContain('--oe-brand');
 });
@@ -797,7 +822,10 @@ test('Basecoat is CSS only: zero Basecoat JavaScript and no old package dependen
 test('no page ships inline executable scripts and every page preloads the font', () => {
   for (const page of ledger.pages) {
     const html = read(page.path === '/' ? 'index.html' : page.path.slice(1) + '/index.html');
-    expect(inlineScriptTags(html), page.path + ' inline script').toEqual([]);
+    const executableInline = inlineScriptTags(html).filter(
+      (script) => !script.text.trim().startsWith('{"@context":"https://schema.org"'),
+    );
+    expect(executableInline, page.path + ' inline script').toEqual([]);
     expect(
       scriptTags(html).some(
         (script) =>
@@ -1040,7 +1068,7 @@ test('the old site chrome is restored: Docs/Blog header, locale→search→theme
 test('the zh locale switch stays short on narrow screens and links to the mirrored page', () => {
   // English pages keep 中文; Chinese pages carry the full label plus the short
   // EN label shown by the mobile media rule.
-  expect(read('index.html')).toContain('>中文</a>');
+  expect(read('index.html')).toContain('<span>中文</span></a>');
   const zhHome = read('zh/index.html');
   expect(zhHome).toContain(
     '<span class="oe-locale-full">English</span><span class="oe-locale-short">EN</span>',
@@ -1416,17 +1444,22 @@ test('_headers covers immutable assets, brand caching and security; no legacy re
   ).toEqual([]);
 });
 
-test('preference and search ship minified, content-hashed assets split into first-frame boot and deferred controls', () => {
+test('site scripts split into first-frame boot, deferred controls and a sub-1 KB lazy search trigger', () => {
   const home = read('index.html');
   const preferenceSrc = /<script src="(\/assets\/preference\.[a-f0-9]+\.js)"><\/script>/.exec(
+    home,
+  )?.[1];
+  const controlsSrc = /<script defer src="(\/assets\/controls\.[a-f0-9]+\.js)"><\/script>/.exec(
     home,
   )?.[1];
   const searchSrc = /<script defer src="(\/assets\/search\.[a-f0-9]+\.js)"><\/script>/.exec(
     home,
   )?.[1];
   expect(preferenceSrc).toBeTruthy();
+  expect(controlsSrc).toBeTruthy();
   expect(searchSrc).toBeTruthy();
   const preference = read(preferenceSrc!.slice(1));
+  const controls = read(controlsSrc!.slice(1));
   const search = read(searchSrc!.slice(1));
   // The blocking script is only the first-frame theme sync and stays tiny.
   expect(Buffer.byteLength(preference)).toBeLessThan(600);
@@ -1436,22 +1469,38 @@ test('preference and search ship minified, content-hashed assets split into firs
   expect(preference).not.toContain('addEventListener');
   expect(preference).not.toContain('DOMContentLoaded');
   expect(preference).not.toContain('data-theme-toggle');
-  // Deferred controls own click wiring, storage/system listeners and search.
-  expect(search).toContain('open-theme');
-  expect(search).not.toContain('/*');
-  expect(search).toContain('data-theme-toggle');
-  expect(search).toContain('data-theme-system');
+  // Deferred controls own theme wiring, copy buttons, rail and reference filter.
+  expect(controls).toContain('open-theme');
+  expect(controls).not.toContain('/*');
+  expect(controls).toContain('data-theme-toggle');
+  expect(controls).toContain('data-theme-system');
+  expect(controls).toContain('data-copy-target');
+  expect(controls).toContain('data-ref-filter');
+  // The eager trigger is under 1 KB and lazy-imports the hashed dialog module.
   expect(search).toContain('doc-search');
-  expect(search.length).toBeLessThan(14_000);
+  expect(search).toContain('search-dialog.');
+  expect(Buffer.byteLength(search)).toBeLessThanOrEqual(1000);
+  const dialogSrc = /\/assets\/(search-dialog\.[a-f0-9]+\.js)/.exec(search)?.[1];
+  expect(dialogSrc).toBeTruthy();
+  const dialog = read('assets/' + dialogSrc!);
+  expect(dialog).toContain('oe-search-dialog');
+  expect(dialog).toContain('pagefind');
+  expect(dialog).toContain('aria-live');
+  expect(dialog.length).toBeLessThan(10_000);
+  expect(home).not.toContain('<script defer src="/assets/search-dialog.');
+  expect(search).toContain('doc-search');
   // Raw commented sources never ship from public/.
   expect(existsSync(join(output, 'preference.js'))).toBe(false);
+  expect(existsSync(join(output, 'controls.js'))).toBe(false);
   expect(existsSync(join(output, 'search.js'))).toBe(false);
+  expect(existsSync(join(output, 'search-dialog.js'))).toBe(false);
   expect(read('_headers')).toMatch(
     /\/assets\/\*\s*\n\s+Cache-Control: public, max-age=31536000, immutable/,
   );
   // The 404 document uses the exact same hashed asset URLs.
   const notFound = read('404.html');
   expect(notFound).toContain('<script src="' + preferenceSrc + '"></script>');
+  expect(notFound).toContain('<script defer src="' + controlsSrc + '"></script>');
   expect(notFound).toContain('<script defer src="' + searchSrc + '"></script>');
 });
 
@@ -1471,9 +1520,10 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(css).toMatch(/\.oe-search-dialog::backdrop\{[^}]*overscroll-behavior:contain/);
   expect(css).not.toMatch(/html:has\(dialog\.oe-search-dialog/);
   expect(css).toMatch(/html:not\(\[data-js\]\) \.oe-theme-controls/);
-  expect(read('index.html')).toMatch(
-    /:host\(:not\(:defined\)\) \.seg,:host\(:not\(:defined\)\) label,:host\(:not\(:defined\)\) input,:host\(:not\(:defined\)\) \.error,:host\(:not\(:defined\)\) \.bar button\{display:none\}/,
-  );
+  const heroCss = read('assets/oe-hero-island.css');
+  expect(heroCss).toContain(':host(:not(:defined)) .seg');
+  expect(heroCss).toContain('display: none;');
+  expect(read('index.html')).toContain('<link rel="stylesheet" href="/assets/oe-hero-island.css">');
   expect(read('index.html')).not.toContain('scripting:none');
   const litChunks = readdirSync(join(output, 'client', 'islands'))
     .filter((file) => /^lit-.*\.js$/.test(file))

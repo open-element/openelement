@@ -62,8 +62,16 @@ function lowerItemChild(
   node: ts.Expression,
   param: string,
   fields: Set<string>,
+  path: number[] = [],
 ): ProgramTreeNode {
   const expr = unwrapServerExpression(node);
+  if (
+    ts.isCallExpression(expr) &&
+    ts.isPropertyAccessExpression(expr.expression) &&
+    expr.expression.name.text === 'map'
+  ) {
+    return lowering.lowerEach(expr, node, path, { param, fields });
+  }
   if (ts.isJsxElement(expr) || ts.isJsxSelfClosingElement(expr)) {
     return lowering.lowerItemElement(expr, param, fields);
   }
@@ -76,8 +84,8 @@ function lowerItemChild(
     if (test)
       return lowering.serverSlot({
         test,
-        on: lowerItemChild(lowering, expr.whenTrue, param, fields),
-        off: lowerItemChild(lowering, expr.whenFalse, param, fields),
+        on: lowerItemChild(lowering, expr.whenTrue, param, fields, path),
+        off: lowerItemChild(lowering, expr.whenFalse, param, fields, path),
       });
   }
   const text = rowText(expr, param, fields);
@@ -95,6 +103,7 @@ export const listMethods = {
     expr: ts.CallExpression,
     near: ts.Node,
     path: number[],
+    rowContext?: { readonly param: string; readonly fields: Set<string> },
   ): ProgramTreeNode {
     const callee = expr.expression;
     if (
@@ -108,7 +117,16 @@ export const listMethods = {
         'list Blocks require a prop array, e.g. props.items.map(item => <li key={item.id}>{item.label}</li>)',
       );
     }
-    const signal = this.fieldAccess(callee.expression);
+    let signal = this.fieldAccess(callee.expression);
+    let nestedReceiver: string | undefined;
+    if (signal === null && rowContext !== undefined) {
+      const receiver = unwrapServerExpression(callee.expression);
+      if (isRowField(receiver, rowContext.param) && !receiver.questionDotToken) {
+        rowContext.fields.add(receiver.name.text);
+        signal = receiver.name.text;
+        nestedReceiver = `item.${receiver.name.text}`;
+      }
+    }
     if (!signal)
       this.fail(near, 'OEC9013', 'list Blocks must map over a declared prop, e.g. props.items');
     const arrow = expr.arguments[0];
@@ -160,7 +178,7 @@ export const listMethods = {
     if (!key) this.fail(body, 'OEC9014', 'list Block items require key={<item>.<field>}');
 
     const itemFields = new Set<string>();
-    const item = this.lowerItemElement(body, param, itemFields, true);
+    const item = this.lowerItemElement(body, param, itemFields, true, path);
     if (itemFields.size === 0) {
       this.fail(
         body,
@@ -190,6 +208,9 @@ export const listMethods = {
         method: !!expr.questionDotToken,
       });
     }
+    if (nestedReceiver !== undefined) {
+      this.serverListReceivers.set(index, nestedReceiver);
+    }
     return { k: 'part', id: `p${index}`, index };
   },
 
@@ -199,6 +220,7 @@ export const listMethods = {
     param: string,
     itemFields: Set<string>,
     allowKey = false,
+    path: number[] = [],
   ): ProgramTreeNode {
     const { tagName, attributes } = ts.isJsxElement(element) ? element.openingElement : element;
     const tag = intrinsicTagToken(tagName.getText(this.sf));
@@ -286,11 +308,11 @@ export const listMethods = {
         if (this.expressionContainsAwait(expr)) {
           this.fail(child, 'OEC9032', serverAwaitRefusal('listItem'));
         }
-        children.push(lowerItemChild(this, expr, param, itemFields));
+        children.push(lowerItemChild(this, expr, param, itemFields, path));
         continue;
       }
       if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
-        children.push(this.lowerItemElement(child, param, itemFields));
+        children.push(this.lowerItemElement(child, param, itemFields, false, path));
         continue;
       }
       this.fail(

@@ -31,6 +31,7 @@ import {
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import { diagnosticAt } from './diagnostics/index.ts';
 import {
+  pureServerExpressionAnchor,
   serverAwaitRefusal,
   serverEventHandlerRefusal,
   serverLocalRoot,
@@ -300,6 +301,19 @@ export const componentMethods = {
       const field = this.fieldAccess(expr);
       if (field !== null) {
         propsEntries.push([propName, `${this.server.parameter}.${field}`]);
+        continue;
+      }
+      if (
+        serverLocalRoot(expr, this.server.localBindings) !== null ||
+        pureServerExpressionAnchor(expr, {
+          parameter: this.server.parameter,
+          fieldNames: this.fieldNames,
+          localBindings: this.server.localBindings,
+          promiseFields: this.server.promiseFields,
+          allowNestedProps: true,
+        }) !== null
+      ) {
+        propsEntries.push([propName, expr.getText(this.sf)]);
         continue;
       }
       if (ts.isAwaitExpression(expr)) {

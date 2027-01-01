@@ -1,14 +1,24 @@
 import { trustedHtml } from '@openelement/element';
-import HomePage from '../components/home-page.tsx';
-import '../components/oe-hero-island.tsx';
-import '../components/oe-quote-scope.tsx';
-import '../components/oe-quote-lane.tsx';
+import HeroIsland from '../components/oe-hero-island.tsx';
+import QuoteScope from '../components/oe-quote-scope.tsx';
+import QuoteLane from '../components/oe-quote-lane.tsx';
 import '../components/oe-lit-quote.ts';
 import heroSource from '../components/oe-hero-island.tsx?raw';
 import { siteMetrics } from '../.openElement/site-ledger.ts';
 import { renderLitQuote } from '../lit/quote-widget-ssr.ts';
-import { pageHead } from '../head.ts';
-import { chromeFooterHtml, chromeHeaderHtml } from '../site-html.ts';
+import { pageHead, SITE_ORIGIN } from '../head.ts';
+import { headerNavItems } from '../navigation.ts';
+import { SITE_RELEASE } from '../releases.ts';
+import { SiteFooter, SiteHeader } from '../site-html.tsx';
+import {
+  HomeHero,
+  HomeEvidence,
+  HomeFeatures,
+  HomeLanes,
+  HomeWhy,
+  HomeNext,
+  LitLane,
+} from '../home-page.tsx';
 import {
   EMPTY_SITE_HIGHLIGHTS,
   INTEROP_CODE,
@@ -19,11 +29,25 @@ import {
 } from '../site-metrics-format.ts';
 
 export const head = pageHead({
-  title: 'OpenElement — 用浏览器原生能力构建应用',
+  title: 'openElement — 用浏览器原生能力构建应用',
   lang: 'zh',
   description:
     '用普通 TSX 写零 JS 静态页与原生 Custom Elements 交互岛，配合 HTML 优先的表单、Action、CSRF 与 WinterCG 全栈路由，跨框架可移植。',
   path: '/zh/',
+  structuredData: [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'openElement',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Web',
+      description:
+        '用普通 TSX 写零 JS 静态页与原生 Custom Elements 交互岛，配合 HTML 优先的表单、Action、CSRF 与 WinterCG 全栈路由，跨框架可移植。',
+      url: SITE_ORIGIN + '/zh/',
+      softwareVersion: SITE_RELEASE,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+  ],
 });
 
 export default function Home() {
@@ -33,8 +57,9 @@ export default function Home() {
   const highlights = metrics.highlights ?? EMPTY_SITE_HIGHLIGHTS;
   const props = {
     lang: 'zh',
-    headerHtml: trustedHtml(chromeHeaderHtml('zh', '/zh/')),
-    footerHtml: trustedHtml(chromeFooterHtml('zh')),
+    path: '/zh/',
+    alternate: '/',
+    headerItems: headerNavItems('zh', '/zh/'),
     pages: metrics.homepage.pages,
     homepageJsRaw: metrics.homepageZhJs.rawBytes,
     homepageJsGzip: metrics.homepageZhJs.gzipBytes,
@@ -54,5 +79,28 @@ export default function Home() {
     heroSourceHtml: trustedHtml(highlightedCodeBody(highlights.heroSource, source)),
     heroSourceLines: source.split('\n').length,
   };
-  return <HomePage {...props} />;
+  return (
+    <div class='oe-shell flex min-h-dvh flex-col bg-background text-foreground'>
+      <a class='skip-link' href='#main-content'>
+        {'跳到正文'}
+      </a>
+      <SiteHeader {...props} />
+      <main id='main-content' class='flex-1' tabindex='-1'>
+        <HomeHero {...props}>
+          <HeroIsland lang='zh' hydrate='load' />
+        </HomeHero>
+        <HomeEvidence {...props} />
+        <HomeFeatures {...props} />
+        <HomeLanes {...props}>
+          <QuoteScope hydrate='load'>
+            <QuoteLane price={24} lang='zh' hydrate='visible' />
+            <LitLane {...props} />
+          </QuoteScope>
+        </HomeLanes>
+        <HomeWhy {...props} />
+        <HomeNext {...props} />
+      </main>
+      <SiteFooter {...props} />
+    </div>
+  );
 }

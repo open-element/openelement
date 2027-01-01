@@ -90,6 +90,51 @@ describe('artifact: the generative constructor shape', () => {
     );
   });
 
+  test('nested prop-array maps lower through the row context', async () => {
+    const dir = serverDirectory();
+    const result = compile(`
+      export function Sidebar(props: {
+        groups: Array<{
+          group: string;
+          items: Array<{ href: string; label: string; current?: string }>;
+        }>;
+      }) {
+        return (
+          <nav aria-label="Documentation">
+            {props.groups.map((group) => (
+              <section key={group.group} class="group">
+                <p>{group.group}</p>
+                {group.items.map((item) => (
+                  <a key={item.href} href={item.href} aria-current={item.current}>
+                    {item.label}
+                  </a>
+                ))}
+              </section>
+            ))}
+          </nav>
+        );
+      }
+    `)!;
+    expect(result.code).toContain('item.items.map((item) =>');
+    const { Sidebar } = await loadArtifact(dir, result.code);
+    expect(
+      Sidebar({
+        groups: [
+          {
+            group: 'Start',
+            items: [
+              { href: '/a', label: 'A', current: 'page' },
+              { href: '/b', label: 'B' },
+            ],
+          },
+        ],
+      }),
+    ).toBe(
+      '<nav aria-label="Documentation"><section class="group"><p>Start</p>' +
+        '<a href="/a" aria-current="page">A</a><a href="/b">B</a></section></nav>',
+    );
+  });
+
   test('per-item attribute slots ([name, itemField]) reach the constructor', () => {
     // The class lane's serializers resolve `iattrs` from the current item
     // (`itemAttributeEmission`); a server function page carries the same
@@ -156,6 +201,31 @@ describe('artifact: the generative constructor shape', () => {
     expect(result!.code).toContain('__h("p", void 0, [__t("body")])');
     // Children compose through the children prop as final HTML.
     expect(result!.code).toContain('"children": [');
+  });
+
+  test('nested server component props admit pure prop expressions and local setup consts', () => {
+    const result = compile(
+      `
+      import { Badge } from './badge.tsx';
+
+      export function Page(props: { active: boolean; label: string }) {
+        const text = props.active ? props.label : 'off';
+        return <Badge active={props.active} label={text} caption={props.active ? 'on' : 'off'} />;
+      }
+    `,
+      {
+        resolveModule: (specifier) =>
+          specifier === './badge.tsx'
+            ? `export function Badge(props: { active: boolean; label: string; caption: string }) {
+                 return <span>{props.label}{props.caption}</span>;
+               }`
+            : undefined,
+      },
+    );
+    expect(result!.code).toContain('Badge({');
+    expect(result!.code).toContain('"active": props.active');
+    expect(result!.code).toContain('"label": text');
+    expect(result!.code).toContain(`"caption": props.active ? 'on' : 'off'`);
   });
 
   test('an unresolvable nested component import is a coded rejection', () => {

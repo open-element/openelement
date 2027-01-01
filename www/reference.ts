@@ -3,11 +3,26 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OpenElementAdapter } from '@openelement/router/vite';
-import { alternateSitePath, isZhLang, publicUrlPath, sectionHref } from './navigation.ts';
+import {
+  alternateSitePath,
+  headerNavItems,
+  isZhLang,
+  publicUrlPath,
+  railItems,
+  sectionHref,
+  type OutlineItem,
+} from './navigation.ts';
 import { pageHead } from './head.ts';
-import { escapeHtml, renderDocShell, type OutlineItem } from './site-html.ts';
+import { escapeHtml } from './escape-html.ts';
+import { SITE_RELEASE } from './releases.ts';
 import { groupedErrorCodes } from './error-codes.ts';
-import { navGroups, writeHtmlPageModule } from './site-module.ts';
+import {
+  moduleSpecifier,
+  navGroups,
+  propsSource,
+  SITE_HTML,
+  writeServerPageModule,
+} from './site-module.ts';
 import { errorCodes as elementErrors } from '@openelement/element';
 import { errorCodes as routerErrors } from '@openelement/router';
 
@@ -300,7 +315,6 @@ export function siteReference(): OpenElementAdapter {
       const routes = [];
       for (const lang of ['en', 'zh']) {
         const zh = isZhLang(lang);
-        const groups = navGroups(lang);
         for (const name of ['element', 'router']) {
           const selected = entries.filter(
             ({ entry }) =>
@@ -310,26 +324,33 @@ export function siteReference(): OpenElementAdapter {
           const headTitle = zh ? title + ' 参考' : title;
           const routePath = (lang === 'zh' ? '/zh' : '') + '/reference/' + name;
           const path = publicUrlPath(routePath);
+          const groups = navGroups(lang, path);
           const alternate = alternateSitePath(path);
           const lede = zh
             ? `查阅 @openelement/${name} 的公开导入路径、类型签名与源码说明。`
             : `Look up import paths, signatures and source notes for the public @openelement/${name} surface.`;
           const view = referenceHtml(selected, lang);
-          const body = renderDocShell({
-            lang,
-            path,
-            alternate,
-            title,
-            lede,
-            metaLine: zh
-              ? '由当前源码生成 · 1.0.0-beta.3'
-              : 'Generated from the current source · 1.0.0-beta.3',
-            sectionLabel: zh ? '参考' : 'Reference',
-            sectionHref: sectionHref('/reference/element/', lang),
-            navGroups: groups,
-            html: view.html,
-            outline: view.outline,
-          });
+          const metaLine = zh
+            ? `由当前源码生成 · ${SITE_RELEASE}`
+            : `Generated from the current source · ${SITE_RELEASE}`;
+          const props = propsSource(
+            {
+              lang,
+              path,
+              alternate,
+              title,
+              lede,
+              metaLine,
+              sectionLabel: zh ? '参考' : 'Reference',
+              sectionHref: sectionHref('/reference/element/', lang),
+              navGroups: groups,
+              headerItems: headerNavItems(lang, path),
+              rail: railItems(view.outline, lang),
+              showRail: view.outline.length > 0,
+              showPager: false,
+            },
+            { body: view.html },
+          );
           const head = pageHead({
             title: headTitle,
             lang,
@@ -337,7 +358,16 @@ export function siteReference(): OpenElementAdapter {
             path,
           });
           const file = join(dir, lang + '-' + name + '.tsx');
-          await writeHtmlPageModule(file, body, head, 'ReferencePage');
+          await writeServerPageModule(file, {
+            componentName: 'ReferencePage',
+            imports: [
+              "import { trustedHtml } from '@openelement/element';",
+              `import DocShell from ${JSON.stringify(moduleSpecifier(file, SITE_HTML))};`,
+            ],
+            head,
+            propsSource: props,
+            render: '<DocShell {...props} />',
+          });
           routes.push({ path: routePath, moduleId: file });
         }
         const title = zh ? '错误代码' : 'Error codes';
@@ -349,21 +379,27 @@ export function siteReference(): OpenElementAdapter {
           : 'The openElement build and runtime error code reference.';
         const codes = [...new Set([...elementErrors, ...routerErrors])].sort();
         const view = errorsHtml(codes, lang);
-        const body = renderDocShell({
-          lang,
-          path,
-          alternate,
-          title,
-          lede,
-          metaLine: zh
-            ? '由当前源码生成 · 1.0.0-beta.3'
-            : 'Generated from the current source · 1.0.0-beta.3',
-          sectionLabel: zh ? '参考' : 'Reference',
-          sectionHref: sectionHref('/reference/element/', lang),
-          navGroups: groups,
-          html: view.html,
-          outline: view.outline,
-        });
+        const metaLine = zh
+          ? `由当前源码生成 · ${SITE_RELEASE}`
+          : `Generated from the current source · ${SITE_RELEASE}`;
+        const props = propsSource(
+          {
+            lang,
+            path,
+            alternate,
+            title,
+            lede,
+            metaLine,
+            sectionLabel: zh ? '参考' : 'Reference',
+            sectionHref: sectionHref('/reference/element/', lang),
+            navGroups: navGroups(lang, path),
+            headerItems: headerNavItems(lang, path),
+            rail: railItems(view.outline, lang),
+            showRail: view.outline.length > 0,
+            showPager: false,
+          },
+          { body: view.html },
+        );
         const head = pageHead({
           title,
           lang,
@@ -371,7 +407,16 @@ export function siteReference(): OpenElementAdapter {
           path,
         });
         const errorFile = join(dir, lang + '-errors.tsx');
-        await writeHtmlPageModule(errorFile, body, head, 'ReferencePage');
+        await writeServerPageModule(errorFile, {
+          componentName: 'ReferencePage',
+          imports: [
+            "import { trustedHtml } from '@openelement/element';",
+            `import DocShell from ${JSON.stringify(moduleSpecifier(errorFile, SITE_HTML))};`,
+          ],
+          head,
+          propsSource: props,
+          render: '<DocShell {...props} />',
+        });
         routes.push({ path: routePath, moduleId: errorFile });
       }
       return routes;
@@ -386,7 +431,7 @@ export function siteReference(): OpenElementAdapter {
         ) + '\n',
       );
       const lines = [
-        '# OpenElement',
+        '# openElement',
         '',
         '## Documentation',
         '',

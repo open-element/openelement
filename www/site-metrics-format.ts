@@ -228,11 +228,12 @@ export function renderLaneCostHtml(metrics: SiteMetrics, lang: string): string {
     ' raw · ' +
     formatBytes(lane.closureGzipBytes) +
     ' gzip</span></div>' +
-    '<div class="h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full ' +
-    (kind === 'lit' ? 'bg-muted-foreground' : 'bg-foreground') +
-    '" style="width:' +
+    '<svg class="block h-1.5 w-full overflow-hidden rounded-full bg-muted ' +
+    (kind === 'lit' ? 'text-muted-foreground' : 'text-foreground') +
+    '" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">' +
+    '<rect width="' +
     barPercent(lane.closureGzipBytes, max) +
-    '%"></div></div></div>';
+    '" height="6" rx="3" fill="currentColor"></rect></svg></div>';
   return (
     '<div class="mt-3 grid gap-2" data-lane-cost data-element-bytes="' +
     element.closureRawBytes +

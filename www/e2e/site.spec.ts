@@ -145,7 +145,7 @@ test('homepage: live DSD island, zero-JS X-Ray inspector, theme and two-lane syn
       !lit.hasAttribute('defer-hydration')
     );
   });
-  await expect(page.locator('oe-quote-scope')).toHaveClass(/contents/);
+  await expect(page.locator('oe-quote-scope')).toHaveCSS('display', 'contents');
   const leftTotal = page.locator('oe-quote-lane [data-quote-total]');
   const rightTotal = page.locator('oe-lit-quote [data-lit-total]');
   const leftRange = page.locator('oe-quote-lane [data-quote-range]');
@@ -706,6 +706,16 @@ test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
   await expect(page.locator('.oe-header-nav a')).toHaveText(['Docs', 'Blog']);
   await expect(page.locator('.oe-lang')).toHaveAttribute('href', '/zh/');
+  // Both fallbacks are upgraded to triggers; the dialog modules (and their
+  // search inputs) are created lazily on first open.
+  await expect(page.locator('doc-search button.oe-search-trigger')).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
+  // The body's own search trigger opens its own dialog (still one at a time).
+  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
+  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
   // The two doc-search instances use distinct ids and each input points at its
   // own status/results nodes.
   const duplicateIds = await page.evaluate(() => {
@@ -726,13 +736,6 @@ test('404 shares the chrome, has no duplicate IDs, and Cmd/Ctrl+K opens exactly 
     expect(await page.locator('#' + item.controls).count()).toBe(1);
     expect(await page.locator('#' + item.describedby).count()).toBe(1);
   }
-  await page.keyboard.press('ControlOrMeta+k');
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
-  // The body's own search trigger opens its own dialog (still one at a time).
-  await page.locator('doc-search').nth(1).locator('button.oe-search-trigger').click();
-  await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog.oe-search-dialog[open]')).toHaveCount(0);
   // The 404 is noindex and never advertises a canonical or og:url.

@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
  * The E2E server applies the shipped `_headers` file, so these tests exercise
  * the real CSP and cache policy in a browser rather than a permissive local
  * default. A CSP violation is a hard failure: the site ships no inline script
- * and only the DSD inline styles the policy explicitly allows.
+ * and no inline styles; DSD stylesheets are external same-origin links.
  */
 test('the shipped CSP and security headers hold on every page without violations', async ({
   page,
@@ -28,7 +28,8 @@ test('the shipped CSP and security headers hold on every page without violations
   const headers = response!.headers();
   expect(headers['content-security-policy']).toContain("default-src 'self'");
   expect(headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval'");
-  expect(headers['content-security-policy']).toContain("style-src 'self' 'unsafe-inline'");
+  expect(headers['content-security-policy']).toContain("style-src 'self'");
+  expect(headers['content-security-policy']).not.toContain("style-src 'self' 'unsafe-inline'");
   expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(headers['content-security-policy']).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(headers['x-content-type-options']).toBe('nosniff');

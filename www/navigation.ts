@@ -15,11 +15,33 @@ export interface NavItem {
   readonly group: string;
   readonly label: string;
   readonly href: string;
+  /** Present on a sidebar row when the page is the active route. */
+  readonly current?: 'page';
 }
 
 export interface PagerLink {
   readonly href: string;
   readonly label: string;
+}
+
+export interface HeaderNavItem {
+  readonly key: string;
+  readonly href: string;
+  readonly label: string;
+  readonly className: string;
+  readonly current?: 'page';
+}
+
+export interface OutlineItem {
+  readonly id: string;
+  readonly label: string;
+  readonly level?: number;
+}
+
+export interface RailItem {
+  readonly href: string;
+  readonly label: string;
+  readonly className: string;
 }
 
 export const SECTIONS = [
@@ -83,14 +105,6 @@ export function sectionHref(href: string, lang: string): string {
   return isZhLang(lang) ? '/zh' + publicUrlPath(href) : publicUrlPath(href);
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
 /** True for every documentation-family route (Docs stays active across them). */
 export function isDocsPath(path: string): boolean {
   const bare = publicUrlPath(path.startsWith('/zh/') ? path.slice(3) : path);
@@ -108,67 +122,39 @@ export function isBlogPath(path: string): boolean {
   return bare === '/blog/' || bare.startsWith('/blog/');
 }
 
-/**
- * Header section links as trusted HTML. The old site's header carried only
- * Docs and Blog; their active state spans the whole documentation or blog
- * subtree. The generated server-component list model lowers `.map` over a
- * prop array, so the chrome builds its small markup as a string.
- */
-export function headerNavHtml(lang: string, path?: string): string {
+const HEADER_LINK_BASE =
+  'oe-nav-link inline-flex min-h-11 items-center rounded-md px-3 py-2 font-mono text-[13px] leading-none tracking-[0.01em] text-foreground no-underline transition-colors hover:bg-foreground/5';
+const HEADER_LINK_ACTIVE = 'font-bold underline decoration-1 underline-offset-[6px]';
+const HEADER_LINK_IDLE = 'font-medium';
+
+/** Header section links as data for the server-rendered chrome component. */
+export function headerNavItems(lang: string, path?: string): HeaderNavItem[] {
   const zh = isZhLang(lang);
   const current = path ?? '';
   return HEADER_NAV.map((item) => {
     const active = item.key === 'docs' ? isDocsPath(current) : isBlogPath(current);
-    return (
-      '<a class="oe-nav-link inline-flex min-h-11 items-center rounded-md px-3 py-2 font-mono text-[13px] leading-none tracking-[0.01em] text-foreground no-underline transition-colors hover:bg-foreground/5' +
-      (active ? ' font-bold underline decoration-1 underline-offset-[6px]' : ' font-medium') +
-      '" href="' +
-      escapeHtml(sectionHref(item.href, lang)) +
-      '"' +
-      (active ? ' aria-current="page"' : '') +
-      '>' +
-      escapeHtml(item.label[zh ? 'zh' : 'en']) +
-      '</a>'
-    );
-  }).join('');
+    return {
+      key: item.key,
+      href: sectionHref(item.href, lang),
+      label: item.label[zh ? 'zh' : 'en'],
+      className: `${HEADER_LINK_BASE} ${active ? HEADER_LINK_ACTIVE : HEADER_LINK_IDLE}`,
+      ...(active ? { current: 'page' as const } : {}),
+    };
+  });
 }
 
-/** Sidebar/mobile documentation navigation as trusted HTML. */
-export function sidebarNavHtml(
-  groups: readonly { group: string; items: readonly NavItem[] }[],
-  path: string,
-  lang = 'en',
-): string {
+const RAIL_LINK_BASE =
+  'block border-l-2 border-transparent py-1.5 pl-3 text-[13px] leading-[1.45] break-words text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=location]:border-foreground aria-[current=location]:font-semibold aria-[current=location]:text-foreground';
+
+/** Rail links as data for the server-rendered documentation shell. */
+export function railItems(outline: readonly OutlineItem[], lang: string): RailItem[] {
   const zh = isZhLang(lang);
-  return (
-    '<nav class="oe-doc-nav" aria-label="' +
-    (zh ? '文档导航' : 'Documentation') +
-    '">' +
-    groups
-      .map((group) => {
-        const links = group.items
-          .map((item) => {
-            const current = item.href === path ? ' aria-current="page"' : '';
-            return (
-              '<a class="oe-doc-nav-link -ml-3 block border-l-2 border-transparent py-1.5 pr-2 pl-3 text-[13.5px] leading-[1.45] text-muted-foreground no-underline transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground" href="' +
-              escapeHtml(item.href) +
-              '"' +
-              current +
-              '>' +
-              escapeHtml(item.label) +
-              '</a>'
-            );
-          })
-          .join('');
-        return (
-          '<section class="oe-nav-group mb-6"><p class="oe-nav-group-label mb-1.5 pl-3 font-mono text-[11px] font-bold tracking-[0.16em] text-muted-foreground uppercase">' +
-          escapeHtml(group.group) +
-          '</p>' +
-          links +
-          '</section>'
-        );
-      })
-      .join('') +
-    '</nav>'
-  );
+  return [
+    { href: '#start', label: zh ? '概览' : 'Overview', className: RAIL_LINK_BASE },
+    ...outline.map((item) => ({
+      href: '#' + item.id,
+      label: item.label,
+      className: RAIL_LINK_BASE + (item.level === 3 ? ' pl-6 text-xs' : ''),
+    })),
+  ];
 }

@@ -87,6 +87,13 @@ export class Lowering {
   // Scalar slots escape at emission. List branches retain their validated child trees.
   readonly serverExpressionSlots: Map<string, ServerSlot> = new Map();
   readonly serverAttributeReads: Map<number, string> = new Map<number, string>();
+  /**
+   * Server-mode nested list receivers (part index → row expression). A list
+   * mapped inside another list item binds to `item.<field>` instead of a
+   * top-level prop; the emitter consumes this side table without changing the
+   * shared Part Program tree shape.
+   */
+  readonly serverListReceivers: Map<number, string> = new Map<number, string>();
   // Optional operators belong to individual reads, not to a field shared by several slots.
   optionalListCalls?: Map<
     number,

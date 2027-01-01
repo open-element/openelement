@@ -22,4 +22,12 @@ export default [
       href: '/assets/jetbrains-mono.woff2',
     },
   },
+  {
+    link: {
+      rel: 'alternate',
+      type: 'application/rss+xml',
+      title: 'openElement Blog',
+      href: '/blog/rss.xml',
+    },
+  },
 ];

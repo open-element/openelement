@@ -6,6 +6,7 @@
     "strict": true,
     "noImplicitOverride": true,
     "noEmit": true,
+    "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "jsxImportSource": "@openelement/element",

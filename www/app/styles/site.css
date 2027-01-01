@@ -171,6 +171,11 @@
     cursor: pointer;
   }
 
+  /* The shared quote scope contributes no box of its own to the lane grid. */
+  oe-quote-scope {
+    display: contents;
+  }
+
   /* Code-block copy button added by the deferred site script (no-JS keeps the plain block). */
   .oe-code-copy {
     position: absolute;
@@ -577,4 +582,10 @@ html:not([data-js]) [data-copy-target],
 html:not([data-js]) [data-source-toggle],
 oe-quote-lane:not(:defined) .oe-lane-controls {
   display: none !important;
+}
+.oe-copy-fallback {
+  position: fixed;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  pointer-events: none;
 }

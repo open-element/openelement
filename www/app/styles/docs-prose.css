@@ -18,6 +18,10 @@
     margin-top: 0;
   }
 
+  .docs-prose > .contents > :first-child {
+    margin-top: 0;
+  }
+
   .docs-prose :is(h2, h3, h4) {
     color: var(--site-ink);
     font-weight: 600;
