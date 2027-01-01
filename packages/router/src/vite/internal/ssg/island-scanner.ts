@@ -520,8 +520,11 @@ export async function scanIslandMeta(
         hydrate: 'load',
       } as StaticIslandConfig;
     }
-    if (!islandConfig) continue;
-    if (parsedSourceFile !== undefined) {
+    if (
+      parsedSourceFile !== undefined &&
+      livenessFact !== undefined &&
+      /\.[tj]sx$/i.test(filePath)
+    ) {
       const cssImports = collectSideEffectCssImports(parsedSourceFile);
       if (cssImports.length > 0) {
         const styles = [...(islandConfig.styles ?? [])];

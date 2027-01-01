@@ -27,19 +27,26 @@ function moduleStem(filePath: string): string {
   return base.replace(/\.(?:tsx?|jsx?|mjs|mdx)$/i, '');
 }
 
+function trimHyphens(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === 45) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === 45) end -= 1;
+  return value.slice(start, end);
+}
+
 /**
  * Convert an arbitrary module/component name into a valid custom-element tag.
  * Pure and deterministic: no filesystem, no environment, no registry.
  */
 export function kebabCaseComponentName(name: string): string {
   const stem = moduleStem(name);
-  return stem
+  const hyphenated = stem
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
     .replace(/[^A-Za-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/-+/g, '-')
     .toLowerCase();
+  return trimHyphens(hyphenated);
 }
 
 /**
@@ -74,13 +81,7 @@ export function legacyPathTagName(filePath: string): string {
   if (!filePath) return '';
   const withoutPrefix = filePath.replace(/^(\.\/|\/)/, '');
   const withoutExt = withoutPrefix.replace(/\.(?:tsx?|jsx?|mjs|mdx)$/i, '');
-  const tagName = withoutExt
-    .replace(/\\/g, '/')
-    .replace(/\//g, '-')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/-+/g, '-');
+  const tagName = trimHyphens(withoutExt.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
   if (!tagName) return '';
   const startsWithLetter = /^[a-z]/.test(tagName);
   const withPrefix = startsWithLetter ? tagName : `el-${tagName}`;

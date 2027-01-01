@@ -31,13 +31,26 @@ for (const tagName of RAW_TEXT_TAGS) {
   RAW_TEXT_CLOSE_RE.set(tagName, new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi'));
 }
 
-// Comment-end and attribute-close searches are sticky/global and stateful:
-// reset `lastIndex` before every use. Each helper below is synchronous and
-// never re-enters another regex user, so one module-level instance is safe.
+// Comment-end search is global and stateful: reset `lastIndex` before every
+// use. Each helper below is synchronous and never re-enters another regex user,
+// so one module-level instance is safe.
 const COMMENT_CLOSE_RE = /--!?>/g;
-const ATTRIBUTE_CLOSE_RE = /[\t\n\f\r /]*>/y;
-const ATTRIBUTE_TOKEN_RE =
-  /[\t\n\f\r /]*([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/y;
+
+function isAsciiSpace(code: number): boolean {
+  return code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
+}
+
+function isAttrNameStop(code: number): boolean {
+  return (
+    isAsciiSpace(code) ||
+    code === 34 || // "
+    code === 39 || // '
+    code === 47 || // /
+    code === 60 || // <
+    code === 61 || // =
+    code === 62 // >
+  );
+}
 
 /** SVG and MathML roots: inside them the raw-text spellings above are markup. */
 const FOREIGN_CONTENT_ROOTS = new Set(['svg', 'math']);
@@ -156,31 +169,68 @@ function readAttributes(
   html: string,
   from: number,
 ): { attributes: Map<string, string>; end: number; selfClosing: boolean } | undefined {
-  const token = ATTRIBUTE_TOKEN_RE;
   const attributes = new Map<string, string>();
+  const len = html.length;
   let index = from;
-  while (index < html.length) {
-    if (html[index] === '>') return { attributes, end: index + 1, selfClosing: false };
-    token.lastIndex = index;
-    const match = token.exec(html);
-    if (!match) {
-      const closing = ATTRIBUTE_CLOSE_RE;
-      closing.lastIndex = index;
-      const closingMatch = closing.exec(html);
-      if (!closingMatch) return undefined;
+  while (index < len) {
+    const sepStart = index;
+    while (index < len && (isAsciiSpace(html.charCodeAt(index)) || html.charCodeAt(index) === 47)) {
+      index += 1;
+    }
+    if (index >= len) return undefined;
+    if (html.charCodeAt(index) === 62) {
       return {
         attributes,
-        end: index + closingMatch[0].length,
+        end: index + 1,
         // Only a `/` immediately before `>` enters the self-closing start tag
         // state: `<svg a="b"/>` and `<svg a/>` self-close, while `<svg / >`
         // and `<svg href=x/>` do not (Chromium keeps later markup foreign).
-        selfClosing: closingMatch[0].endsWith('/>'),
+        selfClosing: index > sepStart && html.charCodeAt(index - 1) === 47,
       };
     }
-    const name = match[1].toLowerCase();
-    if (!attributes.has(name)) attributes.set(name, match[2] ?? match[3] ?? match[4] ?? '');
-    index = token.lastIndex;
+
+    const nameStart = index;
+    while (index < len && !isAttrNameStop(html.charCodeAt(index))) index += 1;
+    if (index === nameStart) return undefined;
+    const name = html.slice(nameStart, index).toLowerCase();
+
+    const afterName = index;
+    let value = '';
+    while (index < len && isAsciiSpace(html.charCodeAt(index))) index += 1;
+    if (index < len && html.charCodeAt(index) === 61) {
+      index += 1;
+      while (index < len && isAsciiSpace(html.charCodeAt(index))) index += 1;
+      const quote = index < len ? html.charCodeAt(index) : -1;
+      if (quote === 34 || quote === 39) {
+        const close = html.indexOf(quote === 34 ? '"' : "'", index + 1);
+        if (close === -1) {
+          index = afterName;
+        } else {
+          value = html.slice(index + 1, close);
+          index = close + 1;
+        }
+      } else {
+        const valueStart = index;
+        while (
+          index < len &&
+          !isAsciiSpace(html.charCodeAt(index)) &&
+          html.charCodeAt(index) !== 62
+        ) {
+          index += 1;
+        }
+        if (index === valueStart) {
+          index = afterName;
+        } else {
+          value = html.slice(valueStart, index);
+        }
+      }
+    } else {
+      index = afterName;
+    }
+
+    if (!attributes.has(name)) attributes.set(name, value);
   }
+  return undefined;
 }
 
 /**

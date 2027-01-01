@@ -4,7 +4,15 @@
 import { join, posix } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import ts from 'typescript';
 import { type PackageInfo, tarballPath } from '../lib/package-graph.ts';
 import { runWithOutput } from '../lib/node-command.ts';
@@ -271,9 +279,16 @@ export function rewriteOptionalPeerRuntimeImports(pkgRoot: string): number {
   // its source (consumers type `ts.Node` etc. through it) while its runtime
   // implementation delegates to the lazy adapter when TypeScript is optional.
   const typescriptEntry = `${srcRoot}/_compiler/internal/typescript.js`;
-  if (existsSync(typescriptEntry)) {
-    writeFileSync(typescriptEntry, 'export { default } from "./optional-typescript.js";\n');
+  let fd: number | undefined;
+  try {
+    fd = openSync(typescriptEntry, 'r+');
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, 'export { default } from "./optional-typescript.js";\n');
     rewrittenFiles += 1;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
   return rewrittenFiles;
 }
