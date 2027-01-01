@@ -65,10 +65,10 @@ export const MARKERS: {
   readonly each: Marker;
   readonly eachEnd: Marker;
 } = {
-  when: /* @__PURE__ */ WHEN_OPEN as Marker,
-  whenEnd: /* @__PURE__ */ WHEN_CLOSE as Marker,
-  each: /* @__PURE__ */ EACH_OPEN as Marker,
-  eachEnd: /* @__PURE__ */ EACH_CLOSE as Marker,
+  when: WHEN_OPEN as Marker,
+  whenEnd: WHEN_CLOSE as Marker,
+  each: EACH_OPEN as Marker,
+  eachEnd: EACH_CLOSE as Marker,
 };
 
 const ENTRY_KEY_PREFIX = 'oe:k:';
