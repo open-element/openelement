@@ -120,9 +120,11 @@ test('the real generated shadow island compiles to a live island with inferred p
   expect(code).toContain('tx(walk(root, [0, 0, 0]), () => (heading.value));');
   expect(code).toContain('tx(walk(root, [0, 1, 0]), () => (body.value));');
   expect(code).not.toContain('customElements.define');
-  expect(code).toContain('<article part=card>');
-  expect(code).toContain('<h2 class=interop-styled>');
-  expect(code).toContain('<slot name=x></slot>');
+  const tplLiteral = code.split('const _t0 = tpl(')[1]?.split(');')[0];
+  const tplHtml = JSON.parse(tplLiteral ?? '""') as string;
+  expect(tplHtml).toContain('<article part=card>');
+  expect(tplHtml).toContain('<h2 class=interop-styled>');
+  expect(tplHtml).toContain('<slot name=x></slot>');
 
   const ssrCode = compiled.ssrCode;
   expect(ssrCode).toContain(`renderIslandHost({ tag: ${JSON.stringify(tag)}, root: "shadow"`);

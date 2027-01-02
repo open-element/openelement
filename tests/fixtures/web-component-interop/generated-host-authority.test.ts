@@ -72,12 +72,14 @@ test('the real generated-host island compiles to a live shadow island with the c
   expect(code).not.toContain('customElements.define');
   expect(code).not.toContain('setAttribute("onClick"');
   // The authored shadow channels (slots, part, control id) survive lowering.
-  expect(code).toContain('<section id=generated-panel>');
-  expect(code).toContain(`<slot name=${corpus.generatedHost.captionSlotName}></slot>`);
-  expect(code).toContain(
+  const tplLiteral = code.split('const _t0 = tpl(')[1]?.split(');')[0];
+  const tplHtml = JSON.parse(tplLiteral ?? '""') as string;
+  expect(tplHtml).toContain('<section id=generated-panel>');
+  expect(tplHtml).toContain(`<slot name=${corpus.generatedHost.captionSlotName}></slot>`);
+  expect(tplHtml).toContain(
     `<button id=${corpus.generatedHost.controlId} part=${corpus.generatedHost.controlPart} type=button>generated host</button>`,
   );
-  expect(code).toContain('<slot></slot>');
+  expect(tplHtml).toContain('<slot></slot>');
 
   // SSR output renders the same authored shadow content inside the island host.
   const ssrCode = compiled.ssrCode;

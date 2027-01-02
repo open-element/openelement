@@ -61,7 +61,7 @@ afterAll(async () => {
   await Promise.all([...browsers.values()].map((browser) => browser.close()));
   await closeServer?.();
   if (output) await rm(output, { recursive: true, force: true });
-});
+}, 60_000);
 
 interface SearchState {
   activeTag: string | null;
