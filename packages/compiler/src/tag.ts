@@ -26,7 +26,6 @@ export function kebabCaseComponentName(name: string): string {
           (prev >= 65 && prev <= 90 && next >= 97 && next <= 122));
       if (boundary) {
         out.push('-');
-        previousHyphen = true;
       }
       out.push(String.fromCharCode(code + 32));
       previousHyphen = false;

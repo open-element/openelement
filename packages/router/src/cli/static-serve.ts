@@ -86,16 +86,17 @@ export async function resolveStaticFile(rootDir: string, pathname: string): Prom
   } else {
     candidates.push(trimmed, `${trimmed}.html`, `${trimmed}/index.html`);
   }
+  const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
   for (const candidate of candidates) {
     const resolved = path.resolve(realRoot, candidate);
-    if (!isWithinRoot(realRoot, resolved)) return { kind: 'error', status: 403 };
+    if (!resolved.startsWith(realRootPrefix)) return { kind: 'error', status: 403 };
     let realFile: string;
     try {
       realFile = await realpath(resolved);
     } catch {
       continue;
     }
-    if (!isWithinRoot(realRoot, realFile)) return { kind: 'error', status: 403 };
+    if (!realFile.startsWith(realRootPrefix)) return { kind: 'error', status: 403 };
     try {
       const info = await stat(realFile);
       if (info.isFile()) return { kind: 'file', file: realFile };

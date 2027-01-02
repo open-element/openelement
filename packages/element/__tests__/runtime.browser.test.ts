@@ -116,7 +116,7 @@ describe('island host DOM runtime', () => {
         '<button type="button" class="dec">-</button>' +
         '<output>0</output>' +
         '<button type="button" class="inc">+</button>' +
-        '</template></${name}>',
+        `</template></${name}>`,
     );
     document.body.append(container);
     const host = container.firstElementChild as HTMLElement;
@@ -758,7 +758,7 @@ describe('at/connect/control regressions', () => {
     const container = document.createElement('div');
     container.setHTMLUnsafe(
       `<${name} data-oe-ssr=""><template shadowrootmode="closed">` +
-        '<output>0</output><button type="button">+</button></template></${name}>',
+        `<output>0</output><button type="button">+</button></template></${name}>`,
     );
     document.body.append(container);
     const host = container.firstElementChild as HTMLElement;

@@ -17,4 +17,7 @@ regexes = [
   # Runbook example (git history): a shell variable reference, not a
   # credential value.
   '''-u\s+["']?\$STRIPE_SECRET_KEY''',
+  # Public interface snapshot entries: TypeScript symbol name + SHA-256 digest
+  # (e.g. "ApiRouteManifest:<64-hex>"), never an API key.
+  '''"Api[A-Za-z0-9_]*:[0-9a-f]{64}"''',
 ]

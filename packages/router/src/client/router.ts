@@ -104,12 +104,23 @@ function matchPath(
   for (const { route, pattern } of compiled) {
     const match = pattern.exec(`${origin}${pathname}`);
     if (!match) continue;
-    const params = Object.create(null) as Record<string, string>;
+    const entries = new Map<string, string>();
     for (const [key, value] of Object.entries(match.pathname?.groups ?? {})) {
-      if (value !== undefined && !/^\d+$/.test(key) && !isForbiddenPropKey(key)) {
-        params[key] = value;
+      if (
+        value !== undefined &&
+        !/^\d+$/.test(key) &&
+        key !== '__proto__' &&
+        key !== 'constructor' &&
+        key !== 'prototype' &&
+        !isForbiddenPropKey(key)
+      ) {
+        entries.set(key, value);
       }
     }
+    const params = Object.assign(
+      Object.create(null) as Record<string, string>,
+      Object.fromEntries(entries),
+    );
     return { route, params };
   }
   return null;

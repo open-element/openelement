@@ -54,7 +54,14 @@ const REFLECTED_BOOLEAN_PROPS: Readonly<Record<string, Readonly<Record<string, s
   audio: { controls: 'controls', autoplay: 'autoplay', loop: 'loop', muted: 'muted' },
   form: { novalidate: 'noValidate' },
 };
-const q = (value: string): string => JSON.stringify(value);
+const JS_STRING_ESCAPE: Readonly<Record<string, string>> = {
+  '<': '\\u003c',
+  '>': '\\u003e',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+const q = (value: string): string =>
+  JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (ch) => JS_STRING_ESCAPE[ch]!);
 function topLevelNames(statements: readonly AstNode[]): Set<string> {
   const names = new Set<string>();
   for (const statement of statements) {

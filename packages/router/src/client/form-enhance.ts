@@ -183,10 +183,7 @@ async function submitEnhanced(
   const submitterId = submitter instanceof HTMLElement && submitter.id ? submitter.id : null;
   const focusId = activeId ?? submitterId;
   try {
-    const data = new FormData(
-      form,
-      (submitter as HTMLButtonElement | HTMLInputElement | null) ?? undefined,
-    );
+    const data = Reflect.construct(FormData, submitter ? [form, submitter] : [form]) as FormData;
     const headers = new Headers({
       'X-OpenElement-Enhance': '1',
       Accept: 'text/html',
