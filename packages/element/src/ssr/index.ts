@@ -9,6 +9,7 @@ import {
   type RootMode,
 } from '@openelement/protocol/island';
 import {
+  BLOCKED_HTTP_EQUIV,
   VOID_TAGS,
   URL_SINK_ATTRIBUTES,
   escapeAttr,
@@ -139,16 +140,37 @@ function isThenable(value: unknown): boolean {
   );
 }
 
+const ENUMERATED_BOOLEAN_ATTRS: ReadonlySet<string> = new Set([
+  'spellcheck',
+  'draggable',
+  'contenteditable',
+]);
+
 /** Serialize one attribute with URL, ARIA and boolean rules. */
 export function renderAttr(name: string, value: unknown): string {
   if (!isSafeAttributeName(name)) {
     throw new OpenElementError('OE_UNSAFE_ATTR_NAME', `Unsafe attribute name: ${name}`);
   }
   const lower = name.toLowerCase();
-  if (lower.startsWith('aria-')) {
+  if (lower.startsWith('aria-') || ENUMERATED_BOOLEAN_ATTRS.has(lower)) {
     if (value == null) return '';
     if (typeof value === 'boolean') return ` ${name}="${value ? 'true' : 'false'}"`;
     return ` ${name}="${escapeAttr(String(value))}"`;
+  }
+  if (lower === 'hidden') {
+    if (value == null || value === false) return '';
+    if (value === true) return ` ${name}=""`;
+    return ` ${name}="${escapeAttr(String(value))}"`;
+  }
+  if (lower === 'style' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    let css = '';
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (item == null || item === false || item === '') continue;
+      const prop = key.startsWith('--') ? key : camelToKebab(key);
+      css += `${prop}: ${String(item)}; `;
+    }
+    const text = css.trim();
+    return text.length > 0 ? ` ${name}="${escapeAttr(text)}"` : '';
   }
   if (value == null || value === false) return '';
   if (value === true) return ` ${name}=""`;
@@ -266,11 +288,21 @@ export function renderIslandHost(opts: SsrIslandHostOptions): SsrChunk {
       if (type === 'object' || type === 'function' || type === 'symbol') continue;
       const name = camelToKebab(propName);
       if (!isSafeAttributeName(name) || explicitAttrNames.has(name)) continue;
+      const originalName = propName.toLowerCase();
       if (
-        name === SSR_LIGHT_ATTR ||
-        name === ACTIVATE_ATTR ||
-        name === PROP_SEED_ATTR ||
-        name === MEDIA_ATTR
+        originalName === SSR_LIGHT_ATTR ||
+        originalName === ACTIVATE_ATTR ||
+        originalName === PROP_SEED_ATTR ||
+        originalName === MEDIA_ATTR
+      ) {
+        continue;
+      }
+      const lowerName = name.toLowerCase();
+      if (
+        lowerName === SSR_LIGHT_ATTR ||
+        lowerName === ACTIVATE_ATTR ||
+        lowerName === PROP_SEED_ATTR ||
+        lowerName === MEDIA_ATTR
       ) {
         continue;
       }
@@ -286,11 +318,12 @@ export function renderIslandHost(opts: SsrIslandHostOptions): SsrChunk {
     open += ` ${PROP_SEED_ATTR}="${escapeAttr(json)}"`;
   }
   for (const name of Object.keys(attrs)) {
+    const lowerName = name.toLowerCase();
     if (
-      name === SSR_LIGHT_ATTR ||
-      name === ACTIVATE_ATTR ||
-      name === PROP_SEED_ATTR ||
-      name === MEDIA_ATTR
+      lowerName === SSR_LIGHT_ATTR ||
+      lowerName === ACTIVATE_ATTR ||
+      lowerName === PROP_SEED_ATTR ||
+      lowerName === MEDIA_ATTR
     ) {
       continue;
     }
@@ -313,8 +346,7 @@ export function renderIslandHost(opts: SsrIslandHostOptions): SsrChunk {
   let lightContent: SsrNode;
   if (explicitTemplate !== undefined) {
     shadowContent = explicitTemplate;
-    lightContent =
-      explicitLight ?? (opts.content === explicitTemplate ? opts.children : opts.children) ?? '';
+    lightContent = explicitLight ?? opts.children ?? '';
   } else if (explicitLight !== undefined) {
     shadowContent = opts.children ?? '';
     lightContent = explicitLight;
@@ -388,7 +420,6 @@ export async function renderToString(node: SsrNode): Promise<string> {
 
 function renderScript(entry: string | DocumentScript): string {
   if (typeof entry === 'string') {
-    if (entry.startsWith('<script')) return entry;
     return renderScript({ src: entry });
   }
   let attrs = '';
@@ -403,8 +434,14 @@ function renderScript(entry: string | DocumentScript): string {
   if (entry.defer) attrs += ' defer';
   if (entry.async) attrs += ' async';
   const inline = entry.inline ?? entry.code;
-  if (inline !== undefined) return `<script${attrs}>${inline}</script>`;
+  if (inline !== undefined) {
+    return `<script${attrs}>${escapeInlineScript(inline)}</script>`;
+  }
   return `<script${attrs}></script>`;
+}
+
+function escapeInlineScript(code: string): string {
+  return code.replace(/<\/script/gi, '<\\/script');
 }
 
 /** Build the prefix/suffix parts that wrap a streamed body. */
@@ -457,24 +494,304 @@ export function wrapInDocument(
   return `${parts.head}${serializeSync(opts.body ?? '')}${parts.tail}`;
 }
 
-function sanitizeBodyHeadExtras(headExtras: string, allowScripts: boolean): string {
-  if (allowScripts || !headExtras) return headExtras;
-  const scriptBlock = /<script[\s>/][\s\S]*?<\/script(?=[\s/>])[^>]*>/gi;
-  const scriptOpenToEof = /<script[\s>/][\s\S]*$/gi;
-  let out = headExtras;
-  for (;;) {
-    const stripped = out.replace(scriptBlock, '');
-    if (stripped === out) break;
-    out = stripped;
+const ALLOWED_HEAD_EXTRA_TAGS: ReadonlySet<string> = new Set(['meta', 'link', 'title', 'style']);
+
+function isAsciiWhitespaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+}
+
+function isHeadExtraNameCode(code: number): boolean {
+  return (
+    (code >= 97 && code <= 122) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) ||
+    code === 45 ||
+    code === 58 ||
+    code === 95
+  );
+}
+
+function hasNonWhitespaceControl(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 && code !== 9 && code !== 10 && code !== 13) return true;
+    if (code === 0x7f) return true;
   }
-  out = out.replace(scriptOpenToEof, '');
-  if (/(?:[\s/]+)on[a-z]+\s*=/i.test(out)) {
-    const eventAttr = /(?:[\s/]+)on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-    for (;;) {
-      const stripped = out.replace(eventAttr, '');
-      if (stripped === out) break;
-      out = stripped;
+  return false;
+}
+
+function findTagEnd(input: string, start: number): number {
+  let quote = 0;
+  for (let i = start; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (quote !== 0) {
+      if (code === quote) quote = 0;
+      continue;
     }
+    if (code === 34 || code === 39) {
+      quote = code;
+      continue;
+    }
+    if (code === 62) return i + 1;
+  }
+  return -1;
+}
+
+function matchesTagAt(input: string, index: number, tagLower: string): number {
+  // index points at '<'; caller verified a '/' follows.
+  const start = index + 2;
+  if (start + tagLower.length > input.length) return -1;
+  for (let i = 0; i < tagLower.length; i++) {
+    const code = input.charCodeAt(start + i) | 32;
+    if (code !== tagLower.charCodeAt(i)) return -1;
+  }
+  const next = input.charCodeAt(start + tagLower.length);
+  if (next !== 62 && next !== 47 && !isAsciiWhitespaceCode(next)) return -1;
+  return start + tagLower.length;
+}
+
+function findClosingElement(
+  input: string,
+  from: number,
+  tagLower: string,
+): { start: number; end: number } | null {
+  let i = from;
+  while (i < input.length) {
+    const lt = input.indexOf('<', i);
+    if (lt === -1) return null;
+    if (input.charCodeAt(lt + 1) === 47) {
+      const nameEnd = matchesTagAt(input, lt, tagLower);
+      if (nameEnd !== -1) {
+        const end = findTagEnd(input, nameEnd);
+        if (end !== -1) return { start: lt, end };
+      }
+    }
+    i = lt + 1;
+  }
+  return null;
+}
+
+interface HeadExtraAttr {
+  readonly name: string;
+  readonly value: string | undefined;
+}
+
+function parseHeadExtraAttributes(
+  input: string,
+  start: number,
+): { attrs: HeadExtraAttr[]; end: number } | null {
+  const attrs: HeadExtraAttr[] = [];
+  let i = start;
+  while (i < input.length) {
+    while (i < input.length && isAsciiWhitespaceCode(input.charCodeAt(i))) i++;
+    if (i >= input.length) return null;
+    const code = input.charCodeAt(i);
+    if (code === 62) return { attrs, end: i + 1 };
+    if (code === 47) {
+      i++;
+      while (i < input.length && isAsciiWhitespaceCode(input.charCodeAt(i))) i++;
+      if (input.charCodeAt(i) === 62) return { attrs, end: i + 1 };
+      return null;
+    }
+    const nameStart = i;
+    while (i < input.length) {
+      const c = input.charCodeAt(i);
+      if (c === 61 || c === 62 || c === 47 || isAsciiWhitespaceCode(c)) break;
+      i++;
+    }
+    if (i === nameStart) return null;
+    const name = input.slice(nameStart, i);
+    if (!isSafeAttributeName(name)) return null;
+    while (i < input.length && isAsciiWhitespaceCode(input.charCodeAt(i))) i++;
+    let value: string | undefined;
+    if (input.charCodeAt(i) === 61) {
+      i++;
+      while (i < input.length && isAsciiWhitespaceCode(input.charCodeAt(i))) i++;
+      const quote = input.charCodeAt(i);
+      if (quote === 34 || quote === 39) {
+        i++;
+        const end = input.indexOf(String.fromCharCode(quote), i);
+        if (end === -1) return null;
+        value = input.slice(i, end);
+        i = end + 1;
+      } else {
+        const valueStart = i;
+        while (i < input.length) {
+          const c = input.charCodeAt(i);
+          if (c === 62 || isAsciiWhitespaceCode(c)) break;
+          i++;
+        }
+        if (i === valueStart) return null;
+        value = input.slice(valueStart, i);
+      }
+    }
+    attrs.push({ name, value });
+  }
+  return null;
+}
+
+function isSafeHeadExtraAttribute(attr: HeadExtraAttr): boolean {
+  const lower = attr.name.toLowerCase();
+  if (attr.value === undefined) return true;
+  if (hasNonWhitespaceControl(attr.value)) return false;
+  if (/(?:^|[\s(])javascript:/i.test(attr.value)) return false;
+  const isUrlSink = URL_SINK_ATTRIBUTES.has(lower);
+  if (isUrlSink || lower === 'http-equiv') {
+    if (attr.value.includes('&')) return false;
+    if (isUnsafeUrlValue(attr.value) || /^\s*(?:data|vbscript):/i.test(attr.value)) return false;
+  }
+  if (lower === 'http-equiv') {
+    const normalized = attr.value.trim().toLowerCase();
+    if (BLOCKED_HTTP_EQUIV.has(normalized)) return false;
+  }
+  return true;
+}
+
+function serializeHeadExtraTag(tag: string, attrs: readonly HeadExtraAttr[]): string | null {
+  for (const attr of attrs) {
+    if (!isSafeHeadExtraAttribute(attr)) return null;
+  }
+  let out = `<${tag}`;
+  for (const attr of attrs) {
+    out += attr.value === undefined ? ` ${attr.name}` : ` ${attr.name}="${escapeAttr(attr.value)}"`;
+  }
+  return `${out}>`;
+}
+
+function sanitizeBodyHeadExtras(headExtras: string, allowScripts: boolean): string {
+  if (!headExtras) return '';
+  let out = '';
+  let i = 0;
+  while (i < headExtras.length) {
+    const code = headExtras.charCodeAt(i);
+    if (code !== 60) {
+      if (isAsciiWhitespaceCode(code)) out += headExtras[i];
+      i++;
+      continue;
+    }
+    if (headExtras.startsWith('<!--', i)) {
+      const end = headExtras.indexOf('-->', i + 4);
+      i = end === -1 ? headExtras.length : end + 3;
+      continue;
+    }
+    const next = headExtras.charCodeAt(i + 1);
+    if (next === 33 || next === 63) {
+      const end = findTagEnd(headExtras, i + 2);
+      i = end === -1 ? headExtras.length : end;
+      continue;
+    }
+    const closing = next === 47;
+    let nameIndex = closing ? i + 2 : i + 1;
+    const nameStart = nameIndex;
+    while (nameIndex < headExtras.length && isHeadExtraNameCode(headExtras.charCodeAt(nameIndex))) {
+      nameIndex++;
+    }
+    if (nameIndex === nameStart) {
+      i++;
+      continue;
+    }
+    const tag = headExtras.slice(nameStart, nameIndex).toLowerCase();
+    if (!closing && tag === 'script' && allowScripts) {
+      const parsed = parseHeadExtraAttributes(headExtras, nameIndex);
+      if (!parsed) {
+        const end = findTagEnd(headExtras, nameIndex);
+        i = end === -1 ? headExtras.length : end;
+        continue;
+      }
+      const hasSrc = parsed.attrs.some(
+        (attr) =>
+          attr.name.toLowerCase() === 'src' && attr.value !== undefined && attr.value.length > 0,
+      );
+      const open = hasSrc ? serializeHeadExtraTag('script', parsed.attrs) : null;
+      if (open === null) {
+        const close = findClosingElement(headExtras, parsed.end, tag);
+        i = close ? close.end : headExtras.length;
+        continue;
+      }
+      const close = findClosingElement(headExtras, parsed.end, tag);
+      if (!close) {
+        i = headExtras.length;
+        continue;
+      }
+      const body = headExtras.slice(parsed.end, close.start);
+      if (body.trim().length === 0) out += `${open}</script>`;
+      i = close.end;
+      continue;
+    }
+    if (!ALLOWED_HEAD_EXTRA_TAGS.has(tag) || closing) {
+      const end = findTagEnd(headExtras, nameIndex);
+      if (end === -1) {
+        i = headExtras.length;
+        continue;
+      }
+      if (closing) {
+        i = end;
+        continue;
+      }
+      const selfClosing = headExtras.charCodeAt(end - 2) === 47;
+      if (selfClosing) {
+        i = end;
+        continue;
+      }
+      const close = findClosingElement(headExtras, end, tag);
+      if (close) {
+        i = close.end;
+      } else if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'title') {
+        i = headExtras.length;
+      } else {
+        i = end;
+      }
+      continue;
+    }
+    if (tag === 'title' || tag === 'style') {
+      const attrs = parseHeadExtraAttributes(headExtras, nameIndex);
+      if (!attrs) {
+        const end = findTagEnd(headExtras, nameIndex);
+        i = end === -1 ? headExtras.length : end;
+        continue;
+      }
+      const open = serializeHeadExtraTag(tag, attrs.attrs);
+      if (open === null) {
+        const close = findClosingElement(headExtras, attrs.end, tag);
+        i = close ? close.end : headExtras.length;
+        continue;
+      }
+      const close = findClosingElement(headExtras, attrs.end, tag);
+      if (!close) {
+        i = headExtras.length;
+        continue;
+      }
+      const body = headExtras.slice(attrs.end, close.start);
+      if (tag === 'style') {
+        const cssLower = body.toLowerCase();
+        if (
+          body.includes('<') ||
+          cssLower.includes('</style') ||
+          cssLower.includes('@import') ||
+          cssLower.includes('javascript:') ||
+          cssLower.includes('expression(') ||
+          cssLower.includes('behavior:') ||
+          cssLower.includes('-moz-binding')
+        ) {
+          i = close.end;
+          continue;
+        }
+        if (body.trim().length > 0) out += `${open}${body}</style>`;
+      } else {
+        out += `${open}${escapeHtml(body)}</title>`;
+      }
+      i = close.end;
+      continue;
+    }
+    const parsed = parseHeadExtraAttributes(headExtras, nameIndex);
+    if (!parsed) {
+      const end = findTagEnd(headExtras, nameIndex);
+      i = end === -1 ? headExtras.length : end;
+      continue;
+    }
+    const serialized = serializeHeadExtraTag(tag, parsed.attrs);
+    if (serialized !== null) out += serialized;
+    i = parsed.end;
   }
   return out;
 }
@@ -484,13 +801,16 @@ function serializeBodyScript(entry: string | DocumentBodyScript): string {
   const attrs: string[] = [];
   if (script.defer === true) attrs.push('defer');
   if (script.type !== undefined) attrs.push(`type="${escapeAttr(script.type)}"`);
-  if (script.src !== undefined) attrs.push(`src="${escapeAttr(script.src)}"`);
+  if (script.src !== undefined) {
+    if (isUnsafeUrlValue(script.src)) {
+      throw new OpenElementError('OE_UNSAFE_URL_SINK', 'Unsafe script URL');
+    }
+    attrs.push(`src="${escapeAttr(script.src)}"`);
+  }
   if (script.src !== undefined && script.islandTags && script.islandTags.length > 0) {
     attrs.push(`data-oe-islands="${escapeAttr(script.islandTags.join(' '))}"`);
   }
-  const body = script.src
-    ? ''
-    : (script.code ?? script.inline ?? '').replace(/<\/script/gi, '<\\/script');
+  const body = script.src ? '' : escapeInlineScript(script.code ?? script.inline ?? '');
   return attrs.length > 0
     ? `<script ${attrs.join(' ')}>${body}</script>`
     : `<script>${body}</script>`;
@@ -520,6 +840,13 @@ function wrapBodyDocument(body: SsrNode, options: DocumentBodyWrapOptions): stri
   const linkTags: string[] = [];
   for (const link of options.links ?? []) {
     if (!link.rel || !link.href) continue;
+    const relLower = link.rel.toLowerCase();
+    const safeIconData =
+      (relLower === 'icon' || relLower === 'shortcut icon') &&
+      /^data:image\/(?:svg\+xml|png|gif|webp|avif|x-icon)[;,]/i.test(link.href.trimStart());
+    if (isUnsafeUrlValue(link.href) && !safeIconData) {
+      throw new OpenElementError('OE_UNSAFE_URL_SINK', 'Unsafe link URL');
+    }
     const attrs = [`rel="${escapeAttr(link.rel)}"`, `href="${escapeAttr(link.href)}"`];
     if (link.hreflang) attrs.push(`hreflang="${escapeAttr(link.hreflang)}"`);
     linkTags.push(`  <link ${attrs.join(' ')}>`);
@@ -537,10 +864,12 @@ function wrapBodyDocument(body: SsrNode, options: DocumentBodyWrapOptions): stri
   const styleLinks = (options.styleLinks ?? [])
     .filter((href) => typeof href === 'string' && href.length > 0)
     .map((href) => `  ${formatMarkedStyleLinkTag(href)}`);
-  const entryPreloads = (options.entryPreloads ?? []).map(
-    (href) =>
-      `  <link rel="modulepreload" href="${escapeAttr(href)}" media="(scripting: enabled)">`,
-  );
+  const entryPreloads = (options.entryPreloads ?? []).map((href) => {
+    if (isUnsafeUrlValue(href)) {
+      throw new OpenElementError('OE_UNSAFE_URL_SINK', 'Unsafe entry preload URL');
+    }
+    return `  <link rel="modulepreload" href="${escapeAttr(href)}" media="(scripting: enabled)">`;
+  });
   const dangerousHead = (options.dangerouslyHeadFragments ?? []).map((fragment) => `  ${fragment}`);
   const headExtras = sanitizeBodyHeadExtras(
     options.headExtras ?? '',

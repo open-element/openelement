@@ -5,6 +5,7 @@ import {
   VOID_TAGS,
   escapeAttr,
   escapeHtml,
+  isSafeAttributeName,
   isUnsafeUrlValue,
 } from '@openelement/protocol/security';
 import {
@@ -109,8 +110,16 @@ function cleanJsxText(raw: string): string {
   let out = '';
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i] ?? '';
-    if (i !== 0) line = line.replace(/^ +/, '');
-    if (i !== lines.length - 1) line = line.replace(/ +$/, '');
+    if (i !== 0) {
+      let start = 0;
+      while (start < line.length && line.charCodeAt(start) === 32) start++;
+      line = line.slice(start);
+    }
+    if (i !== lines.length - 1) {
+      let end = line.length;
+      while (end > 0 && line.charCodeAt(end - 1) === 32) end--;
+      line = line.slice(0, end);
+    }
     if (line.length > 0) out += i === lastNonEmpty ? line : `${line} `;
   }
   return out;
@@ -157,15 +166,20 @@ function scanForbiddenKeys(node: AstNode | null | undefined, ctx: LoweringContex
   walkAst(node, (current) => {
     if (current.type !== 'ObjectExpression') return;
     for (const property of nodeField<readonly AstNode[]>(current, 'properties') ?? []) {
-      if (property.type !== 'Property' || nodeField<boolean>(property, 'computed') === true)
-        continue;
+      if (property.type !== 'Property') continue;
+      const computed = nodeField<boolean>(property, 'computed') === true;
       const key = nodeField<AstNode>(property, 'key');
-      const name =
-        key?.type === 'Identifier'
-          ? nodeField<string>(key, 'name')
-          : key?.type === 'Literal'
-            ? String(nodeField<string | number>(key, 'value') ?? '')
-            : '';
+      let name = '';
+      if (computed) {
+        const staticName = key ? staticTextOf(key) : null;
+        if (staticName !== null) name = staticName;
+      } else if (key?.type === 'Identifier') {
+        name = nodeField<string>(key, 'name') ?? '';
+      } else if (key?.type === 'Literal') {
+        name = String(nodeField<string | number>(key, 'value') ?? '');
+      } else if (key?.type === 'TemplateLiteral') {
+        name = staticTextOf(key) ?? '';
+      }
       if (name && FORBIDDEN_KEYS.has(name)) {
         fail(
           'OEC9011',
@@ -354,6 +368,16 @@ class Lowerer {
           attrs.push({ kind: 'innerHTML', staticValue: null, expr: parsed.expr, node: attr });
         }
         continue;
+      }
+      if (!isSafeAttributeName(name)) {
+        fail(
+          'OE_UNSAFE_ATTR_NAME',
+          `Unsafe attribute name "${name}".`,
+          this.ctx,
+          attr,
+          'Event handler attributes, srcdoc and raw HTML attributes are rejected at compile time.',
+          'Use a safe attribute name or bind a trusted HTML value.',
+        );
       }
       if (parsed.isStatic) {
         if (
@@ -602,10 +626,17 @@ export function renderTemplateHtml(nodes: readonly IrNode[]): string {
   return nodes.map(renderTemplateNode).join('');
 }
 
+const ENUMERATED_BOOLEAN_STATIC_ATTRS: ReadonlySet<string> = new Set([
+  'spellcheck',
+  'draggable',
+  'contenteditable',
+]);
+
 function renderStaticAttr(name: string, value: string | number | boolean): string {
-  if (value === false) return name.toLowerCase().startsWith('aria-') ? ` ${name}="false"` : '';
-  if (value === true)
-    return name.toLowerCase().startsWith('aria-') ? ` ${name}="true"` : ` ${name}=""`;
+  const lower = name.toLowerCase();
+  const asStringBoolean = lower.startsWith('aria-') || ENUMERATED_BOOLEAN_STATIC_ATTRS.has(lower);
+  if (value === false) return asStringBoolean ? ` ${name}="false"` : '';
+  if (value === true) return asStringBoolean ? ` ${name}="true"` : ` ${name}=""`;
   const text = String(value);
   let unquotable = text.length > 0;
   for (let i = 0; i < text.length && unquotable; i++) {

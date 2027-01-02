@@ -1,8 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { constants } from 'node:fs';
 import { mkdir, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { OpenElementError } from '@openelement/protocol/errors';
+import { toSafeRequestUrl } from '../http.ts';
+import { writeNodeResponse } from '../node-http.ts';
 
 /** Fetch handler type accepted by the static/dynamic server. */
 export type FetchHandler = (request: Request) => Response | Promise<Response>;
@@ -44,7 +47,8 @@ export function contentTypeFor(file: string): string {
 
 /** True when `target` is the root itself or lies inside it. */
 export function isWithinRoot(realRoot: string, target: string): boolean {
-  return target === realRoot || target.startsWith(`${realRoot}${path.sep}`);
+  const prefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+  return target === realRoot || target.startsWith(prefix);
 }
 
 function decodePath(pathname: string): string | null {
@@ -107,7 +111,8 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 async function readContainedFile(file: string): Promise<Uint8Array> {
-  const handle = await open(file, 'r');
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+  const handle = await open(file, flags);
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new OpenElementError('OE_ROUTER_STATIC_PATH_TRAVERSAL', 'Not a file');
@@ -213,18 +218,6 @@ async function readNodeBody(request: IncomingMessage): Promise<Uint8Array | unde
   return chunks.length > 0 ? new Uint8Array(Buffer.concat(chunks)) : undefined;
 }
 
-async function writeNodeResponse(response: Response, res: ServerResponse): Promise<void> {
-  res.statusCode = response.status;
-  res.statusMessage = response.statusText;
-  response.headers.forEach((value, name) => res.setHeader(name, value));
-  if (!response.body) {
-    res.end();
-    return;
-  }
-  for await (const chunk of response.body) res.write(Buffer.from(chunk));
-  res.end();
-}
-
 /** Options for {@link startStaticServer}. */
 export interface StartStaticServerOptions {
   readonly root?: string;
@@ -254,11 +247,23 @@ export async function startStaticServer(
     options.fetchHandler !== undefined ? options.fetchHandler : await loadBuiltServerHandler(root);
   const host = options.host ?? '127.0.0.1';
   const requestedPort = options.port ?? 3000;
+  let actualPort = requestedPort;
 
   const server = createServer((request: IncomingMessage, response: ServerResponse): void => {
     void (async (): Promise<void> => {
       try {
         const rawUrl = request.url ?? '/';
+        const url = toSafeRequestUrl(rawUrl, request.headers.host, `${host}:${actualPort}`);
+        if (!url) {
+          await writeNodeResponse(
+            new Response('Bad Request', {
+              status: 400,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            }),
+            response,
+          );
+          return;
+        }
         const queryIndex = rawUrl.indexOf('?');
         const rawPath = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
         const method = request.method ?? 'GET';
@@ -285,7 +290,6 @@ export async function startStaticServer(
           if (Array.isArray(value)) for (const item of value) headers.append(name, item);
           else headers.set(name, value);
         }
-        const url = new URL(rawUrl, `http://${request.headers.host ?? `${host}:${requestedPort}`}`);
         const body = await readNodeBody(request);
         const fetchRequest = new Request(url.href, {
           method: method.toUpperCase(),
@@ -313,6 +317,7 @@ export async function startStaticServer(
   });
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : requestedPort;
+  actualPort = port;
   return {
     server,
     port,

@@ -1,5 +1,5 @@
 import type { CompilerDiagnostic } from '@openelement/protocol/errors';
-import type { RootMode } from '@openelement/protocol/island';
+import { isValidCustomElementTag, type RootMode } from '@openelement/protocol/island';
 import {
   collectPatternNames,
   isEventHandlerName,
@@ -581,6 +581,8 @@ function validateBrowserGlobals(
 function readDefineElementOptions(
   call: CallExpressionNode,
   source: string,
+  filePath: string,
+  diagnostics: CompilerDiagnostic[],
   resolve?: (name: string) => FunctionNode | undefined,
 ): { functionNode: FunctionNode; definedTag?: string } | null {
   const target = call.arguments[0];
@@ -613,7 +615,20 @@ function readDefineElementOptions(
       if (name !== 'tag') continue;
       const value = nodeField<AstNode>(property, 'value');
       if (value?.type === 'Literal' && typeof nodeField<unknown>(value, 'value') === 'string') {
-        definedTag = nodeField<string>(value, 'value');
+        const literalTag = nodeField<string>(value, 'value') ?? '';
+        if (isValidCustomElementTag(literalTag)) {
+          definedTag = literalTag;
+        } else {
+          diagnostics.push({
+            code: 'OEC9056',
+            message: `Invalid custom-element tag ${JSON.stringify(literalTag)} in defineElement options.`,
+            severity: 'error',
+            loc: offsetToLocation(source, value.start, filePath),
+            reason:
+              'Explicit custom-element tags must be lowercase ASCII names containing a hyphen and not reserved names.',
+            fix: 'Use a valid tag such as "acme-widget".',
+          });
+        }
       } else if (value) {
         definedTag = stripTypes(value, source).trim();
       }
@@ -723,7 +738,7 @@ export function analyzeModule(
     const localName = nodeField<string>(id, 'name') ?? '';
     if (!localName || localName === 'openElement') return;
     if (isDefineElementCall(init, elementImports)) {
-      const info = readDefineElementOptions(init, source, resolveLocal);
+      const info = readDefineElementOptions(init, source, filePath, diagnostics, resolveLocal);
       if (info) {
         localFunctions.set(localName, {
           fn: info.functionNode,
@@ -805,7 +820,7 @@ export function analyzeModule(
   };
   const addFromInit = (init: AstNode | null, localName: string): void => {
     if (isDefineElementCall(init, elementImports)) {
-      const info = readDefineElementOptions(init, source, resolveLocal);
+      const info = readDefineElementOptions(init, source, filePath, diagnostics, resolveLocal);
       if (info) addExported(info.functionNode, localName, localName, info.definedTag, true);
     } else if (init && isJsxReturningFunction(init)) {
       addExported(init, localName, localName, undefined, false);
@@ -820,7 +835,7 @@ export function analyzeModule(
         if (local)
           addExported(local.fn, 'default', localName, local.definedTag, local.viaDefineElement);
       } else if (isDefineElementCall(inner, elementImports)) {
-        const info = readDefineElementOptions(inner, source, resolveLocal);
+        const info = readDefineElementOptions(inner, source, filePath, diagnostics, resolveLocal);
         if (info) addExported(info.functionNode, 'default', undefined, info.definedTag, true);
       } else if (isJsxReturningFunction(inner)) {
         addExported(inner, 'default', inner.id?.name, undefined, false);

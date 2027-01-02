@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { trustedHtml } from '@openelement/element/html';
 import type { HydrateStrategy } from '@openelement/protocol/island';
+import { isForbiddenPropKey } from '@openelement/protocol/security';
 import { URLPattern as PolyfillURLPattern } from 'urlpattern-polyfill/urlpattern';
 import {
   isActionFailure,
@@ -253,9 +254,9 @@ function matchCompiled<T>(
     for (const entry of compiled) {
       const result = entry.pattern.exec(href);
       if (!result) continue;
-      const params: Record<string, string> = {};
+      const params = Object.create(null) as Record<string, string>;
       for (const [key, value] of Object.entries(result.pathname?.groups ?? {})) {
-        if (value === undefined || /^\d+$/.test(key)) continue;
+        if (value === undefined || /^\d+$/.test(key) || isForbiddenPropKey(key)) continue;
         try {
           params[key] = decodeURIComponent(value);
         } catch {
@@ -270,7 +271,9 @@ function matchCompiled<T>(
   if (direct) return direct;
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
     const trimmed = new URL(url.href);
-    trimmed.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    let end = url.pathname.length;
+    while (end > 1 && url.pathname.charCodeAt(end - 1) === 47) end--;
+    trimmed.pathname = url.pathname.slice(0, end) || '/';
     return tryMatch(trimmed.href);
   }
   return null;
@@ -669,12 +672,13 @@ export function createOpenElementHandler(
         stylesheets: [...new Set([...stylesheets, ...(resolvedHead?.stylesheets ?? [])])],
       });
       const headers = { 'Content-Type': 'text/html; charset=utf-8' };
+      if (method === 'HEAD') return new Response(null, { status, headers });
       if (isAsyncBody) {
         const stream = renderDocumentStream(docOptions);
         return new Response(stream, { status, headers });
       }
       const html = renderDocument(docOptions);
-      return new Response(method === 'HEAD' ? null : html, { status, headers });
+      return new Response(html, { status, headers });
     } catch (error) {
       if (typeof module.ErrorBoundary === 'function') {
         try {
@@ -706,6 +710,16 @@ export function createOpenElementHandler(
     }
   };
 
+  const API_METHODS: ReadonlySet<string> = new Set([
+    'GET',
+    'POST',
+    'PUT',
+    'PATCH',
+    'DELETE',
+    'HEAD',
+    'OPTIONS',
+  ]);
+
   const dispatchApi = async (
     request: Request,
     matched: {
@@ -724,20 +738,30 @@ export function createOpenElementHandler(
     const module = await resolveModule(route.module);
     const method = request.method.toUpperCase();
     const record = module as unknown as Record<string, unknown>;
-    let handler = record[method];
-    if (typeof handler !== 'function' && method === 'HEAD' && typeof record.GET === 'function') {
+    let handler =
+      API_METHODS.has(method) && Object.hasOwn(record, method) ? record[method] : undefined;
+    if (
+      typeof handler !== 'function' &&
+      method === 'HEAD' &&
+      Object.hasOwn(record, 'GET') &&
+      typeof record.GET === 'function'
+    ) {
       handler = record.GET;
     }
-    const hasMethodExports = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].some(
-      (name) => typeof record[name] === 'function',
+    const hasMethodExports = [...API_METHODS].some(
+      (name) => Object.hasOwn(record, name) && typeof record[name] === 'function',
     );
-    if (typeof handler !== 'function' && typeof record.default === 'function') {
+    if (
+      typeof handler !== 'function' &&
+      Object.hasOwn(record, 'default') &&
+      typeof record.default === 'function'
+    ) {
       handler = record.default;
     }
     if (typeof handler !== 'function') {
       if (hasMethodExports) {
-        const allow = Object.keys(record)
-          .filter((name) => typeof record[name] === 'function' && /^[A-Z]+$/.test(name))
+        const allow = [...API_METHODS]
+          .filter((name) => Object.hasOwn(record, name) && typeof record[name] === 'function')
           .sort();
         if (allow.includes('GET') && !allow.includes('HEAD')) allow.push('HEAD');
         return new Response('Method Not Allowed', {

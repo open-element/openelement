@@ -42,10 +42,10 @@ export const STYLE_LINK_MARKER_ATTR: string = 'data-oe-static-styles';
 
 /** True when an attribute name is an event handler (`on*`, case-insensitive). */
 export function isEventHandlerAttrName(name: string): boolean {
-  return name.length > 2 && (name.charCodeAt(0) | 32) === 111 && (name.charCodeAt(1) | 32) === 110;
+  return name.length > 2 && name.slice(0, 2).toLowerCase() === 'on';
 }
 
-const FORBIDDEN_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
+const FORBIDDEN_ATTRIBUTE_NAMES: ReadonlySet<string> = /*#__PURE__*/ new Set([
   'srcdoc',
   'innerhtml',
   'outerhtml',
@@ -53,20 +53,12 @@ const FORBIDDEN_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
 
 /** Rejects names that could break out of raw SSR attribute serialization. */
 export function isSafeAttributeName(name: string): boolean {
-  if (
-    name.length === 0 ||
-    isEventHandlerAttrName(name) ||
-    FORBIDDEN_ATTRIBUTE_NAMES.has(name.toLowerCase())
-  ) {
+  if (!name || isEventHandlerAttrName(name) || FORBIDDEN_ATTRIBUTE_NAMES.has(name.toLowerCase())) {
     return false;
   }
   for (let i = 0; i < name.length; i++) {
     const code = name.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f) return false;
-    const ch = name[i];
-    if (ch === '"' || ch === "'" || ch === '=' || ch === '<' || ch === '>' || ch === '/') {
-      return false;
-    }
+    if (code <= 0x20 || code === 0x7f || `"'=<>/`.includes(name[i]!)) return false;
   }
   return true;
 }
@@ -84,12 +76,9 @@ export function isUnsafeUrlValue(value: string): boolean {
     if (code === 37 && i + 2 < value.length) {
       const decoded = parseInt(value.slice(i + 1, i + 3), 16);
       if (decoded >= 0) {
-        if (decoded <= 0x20 || decoded === 0x7f) {
-          i += 2;
-          continue;
-        }
-        code = decoded;
         i += 2;
+        if (decoded <= 0x20 || decoded === 0x7f) continue;
+        code = decoded;
       }
     }
     out += String.fromCharCode(code);
@@ -99,7 +88,7 @@ export function isUnsafeUrlValue(value: string): boolean {
 
 /** Dangerous keys refused on plain-object prop graphs. */
 export function isForbiddenPropKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+  return /^(?:__proto__|constructor|prototype)$/.test(key);
 }
 
 const HTML_ESCAPES: Record<string, string> = {

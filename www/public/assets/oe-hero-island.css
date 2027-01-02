@@ -170,13 +170,6 @@ output {
     display: none;
   }
 }
-:host-context(html:not([data-js])) .seg,
-:host-context(html:not([data-js])) label,
-:host-context(html:not([data-js])) input,
-:host-context(html:not([data-js])) .error,
-:host-context(html:not([data-js])) .bar button {
-  display: none;
-}
 
 @media (forced-colors: active) {
   .seg button[aria-pressed='true'] {

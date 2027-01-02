@@ -118,6 +118,50 @@ describe('starter template SSR output', () => {
     expect(html).not.toContain('hydrate="visible"');
   });
 
+  test('static SSR does not emit stray hydration spaces around empty text expressions', async () => {
+    const source = `export default function Space({ value }: { value?: string }) {
+  return <p>{value}</p>;
+}`;
+    const html = await renderComponentSsr(source, 'app/components/space.tsx', {}, {});
+    expect(html).toBe('<p></p>');
+  });
+
+  test('enumerated boolean attributes and hidden strings preserve string values across SSR and client templates', async () => {
+    const source = `import { signal } from '@openelement/element';
+export default function Field() {
+  const value = signal('');
+  return (
+    <div data-value={value.value}>
+      <input
+        type="text"
+        spellcheck={false}
+        draggable={false}
+        contenteditable={false}
+        hidden="until-found"
+        onInput={(event) => { value.value = (event.target as HTMLInputElement).value; }}
+      />
+    </div>
+  );
+    }`;
+    const compiled = compileComponent(source, { filePath: 'app/components/field.tsx' });
+    const templateText = compiled.clientCode.replaceAll('\\"', '"').replaceAll("\\'", "'");
+    expect(templateText).toContain('spellcheck="false"');
+    expect(templateText).toContain('draggable="false"');
+    expect(templateText).toContain('contenteditable="false"');
+    expect(templateText).toMatch(/hidden=(?:"until-found"|until-found)/);
+    const html = await renderComponentSsr(
+      source,
+      'app/components/field.tsx',
+      {},
+      {},
+      { activate: 'load' },
+    );
+    expect(html).toContain('spellcheck="false"');
+    expect(html).toContain('draggable="false"');
+    expect(html).toContain('contenteditable="false"');
+    expect(html).toContain('hidden="until-found"');
+  });
+
   test('call-site hydrate and media are reserved and never leaked into props', async () => {
     const myCounterSource = readTemplate('components/my-counter.tsx.tmpl');
     const myCounter = compileComponent(myCounterSource, {

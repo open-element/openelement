@@ -135,6 +135,23 @@ describe('renderIslandHost', () => {
       renderIslandHost({ tag: 'my-bad', root: 'shadow', styles: ['javascript:alert(1)'] }),
     ).toThrowError(OpenElementError);
   });
+
+  test('renderIslandHost ignores reserved wire attributes regardless of case', () => {
+    const html = renderIslandHost({
+      tag: 'my-counter',
+      root: 'light',
+      props: { 'DATA-OE-SSR': 'false', 'data-oe-activate': 'idle', start: 2 },
+      attrs: { 'DATA-OE-ACTIVATE': 'load', 'DATA-OE-PROPS': '{}', class: 'ok' },
+      children: '2',
+    });
+    expect(html).toContain('data-oe-ssr=""');
+    expect(html).toContain('data-oe-activate="load"');
+    expect(html).not.toContain('DATA-OE-ACTIVATE=');
+    expect(html).not.toContain('DATA-OE-PROPS=');
+    expect(html).not.toContain('data-oe-ssr="false"');
+    expect(html).toContain('data-oe-props="');
+    expect(html).toContain(' class="ok"');
+  });
 });
 
 describe('streaming SSR', () => {
@@ -214,5 +231,63 @@ describe('document wrappers', () => {
     expect(() => wrapInDocument({ scripts: ['data:text/javascript,alert(1)'] })).toThrowError(
       OpenElementError,
     );
+  });
+
+  test('renderAttr serializes style maps, enumerated booleans and hidden strings', () => {
+    expect(renderAttr('style', { color: 'red', fontSize: '12px' })).toBe(
+      ' style="color: red; font-size: 12px;"',
+    );
+    expect(renderAttr('spellcheck', false)).toBe(' spellcheck="false"');
+    expect(renderAttr('spellcheck', true)).toBe(' spellcheck="true"');
+    expect(renderAttr('draggable', false)).toBe(' draggable="false"');
+    expect(renderAttr('contenteditable', true)).toBe(' contenteditable="true"');
+    expect(renderAttr('hidden', 'until-found')).toBe(' hidden="until-found"');
+    expect(renderAttr('hidden', true)).toBe(' hidden=""');
+    expect(renderAttr('hidden', false)).toBe('');
+  });
+
+  test('body documents sanitize head extras and escape inline scripts', () => {
+    const html = wrapInDocument('<main>ok</main>', {
+      headExtras:
+        '<meta name="ok" content="1"><script>alert(1)</script>' +
+        '<iframe src="https://evil.example"></iframe><meta http-equiv="refresh" content="0">' +
+        '<meta http-equiv="set-cookie" content="a=1"><link rel="stylesheet" href="javascript:alert(1)">' +
+        '<meta name="bad" onerror="alert(1)" content="x"><title>Hi <b>x</b></title>' +
+        '<style>.ok{color:red}</style>',
+    });
+    expect(html).toContain('<meta name="ok" content="1">');
+    expect(html).toContain('<title>Hi &lt;b&gt;x&lt;/b&gt;</title>');
+    expect(html).toContain('<style>.ok{color:red}</style>');
+    expect(html).not.toContain('<script>alert(1)');
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('refresh');
+    expect(html).not.toContain('set-cookie');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('onerror');
+  });
+
+  test('body scripts escape closing script tags and treat strings as URLs', () => {
+    const html = wrapInDocument('<main />', {
+      scripts: [
+        { inline: 'console.log("</script><script>alert(1)</script>")' },
+        '<script>alert(2)</script>',
+      ],
+    });
+    expect(html).not.toContain('</script><script>');
+    expect(html).toContain('<\\/script>');
+    expect(html).not.toContain('<script>alert(2)');
+    expect(html).toContain('src="&lt;script&gt;alert(2)&lt;/script&gt;"');
+  });
+
+  test('body document rejects unsafe script, link and preload URLs', () => {
+    expect(() =>
+      wrapInDocument('<main />', { scripts: [{ src: 'javascript:alert(1)' }] }),
+    ).toThrowError(OpenElementError);
+    expect(() =>
+      wrapInDocument('<main />', { links: [{ rel: 'stylesheet', href: 'data:text/css,x' }] }),
+    ).toThrowError(OpenElementError);
+    expect(() =>
+      wrapInDocument('<main />', { entryPreloads: ['javascript:alert(1)'] }),
+    ).toThrowError(OpenElementError);
   });
 });

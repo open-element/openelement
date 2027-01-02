@@ -198,6 +198,15 @@ export async function renderVirtualSsrFixtures(): Promise<Record<string, string>
     { activate: 'load' },
   );
 
+  const nestedSource = await readFile(path.join(fixturesDir, 'nested-control.tsx'), 'utf8');
+  const nestedHtml = await renderComponentSsr(
+    nestedSource,
+    path.join(fixturesDir, 'nested-control.tsx'),
+    {},
+    {},
+    { activate: 'load' },
+  );
+
   const providerSource = await readFile(path.join(fixturesDir, 'context-provider.tsx'), 'utf8');
   const consumerSource = await readFile(path.join(fixturesDir, 'context-consumer.tsx'), 'utf8');
   const pageSource = await readFile(path.join(fixturesDir, 'context-page.tsx'), 'utf8');
@@ -242,7 +251,7 @@ export async function renderVirtualSsrFixtures(): Promise<Record<string, string>
   const contextFn = contextModule.default as () => unknown;
   const contextHtml = String(contextFn());
 
-  return { starterHtml, shadowHtml, labHtml, contextHtml };
+  return { starterHtml, shadowHtml, labHtml, nestedHtml, contextHtml };
 }
 
 let cachedFixtures: Promise<Record<string, string>> | null = null;

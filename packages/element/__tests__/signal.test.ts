@@ -195,4 +195,43 @@ describe('signal runtime', () => {
     dispose();
     expect(log).toEqual(['run:1', 'clean:1', 'run:2', 'clean:2']);
   });
+
+  test('computed records its version after initial evaluation for subscribers', () => {
+    const n = signal(0);
+    let computes = 0;
+    const even = computed(() => {
+      computes++;
+      return n.value % 2 === 0;
+    });
+    let runs = 0;
+    effect(() => {
+      runs++;
+      void even.value;
+    });
+    expect(runs).toBe(1);
+    n.value = 2;
+    expect(computes).toBe(2);
+    expect(runs).toBe(1);
+  });
+
+  test('a throwing effect does not freeze sibling effects', () => {
+    const source = signal(0);
+    let first = 0;
+    let second = 0;
+    effect(() => {
+      first++;
+      if (source.value === 1) throw new Error('boom');
+    });
+    effect(() => {
+      second++;
+      void source.value;
+    });
+    expect(() => {
+      source.value = 1;
+    }).toThrow('boom');
+    expect(second).toBe(1);
+    source.value = 2;
+    expect(first).toBe(3);
+    expect(second).toBe(2);
+  });
 });

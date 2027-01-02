@@ -3,6 +3,8 @@ export const FORM_ENHANCE_HEADER: string = 'X-OpenElement-Enhance';
 
 let installed = false;
 let announcer: HTMLElement | null = null;
+let enhancedHistory = false;
+const inFlight = new WeakSet<HTMLFormElement>();
 
 function ensureAnnouncer(): HTMLElement | null {
   if (typeof document === 'undefined' || !document.body) return null;
@@ -101,7 +103,9 @@ function syncHead(nextDoc: Document): void {
 
 function swapContainer(current: Element, next: Element): void {
   const ignored = collectIgnored(current);
+  const preservedAnnouncer = current.querySelector('#oe-route-announcer');
   const imported = document.importNode(next, true);
+  imported.querySelector('#oe-route-announcer')?.remove();
   if (ignored.size > 0) {
     const byKey = new Map<string, Element>();
     for (const element of imported.querySelectorAll('[data-oe-morph-ignore]')) {
@@ -114,6 +118,9 @@ function swapContainer(current: Element, next: Element): void {
     }
   }
   current.replaceChildren(...Array.from(imported.childNodes));
+  if (preservedAnnouncer && preservedAnnouncer.parentNode !== current) {
+    current.appendChild(preservedAnnouncer);
+  }
 }
 
 function focusTarget(target: HTMLElement | null): void {
@@ -131,16 +138,18 @@ function applyPage(
 ): void {
   const currentMain = document.querySelector('main');
   const nextMain = nextDoc.querySelector('main');
-  const currentRoot = currentMain ?? document.body;
-  const nextRoot = nextMain ?? nextDoc.body;
+  const useMain = currentMain !== null && nextMain !== null;
+  const currentRoot = useMain ? currentMain : document.body;
+  const nextRoot = useMain ? nextMain : nextDoc.body;
   if (nextRoot) swapContainer(currentRoot, nextRoot);
   if (mode === 'navigate') {
     syncHead(nextDoc);
     const nextUrl = `${finalUrl.pathname}${finalUrl.search}${finalUrl.hash}`;
     if (nextUrl !== `${location.pathname}${location.search}${location.hash}`) {
-      history.pushState({}, '', nextUrl);
+      history.pushState({ oeEnhanced: true }, '', nextUrl);
+      enhancedHistory = true;
     }
-    const heading = nextRoot?.querySelector<HTMLElement>('h1') ?? null;
+    const heading = currentRoot.querySelector<HTMLElement>('h1');
     const main = document.querySelector<HTMLElement>('main');
     window.scrollTo(0, 0);
     focusTarget(main ?? heading);
@@ -149,15 +158,14 @@ function applyPage(
     document.dispatchEvent(new Event('oe:islands-updated'));
     return;
   }
+  syncHead(nextDoc);
   if (focusId) {
-    for (const element of document.querySelectorAll<HTMLElement>('[id]')) {
-      if (element.id !== focusId) continue;
-      focusTarget(element);
-      break;
-    }
+    const target = document.getElementById(focusId);
+    if (target instanceof HTMLElement) focusTarget(target);
   }
   const alert = document.querySelector<HTMLElement>('[role="alert"], .error, [data-error]');
   announce(alert?.textContent?.trim() || 'Form updated');
+  document.dispatchEvent(new Event('oe:islands-updated'));
 }
 
 async function submitEnhanced(
@@ -166,6 +174,8 @@ async function submitEnhanced(
   actionUrl: URL,
   enctype: string,
 ): Promise<void> {
+  if (inFlight.has(form)) return;
+  inFlight.add(form);
   const previousBusy = form.getAttribute('aria-busy');
   form.setAttribute('aria-busy', 'true');
   const active = document.activeElement;
@@ -235,6 +245,10 @@ async function submitEnhanced(
       return;
     }
     if (!form.isConnected) return;
+    if (finalUrl.protocol !== 'http:' && finalUrl.protocol !== 'https:') {
+      nativeSubmit(form);
+      return;
+    }
     if (finalUrl.origin !== location.origin) {
       location.assign(finalUrl.href);
       return;
@@ -247,6 +261,7 @@ async function submitEnhanced(
       focusId,
     );
   } finally {
+    inFlight.delete(form);
     if (previousBusy === null) form.removeAttribute('aria-busy');
     else form.setAttribute('aria-busy', previousBusy);
   }
@@ -284,6 +299,11 @@ export function enhanceForms(): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   document.addEventListener('submit', submitHandler);
+  window.addEventListener('popstate', () => {
+    if (!enhancedHistory) return;
+    enhancedHistory = false;
+    location.reload();
+  });
 }
 
 if (typeof document !== 'undefined') enhanceForms();

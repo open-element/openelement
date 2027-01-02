@@ -1,4 +1,5 @@
 import { URLPattern as PolyfillURLPattern } from 'urlpattern-polyfill/urlpattern';
+import { isForbiddenPropKey } from '@openelement/protocol/security';
 
 /** HTTP methods supported by route records. */
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
@@ -53,6 +54,50 @@ function routeScore(path: string): number {
   return score;
 }
 
+const INVALID_HOST_CHARS = /[/\\@?#\s]/;
+
+function isSafeHostHeader(value: string): boolean {
+  if (value.length === 0 || value.length > 255 || INVALID_HOST_CHARS.test(value)) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+function hasRequestControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * Build a request URL from a Node raw URL and Host header without allowing
+ * protocol-relative URLs to replace the authority. Returns null on bad input.
+ */
+export function toSafeRequestUrl(
+  rawUrl: string,
+  hostHeader: string | readonly string[] | undefined,
+  fallbackHost: string = 'localhost',
+): URL | null {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/') || hasRequestControlChars(rawUrl)) {
+    return null;
+  }
+  const rawHost = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+  const candidate =
+    typeof rawHost === 'string' && isSafeHostHeader(rawHost) ? rawHost : fallbackHost;
+  if (typeof candidate !== 'string' || !isSafeHostHeader(candidate)) return null;
+  try {
+    const url = new URL(`http://${candidate}${rawUrl}`);
+    if (url.origin === 'null') return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 function paramDecode(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -63,11 +108,11 @@ function paramDecode(value: string): string {
 
 function matchParams(result: PatternGroups): Record<string, string> {
   const groups = result.pathname?.groups ?? {};
-  const params: Record<string, string> = {};
+  const params: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const key of Object.keys(groups)) {
     const value = groups[key];
     if (value === undefined) continue;
-    if (/^\d+$/.test(key)) continue;
+    if (/^\d+$/.test(key) || isForbiddenPropKey(key)) continue;
     params[key] = paramDecode(value);
   }
   return params;

@@ -89,11 +89,16 @@ export function compileComponent(
       },
     );
   }
+  const target =
+    (options as CompileComponentOptions & { readonly __oeTarget?: 'client' | 'server' })
+      .__oeTarget ?? 'both';
   const clientCode =
-    primary.liveness === 'live'
-      ? generateClientModule(analysis, primary, options)
-      : generateStaticClientStub(primary);
-  const ssrCode = generateServerModule(analysis, options);
+    target === 'server'
+      ? ''
+      : primary.liveness === 'live'
+        ? generateClientModule(analysis, primary, options)
+        : generateStaticClientStub(primary);
+  const ssrCode = target === 'client' ? '' : generateServerModule(analysis, options);
   return {
     filePath: options.filePath,
     tag: primary.tag,

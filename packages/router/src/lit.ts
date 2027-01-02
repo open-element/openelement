@@ -1,4 +1,5 @@
 import { isSafeAttributeName, escapeAttr, isUnsafeUrlValue } from '@openelement/protocol/security';
+import { isValidCustomElementTag } from '@openelement/protocol/island';
 
 /** Web Component admission tier achieved by a Lit SSR render call. */
 export type LitSsrTier = 'T2' | 'T0';
@@ -61,7 +62,6 @@ export interface LitSsrAdapter {
   ): LitSsrResult;
 }
 
-const VALID_TAG = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
 const VALID_ATTR = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/;
 const URL_ATTRS: ReadonlySet<string> = new Set([
   'href',
@@ -113,7 +113,7 @@ function serializeElement(
   attrs: LitElementAttributes | undefined,
   innerHtml: string,
 ): string {
-  if (!VALID_TAG.test(tag)) {
+  if (!isValidCustomElementTag(tag)) {
     throw new Error(`[openElement] @openelement/router/lit: invalid custom element tag "${tag}"`);
   }
   const parts: string[] = [];

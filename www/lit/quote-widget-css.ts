@@ -67,9 +67,6 @@ export const LIT_QUOTE_CSS = `
         display: none;
       }
     }
-    :host-context(html:not([data-js])) .lit-actions {
-      display: none;
-    }
     button {
       width: 2.3rem;
       height: 2.3rem;

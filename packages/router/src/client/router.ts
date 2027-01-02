@@ -1,3 +1,5 @@
+import { isForbiddenPropKey } from '@openelement/protocol/security';
+
 /** Client router mode. */
 export type RouterMode = 'history' | 'hash' | 'auto';
 
@@ -62,6 +64,13 @@ function unsafeProtocolMessage(protocol: string): string {
 }
 
 function assertSafeUrl(target: string): URL {
+  if (
+    typeof target !== 'string' ||
+    target.trimStart().startsWith('//') ||
+    target.trimStart().startsWith('/\\')
+  ) {
+    throw new Error(`Refusing protocol-relative navigation URL "${target}"`);
+  }
   let url: URL;
   try {
     url = new URL(target, location.href);
@@ -70,6 +79,9 @@ function assertSafeUrl(target: string): URL {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(unsafeProtocolMessage(url.protocol));
+  }
+  if (url.origin !== location.origin) {
+    throw new Error(`Refusing cross-origin navigation to "${target}"`);
   }
   return url;
 }
@@ -92,9 +104,11 @@ function matchPath(
   for (const { route, pattern } of compiled) {
     const match = pattern.exec(`${origin}${pathname}`);
     if (!match) continue;
-    const params: Record<string, string> = {};
+    const params = Object.create(null) as Record<string, string>;
     for (const [key, value] of Object.entries(match.pathname?.groups ?? {})) {
-      if (value !== undefined && !/^\d+$/.test(key)) params[key] = value;
+      if (value !== undefined && !/^\d+$/.test(key) && !isForbiddenPropKey(key)) {
+        params[key] = value;
+      }
     }
     return { route, params };
   }
@@ -117,10 +131,7 @@ export function createRouter(options: RouterOptions): RouterInstance {
   let params: Record<string, string> = {};
   let searchParams = new URLSearchParams();
 
-  const addressFor = (url: URL): string => {
-    if (mode === 'hash') return `${url.pathname}${url.search}${url.hash}`;
-    return `${url.pathname}${url.search}${url.hash}`;
-  };
+  const addressFor = (url: URL): string => `${url.pathname}${url.search}${url.hash}`;
 
   const sync = (raw?: string): void => {
     const rawAddress = raw ?? `${location.pathname}${location.search}${location.hash}`;
@@ -173,12 +184,13 @@ export function createRouter(options: RouterOptions): RouterInstance {
     if (!match || typeof navigateEvent.intercept !== 'function') return;
     const skipGuard = skipNextGuardHref === destination.href;
     if (skipGuard) skipNextGuardHref = null;
+    if (navigateEvent.canIntercept === false) return;
     navigateEvent.intercept({
       handler: async (): Promise<void> => {
         if (!skipGuard) {
           const result = await runGuard(match.route);
           if (disposed) return;
-          if (result === false) return;
+          if (result === false) throw new Error('Navigation rejected by route guard');
           if (typeof result === 'string') {
             await instance.replace(result);
             return;
@@ -202,20 +214,16 @@ export function createRouter(options: RouterOptions): RouterInstance {
     notify();
   };
 
-  const commit = async (target: string, replace: boolean): Promise<void> => {
+  const commit = async (target: string, replace: boolean, hops = 0): Promise<void> => {
     const url = assertSafeUrl(target);
-    if (url.origin !== location.origin) {
-      if (replace) location.replace(url.href);
-      else location.assign(url.href);
-      return;
-    }
     const pathname = mode === 'hash' ? url.hash.slice(1) || '/' : url.pathname;
     const match = matchPath(compiled, pathname, url.origin);
     if (match) {
       const result = await runGuard(match.route);
       if (result === false) return;
       if (typeof result === 'string') {
-        await commit(result, replace);
+        if (hops >= 8) throw new Error('Too many router guard redirects');
+        await commit(result, replace, hops + 1);
         return;
       }
     }

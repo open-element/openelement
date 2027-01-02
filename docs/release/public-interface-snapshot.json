@@ -292,13 +292,14 @@
           ]
         },
         "./http": {
-          "publicShapeSha256": "8a67ab3037281e5e2f0db99cfd72a38d287c7ece02724990ac3d400dbe4b609b",
+          "publicShapeSha256": "2768544c82c172250d7dfc11ebd22a635d454fb49046f3ecd0033a81f804b661",
           "publicSymbolDigests": [
             "HttpHandler:9114698d7f1c6f21bbca2a4b4d72ae8a32afe0ccea7bc1f9889a137203a22471",
             "HttpMethod:d5d0358463d39238d7c8e5cb89309d755dc72f883840a4b0bbd530fbbf5782fb",
             "HttpRoute:7f345299b24d7604900c19c91c813e71573941e4988b7249327ededa30f4fbcd",
             "RouteMiddleware:1e0605c0b45e25d0b36f3fcc71cc2b2b15879ac85ee85587d4d43ca540a1497a",
-            "createRouteMiddleware:612d01a836927a8a184f5019315142b57fd73cebb2b6fd825622fc79fceaa9c5"
+            "createRouteMiddleware:612d01a836927a8a184f5019315142b57fd73cebb2b6fd825622fc79fceaa9c5",
+            "toSafeRequestUrl:63a8d0fe6183909fa7f4002e9030075653484f4168d65c582e4eda5f52beb5cf"
           ]
         },
         "./lit": {

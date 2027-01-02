@@ -9,6 +9,7 @@ import {
   deriveComponentTag,
   transformTypeScript,
   type AnalyzedComponent,
+  type CompileComponentOptions,
   type ModuleAnalysis,
   type ResolveImport,
   type ResolvedComponentTarget,
@@ -128,6 +129,31 @@ function primaryOf(analysis: ModuleAnalysis): AnalyzedComponent | null {
   );
 }
 
+const targetPrimaryCache = new Map<string, Promise<AnalyzedComponent | null>>();
+
+/** Clear cached imported-target analyses between builds or dev invalidations. */
+export function clearResolveImportCache(): void {
+  targetPrimaryCache.clear();
+}
+
+function analyzeImportTarget(resolved: string): Promise<AnalyzedComponent | null> {
+  let pending = targetPrimaryCache.get(resolved);
+  if (!pending) {
+    pending = (async (): Promise<AnalyzedComponent | null> => {
+      let targetSource: string;
+      try {
+        targetSource = await readFile(resolved, 'utf8');
+      } catch {
+        return null;
+      }
+      const targetAnalysis = analyzeModule(targetSource, resolved);
+      return primaryOf(targetAnalysis);
+    })();
+    targetPrimaryCache.set(resolved, pending);
+  }
+  return pending;
+}
+
 /**
  * Build the compiler `resolveImport` callback for one importer by inspecting
  * relative component imports (live island vs static component).
@@ -144,14 +170,7 @@ export async function prepareResolveImport(code: string, filePath: string): Prom
     if (!resolved) continue;
     const ext = path.extname(resolved).toLowerCase();
     if (ext !== '.tsx' && ext !== '.jsx') continue;
-    let targetSource: string;
-    try {
-      targetSource = await readFile(resolved, 'utf8');
-    } catch {
-      continue;
-    }
-    const targetAnalysis = analyzeModule(targetSource, resolved);
-    const primary = primaryOf(targetAnalysis);
+    const primary = await analyzeImportTarget(resolved);
     if (!primary) continue;
     const moduleId = toPosix(resolved);
     if (primary.liveness === 'live') {
@@ -229,7 +248,8 @@ export async function compileClientFile(
     filePath,
     resolveStyleUrl: (specifier, importer) =>
       shadowStyleHref(filePath, specifier, importer, options.dev === true, options.base),
-  });
+    __oeTarget: 'client',
+  } as CompileComponentOptions & { readonly __oeTarget: 'client' });
   const js = await transformTypeScript(result.clientCode, filePath, 'js');
   return { code: js, tag: result.tag, liveness: result.liveness };
 }

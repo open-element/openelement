@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { VIEW_TRANSITION_CSS, VIEW_TRANSITION_FILE } from '../document.ts';
 import type { DiscoveredProject } from '../route-discovery.ts';
 import type { BuildLedger, BuildLedgerPage, IslandUsage } from '../types.ts';
 import type { IslandAsset } from '../runtime/server.ts';
+import { isWithinRoot } from '../cli/static-serve.ts';
 import { withBasePath } from './transform.ts';
 import type { ResolvedOpenElementOptions } from './options.ts';
 
@@ -212,29 +213,67 @@ export function generateNodeStarter(): string {
     'const port = Number(process.env.PORT ?? 3000);',
     'const host = process.env.HOST ?? "0.0.0.0";',
     '',
+    'function safeHost(raw) {',
+    '  if (typeof raw !== "string" || raw.length === 0 || raw.length > 255) return "localhost";',
+    '  for (const ch of raw) {',
+    '    const code = ch.codePointAt(0) ?? 0;',
+    '    if (code <= 0x20 || code === 0x7f || code === 47 || code === 92 || code === 64 || code === 63 || code === 35 || code === 0xa0) return "localhost";',
+    '  }',
+    '  return raw;',
+    '}',
+    '',
+    'function requestUrl(req) {',
+    '  const raw = req.url ?? "/";',
+    '  if (!raw.startsWith("/")) return null;',
+    '  for (const ch of raw) {',
+    '    const code = ch.codePointAt(0) ?? 0;',
+    '    if (code <= 0x20 || code === 0x7f) return null;',
+    '  }',
+    '  try {',
+    '    return new URL(`http://${safeHost(req.headers.host)}${raw}`);',
+    '  } catch {',
+    '    return null;',
+    '  }',
+    '}',
+    '',
     'createServer(async (req, res) => {',
     '  try {',
+    '    const url = requestUrl(req);',
+    '    if (!url) {',
+    '      res.statusCode = 400;',
+    '      res.end("Bad Request");',
+    '      return;',
+    '    }',
     '    const headers = new Headers();',
     '    for (const [name, value] of Object.entries(req.headers)) {',
     '      if (Array.isArray(value)) for (const item of value) headers.append(name, item);',
     '      else if (value !== undefined) headers.set(name, value);',
     '    }',
-    '    const chunks = [];',
-    '    for await (const chunk of req) chunks.push(Buffer.from(chunk));',
     '    const method = req.method ?? "GET";',
-    '    const request = new Request(new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`), {',
+    '    const chunks = [];',
+    '    if (method !== "GET" && method !== "HEAD") {',
+    '      for await (const chunk of req) chunks.push(Buffer.from(chunk));',
+    '    }',
+    '    const request = new Request(url.href, {',
     '      method,',
     '      headers,',
     '      ...(method === "GET" || method === "HEAD" ? {} : { body: Buffer.concat(chunks) }),',
     '    });',
     '    const response = await handler(request);',
-    '    res.writeHead(response.status, Object.fromEntries(response.headers));',
+    '    res.statusCode = response.status;',
+    '    res.statusMessage = response.statusText;',
+    '    const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : null;',
+    '    response.headers.forEach((value, name) => {',
+    '      if (setCookies && name.toLowerCase() === "set-cookie") return;',
+    '      res.setHeader(name, value);',
+    '    });',
+    '    if (setCookies && setCookies.length > 0) res.setHeader("Set-Cookie", setCookies);',
     '    if (response.body) {',
     '      for await (const chunk of response.body) res.write(Buffer.from(chunk));',
     '    }',
     '    res.end();',
     '  } catch (error) {',
-    '    res.statusCode = 500;',
+    '    if (!res.headersSent) res.statusCode = 500;',
     '    res.end("Internal Server Error");',
     '    console.error(error);',
     '  }',
@@ -245,10 +284,38 @@ export function generateNodeStarter(): string {
   ].join('\n');
 }
 
+function trimLeadingSlashes(value: string): string {
+  let start = 0;
+  while (start < value.length && value.charCodeAt(start) === 47) start++;
+  return value.slice(start);
+}
+
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
+function hasTraversalSegments(value: string): boolean {
+  if (value.includes('\0') || value.includes('\\')) return true;
+  return value.split('/').some((segment) => segment === '..');
+}
+
+function safeResolveWithin(root: string, relative: string): string | null {
+  if (relative.includes('\0') || relative.includes('\\') || path.isAbsolute(relative)) return null;
+  if (hasTraversalSegments(relative)) return null;
+  const base = path.resolve(root);
+  const target = path.resolve(base, relative);
+  return isWithinRoot(base, target) ? target : null;
+}
+
 function htmlOutputPath(routePath: string): string {
   if (routePath === '/') return 'index.html';
   if (routePath === '/404') return '404.html';
-  const clean = routePath.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!routePath.startsWith('/') || hasTraversalSegments(routePath)) {
+    throw new Error(`[openElement] build: unsafe route path ${JSON.stringify(routePath)}.`);
+  }
+  const clean = trimTrailingSlashes(trimLeadingSlashes(routePath));
   return `${clean}/index.html`;
 }
 
@@ -282,14 +349,32 @@ function extractScriptSources(html: string): string[] {
 
 async function collectShadowCss(discovery: DiscoveredProject): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const root = path.resolve(discovery.root);
+  let realRoot = root;
+  try {
+    realRoot = await realpath(root);
+  } catch {
+    // root may not resolve during a synthetic discovery
+  }
   for (const component of discovery.components) {
     if (component.rootMode === 'light' || component.cssImports.length === 0) continue;
     const chunks: string[] = [];
     for (const specifier of component.cssImports) {
       const clean = specifier.split('?', 1)[0] ?? specifier;
+      if (
+        clean.length === 0 ||
+        path.isAbsolute(clean) ||
+        clean.includes('\\') ||
+        clean.includes('\0') ||
+        clean.split('/').includes('..')
+      ) {
+        continue;
+      }
       const file = path.resolve(path.dirname(component.file), clean);
       try {
-        chunks.push(await readFile(file, 'utf8'));
+        const real = await realpath(file);
+        if (!isWithinRoot(realRoot, real)) continue;
+        chunks.push(await readFile(real, 'utf8'));
       } catch {
         // missing optional side-effect stylesheet: keep the build resilient
       }
@@ -319,15 +404,44 @@ async function measureScripts(
   for (const [key, entry] of Object.entries(assets.manifest)) {
     manifestByFile.set(entry.file, { key, entry });
   }
-  const visitFile = async (file: string, absPath: string): Promise<boolean> => {
-    if (visitedFiles.has(absPath)) return true;
-    let content: Buffer;
+  const clientRoot = path.resolve(assets.clientDir);
+  let realClientRoot = clientRoot;
+  try {
+    realClientRoot = await realpath(clientRoot);
+  } catch {
+    // client output may not exist in synthetic fixtures
+  }
+  const publicRoot = path.resolve(distPublic);
+  let realPublicRoot = publicRoot;
+  try {
+    realPublicRoot = await realpath(publicRoot);
+  } catch {
+    // dist-public may not exist in synthetic fixtures
+  }
+  const visitFile = async (
+    file: string,
+    absPath: string,
+    root: string,
+    realRoot: string,
+  ): Promise<boolean> => {
+    if (hasTraversalSegments(file) || path.isAbsolute(file)) return false;
+    const resolved = path.resolve(absPath);
+    if (!isWithinRoot(root, resolved)) return false;
+    let real: string;
     try {
-      content = await readFile(absPath);
+      real = await realpath(resolved);
     } catch {
       return false;
     }
-    visitedFiles.add(absPath);
+    if (!isWithinRoot(realRoot, real)) return false;
+    if (visitedFiles.has(real)) return true;
+    let content: Buffer;
+    try {
+      content = await readFile(real);
+    } catch {
+      return false;
+    }
+    visitedFiles.add(real);
     bytes += content.byteLength;
     gzipBytes += gzipSync(content, { level: 9 }).length;
     return true;
@@ -335,7 +449,12 @@ async function measureScripts(
   const visitKey = async (key: string): Promise<boolean> => {
     const entry = assets.manifest[key];
     if (!entry) return false;
-    const ok = await visitFile(entry.file, path.join(assets.clientDir, entry.file));
+    const ok = await visitFile(
+      entry.file,
+      path.join(clientRoot, entry.file),
+      clientRoot,
+      realClientRoot,
+    );
     for (const dep of entry.imports ?? []) await visitKey(dep);
     return ok;
   };
@@ -357,13 +476,19 @@ async function measureScripts(
       if (found) {
         const ok = await visitKey(found.key);
         if (!ok) unresolved.add(raw);
-      } else if (!(await visitFile(file, path.join(assets.clientDir, file)))) {
+      } else if (
+        !(await visitFile(file, path.join(clientRoot, file), clientRoot, realClientRoot))
+      ) {
         unresolved.add(raw);
       }
       continue;
     }
-    const publicFile = path.join(distPublic, relativeUrl.replace(/^\/+/, ''));
-    if (!(await visitFile(relativeUrl, publicFile))) unresolved.add(raw);
+    const publicFile = path.join(publicRoot, trimLeadingSlashes(relativeUrl));
+    if (
+      !(await visitFile(trimLeadingSlashes(relativeUrl), publicFile, publicRoot, realPublicRoot))
+    ) {
+      unresolved.add(raw);
+    }
   }
   return { bytes, gzipBytes, unresolvedScripts: [...unresolved] };
 }
@@ -415,7 +540,9 @@ export async function finalizeBuild(input: {
   }
   const shadowCss = await collectShadowCss(discovery);
   for (const [tag, css] of shadowCss) {
-    const target = path.join(distPublic, 'client/assets', `oe-${tag}.css`);
+    if (!/^[a-zA-Z0-9._-]+$/.test(tag) || tag.includes('..')) continue;
+    const target = safeResolveWithin(distPublic, `client/assets/oe-${tag}.css`);
+    if (!target) throw new Error(`[openElement] build: unsafe shadow CSS output for ${tag}.`);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, css, 'utf8');
   }
@@ -494,7 +621,10 @@ export async function finalizeBuild(input: {
       const html = await response.text();
       activePath = null;
       const htmlFile = htmlOutputPath(target.path);
-      const outputFile = path.join(distPublic, htmlFile);
+      const outputFile = safeResolveWithin(distPublic, htmlFile);
+      if (!outputFile) {
+        throw new Error(`[openElement] build: unsafe output path for ${target.path}.`);
+      }
       await mkdir(path.dirname(outputFile), { recursive: true });
       await writeFile(outputFile, html, 'utf8');
       const report = capturedReport as RenderReport | null;
@@ -507,7 +637,7 @@ export async function finalizeBuild(input: {
         .filter((tag) => new RegExp(`<${escapeRegExp(tag)}(?=[\\s/>])`).test(html))
         .toSorted();
       islandManifestRecords.push({
-        route: target.path.length > 1 ? target.path.replace(/\/+$/, '') : '/',
+        route: target.path.length > 1 ? trimTrailingSlashes(target.path) : '/',
         islands: presentTags.flatMap((tag) => {
           const asset = assets.islandAssets[tag];
           if (!asset?.script) return [];
@@ -585,6 +715,53 @@ async function listPublicFiles(dir: string, prefix = ''): Promise<string[]> {
   return out.sort();
 }
 
+function isHashedAsset(relative: string): boolean {
+  let rest: string;
+  if (relative.startsWith('client/assets/')) rest = relative.slice('client/assets/'.length);
+  else if (relative.startsWith('assets/')) rest = relative.slice('assets/'.length);
+  else return false;
+  if (rest.length === 0 || rest.includes('..') || rest.includes('\\') || rest.includes('\0')) {
+    return false;
+  }
+  const dot = rest.lastIndexOf('.');
+  if (dot <= 0 || dot === rest.length - 1) return false;
+  const ext = rest.slice(dot + 1);
+  for (let i = 0; i < ext.length; i++) {
+    const code = ext.charCodeAt(i);
+    if (
+      !((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122))
+    ) {
+      return false;
+    }
+  }
+  const slash = rest.lastIndexOf('/');
+  let dash = rest.lastIndexOf('-', dot - 1);
+  while (dash > slash) {
+    const hash = rest.slice(dash + 1, dot);
+    if (hash.length >= 6) {
+      let validHash = true;
+      for (let i = 0; i < hash.length; i++) {
+        const code = hash.charCodeAt(i);
+        if (
+          !(
+            (code >= 48 && code <= 57) ||
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122) ||
+            code === 45 ||
+            code === 95
+          )
+        ) {
+          validHash = false;
+          break;
+        }
+      }
+      if (validHash) return true;
+    }
+    dash = dash > 0 ? rest.lastIndexOf('-', dash - 1) : -1;
+  }
+  return false;
+}
+
 async function writePublishManifest(
   distPublic: string,
   distRoot: string,
@@ -598,7 +775,7 @@ async function writePublishManifest(
   }> = [];
   for (const relative of await listPublicFiles(distPublic)) {
     const bytes = await readFile(path.join(distPublic, relative));
-    const immutable = /^(?:client\/)?assets\/.*-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(relative);
+    const immutable = isHashedAsset(relative);
     files.push({
       path: relative,
       size: bytes.length,
@@ -606,7 +783,7 @@ async function writePublishManifest(
       cacheControl: immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
   }
-  const base = options.base && options.base !== '/' ? options.base.replace(/\/+$/, '') : undefined;
+  const base = options.base && options.base !== '/' ? trimTrailingSlashes(options.base) : undefined;
   await writeFile(
     path.join(distRoot, 'publish-manifest.json'),
     `${JSON.stringify(

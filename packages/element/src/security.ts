@@ -7,7 +7,7 @@ export function unsafeUrlSchemeAttribute(name: string, value: string): boolean {
   return URL_SINK_ATTRIBUTES.has(name.toLowerCase()) && isUnsafeUrlValue(value);
 }
 
-const TRUSTED_HTML: unique symbol = Symbol('openElement.trustedHtml');
+const TRUSTED_HTML: unique symbol = /*#__PURE__*/ Symbol('openElement.trustedHtml');
 
 /** Opaque capability marking caller-vetted HTML. */
 export interface TrustedHtml {

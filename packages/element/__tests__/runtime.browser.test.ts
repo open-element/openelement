@@ -12,6 +12,7 @@ import {
   each,
   effect,
   emit,
+  moveBefore,
   on,
   onCleanup,
   onConnect,
@@ -709,5 +710,177 @@ describe('island host DOM runtime', () => {
     document.body.append(emitHost);
     (emitHost.querySelector('button') as HTMLButtonElement).click();
     expect(received).toEqual([{ value: 3 }]);
+  });
+});
+
+describe('at/connect/control regressions', () => {
+  test('at refuses unsafe attribute names and serializes enumerated booleans and hidden strings', () => {
+    const el = document.createElement('div');
+    for (const name of ['srcdoc', 'onclick', 'onerror', 'innerHTML', 'outerHTML', 'bad name']) {
+      let caught: unknown;
+      try {
+        at(el, name, () => 'x');
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, name).toBeInstanceOf(OpenElementError);
+      expect((caught as OpenElementError).code, name).toBe('OE_UNSAFE_ATTR_NAME');
+    }
+    at(el, 'title', () => 'ok');
+    expect(el.getAttribute('title')).toBe('ok');
+
+    const spell = signal<unknown>(false);
+    at(el, 'spellcheck', () => spell.value);
+    expect(el.getAttribute('spellcheck')).toBe('false');
+    spell.value = true;
+    expect(el.getAttribute('spellcheck')).toBe('true');
+    spell.value = null;
+    expect(el.hasAttribute('spellcheck')).toBe(false);
+
+    at(el, 'draggable', () => false);
+    expect(el.getAttribute('draggable')).toBe('false');
+    at(el, 'contenteditable', () => false);
+    expect(el.getAttribute('contenteditable')).toBe('false');
+    at(el, 'contenteditable', () => 'plaintext-only');
+    expect(el.getAttribute('contenteditable')).toBe('plaintext-only');
+
+    const hidden = signal<unknown>('until-found');
+    at(el, 'hidden', () => hidden.value);
+    expect(el.getAttribute('hidden')).toBe('until-found');
+    hidden.value = true;
+    expect(el.getAttribute('hidden')).toBe('');
+    hidden.value = false;
+    expect(el.hasAttribute('hidden')).toBe(false);
+  });
+
+  test('closed declarative shadow DOM hydrates in place and preserves SSR DOM', () => {
+    const name = tag('closed-dsd');
+    const container = document.createElement('div');
+    container.setHTMLUnsafe(
+      `<${name} data-oe-ssr=""><template shadowrootmode="closed">` +
+        '<output>0</output><button type="button">+</button></template></${name}>',
+    );
+    document.body.append(container);
+    const host = container.firstElementChild as HTMLElement;
+    expect(host.shadowRoot).toBeNull();
+    let hydrateSeen = false;
+    let mountedRoot: ShadowRoot | null = null;
+    let outputBefore: HTMLOutputElement | null = null;
+    defineIsland(name, {
+      root: 'closed',
+      mount({ root, hydrate }) {
+        hydrateSeen = hydrate;
+        mountedRoot = root as ShadowRoot;
+        const count = signal(0);
+        const output = root.querySelector('output') as HTMLOutputElement;
+        outputBefore = output;
+        const button = root.querySelector('button') as HTMLButtonElement;
+        tx(output, () => count.value);
+        on(button, 'click', () => count.value++);
+      },
+    });
+    expect(hydrateSeen).toBe(true);
+    expect(mountedRoot).not.toBeNull();
+    expect(outputBefore?.textContent).toBe('0');
+    (mountedRoot!.querySelector('button') as HTMLButtonElement).click();
+    expect(mountedRoot!.querySelector('output')).toBe(outputBefore);
+    expect(outputBefore?.textContent).toBe('1');
+  });
+
+  test('onConnect runs after mount so bound refs and mounted DOM are populated', () => {
+    const name = tag('connect-ref');
+    let seen: HTMLButtonElement | null = null;
+    let cleaned = 0;
+    defineIsland(name, {
+      mount({ root }) {
+        const button = document.createElement('button');
+        root.appendChild(button);
+        const handle = ref<HTMLButtonElement>();
+        onConnect(() => {
+          seen = handle.current;
+          return () => {
+            cleaned++;
+          };
+        });
+        bindRef(handle, button);
+      },
+    });
+    const host = document.createElement(name);
+    document.body.append(host);
+    expect(seen).toBe(host.querySelector('button'));
+    host.remove();
+    expect(cleaned).toBe(1);
+  });
+
+  test('mirrored document theme is cleared on disconnect and resumes on reconnect', async () => {
+    document.documentElement.dataset.theme = 'dark';
+    const name = tag('theme-reconnect');
+    defineIsland(name, { mount() {} });
+    const host = document.createElement(name);
+    document.body.append(host);
+    expect(host.dataset.theme).toBe('dark');
+    host.remove();
+    expect(host.hasAttribute('data-theme')).toBe(false);
+    document.body.append(host);
+    expect(host.dataset.theme).toBe('dark');
+    document.documentElement.dataset.theme = 'light';
+    await Promise.resolve();
+    expect(host.dataset.theme).toBe('light');
+  });
+
+  test('useFormInternals listens for invalid events and clears invalid state on cleanup', () => {
+    const name = tag('form-invalid-event');
+    const form = document.createElement('form');
+    const host = document.createElement(name);
+    form.appendChild(host);
+    document.body.append(form);
+    let internals!: FormInternals;
+    defineIsland(name, {
+      formAssociated: true,
+      mount() {
+        internals = useFormInternals();
+        internals.setValidity({ valueMissing: true });
+      },
+    });
+    expect(host.matches(':state(invalid)')).toBe(false);
+    host.dispatchEvent(new Event('invalid'));
+    expect(internals.states.has('invalid')).toBe(true);
+    expect(host.matches(':state(invalid)')).toBe(true);
+    internals.setValidity({ badInput: true });
+    expect(internals.validationMessage).toBe('Invalid value.');
+    host.remove();
+    expect(internals.states.has('invalid')).toBe(false);
+  });
+
+  test('host prop stores use null-prototype objects and skip forbidden keys', () => {
+    const name = tag('prop-guard');
+    let captured: Record<string, unknown> | null = null;
+    defineIsland(name, {
+      observedAttributes: ['constructor'],
+      mount({ props }) {
+        captured = props;
+      },
+    });
+    const host = document.createElement(name);
+    host.setAttribute('constructor', 'blocked');
+    document.body.append(host);
+    expect(captured).not.toBeNull();
+    expect(Object.getPrototypeOf(captured)).toBeNull();
+    expect(Object.hasOwn(captured!, 'constructor')).toBe(false);
+  });
+
+  test('moveBefore falls back to insertBefore for disconnected nodes', () => {
+    const parent = document.createElement('div');
+    const first = document.createElement('span');
+    const second = document.createElement('span');
+    parent.append(first, second);
+    expect(() => moveBefore(parent, second, first)).not.toThrow();
+    expect(parent.firstChild).toBe(second);
+    const detachedParent = document.createElement('div');
+    const sibling = document.createElement('p');
+    const moving = document.createElement('p');
+    detachedParent.append(sibling);
+    expect(() => moveBefore(detachedParent, moving, sibling)).not.toThrow();
+    expect(detachedParent.firstChild).toBe(moving);
   });
 });

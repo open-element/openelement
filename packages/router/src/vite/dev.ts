@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ViteDevServer } from 'vite';
+import { toSafeRequestUrl } from '../http.ts';
+import { writeNodeResponse } from '../node-http.ts';
 import type { DiscoveredProject } from '../route-discovery.ts';
 import type { OpenElementManifest, PageRouteManifest } from '../runtime/server.ts';
 import { withBasePath } from './transform.ts';
@@ -126,22 +128,6 @@ function buildDevManifest(
   };
 }
 
-async function sendResponse(response: Response, res: ServerResponse): Promise<void> {
-  res.statusCode = response.status;
-  res.statusMessage = response.statusText;
-  response.headers.forEach((value, name) => {
-    res.setHeader(name, value);
-  });
-  if (!response.body) {
-    res.end();
-    return;
-  }
-  for await (const chunk of response.body) {
-    res.write(Buffer.from(chunk));
-  }
-  res.end();
-}
-
 /** Create the Connect middleware that serves SSR pages and API routes in dev. */
 export function createDevMiddleware(
   context: DevMiddlewareContext,
@@ -157,11 +143,15 @@ export function createDevMiddleware(
   return async (request, response, next): Promise<void> => {
     try {
       const rawUrl = request.url ?? '/';
-      let url: URL;
-      try {
-        url = new URL(rawUrl, `http://${request.headers.host ?? 'localhost'}`);
-      } catch {
-        next();
+      const url = toSafeRequestUrl(rawUrl, request.headers.host, 'localhost');
+      if (!url) {
+        await writeNodeResponse(
+          new Response('Bad Request', {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          }),
+          response,
+        );
         return;
       }
       const pathname = url.pathname;
@@ -198,7 +188,7 @@ export function createDevMiddleware(
         ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
       });
       const fetchResponse = await cachedHandler(fetchRequest);
-      await sendResponse(fetchResponse, response);
+      await writeNodeResponse(fetchResponse, response);
     } catch (error) {
       next(error);
     }

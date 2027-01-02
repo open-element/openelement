@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { OpenElementError } from '@openelement/protocol/errors';
 import type { ComponentManifest, CustomElementsManifest } from '@openelement/protocol/manifest';
@@ -26,8 +26,27 @@ interface PackageJsonData {
 const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const normalizePath = (value: string): string => value.replace(/\\/g, '/');
 const isComponentSource = (file: string): boolean => file.endsWith('.tsx') || file.endsWith('.jsx');
-const hasSafeRelativePath = (entry: string): boolean =>
-  !entry.startsWith('/') && !entry.includes('..');
+const hasSafeRelativePath = (entry: string): boolean => {
+  if (entry.length === 0 || entry.includes('\0') || entry.includes('\\')) return false;
+  if (path.isAbsolute(entry) || /^[a-zA-Z]:/.test(entry)) return false;
+  return !entry.split('/').some((segment) => segment === '..' || segment === '');
+};
+
+function isWithinRoot(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+async function resolveContained(root: string, target: string): Promise<string | null> {
+  let realRoot: string;
+  let realTarget: string;
+  try {
+    [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);
+  } catch {
+    return null;
+  }
+  return isWithinRoot(realRoot, realTarget) ? realTarget : null;
+}
 function collectExportTargets(value: unknown, out: string[]): void {
   if (typeof value === 'string') {
     if (isComponentSource(value)) out.push(value);
@@ -85,6 +104,13 @@ export async function buildComponentPackage(
     );
   }
   await mkdir(outDir, { recursive: true });
+  const realOutDir = await realpath(outDir);
+  let realRoot: string;
+  try {
+    realRoot = await realpath(root);
+  } catch {
+    realRoot = root;
+  }
   const cemInputs: { readonly filePath: string; readonly source: string }[] = [];
   const outputFiles = new Map<string, string>();
   const usedNames = new Set<string>();
@@ -96,8 +122,15 @@ export async function buildComponentPackage(
         `Component package entry must stay inside the package root: ${entry}`,
       );
     }
-    const absoluteEntry = path.join(root, entry);
-    const source = await readFile(absoluteEntry, 'utf8');
+    const absoluteEntry = path.resolve(root, entry);
+    const realEntry = await resolveContained(root, absoluteEntry);
+    if (!realEntry) {
+      throw new OpenElementError(
+        'OE_COMPONENT_PACKAGE_BUILD_BAD_ENTRY',
+        `Component package entry escapes the package root: ${entry}`,
+      );
+    }
+    const source = await readFile(realEntry, 'utf8');
     const result = compileComponent(source, {
       filePath: absoluteEntry,
       styles: options.styles,
@@ -113,14 +146,30 @@ export async function buildComponentPackage(
     outputFiles.set(normalizePath(path.join(parsed.dir, `${base}.js`)), result.clientCode);
     for (const cssSpecifier of result.cssImports) {
       if (!cssSpecifier.startsWith('.')) continue;
+      if (
+        cssSpecifier.includes('\0') ||
+        cssSpecifier.includes('\\') ||
+        cssSpecifier.split('/').includes('..')
+      ) {
+        continue;
+      }
       const cssSource = path.resolve(path.dirname(absoluteEntry), cssSpecifier);
+      let realCss: string;
       try {
-        const text = await readFile(cssSource, 'utf8');
-        const relativeCss = normalizePath(path.relative(root, cssSource));
-        if (hasSafeRelativePath(relativeCss)) cssFiles.set(relativeCss, text);
+        realCss = await realpath(cssSource);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        continue;
       }
+      if (!isWithinRoot(realRoot, realCss)) {
+        throw new OpenElementError(
+          'OE_COMPONENT_PACKAGE_BUILD_BAD_ENTRY',
+          `Component package stylesheet escapes the package root: ${cssSpecifier}`,
+        );
+      }
+      const text = await readFile(realCss, 'utf8');
+      const relativeCss = normalizePath(path.relative(realRoot, realCss));
+      if (hasSafeRelativePath(relativeCss)) cssFiles.set(relativeCss, text);
     }
   }
   const cem = extractCem(cemInputs);
@@ -133,13 +182,25 @@ export async function buildComponentPackage(
   };
   const written: string[] = [];
   for (const [relative, content] of [...outputFiles, ...cssFiles]) {
-    const target = path.join(outDir, relative);
+    if (!hasSafeRelativePath(relative)) {
+      throw new OpenElementError(
+        'OE_COMPONENT_PACKAGE_BUILD_BAD_ENTRY',
+        `Component package output must stay inside outDir: ${relative}`,
+      );
+    }
+    const target = path.resolve(realOutDir, relative);
+    if (!isWithinRoot(realOutDir, target)) {
+      throw new OpenElementError(
+        'OE_COMPONENT_PACKAGE_BUILD_BAD_ENTRY',
+        `Component package output escapes outDir: ${relative}`,
+      );
+    }
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content, 'utf8');
     written.push(relative);
   }
-  await writeFile(path.join(outDir, 'component-manifest.json'), jsonText(manifest), 'utf8');
-  await writeFile(path.join(outDir, 'custom-elements.json'), jsonText(cem), 'utf8');
+  await writeFile(path.join(realOutDir, 'component-manifest.json'), jsonText(manifest), 'utf8');
+  await writeFile(path.join(realOutDir, 'custom-elements.json'), jsonText(cem), 'utf8');
   written.push('component-manifest.json', 'custom-elements.json');
   return { manifest, componentManifest: manifest, cem, files: written.sort() };
 }

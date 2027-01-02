@@ -561,7 +561,8 @@ class SsrGenerator {
     if (node.kind === 'sep') return this.hydrationMarkers ? '"<!---->"' : '""';
     if (node.kind === 'text-expr') {
       this.addHtmlImport('__t', '__t');
-      return `(__t(${this.emitExprWithJsx(node.expr)}) || " ")`;
+      const rendered = `__t(${this.emitExprWithJsx(node.expr)})`;
+      return this.hydrationMarkers ? `(${rendered} || " ")` : rendered;
     }
     if (node.kind === 'cond') {
       const test = this.emitExprWithJsx(node.test);
@@ -602,7 +603,13 @@ class SsrGenerator {
   }
   private emitIntrinsicAttr(attr: IrAttr): string[] {
     if (attr.kind === 'static') {
-      if (attr.value === false && !attr.name.toLowerCase().startsWith('aria-')) return [];
+      const lowerName = attr.name.toLowerCase();
+      const keepFalse =
+        lowerName.startsWith('aria-') ||
+        lowerName === 'spellcheck' ||
+        lowerName === 'draggable' ||
+        lowerName === 'contenteditable';
+      if (attr.value === false && !keepFalse) return [];
       return [
         `${q(attr.name)}: ${typeof attr.value === 'string' ? q(attr.value) : String(attr.value)}`,
       ];

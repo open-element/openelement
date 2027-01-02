@@ -1,7 +1,8 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { compileComponent, compileServerModule } from './compile.ts';
-import type { CompileServerModuleOptions } from './compile.ts';
+import { compileComponent } from './compile.ts';
+import type { CompileComponentOptions, CompileServerModuleOptions } from './compile.ts';
+import { generateServerModule } from './codegen-ssr.ts';
 import type { ResolveImport } from './codegen-ssr.ts';
 import { analyzeModule } from './liveness.ts';
 import { throwIfErrorDiagnostics, transformTypeScript } from './parse.ts';
@@ -49,7 +50,8 @@ export function element(options?: ElementPluginOptions): Plugin {
         styles: options?.styles,
         resolveStyleUrl,
         stripSideEffectCss: options?.stripSideEffectCss,
-      });
+        __oeTarget: isSsr ? 'server' : 'client',
+      } as CompileComponentOptions & { readonly __oeTarget: 'server' | 'client' });
       const emitted = isSsr ? result.ssrCode : result.clientCode;
       return { code: await transformTypeScript(emitted, cleanId, 'js'), map: null };
     },
@@ -68,5 +70,5 @@ export function compileServerComponentIfAdmitted(
   if (analysis.components.length === 0) return null;
   const primary = analysis.defaultComponent ?? analysis.components[0]!;
   if (primary.liveness === 'live') return null;
-  return { code: compileServerModule(source, { ...options, filePath }).code };
+  return { code: generateServerModule(analysis, options) };
 }

@@ -8,6 +8,7 @@ import {
 import { OpenElementError } from '@openelement/protocol/errors';
 import {
   BLOCKED_HTTP_EQUIV,
+  URL_SINK_ATTRIBUTES,
   isSafeAttributeName,
   isUnsafeUrlValue,
 } from '@openelement/protocol/security';
@@ -247,9 +248,6 @@ function normalizeLink(input: HeadLink | Record<string, unknown>): NormalizedLin
     if (known.has(key) || key === 'rel' || key === 'href') continue;
     pushAttr(key, value);
   }
-  if (rel.toLowerCase() === 'stylesheet') {
-    // Canonical link objects carry rel/href; both have been validated above.
-  }
   return { rel, href, attributes };
 }
 
@@ -338,7 +336,7 @@ function assertJsonValue(value: unknown, path: string, ancestors: Set<object>): 
   }
 }
 
-function renderStructuredData(entries: readonly unknown[] | undefined): string[] {
+function renderStructuredData(entries: readonly unknown[] | undefined, nonce?: string): string[] {
   const tags: string[] = [];
   for (const entry of entries ?? []) {
     if (!isPlainJsonObject(entry)) {
@@ -362,7 +360,8 @@ function renderStructuredData(entries: readonly unknown[] | undefined): string[]
       .replaceAll('<', '\\u003c')
       .replaceAll('\u2028', '\\u2028')
       .replaceAll('\u2029', '\\u2029');
-    tags.push(`<script type="application/ld+json">${json}</script>`);
+    const nonceAttr = nonce !== undefined ? ` nonce="${escapeAttr(nonce)}"` : '';
+    tags.push(`<script type="application/ld+json"${nonceAttr}>${json}</script>`);
   }
   return tags;
 }
@@ -410,19 +409,15 @@ function validateHeadTagAttributes(tagName: string, attrText: string): void {
     if (value !== undefined) {
       if (hasNonWhitespaceControl(value)) throw invalid();
       if (/(?:^|[\s(])javascript:/i.test(value)) throw invalid();
-      if (
-        ['href', 'src', 'action', 'formaction', 'poster', 'cite', 'data', 'xlink:href'].includes(
-          lower,
-        ) &&
-        (isUnsafeUrlValue(value) || /^\s*(?:data|vbscript):/i.test(value))
-      ) {
+      const isUrlSink = URL_SINK_ATTRIBUTES.has(lower);
+      const isHttpEquiv = lower === 'http-equiv';
+      if ((isUrlSink || isHttpEquiv) && value.includes('&')) {
         throw invalid();
       }
-      if (
-        tagName === 'meta' &&
-        lower === 'http-equiv' &&
-        value.trim().toLowerCase() === 'refresh'
-      ) {
+      if (isUrlSink && (isUnsafeUrlValue(value) || /^\s*(?:data|vbscript):/i.test(value))) {
+        throw invalid();
+      }
+      if (isHttpEquiv && BLOCKED_HTTP_EQUIV.has(value.trim().toLowerCase())) {
         throw invalid();
       }
     }
@@ -476,10 +471,16 @@ function validateHeadFragment(fragment: string): string {
     validateHeadTagAttributes(tagName, attrText);
     index = cursor + 1;
     if (tagName === 'style') {
-      const closeMatch = /^([\s\S]*?)<\/style\s*>/i.exec(fragment.slice(index));
-      if (!closeMatch)
+      const closePattern = /<\/style(?=[\s/>])/gi;
+      closePattern.lastIndex = index;
+      const closeMatch = closePattern.exec(fragment);
+      if (!closeMatch) {
         throw unsafeHead('Unterminated head style fragment.', 'Invalid head fragment.');
-      const css = closeMatch[1]!;
+      }
+      const css = fragment.slice(index, closeMatch.index);
+      if (/<\/style/i.test(css)) {
+        throw unsafeHead('Unsafe head style fragment.', 'Nested style closing tags are refused.');
+      }
       if (css.trim().length === 0)
         throw unsafeHead('Empty head style fragment.', 'Invalid head fragment.');
       if (/@import|javascript:|expression\(|behavior\s*:|-moz-binding/i.test(css)) {
@@ -488,7 +489,12 @@ function validateHeadFragment(fragment: string): string {
           'Imports, script-bearing URLs and legacy behaviors are refused.',
         );
       }
-      index += closeMatch[0]!.length;
+      index = closeMatch.index + closeMatch[0].length;
+      while (index < fragment.length && /\s/.test(fragment[index]!)) index++;
+      if (fragment[index] !== '>') {
+        throw unsafeHead('Malformed head style closing tag.', 'Invalid head fragment.');
+      }
+      index += 1;
     }
   }
   return fragment;
@@ -505,6 +511,7 @@ function renderScript(script: HeadScript, nonce?: string): string {
     if (script.defer === true) out += ' defer';
     if (script.async === true) out += ' async';
     if (src !== undefined) out += ` src="${escapeAttr(requireSafeUrl(src, 'script src'))}"`;
+    if (nonce !== undefined) out += ` nonce="${escapeAttr(nonce)}"`;
     out += '>';
     if (inline !== undefined) out += sanitizeInlineScript(inline);
     return `${out}</script>`;
@@ -676,6 +683,7 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
 
   const structuredData = renderStructuredData(
     routeHead?.structuredData as readonly unknown[] | undefined,
+    options.nonce,
   );
   const headFragments = (routeHead?.dangerouslyHeadFragments ?? []).map(validateHeadFragment);
 
@@ -705,15 +713,17 @@ function buildHeadParts(options: DocumentOptions): HeadParts {
   if (options.islandLoader) {
     const src = requireSafeUrl(options.islandLoader.src, 'island loader script');
     const registryJson = JSON.stringify(options.islandLoader.registry).split('<').join('\\u003c');
+    const nonceAttr = options.nonce !== undefined ? ` nonce="${escapeAttr(options.nonce)}"` : '';
     scripts.push(
-      `<script type="module" src="${escapeAttr(src)}" data-oe-islands="${escapeAttr(registryJson)}"></script>`,
+      `<script type="module" src="${escapeAttr(src)}"${nonceAttr} data-oe-islands="${escapeAttr(registryJson)}"></script>`,
     );
   }
 
   const rules = buildSpeculationRules(options.speculationRules);
   if (rules) {
     const json = JSON.stringify(rules).replaceAll('<', '\\u003c');
-    scripts.push(`<script type="speculationrules">${json}</script>`);
+    const nonceAttr = options.nonce !== undefined ? ` nonce="${escapeAttr(options.nonce)}"` : '';
+    scripts.push(`<script type="speculationrules"${nonceAttr}>${json}</script>`);
   }
 
   const viewTransitionHref =

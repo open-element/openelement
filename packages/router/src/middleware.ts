@@ -276,8 +276,9 @@ export function createCorsMiddleware(options: CorsOptions): FetchMiddleware {
   const configuredHeaders = options.headers?.join(', ');
   return async (request, next) => {
     const origin = request.headers.get('origin');
+    const canonical = origin === null ? undefined : canonicalOrigin(origin);
     const allowed =
-      origin !== null && (wildcard || explicit.has(canonicalOrigin(origin) ?? origin));
+      origin !== null && (wildcard || (canonical !== undefined && explicit.has(canonical)));
     const preflight =
       request.method.toUpperCase() === 'OPTIONS' &&
       request.headers.has('access-control-request-method');
@@ -309,7 +310,12 @@ export function createCorsMiddleware(options: CorsOptions): FetchMiddleware {
       return new Response(null, { status: 204, headers });
     }
     const response = await next();
-    if (!allowed || origin === null) return response;
+    if (!allowed || origin === null) {
+      if (!wildcard) {
+        return withHeaders(response, (headers) => appendVary(headers, 'Origin'));
+      }
+      return response;
+    }
     return withHeaders(response, (headers) => {
       if (wildcard && options.credentials !== true) {
         headers.set('Access-Control-Allow-Origin', '*');

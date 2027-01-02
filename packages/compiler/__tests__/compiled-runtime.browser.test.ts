@@ -3,6 +3,7 @@ import './fixtures/my-counter.tsx';
 import './fixtures/live-timer.tsx';
 import './fixtures/shadow-counter.tsx';
 import './fixtures/control-lab.tsx';
+import './fixtures/nested-control.tsx';
 import './fixtures/context-provider.tsx';
 import './fixtures/context-consumer.tsx';
 import ssrFixtures from 'virtual:oe-test-ssr';
@@ -11,6 +12,7 @@ const fixtures = ssrFixtures as {
   readonly starterHtml: string;
   readonly shadowHtml: string;
   readonly labHtml: string;
+  readonly nestedHtml: string;
   readonly contextHtml: string;
 };
 
@@ -161,6 +163,32 @@ describe('compiled runtime in real Chromium', () => {
     expect(inputA.value).toBe('typed-value');
     if (supportsMoveBefore) expect(document.activeElement).toBe(inputA);
     expect(host.querySelector('.row[data-id="a"] span')?.textContent).toBe('Alpha:0');
+  });
+
+  test('nested conditional and list hydration keep sibling nodes and survive branch switches', () => {
+    document.body.innerHTML = fixtures.nestedHtml;
+    const host = document.querySelector('nested-control') as HTMLElement;
+    expect(host).not.toBeNull();
+    expect(host.querySelector('.inner-label')?.textContent).toBe('inner');
+    expect(host.querySelector('.deep')?.textContent).toBe('deep');
+    expect(
+      [...host.querySelectorAll('.nested-list .item')].map((item) => item.textContent),
+    ).toEqual(['Alpha', 'Beta']);
+    expect(host.querySelector('.sibling')?.textContent).toBe('sibling');
+
+    const toggle = host.querySelector('button.toggle') as HTMLButtonElement;
+    toggle.click();
+    expect(host.querySelector('.off')?.textContent).toBe('off');
+    expect(host.querySelector('.inner-wrap')).toBeNull();
+    expect(host.querySelector('.sibling')?.textContent).toBe('sibling');
+
+    toggle.click();
+    expect(host.querySelector('.inner-label')?.textContent).toBe('inner');
+    expect(host.querySelector('.deep')?.textContent).toBe('deep');
+    expect(
+      [...host.querySelectorAll('.nested-list .item')].map((item) => item.textContent),
+    ).toEqual(['Alpha', 'Beta']);
+    expect(host.querySelector('.sibling')?.textContent).toBe('sibling');
   });
 
   test('WCCG context flows across two compiled TSX components and reacts to updates', async () => {

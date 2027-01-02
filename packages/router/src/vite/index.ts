@@ -6,6 +6,7 @@ import { discoverProject, type DiscoveredProject } from '../route-discovery.ts';
 import type { OpenElementOptions } from '../types.ts';
 import { resolveOpenElementOptions, type ResolvedOpenElementOptions } from './options.ts';
 import {
+  clearResolveImportCache,
   compileClientFile,
   compileSsrFile,
   FORM_ENHANCE_SOURCE,
@@ -200,11 +201,12 @@ function createMainPlugin(state: PluginState): Plugin {
                       },
                       {
                         name(id: string) {
+                          const normalized = id.replaceAll('\\', '/');
                           if (
-                            id.includes('/lit/') ||
-                            id.includes('/@lit/') ||
-                            id.includes('/lit-html/') ||
-                            id.includes('/lit-element/')
+                            normalized.includes('/node_modules/lit/') ||
+                            normalized.includes('/node_modules/@lit/') ||
+                            normalized.includes('/node_modules/lit-html/') ||
+                            normalized.includes('/node_modules/lit-element/')
                           ) {
                             return 'lit';
                           }
@@ -244,11 +246,11 @@ function createMainPlugin(state: PluginState): Plugin {
     },
 
     resolveId(source: string): string | null {
+      if (source.startsWith(RESOLVED_PREFIX)) return source;
       if (source.startsWith('\0')) return null;
       const alias = FRAMEWORK_ALIASES.get(source);
       if (alias) return alias;
       if (source.startsWith(VIRTUAL_PREFIX)) return `\0${source}`;
-      if (source === `${RESOLVED_PREFIX}placeholder`) return source;
       return null;
     },
 
@@ -288,10 +290,7 @@ function createMainPlugin(state: PluginState): Plugin {
       if (!isTsxFile(id)) return null;
       const cleanId = stripQuery(id);
       const environment = (this as unknown as { environment?: { name?: string } }).environment;
-      const isSsr =
-        transformOptions?.ssr === true ||
-        environment?.name === 'ssr' ||
-        environment?.name === 'ssr';
+      const isSsr = transformOptions?.ssr === true || environment?.name === 'ssr';
       if (isSsr) {
         const compiled = await compileSsrFile(code, cleanId, {
           base: state.options.base,
@@ -338,6 +337,10 @@ function createMainPlugin(state: PluginState): Plugin {
         return { ...inputOptions, input: { entry: `${VIRTUAL_PREFIX}server-entry` } };
       }
       return { ...inputOptions };
+    },
+
+    buildStart(): void {
+      clearResolveImportCache();
     },
 
     async buildApp(builder): Promise<void> {
@@ -410,6 +413,7 @@ function createMainPlugin(state: PluginState): Plugin {
       const onChange = (event: string, file: string): void => {
         const abs = path.resolve(file);
         if (!watchRoots.some((dir) => isWithinDir(abs, dir))) return;
+        clearResolveImportCache();
         if (event === 'add' || event === 'unlink' || event === 'addDir' || event === 'unlinkDir') {
           invalidateDiscovery(state);
           server.ws.send({ type: 'full-reload' });

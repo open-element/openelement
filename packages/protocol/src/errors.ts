@@ -32,15 +32,9 @@ export class OpenElementError extends Error {
   declare readonly fix?: string;
   declare readonly diagnostics?: readonly CompilerDiagnostic[];
 
-  constructor(code: string, message: string, options: OpenElementErrorOptions = {}) {
+  constructor(code: string, message: string, options?: OpenElementErrorOptions) {
     super(message);
-    this.name = 'OpenElementError';
-    this.code = code;
-    this.loc = options.loc;
-    this.reason = options.reason;
-    this.fix = options.fix;
-    this.diagnostics = options.diagnostics;
-    if (options.cause !== undefined) this.cause = options.cause;
+    Object.assign(this, { name: 'OpenElementError', code }, options);
   }
 }
 

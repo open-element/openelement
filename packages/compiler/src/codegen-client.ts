@@ -17,7 +17,43 @@ export interface ClientCodegenOptions {
   readonly resolveStyleUrl?: (specifier: string, importer: string) => string;
 }
 const RUNTIME_ORDER: readonly string[] =
-  'defineIsland tpl walk tx at on bindRef setHtml blk each trustedHtml'.split(' ');
+  'defineIsland tpl walk tx at effect on bindRef setHtml blk each trustedHtml'.split(' ');
+const REFLECTED_BOOLEAN_PROPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  button: { disabled: 'disabled' },
+  input: {
+    disabled: 'disabled',
+    readonly: 'readOnly',
+    required: 'required',
+    multiple: 'multiple',
+    autofocus: 'autofocus',
+  },
+  select: {
+    disabled: 'disabled',
+    required: 'required',
+    multiple: 'multiple',
+    autofocus: 'autofocus',
+  },
+  textarea: {
+    disabled: 'disabled',
+    readonly: 'readOnly',
+    required: 'required',
+    autofocus: 'autofocus',
+  },
+  optgroup: { disabled: 'disabled' },
+  option: { disabled: 'disabled' },
+  fieldset: { disabled: 'disabled' },
+  details: { open: 'open' },
+  dialog: { open: 'open' },
+  video: {
+    controls: 'controls',
+    autoplay: 'autoplay',
+    loop: 'loop',
+    muted: 'muted',
+    playsinline: 'playsInline',
+  },
+  audio: { controls: 'controls', autoplay: 'autoplay', loop: 'loop', muted: 'muted' },
+  form: { novalidate: 'noValidate' },
+};
 const q = (value: string): string => JSON.stringify(value);
 function topLevelNames(statements: readonly AstNode[]): Set<string> {
   const names = new Set<string>();
@@ -111,16 +147,23 @@ class ClientGenerator {
     if (rootTemplate) {
       mount.push(`      if (!${this.hydrateVar}) ${this.rootVar}.appendChild(${rootTemplate}());`);
     }
-    const bindings = this.emitChildren(rootNodes, this.rootVar, [], '      ', new Map());
+    const bindings = this.emitChildren(
+      rootNodes,
+      this.rootVar,
+      [],
+      '      ',
+      new Map(),
+      this.hydrateVar,
+    );
     const prelude: string[] = [];
     if (this.needsAfter) {
       prelude.push(
-        '      const __oeAfter = (a) => { let n = a.nextSibling; while (n && !(n.nodeType === 8 && (n.data === "oe:b:end" || n.data === "oe:l:end"))) n = n.nextSibling; return n ? n.nextSibling : null; };',
+        '      const __oeAfter = (a) => { let n = a.nextSibling, d = 0; while (n) { if (n.nodeType === 8) { if (n.data === "oe:b:start" || n.data === "oe:l:start") d++; else if (n.data === "oe:b:end" || n.data === "oe:l:end") { if (d === 0) return n.nextSibling; d--; } } n = n.nextSibling; } return null; };',
       );
     }
     if (this.needsFixList) {
       prelude.push(
-        '      const __oeFixList = (a) => { for (let n = a.nextSibling; n; n = n.nextSibling) { if (n.nodeType === 8 && n.data === "oe:l:end") { n.data = "oe:b:end"; break; } } };',
+        '      const __oeFixList = (a) => { let d = 0; for (let n = a.nextSibling; n; n = n.nextSibling) { if (n.nodeType === 8) { const data = n.data; if (data === "oe:b:start" || data === "oe:l:start") d++; else if (data === "oe:b:end" || data === "oe:l:end") { if (d === 0) { if (data === "oe:l:end") n.data = "oe:b:end"; break; } d--; } } } };',
       );
     }
     mount.push(...prelude, ...bindings);
@@ -305,6 +348,7 @@ class ClientGenerator {
   private emitAttrs(
     attrs: readonly IrAttr[],
     nodeExpr: string,
+    tag: string,
     indent: string,
     rewrites: ReadonlyMap<string, string>,
     lines: string[],
@@ -324,10 +368,20 @@ class ClientGenerator {
           lines.push(`${indent}bindRef(${refExpr}, ${nodeExpr});`);
         }
       } else if (attr.kind === 'dynamic') {
-        this.runtimeImports.add('at');
-        lines.push(
-          `${indent}at(${nodeExpr}, ${q(attr.name)}, () => (${this.expr(attr.expr, rewrites)}));`,
-        );
+        const prop = REFLECTED_BOOLEAN_PROPS[tag]?.[attr.name.toLowerCase()];
+        if (prop) {
+          this.runtimeImports.add('effect');
+          const target = this.uid('_b');
+          lines.push(
+            `${indent}const ${target} = ${nodeExpr};`,
+            `${indent}effect(() => { ${target}.${prop} = !!(${this.expr(attr.expr, rewrites)}); });`,
+          );
+        } else {
+          this.runtimeImports.add('at');
+          lines.push(
+            `${indent}at(${nodeExpr}, ${q(attr.name)}, () => (${this.expr(attr.expr, rewrites)}));`,
+          );
+        }
       } else if (attr.kind === 'innerHTML') {
         this.runtimeImports.add('setHtml');
         if (attr.staticValue !== null) {
@@ -345,6 +399,7 @@ class ClientGenerator {
     basePath: readonly number[],
     indent: string,
     rewrites: ReadonlyMap<string, string>,
+    hydrateExpr: string,
   ): string[] {
     const lines: string[] = [];
     let cursor: string | null = null;
@@ -373,9 +428,18 @@ class ClientGenerator {
           childRoot = rootExpr;
           childPath = path;
         }
-        this.emitAttrs(node.attrs, nodeExpr, indent, rewrites, lines);
+        this.emitAttrs(node.attrs, nodeExpr, node.tag, indent, rewrites, lines);
         if (node.children.length > 0) {
-          lines.push(...this.emitChildren(node.children, childRoot, childPath, indent, rewrites));
+          lines.push(
+            ...this.emitChildren(
+              node.children,
+              childRoot,
+              childPath,
+              indent,
+              rewrites,
+              hydrateExpr,
+            ),
+          );
         }
         continue;
       }
@@ -400,13 +464,13 @@ class ClientGenerator {
       if (node.kind === 'cond') {
         this.runtimeImports.add('blk');
         const test = this.expr(node.test, rewrites);
-        const consequent = this.branchFactory(node.consequent, anchor, rewrites);
-        const alternate = this.branchFactory(node.alternate, anchor, rewrites);
+        const consequent = this.branchFactory(node.consequent, anchor, rewrites, hydrateExpr);
+        const alternate = this.branchFactory(node.alternate, anchor, rewrites, hydrateExpr);
         lines.push(
-          `${indent}blk(${anchor}, () => (${test}) ? ${consequent} : ${alternate}, ${this.hydrateVar});`,
+          `${indent}blk(${anchor}, () => (${test}) ? ${consequent} : ${alternate}, ${hydrateExpr});`,
         );
       } else {
-        this.emitList(node, anchor, indent, rewrites, lines);
+        this.emitList(node, anchor, indent, rewrites, lines, hydrateExpr);
       }
       this.needsAfter = true;
       if (cursor) {
@@ -422,6 +486,7 @@ class ClientGenerator {
     nodes: readonly IrNode[],
     anchor: string,
     rewrites: ReadonlyMap<string, string>,
+    hydrateExpr: string,
   ): string {
     if (nodes.length === 0) return 'null';
     const template = this.addTemplate(renderTemplateHtml(nodes));
@@ -430,20 +495,33 @@ class ClientGenerator {
     const first = this.uid('_first');
     const list = this.uid('_list');
     const cur = this.uid('_cur');
+    const depth = this.uid('_d');
+    const hVar = this.uid('_h');
     const lines = [
       '() => {',
-      `        let ${rVar}, ${ret};`,
-      `        if (${this.hydrateVar}) {`,
+      `        let ${rVar}, ${ret}, ${hVar} = false;`,
+      `        if (${hydrateExpr}) {`,
       `          const ${first} = ${anchor}.nextSibling;`,
-      `          if (${first} && !(${first}.nodeType === 8 && ${first}.data === "oe:b:end")) {`,
+      `          if (${first} && !(${first}.nodeType === 8 && (${first}.data === "oe:b:end" || ${first}.data === "oe:l:end"))) {`,
       `            const ${list} = [];`,
       `            let ${cur} = ${first};`,
-      `            while (${cur} && !(${cur}.nodeType === 8 && (${cur}.data === "oe:b:end" || ${cur}.data === "oe:l:end"))) { ${list}.push(${cur}); ${cur} = ${cur}.nextSibling; }`,
-      `            if (${list}.length > 0) { ${rVar} = { childNodes: ${list} }; ${ret} = ${list}[0]; }`,
+      `            let ${depth} = 0;`,
+      `            while (${cur}) {`,
+      `              if (${cur}.nodeType === 8) {`,
+      `                if (${cur}.data === "oe:b:start" || ${cur}.data === "oe:l:start") ${depth}++;`,
+      `                else if (${cur}.data === "oe:b:end" || ${cur}.data === "oe:l:end") {`,
+      `                  if (${depth} === 0) break;`,
+      `                  ${depth}--;`,
+      '                }',
+      '              }',
+      `              ${list}.push(${cur});`,
+      `              ${cur} = ${cur}.nextSibling;`,
+      '            }',
+      `            if (${list}.length > 0) { ${rVar} = { childNodes: ${list} }; ${ret} = ${list}[0]; ${hVar} = true; }`,
       '          }',
       '        }',
-      `        if (!${rVar}) { ${rVar} = ${template}(); ${ret} = ${rVar}; }`,
-      ...this.emitChildren(nodes, rVar, [], '        ', rewrites),
+      `        if (!${rVar}) { ${rVar} = ${template}(); ${ret} = ${rVar}; ${hVar} = false; }`,
+      ...this.emitChildren(nodes, rVar, [], '        ', rewrites, hVar),
       `        return ${ret};`,
       '      }',
     ];
@@ -455,12 +533,13 @@ class ClientGenerator {
     indent: string,
     rewrites: ReadonlyMap<string, string>,
     lines: string[],
+    hydrateExpr: string,
   ): void {
     this.runtimeImports.add('each');
     this.needsFixList = true;
-    lines.push(`${indent}if (${this.hydrateVar}) __oeFixList(${anchor});`);
+    lines.push(`${indent}if (${hydrateExpr}) __oeFixList(${anchor});`);
     const lc = this.uid('_lc');
-    lines.push(`${indent}let ${lc} = ${this.hydrateVar} ? ${anchor}.nextSibling : null;`);
+    lines.push(`${indent}let ${lc} = ${hydrateExpr} ? ${anchor}.nextSibling : null;`);
     const template = this.addTemplate(renderTemplateHtml(node.body));
     const depth = this.listDepth;
     const itemSig = depth === 0 ? '__item' : `__item${depth}`;
@@ -486,29 +565,36 @@ class ClientGenerator {
     const rVar = this.uid('_r');
     const ret = this.uid('_ret');
     const nodeVar = this.uid('_node');
+    const hVar = this.uid('_h');
     const inner = '          ';
-    const render = [`(${itemSig}, ${idxSig}) => {`, `${inner}let ${rVar}, ${ret};`];
+    const render = [
+      `(${itemSig}, ${idxSig}) => {`,
+      `${inner}let ${rVar}, ${ret}, ${hVar} = false;`,
+    ];
     if (adoptable) {
       render.push(
-        `${inner}if (${this.hydrateVar} && ${lc} && !(${lc}.nodeType === 8 && ${lc}.data === "oe:b:end")) {`,
+        `${inner}if (${hydrateExpr} && ${lc} && !(${lc}.nodeType === 8 && ${lc}.data === "oe:b:end")) {`,
         `${inner}  const ${nodeVar} = ${lc};`,
         `${inner}  ${lc} = ${nodeVar}.nextSibling;`,
         `${inner}  ${rVar} = { childNodes: [${nodeVar}] };`,
         `${inner}  ${ret} = ${nodeVar};`,
+        `${inner}  ${hVar} = true;`,
         `${inner}}`,
       );
     }
-    render.push(`${inner}if (!${rVar}) { ${rVar} = ${template}(); ${ret} = ${rVar}; }`);
+    render.push(
+      `${inner}if (!${rVar}) { ${rVar} = ${template}(); ${ret} = ${rVar}; ${hVar} = false; }`,
+    );
     for (const statement of node.setupStatements) {
       const text = stripTypesWithRewrites(statement, this.source, childRewrites).trim();
       if (text) render.push(`${inner}${text.replace(/\n/g, `\n${inner}`)}`);
     }
     this.listDepth = depth + 1;
-    render.push(...this.emitChildren(node.body, rVar, [], inner, childRewrites));
+    render.push(...this.emitChildren(node.body, rVar, [], inner, childRewrites, hVar));
     this.listDepth = depth;
     render.push(`${inner}return ${ret};`, `${indent}      }`);
     lines.push(
-      `${indent}each(${anchor}, () => (${this.expr(node.collectionExpr, rewrites)}), (${keyParams}) => (${keyExpr}), ${render.join('\n')}, ${this.hydrateVar});`,
+      `${indent}each(${anchor}, () => (${this.expr(node.collectionExpr, rewrites)}), (${keyParams}) => (${keyExpr}), ${render.join('\n')}, ${hydrateExpr});`,
       `${indent}${lc} = null;`,
     );
   }

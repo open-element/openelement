@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   analyzeModule,
@@ -101,18 +101,18 @@ function relativePosix(root: string, file: string): string {
 
 async function readOptionalFile(file: string): Promise<string | null> {
   try {
-    const info = await stat(file);
-    if (!info.isFile()) return null;
     return await readFile(file, 'utf8');
   } catch {
     return null;
   }
 }
 
-async function findFirstFile(candidates: readonly string[]): Promise<string | null> {
+async function findFirstFile(
+  candidates: readonly string[],
+): Promise<{ readonly file: string; readonly source: string } | null> {
   for (const candidate of candidates) {
     const source = await readOptionalFile(candidate);
-    if (source !== null) return candidate;
+    if (source !== null) return { file: candidate, source };
   }
   return null;
 }
@@ -286,36 +286,42 @@ export async function discoverProject(
   for (const diagnostic of collisions) diagnostics.push(diagnostic);
 
   const appDir = path.join(root, 'app');
-  const loadConvention = async (file: string | null): Promise<DiscoveredFile | null> => {
-    if (!file) return null;
-    const source = await readOptionalFile(file);
-    if (source === null) return null;
-    return { file, relativeFile: relativePosix(root, file), source };
-  };
+  const discoveredFile = (found: {
+    readonly file: string;
+    readonly source: string;
+  }): DiscoveredFile => ({
+    file: found.file,
+    relativeFile: relativePosix(root, found.file),
+    source: found.source,
+  });
 
-  let layoutFile: string | null = null;
+  let layout: DiscoveredFile | null = null;
   if (options.layout !== false) {
     if (typeof options.layout === 'string') {
-      layoutFile = path.resolve(root, options.layout);
-      if ((await readOptionalFile(layoutFile)) === null) layoutFile = null;
+      const layoutFile = path.resolve(root, options.layout);
+      const source = await readOptionalFile(layoutFile);
+      if (source !== null) {
+        layout = { file: layoutFile, relativeFile: relativePosix(root, layoutFile), source };
+      }
     } else {
-      layoutFile = await findFirstFile([
+      const found = await findFirstFile([
         path.join(appDir, 'layout.tsx'),
         path.join(appDir, 'layout.jsx'),
       ]);
+      if (found) layout = discoveredFile(found);
     }
   }
-  const layout = await loadConvention(layoutFile);
-  const head = await loadConvention(
-    await findFirstFile([path.join(appDir, 'head.tsx'), path.join(appDir, 'head.jsx')]),
-  );
-  const middleware = await loadConvention(
-    await findFirstFile([
-      path.join(appDir, 'middleware.ts'),
-      path.join(appDir, 'middleware.js'),
-      path.join(appDir, 'middleware.mjs'),
-    ]),
-  );
+  const headFound = await findFirstFile([
+    path.join(appDir, 'head.tsx'),
+    path.join(appDir, 'head.jsx'),
+  ]);
+  const head = headFound ? discoveredFile(headFound) : null;
+  const middlewareFound = await findFirstFile([
+    path.join(appDir, 'middleware.ts'),
+    path.join(appDir, 'middleware.js'),
+    path.join(appDir, 'middleware.mjs'),
+  ]);
+  const middleware = middlewareFound ? discoveredFile(middlewareFound) : null;
   for (const extra of [layout, head, middleware]) {
     if (!extra) continue;
     const analysis = analyzeModule(extra.source, extra.file);

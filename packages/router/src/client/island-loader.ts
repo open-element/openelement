@@ -1,3 +1,5 @@
+import { isForbiddenPropKey } from '@openelement/protocol/security';
+
 /** Loader function or URL string for one island tag. */
 export type IslandLoader = () => Promise<unknown>;
 
@@ -11,9 +13,31 @@ function importUrl(url: string): Promise<unknown> {
   return import(/* @vite-ignore */ url);
 }
 
-function normalizeLoader(entry: IslandLoader | string | undefined): IslandLoader | null {
+function sameOriginModuleUrl(raw: string): string | null {
+  if (typeof location === 'undefined') return null;
+  try {
+    const url = new URL(raw, location.href);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.origin !== location.origin) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeLoader(
+  entry: IslandLoader | string | undefined,
+  tag: string,
+): IslandLoader | null {
   if (typeof entry === 'function') return entry;
-  if (typeof entry === 'string' && entry.length > 0) return () => importUrl(entry);
+  if (typeof entry === 'string' && entry.length > 0) {
+    const href = sameOriginModuleUrl(entry);
+    if (!href) {
+      console.error(`[openElement] refused island module for <${tag}>: unsafe or cross-origin URL`);
+      return null;
+    }
+    return () => importUrl(href);
+  }
   return null;
 }
 
@@ -36,39 +60,68 @@ interface InteractionHost extends HTMLElement {
 
 const INTERACTION_EVENTS: readonly string[] = ['pointerdown', 'keydown', 'focusin', 'click'];
 
-function scheduleInteraction(host: HTMLElement, trigger: () => void): void {
+function queueInteractionEvent(host: HTMLElement, event: Event): void {
+  const holder = host as InteractionHost;
+  if (!Array.isArray(holder.__oeQueue)) holder.__oeQueue = [];
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+  const candidate = path[0] ?? event.target ?? host;
+  const target = typeof (candidate as EventTarget).dispatchEvent === 'function' ? candidate : host;
+  holder.__oeQueue.push({
+    type: event.type,
+    target,
+    bubbles: event.bubbles,
+    composed: event.composed,
+    cancelable: event.cancelable,
+    ...('detail' in event ? { detail: (event as CustomEvent).detail } : {}),
+  });
+}
+
+function scheduleInteraction(host: HTMLElement, tag: string, trigger: () => void): void {
   const events = INTERACTION_EVENTS;
+  let active = true;
   const cleanup = (): void => {
+    if (!active) return;
+    active = false;
     for (const name of events) host.removeEventListener(name, handler, true);
   };
   const handler = (event: Event): void => {
-    cleanup();
-    const holder = host as InteractionHost;
-    if (!Array.isArray(holder.__oeQueue)) holder.__oeQueue = [];
-    holder.__oeQueue.push(event);
+    queueInteractionEvent(host, event);
     trigger();
+    if (typeof customElements !== 'undefined' && typeof customElements.whenDefined === 'function') {
+      void customElements.whenDefined(tag).then(cleanup, cleanup);
+    } else {
+      cleanup();
+    }
   };
   for (const name of events) host.addEventListener(name, handler, true);
 }
+
+let visibleObserver: IntersectionObserver | null = null;
+const visibleWatches = new Map<Element, () => void>();
 
 function scheduleVisible(host: HTMLElement, trigger: () => void): void {
   if (typeof IntersectionObserver !== 'function') {
     trigger();
     return;
   }
-  const observer = new IntersectionObserver(
+  visibleObserver ??= new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
-        observer.disconnect();
-        trigger();
-        return;
+        const callback = visibleWatches.get(entry.target);
+        if (!callback) continue;
+        visibleWatches.delete(entry.target);
+        visibleObserver?.unobserve(entry.target);
+        callback();
       }
     },
     { rootMargin: '200px' },
   );
-  observer.observe(host);
+  visibleWatches.set(host, trigger);
+  visibleObserver.observe(host);
 }
+
+const mediaCleanups = new Map<HTMLElement, () => void>();
 
 function scheduleMedia(host: HTMLElement, trigger: () => void): void {
   const query = host.getAttribute('data-oe-media') ?? '';
@@ -83,10 +136,25 @@ function scheduleMedia(host: HTMLElement, trigger: () => void): void {
   }
   const onChange = (event: MediaQueryListEvent): void => {
     if (!event.matches) return;
+    mediaCleanups.delete(host);
     mql.removeEventListener('change', onChange);
     trigger();
   };
+  mediaCleanups.set(host, () => mql.removeEventListener('change', onChange));
   mql.addEventListener('change', onChange);
+}
+
+function pruneDetachedSchedules(): void {
+  for (const host of [...visibleWatches.keys()]) {
+    if (host.isConnected) continue;
+    visibleWatches.delete(host);
+    visibleObserver?.unobserve(host);
+  }
+  for (const [host, cleanup] of [...mediaCleanups]) {
+    if (host.isConnected) continue;
+    cleanup();
+    mediaCleanups.delete(host);
+  }
 }
 
 function scheduleIdle(trigger: () => void): void {
@@ -111,7 +179,8 @@ export function activateIslands(registry: IslandRegistry): void {
   for (const host of document.querySelectorAll<HTMLElement>('[data-oe-activate]')) {
     if (scheduled.has(host)) continue;
     const tag = host.tagName.toLowerCase();
-    const loader = normalizeLoader(registry[tag]);
+    if (isForbiddenPropKey(tag) || !Object.hasOwn(registry, tag)) continue;
+    const loader = normalizeLoader(registry[tag], tag);
     if (!loader) continue;
     const strategy = (host.getAttribute('data-oe-activate') || 'load').toLowerCase();
     if (strategy === 'none') continue;
@@ -126,7 +195,7 @@ export function activateIslands(registry: IslandRegistry): void {
     } else if (strategy === 'visible') {
       scheduleVisible(host, trigger);
     } else if (strategy === 'interaction') {
-      scheduleInteraction(host, trigger);
+      scheduleInteraction(host, tag, trigger);
     } else if (strategy === 'media') {
       scheduleMedia(host, trigger);
     } else {
@@ -139,8 +208,9 @@ function registryFromAttribute(raw: string): IslandRegistry | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const registry: Record<string, string> = {};
+    const registry = Object.create(null) as Record<string, string>;
     for (const [tag, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (isForbiddenPropKey(tag)) continue;
       if (typeof value === 'string' && value.length > 0) registry[tag] = value;
     }
     return registry;
@@ -164,5 +234,8 @@ if (typeof document !== 'undefined') {
   } else {
     autoBootstrap();
   }
-  document.addEventListener('oe:islands-updated', autoBootstrap);
+  document.addEventListener('oe:islands-updated', () => {
+    pruneDetachedSchedules();
+    autoBootstrap();
+  });
 }

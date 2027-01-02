@@ -4,15 +4,14 @@ import type { ReadonlySignal, Unsubscribe, WritableSignal } from '@openelement/p
 export type Scope = Array<() => void>;
 
 interface ReactiveNode {
-  version: number;
-  observers: Set<ReactiveNode>;
-  sources: ReactiveNode[];
-  sourceVersions: number[];
-  dirty: boolean;
-  kind: 0 | 1 | 2 | 3; // 0=signal, 1=computed, 2=effect, 3=disposed
-  fn?: () => unknown;
-  val?: unknown;
-  cleanup?: () => void;
+  v: number;
+  o: Set<ReactiveNode>;
+  s: Map<ReactiveNode, number>;
+  d?: boolean;
+  k: 0 | 1 | 2 | 3;
+  f?: () => unknown;
+  l?: unknown;
+  c?: () => void;
 }
 
 let activeObserver: ReactiveNode | null = null;
@@ -20,84 +19,80 @@ let activeScope: Scope | null = null;
 let batchDepth = 0;
 let pendingEffects: ReactiveNode[] = [];
 
-const createNode = (kind: 0 | 1 | 2, fn?: () => unknown): ReactiveNode => ({
-  version: 0,
-  observers: new Set(),
-  sources: [],
-  sourceVersions: [],
-  dirty: false,
-  kind,
-  fn,
+const createNode = (k: 0 | 1 | 2, f?: () => unknown): ReactiveNode => ({
+  v: 0,
+  o: new Set(),
+  s: new Map(),
+  k,
+  f,
 });
 
 const track = (src: ReactiveNode): void => {
   const obs = activeObserver;
-  if (!obs) return;
-  const idx = obs.sources.indexOf(src);
-  if (idx < 0) {
-    obs.sources.push(src);
-    obs.sourceVersions.push(src.version);
-    src.observers.add(obs);
-  } else {
-    obs.sourceVersions[idx] = src.version;
+  if (obs) {
+    obs.s.set(src, src.v);
+    src.o.add(obs);
   }
 };
 
 const clearSources = (node: ReactiveNode): void => {
-  for (const src of node.sources) src.observers.delete(node);
-  node.sources = [];
-  node.sourceVersions = [];
+  for (const src of node.s.keys()) src.o.delete(node);
+  node.s.clear();
 };
 
 const runCleanup = (node: ReactiveNode): void => {
-  const fn = node.cleanup;
-  if (!fn) return;
-  node.cleanup = undefined;
-  fn();
+  const fn = node.c;
+  if (fn) {
+    node.c = undefined;
+    fn();
+  }
 };
 
 const markDirty = (node: ReactiveNode): void => {
-  if (node.dirty) return;
-  node.dirty = true;
-  if (node.kind === 2) pendingEffects.push(node);
-  else for (const obs of node.observers) markDirty(obs);
+  if (node.d) return;
+  node.d = true;
+  if (node.k === 2) pendingEffects.push(node);
+  else node.o.forEach(markDirty);
 };
 
 const flushEffects = (): void => {
-  if (batchDepth > 0) return;
+  if (batchDepth) return;
   while (pendingEffects.length > 0) {
     const list = pendingEffects;
     pendingEffects = [];
-    for (const node of list) {
-      if (node.kind === 2) evaluate(node);
+    try {
+      for (const node of list) if (node.k === 2) evaluate(node);
+    } finally {
+      for (const node of list) if (node.k === 2) node.d = false;
     }
   }
 };
 
 const evaluate = (node: ReactiveNode): void => {
-  const wasDirty = node.kind === 2 && node.dirty;
-  node.dirty = false;
-  if (
-    wasDirty &&
-    node.sources.length > 0 &&
-    !node.sources.some((src, i) => {
-      if (src.kind === 1 && src.dirty) evaluate(src);
-      return src.version !== node.sourceVersions[i];
-    })
-  ) {
-    return;
+  const wasDirty = node.k === 2 && node.d;
+  node.d = false;
+  if (wasDirty && node.s.size) {
+    let unchanged = true;
+    for (const [src, version] of node.s) {
+      if (src.k === 1 && src.d) evaluate(src);
+      if (src.v !== version) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return;
   }
-  if (node.kind === 2) runCleanup(node);
+  if (node.k === 2) runCleanup(node);
   const prev = activeObserver;
   activeObserver = node;
   clearSources(node);
   try {
-    const next = node.fn!();
-    if (node.kind === 1 && (node.version === 0 || !Object.is(next, node.val))) {
-      node.val = next;
-      node.version += 1;
-    } else if (node.kind === 2 && typeof next === 'function') {
-      node.cleanup = next as () => void;
+    const next = node.f!();
+    if (node.k === 1 && (!node.v || !Object.is(next, node.l))) {
+      node.l = next;
+      node.v += 1;
+    } else if (node.k === 2 && typeof next === 'function') {
+      node.c = next as () => void;
     }
   } finally {
     activeObserver = prev;
@@ -135,17 +130,17 @@ const makeSignalBox = <T>(read: () => T, write?: (value: T) => void): WritableSi
 /** Create a writable signal. */
 export const signal = <T>(initial: T): WritableSignal<T> => {
   const node = createNode(0);
-  node.val = initial;
+  node.l = initial;
   return makeSignalBox(
     (): T => {
       track(node);
-      return node.val as T;
+      return node.l as T;
     },
     (next: T): void => {
-      if (Object.is(next, node.val)) return;
-      node.val = next;
-      node.version += 1;
-      for (const obs of node.observers) markDirty(obs);
+      if (Object.is(next, node.l)) return;
+      node.l = next;
+      node.v += 1;
+      for (const obs of node.o) markDirty(obs);
       flushEffects();
     },
   );
@@ -154,21 +149,21 @@ export const signal = <T>(initial: T): WritableSignal<T> => {
 /** Create a lazy, cached computed signal. */
 export const computed = <T>(fn: () => T): ReadonlySignal<T> => {
   const node = createNode(1, fn);
-  node.dirty = true;
+  node.d = true;
   return makeSignalBox((): T => {
+    if (node.d) evaluate(node);
     track(node);
-    if (node.dirty) evaluate(node);
-    return node.val as T;
+    return node.l as T;
   });
 };
 
 /** Run a tracked effect immediately (supporting returned cleanup) and return its disposer. */
 export const effect = (fn: () => void | (() => void)): Unsubscribe => {
   const node = createNode(2, fn);
-  node.dirty = true;
+  node.d = true;
   const dispose = (): void => {
-    if (node.kind === 3) return;
-    node.kind = 3;
+    if (node.k === 3) return;
+    node.k = 3;
     runCleanup(node);
     clearSources(node);
   };

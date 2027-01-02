@@ -1808,7 +1808,7 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(css).toMatch(/@media \(scripting:\s*none\)/);
   expect(css).not.toContain('oe-quote-lane:not(:defined)');
   const litChunks = readdirSync(join(output, 'client', 'assets'))
-    .filter((file) => /^lit-.*\.js$/.test(file))
+    .filter((file) => /^(?:lit|oe-lit-quote)-.*\.js$/.test(file))
     .map((file) => read('client/assets/' + file))
     .join('\n');
   expect(litChunks).toMatch(

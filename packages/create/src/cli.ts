@@ -280,7 +280,10 @@ interface TargetPlan {
  * in-place run can never fail on a directory called `My App`.
  */
 function planTarget(name: string): TargetPlan {
-  const cwd = process.cwd().replaceAll('\\', '/').replace(/\/+$/, '') || '/';
+  const normalizedCwd = process.cwd().replaceAll('\\', '/');
+  let end = normalizedCwd.length;
+  while (end > 0 && normalizedCwd.charCodeAt(end - 1) === 47) end--;
+  const cwd = normalizedCwd.slice(0, end) || '/';
   if (name === IN_PLACE_TARGET) {
     return {
       directory: cwd,

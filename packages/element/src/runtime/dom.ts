@@ -25,16 +25,14 @@ export const tpl = (html: string): (() => DocumentFragment) => {
 
 /** Resolve a child-index path, skipping leading marked style links on shadow/fragment roots. */
 export const walk = (root: Node, path: readonly number[]): Node => {
-  let cur: Node = root;
+  let cur = root;
   for (let depth = 0; depth < path.length; depth++) {
     let idx = path[depth]!;
-    if (depth === 0) {
-      for (
-        let child = cur.firstChild;
-        child instanceof Element && child.matches(`link[${STYLE_LINK_MARKER_ATTR}]`);
-        child = child.nextSibling
-      ) {
+    if (!depth) {
+      let child = cur.firstChild;
+      while (child instanceof Element && child.matches(`link[${STYLE_LINK_MARKER_ATTR}]`)) {
         idx += 1;
+        child = child.nextSibling;
       }
     }
     cur = cur.childNodes[idx]!;
@@ -54,14 +52,24 @@ export const tx = (node: Node, getter: () => unknown): void => {
 function applyAt(el: Element, name: string, v: unknown): void {
   const lower = name.toLowerCase();
   const attrName = lower === 'classname' ? 'class' : name;
+  if (!/^(?!on|srcdoc|(inner|outer)html)[\w:.-]+$/.test(lower)) {
+    throw new OpenElementError('OE_UNSAFE_ATTR_NAME', 'Unsafe');
+  }
   const text = v == null ? '' : String(v);
+  const asStringBoolean =
+    lower.startsWith('aria-') ||
+    lower === 'spellcheck' ||
+    lower === 'draggable' ||
+    lower === 'contenteditable';
   if (attrName === 'style' && v instanceof Object) {
     Object.assign((el as HTMLElement).style, { cssText: '' }, v);
   } else if (URL_SINK_ATTRIBUTES.has(lower)) {
     setOrRemoveAttr(el, attrName, v == null || v === false || isUnsafeUrlValue(text) ? null : text);
   } else if (
-    lower === 'readonly' ||
-    typeof (el as unknown as Record<string, unknown>)[lower] === 'boolean'
+    (lower === 'readonly' ||
+      typeof (el as unknown as Record<string, unknown>)[lower] === 'boolean') &&
+    lower !== 'hidden' &&
+    !asStringBoolean
   ) {
     const prop = lower === 'readonly' ? 'readOnly' : lower;
     const enabled = Boolean(v);
@@ -70,17 +78,22 @@ function applyAt(el: Element, name: string, v: unknown): void {
   } else if (lower === 'value' && typeof (el as { value?: unknown }).value === 'string') {
     if ((el as HTMLInputElement).value !== text) (el as HTMLInputElement).value = text;
   } else {
-    const isAria = lower.startsWith('aria-');
     setOrRemoveAttr(
       el,
       attrName,
-      v == null ||
-        (v === false && !isAria) ||
-        (v === '' && (attrName === 'class' || attrName === 'style'))
+      v == null
         ? null
-        : v === true && !isAria
-          ? ''
-          : text,
+        : v === false
+          ? asStringBoolean
+            ? 'false'
+            : null
+          : v === true
+            ? asStringBoolean
+              ? 'true'
+              : ''
+            : v === '' && (attrName === 'class' || attrName === 'style')
+              ? null
+              : text,
     );
   }
 }
@@ -118,8 +131,11 @@ export const bindRef = <T extends Element>(
 /** Move a node with state-preserving `moveBefore`, falling back to `insertBefore`. */
 export const moveBefore = (parent: Node, node: Node, before: Node | null): void => {
   const p = parent as Node & { moveBefore?: (node: Node, before: Node | null) => void };
-  if (typeof p.moveBefore === 'function') p.moveBefore(node, before);
-  else parent.insertBefore(node, before);
+  if (typeof p.moveBefore === 'function' && parent.isConnected && node.isConnected) {
+    p.moveBefore(node, before);
+  } else {
+    parent.insertBefore(node, before);
+  }
 };
 
 /** Bind trusted HTML content reactively; unbranded strings fail closed. */

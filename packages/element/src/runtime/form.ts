@@ -66,12 +66,9 @@ function localizedFallback(doc: Document | null, flags: ValidityStateFlags): str
       probe.step = '2';
       probe.min = '2';
       probe.max = '4';
-      probe.value = flags.rangeUnderflow ? '0' : '9';
+      probe.value = flags.rangeUnderflow ? '0' : flags.rangeOverflow ? '9' : '3';
       if (probe.validationMessage) return probe.validationMessage;
     }
-    const fallbackProbe = doc.createElement('input');
-    fallbackProbe.required = true;
-    if (fallbackProbe.validationMessage) return fallbackProbe.validationMessage;
   }
   return 'Invalid value.';
 }
@@ -99,10 +96,11 @@ export function useFormInternals(): FormInternals {
     touched = true;
     syncState();
   };
-  const events = ['input', 'change'] as const;
+  const events = ['input', 'change', 'invalid'] as const;
   for (const type of events) host.addEventListener(type, touch);
   onCleanup(() => {
     for (const type of events) host.removeEventListener(type, touch);
+    internals.states?.delete('invalid');
   });
 
   return {

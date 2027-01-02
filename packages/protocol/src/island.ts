@@ -1,3 +1,5 @@
+import { isForbiddenPropKey } from './security.ts';
+
 /** Supported island hydration strategies. */
 export const HYDRATE_STRATEGIES: readonly [
   'load',
@@ -92,14 +94,13 @@ export function kebabToCamel(value: string): string {
 /** Parse a prop seed attribute, stripping prototype-pollution keys and bounding depth. */
 export function safeParsePropSeed(raw: string, maxDepth: number = 8): Record<string, unknown> {
   const clean = (value: unknown, depth: number): unknown => {
-    if (typeof value !== 'object' || value === null) return value;
+    if (!value || typeof value !== 'object') return value;
     if (depth >= maxDepth) return null;
     if (Array.isArray(value)) return value.map((item) => clean(item, depth + 1));
     const out: Record<string, unknown> = {};
     for (const key in value as Record<string, unknown>) {
-      if (!/^(__proto__|constructor|prototype)$/.test(key)) {
+      if (!isForbiddenPropKey(key))
         out[key] = clean((value as Record<string, unknown>)[key], depth + 1);
-      }
     }
     return out;
   };

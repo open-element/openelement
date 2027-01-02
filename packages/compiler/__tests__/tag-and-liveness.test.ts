@@ -333,3 +333,66 @@ export default function Panel(props: Props) {
     });
   });
 });
+
+describe('compiler security regressions', () => {
+  test('refuses srcdoc and lowercase event handler attributes at compile time', () => {
+    for (const attr of [
+      'srcdoc="<p>raw</p>"',
+      'srcdoc={value}',
+      'onclick="alert(1)"',
+      'onerror={(event) => console.log(event)}',
+    ]) {
+      const source = `export default function Unsafe({ value }: { value?: string }) {
+  return <div ${attr}>x</div>;
+}`;
+      let caught: unknown;
+      try {
+        compileComponent(source, { filePath: 'app/components/unsafe.tsx' });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, attr).toBeInstanceOf(OpenElementError);
+      expect((caught as OpenElementError).code, attr).toBe('OE_UNSAFE_ATTR_NAME');
+    }
+  });
+
+  test('rejects static computed prototype keys such as ["__proto__"]', () => {
+    const source = `export default function Spread() {
+  return <div {...{ ['__proto__']: { polluted: true } }} />;
+}`;
+    let caught: unknown;
+    try {
+      compileComponent(source, { filePath: 'app/components/spread.tsx' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(OpenElementError);
+    expect((caught as OpenElementError).code).toBe('OEC9011');
+  });
+
+  test('rejects invalid explicit defineElement tag string literals', () => {
+    const source = `import { defineElement, signal } from '@openelement/element';
+const Widget = () => {
+  const count = signal(0);
+  return <button type="button" onClick={() => count.value++}>{count.value}</button>;
+};
+export default defineElement(Widget, { tag: 'Bad Tag' });`;
+    const analysis = analyzeModule(source, 'app/components/widget.tsx');
+    expect(
+      analysis.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.severity === 'error' &&
+          diagnostic.code === 'OEC9056' &&
+          diagnostic.message.includes('Bad Tag'),
+      ),
+    ).toBe(true);
+    let caught: unknown;
+    try {
+      compileComponent(source, { filePath: 'app/components/widget.tsx' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(OpenElementError);
+    expect((caught as OpenElementError).code).toBe('OEC9056');
+  });
+});

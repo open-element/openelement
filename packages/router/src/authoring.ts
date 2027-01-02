@@ -38,6 +38,8 @@ export type Middleware = (request: Request, next: MiddlewareNext) => Response | 
 
 const ACTION_FAILURE_BRAND = 'openElement.actionFailure';
 const REDIRECT_BRAND = 'openElement.redirect';
+const ACTION_FAILURE_SYMBOL: symbol = Symbol.for('oe.router.fail');
+const REDIRECT_SYMBOL: symbol = Symbol.for('oe.router.redirect');
 
 /** Structured action validation failure carrying an HTTP status and payload. */
 export class ActionFailure<T = unknown> {
@@ -52,6 +54,7 @@ export class ActionFailure<T = unknown> {
     }
     this.status = status;
     this.data = data;
+    Object.defineProperty(this, ACTION_FAILURE_SYMBOL, { value: true, enumerable: false });
   }
 }
 
@@ -62,10 +65,17 @@ export function fail<T>(status: number, data: T): ActionFailure<T> {
 
 /** Structural guard for {@link ActionFailure}. */
 export function isActionFailure(value: unknown): value is ActionFailure<unknown> {
-  if (value instanceof ActionFailure) return true;
   if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return record.__oeActionFailure === true && typeof record.status === 'number';
+  const record = value as Record<PropertyKey, unknown>;
+  if (
+    typeof record.status !== 'number' ||
+    !Number.isInteger(record.status) ||
+    record.status < 400 ||
+    record.status > 599
+  ) {
+    return false;
+  }
+  return record[ACTION_FAILURE_SYMBOL] === true;
 }
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
@@ -93,6 +103,29 @@ export class RedirectResponse {
         { reason: 'Header injection and empty redirects are refused.' },
       );
     }
+    const normalized = location.trimStart();
+    if (
+      normalized.startsWith('//') ||
+      normalized.startsWith('/\\') ||
+      normalized.startsWith('\\\\')
+    ) {
+      throw new OpenElementError(
+        'OE_ROUTER_UNSAFE_REDIRECT',
+        `Refusing protocol-relative redirect ${JSON.stringify(location)}.`,
+        { reason: 'Protocol-relative redirect targets are refused.' },
+      );
+    }
+    const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(normalized);
+    if (scheme) {
+      const protocol = scheme[1]!.toLowerCase();
+      if (protocol !== 'http' && protocol !== 'https') {
+        throw new OpenElementError(
+          'OE_ROUTER_UNSAFE_REDIRECT',
+          `Refusing unsafe redirect protocol in ${JSON.stringify(location)}.`,
+          { reason: 'Only http(s), relative, or same-scheme URLs may be redirect targets.' },
+        );
+      }
+    }
     if (isUnsafeUrlValue(location)) {
       throw new OpenElementError(
         'OE_ROUTER_UNSAFE_REDIRECT',
@@ -109,6 +142,7 @@ export class RedirectResponse {
     }
     this.location = location;
     this.status = status;
+    Object.defineProperty(this, REDIRECT_SYMBOL, { value: true, enumerable: false });
   }
 }
 
@@ -119,12 +153,15 @@ export function redirect(location: string, status: number = 303): RedirectRespon
 
 /** Guard for {@link RedirectResponse}. */
 export function isRedirectResponse(value: unknown): value is RedirectResponse {
-  if (value instanceof RedirectResponse) return true;
   if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
+  const record = value as Record<PropertyKey, unknown>;
   return (
-    record.__oeRedirect === true &&
+    record[REDIRECT_SYMBOL] === true &&
     typeof record.location === 'string' &&
-    typeof record.status === 'number'
+    record.location.length > 0 &&
+    typeof record.status === 'number' &&
+    Number.isInteger(record.status) &&
+    record.status >= 300 &&
+    record.status <= 399
   );
 }

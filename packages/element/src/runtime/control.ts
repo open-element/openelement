@@ -14,6 +14,17 @@ import {
 } from './signal.ts';
 
 const BLOCK_END = 'oe:b:end';
+const BLOCK_START = 'oe:b:start';
+const LIST_START = 'oe:l:start';
+const LIST_END = 'oe:l:end';
+
+function isStartMarker(data: string): boolean {
+  return data === BLOCK_START || data === LIST_START;
+}
+
+function isEndMarker(data: string): boolean {
+  return data === BLOCK_END || data === LIST_END;
+}
 
 function ensureEnd(anchor: Comment, hydrate: boolean): Comment {
   const parent = anchor.parentNode;
@@ -22,9 +33,16 @@ function ensureEnd(anchor: Comment, hydrate: boolean): Comment {
   }
   if (hydrate) {
     let node = anchor.nextSibling;
+    let depth = 0;
     while (node) {
-      if (node.nodeType === 8 && (node as Comment).data === BLOCK_END) {
-        return node as Comment;
+      if (node.nodeType === 8) {
+        const data = (node as Comment).data;
+        if (isStartMarker(data)) {
+          depth++;
+        } else if (isEndMarker(data)) {
+          if (depth === 0) return node as Comment;
+          depth--;
+        }
       }
       node = node.nextSibling;
     }
@@ -97,7 +115,10 @@ export function blk(
       if (existing.length > 0) {
         // Adopt existing SSR nodes as-is; if the factory returned one of them
         // it is already in place and its bindings stay live.
-        if (result.parentNode !== parent) return;
+        if (result.parentNode !== parent) {
+          clearBetween(anchor, end);
+          parent.insertBefore(result, end);
+        }
       } else {
         parent.insertBefore(result, end);
       }
@@ -139,30 +160,37 @@ export function each<T>(
     const existing = initialHydrate ? collectBetween(anchor, end) : [];
     const nextEntries = new Map<string | number, EachEntry<T>>();
     const ordered: EachEntry<T>[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const value = list[i]!;
-      const key = untrack(() => keyFn(value, i));
-      if (nextEntries.has(key)) {
-        throw new OpenElementError('OE_EACH_DUPLICATE_KEY', 'Duplicate key in each()');
+    const created: EachEntry<T>[] = [];
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const value = list[i]!;
+        const key = untrack(() => keyFn(value, i));
+        if (nextEntries.has(key)) {
+          throw new OpenElementError('OE_EACH_DUPLICATE_KEY', 'Duplicate key in each()');
+        }
+        let entry = entries.get(key);
+        if (entry) {
+          const current = entry;
+          batch(() => {
+            current.item.value = value;
+            current.index.value = i;
+          });
+        } else {
+          const item = signal(value);
+          const index = signal(i);
+          const scope = createScope();
+          const rendered = untrack(() => runWithScope(scope, () => renderItem(item, index)));
+          const nodes: Node[] =
+            rendered.nodeType === 11 ? [...(rendered as DocumentFragment).childNodes] : [rendered];
+          entry = { item, index, scope, nodes };
+          created.push(entry);
+        }
+        nextEntries.set(key, entry);
+        ordered.push(entry);
       }
-      let entry = entries.get(key);
-      if (entry) {
-        const current = entry;
-        batch(() => {
-          current.item.value = value;
-          current.index.value = i;
-        });
-      } else {
-        const item = signal(value);
-        const index = signal(i);
-        const scope = createScope();
-        const rendered = untrack(() => runWithScope(scope, () => renderItem(item, index)));
-        const nodes: Node[] =
-          rendered.nodeType === 11 ? [...(rendered as DocumentFragment).childNodes] : [rendered];
-        entry = { item, index, scope, nodes };
-      }
-      nextEntries.set(key, entry);
-      ordered.push(entry);
+    } catch (error) {
+      for (const entry of created) disposeScope(entry.scope);
+      throw error;
     }
 
     for (const [key, entry] of entries) {

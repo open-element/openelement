@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Plugin, ViteDevServer } from 'vite';
+import { toSafeRequestUrl } from '../http.ts';
+import { writeNodeResponse } from '../node-http.ts';
 
 /** Options for the explicit-HTTP Vite template plugin. */
 export interface HttpAppOptions {
@@ -20,10 +22,27 @@ const ROUTER_SOURCE_ALIASES: ReadonlyMap<string, string> = new Map([
   ['@openelement/router/http', path.resolve(VITE_DIR, '../http.ts')],
 ]);
 
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === 47) start++;
+  while (end > start && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(start, end);
+}
+
+function hasUnsafePathSegments(value: string): boolean {
+  if (value.includes('\0') || value.includes('\\')) return true;
+  return value.split('/').some((segment) => segment === '..');
+}
+
 function htmlOutputPath(routePath: string): string {
   if (routePath === '/') return 'index.html';
   if (routePath === '/404') return '404.html';
-  return `${routePath.replace(/^\/+/, '').replace(/\/+$/, '')}/index.html`;
+  if (!routePath.startsWith('/') || hasUnsafePathSegments(routePath)) {
+    throw new Error(`[openElement] httpApp: unsafe prerender route ${JSON.stringify(routePath)}.`);
+  }
+  const clean = trimSlashes(routePath);
+  return `${clean}/index.html`;
 }
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
@@ -36,7 +55,7 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
 
-async function toFetchRequest(request: IncomingMessage): Promise<Request> {
+async function toFetchRequest(request: IncomingMessage, url: URL): Promise<Request> {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (value === undefined) continue;
@@ -44,24 +63,11 @@ async function toFetchRequest(request: IncomingMessage): Promise<Request> {
     else headers.set(name, value);
   }
   const body = await readBody(request);
-  const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   return new Request(url.href, {
     method: (request.method ?? 'GET').toUpperCase(),
     headers,
     ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
   });
-}
-
-async function sendNodeResponse(response: Response, res: ServerResponse): Promise<void> {
-  res.statusCode = response.status;
-  res.statusMessage = response.statusText;
-  response.headers.forEach((value, name) => res.setHeader(name, value));
-  if (!response.body) {
-    res.end();
-    return;
-  }
-  for await (const chunk of response.body) res.write(Buffer.from(chunk));
-  res.end();
 }
 
 type FetchHandler = (request: Request) => Response | Promise<Response>;
@@ -97,6 +103,15 @@ export function httpApp(options: HttpAppOptions = {}): Plugin {
     prerendered = true;
     const routes = options.prerender ?? [];
     if (routes.length === 0) return;
+    if (
+      path.isAbsolute(outDirRelative) ||
+      hasUnsafePathSegments(outDirRelative) ||
+      outDirRelative.length === 0
+    ) {
+      throw new Error(
+        `[openElement] httpApp: unsafe server outDir ${JSON.stringify(outDirRelative)}.`,
+      );
+    }
     const distServer = path.join(root, outDirRelative);
     const distPublic = path.join(root, 'dist-public');
     await mkdir(distPublic, { recursive: true });
@@ -113,6 +128,9 @@ export function httpApp(options: HttpAppOptions = {}): Plugin {
     >;
     const handler = extractFetchHandler(module);
     for (const route of routes) {
+      if (!route.startsWith('/') || hasUnsafePathSegments(route)) {
+        throw new Error(`[openElement] httpApp: unsafe prerender route ${JSON.stringify(route)}.`);
+      }
       const request = new Request(new URL(route, 'http://openelement.local'), {
         method: 'GET',
         headers: { accept: 'text/html' },
@@ -123,7 +141,10 @@ export function httpApp(options: HttpAppOptions = {}): Plugin {
       const contentType = response.headers.get('content-type') ?? '';
       if (contentType && !contentType.toLowerCase().includes('text/html')) continue;
       const html = await response.text();
-      const output = path.join(distPublic, htmlOutputPath(route));
+      const output = path.resolve(distPublic, htmlOutputPath(route));
+      if (output !== distPublic && !output.startsWith(`${distPublic}${path.sep}`)) {
+        throw new Error(`[openElement] httpApp: prerender output escaped dist-public.`);
+      }
       await mkdir(path.dirname(output), { recursive: true });
       await writeFile(output, html, 'utf8');
     }
@@ -189,19 +210,27 @@ export function httpApp(options: HttpAppOptions = {}): Plugin {
             next: (error?: unknown) => void,
           ): Promise<void> => {
             try {
-              const pathname = new URL(
-                request.url ?? '/',
-                `http://${request.headers.host ?? 'localhost'}`,
-              ).pathname;
+              const url = toSafeRequestUrl(request.url ?? '/', request.headers.host, 'localhost');
+              if (!url) {
+                await writeNodeResponse(
+                  new Response('Bad Request', {
+                    status: 400,
+                    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+                  }),
+                  response,
+                );
+                return;
+              }
+              const pathname = url.pathname;
               if (pathname.startsWith('/@') || pathname.startsWith('/node_modules/')) {
                 next();
                 return;
               }
               const loaded = await server.ssrLoadModule(serverFile);
               cached = extractFetchHandler(loaded as Record<string, unknown>);
-              const fetchRequest = await toFetchRequest(request);
+              const fetchRequest = await toFetchRequest(request, url);
               const fetchResponse = await cached(fetchRequest);
-              await sendNodeResponse(fetchResponse, response);
+              await writeNodeResponse(fetchResponse, response);
             } catch (error) {
               next(error);
             }
