@@ -1,5 +1,5 @@
 /**
- * Module-level in-memory notes store (app-flow-native fixture, #1339).
+ * Module-level in-memory notes store (app-flow-native fixture).
  *
  * Every bundle that imports this module gets its own instance: the SSG
  * prerender bundle (static `/` captures the seed count 2 at build time) and
@@ -12,6 +12,9 @@ export interface Note {
   title: string;
   body: string;
 }
+
+/** Minimum accepted title length shared by the create and edit routes. */
+export const MIN_TITLE_LENGTH = 3;
 
 const notes: Note[] = [
   { id: 'seed-1', title: 'Seed note one', body: 'The first seeded note body.' },
@@ -65,8 +68,3 @@ export const noteStore = {
     return lastIntent;
   },
 };
-
-/** ADR-0129 channel helper: dynamic loaders expose the counter on every response. */
-export function exposeActionCount(responseHeaders: Headers): void {
-  responseHeaders.set('x-action-count', String(noteStore.actionCount()));
-}

@@ -1,19 +1,30 @@
 /**
- * /boom — DYNAMIC page whose loader always throws a plain Error: the generated
- * entry answers status 500 (ADR-0121 §7 failure channel). The counter channel
- * header is set before the throw, so the 500 response carries x-action-count.
+ * /boom — DYNAMIC page whose loader always throws: the route's ErrorBoundary
+ * renders the failure with status 500 and no canonical link.
  */
-import '../components/page-boom.tsx';
-import { exposeActionCount } from '../store.ts';
+import type { ErrorBoundaryProps } from '@openelement/router';
 
 export const render = 'dynamic';
 export const head = { title: 'app-flow-native fixture — boom' };
 
-export function loader(ctx: { responseHeaders: Headers }): never {
-  exposeActionCount(ctx.responseHeaders);
+export function loader(): never {
   throw new Error('boom-loader');
 }
 
+export function ErrorBoundary({ error, status }: ErrorBoundaryProps) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    <main>
+      <h1 id='boundary'>boom boundary: {message}</h1>
+      <p id='boom-status'>{`status=${status}`}</p>
+    </main>
+  );
+}
+
 export default function BoomRoute() {
-  return <boom-page boomNormal={1} boomError={0}></boom-page>;
+  return (
+    <main>
+      <h1>boom page</h1>
+    </main>
+  );
 }

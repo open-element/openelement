@@ -5,12 +5,7 @@ import { hello, pageHandler } from "./page.ts";
 // direct dependency. Export the app directly as the escape hatch.
 const app = new Hono();
 app.get("/", async (c) => {
-  const url = new URL(c.req.url);
-  return pageHandler(
-    c.req.raw,
-    { params: {}, searchParams: url.searchParams, url },
-    async () => new Response(null, { status: 404 }),
-  );
+  return pageHandler(c.req.raw, {});
 });
 app.get("/api/hello", () => hello());
 app.notFound((c) => c.text("Not found", 404));

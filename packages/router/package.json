@@ -25,22 +25,20 @@
   },
   "type": "module",
   "sideEffects": [
-    "**/internal/router/url-pattern-init.*"
+    "./src/client/*.ts",
+    "**/client/island-loader.*",
+    "**/client/form-enhance.*"
   ],
   "exports": {
     ".": "./src/index.ts",
     "./vite": "./src/vite/index.ts",
     "./vite/http": "./src/vite/http.ts",
     "./http": "./src/http.ts",
-    "./client": "./src/router-client.ts",
+    "./client": "./src/client/router.ts",
     "./middleware": "./src/middleware.ts",
     "./lit": "./src/lit.ts",
     "./lit/hydrate": "./src/lit-hydrate.ts",
-    "./hono": "./src/hono-adapter.ts",
-    "./internal/server-runtime": "./src/vite/internal/server-runtime/mod.ts",
-    "./internal/document": "./src/document.ts",
-    "./internal/nitro-mount": "./src/nitro-mount.ts",
-    "./internal/page": "./src/internal/page.ts"
+    "./hono": "./src/hono.ts"
   },
   "bin": {
     "openelement": "./src/cli/cli.ts",
@@ -52,7 +50,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "vitest run --root ../.. --project router",
+    "test": "vitest run --config vitest.config.ts",
     "typecheck": "tsc"
   },
   "dependencies": {

@@ -10,21 +10,18 @@ npm run preview
 
 Open the URL printed by Vite and click **Count: 0**. The button should show **Count: 1**.
 
-`generatedElementSite` identifies the component by its path relative to the Vite root. If a build from this example cannot resolve `react/jsx-runtime`, check that the callback still matches `counter.tsx`. The tag and root in the callback match the component's `openElement` declaration. `register.js` registers the compiled class under that tag.
+The component is authored as plain TSX in `counter.tsx`. The `@openelement/element/vite`
+plugin derives the `oe-counter` custom-element tag from the file name, compiles the
+component into a native Custom Element with Declarative Shadow DOM, and imports it
+from `register.js` so the page upgrades the host in place.
 
 ## Release status
 
-This example is **gated** automatically.
-`packages/compiler/__tests__/standalone-vite-example.test.ts` copies this
-directory into a temporary project, links the workspace Element package and its
-compiler dependency the way an installed project resolves them, runs this
-example's real Vite production build, and asserts the emitted `dist/index.html`
-and bundle: the compiled `proof-counter` registration, click listener and
-reactive `Count:` text, with the Element runtime and compiler output bundled
-rather than left as external imports. The click in a real browser against the
-packed candidate tarballs remains a manual acceptance check. Keep the tree
-copyable: no workspace-only imports or local absolute paths. The gate status of
-every example is listed in [`../README.md`](../README.md).
+The packed candidate verifier (`tools/release/verify-beta3-candidate.mjs`) copies
+`counter.tsx` and `register.js` outside the workspace, links the packed Element
+tarball, runs the real Vite production build and confirms no compiler or TypeScript
+code enters the browser bundle. The interactive click walkthrough remains manual
+and is not part of the release gate.
 
 ## Candidate version
 

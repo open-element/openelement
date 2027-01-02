@@ -1,5 +1,5 @@
-/** /third-party-wc route — direct page rendering the compiled page component. */
-import '../components/page-third-party-wc.tsx';
+/** /third-party-wc route — renders the compiled third-party interop page. */
+import PageThirdPartyWc from '../components/page-third-party-wc.tsx';
 
 export const head = {
   title: 'Third-party Web Components interop',
@@ -7,5 +7,5 @@ export const head = {
 };
 
 export default function ThirdPartyWcRoute() {
-  return <third-party-wc></third-party-wc>;
+  return <PageThirdPartyWc />;
 }

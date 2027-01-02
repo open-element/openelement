@@ -1,16 +1,15 @@
-:host{display:block}
+light-probe-card{display:block}
 
-/* The card's own color for the shared class name — distinct from the probe
-   island's and from the document element's (S-C1.2 scope isolation). */
-.probe-shared{color:rgb(0,128,0)}
+/* The card's own color for the shared class name. Light-root CSS is a plain
+   document sheet in the clean-slate runtime, so the rule selects the card's
+   subtree explicitly instead of relying on retired build-time scoping. */
+.card-shell.probe-shared{color:rgb(0,128,0)}
 
-/* A real asset beside the sheet (S-C1.3 follow-up): the emitted CSS asset must
-   reference the RESOLVED url Vite emits, or the browser resolves the relative
-   path against the asset directory and requests a file that does not exist. */
+/* The emitted CSS asset references Vite's resolved asset URLs for both the
+   image and the font: a relative source path would resolve against the asset
+   directory and 404. */
 .card-shell{padding:2px 4px;background-image:url('./probe-texture.png')}
 
 .card-mark{font-style:italic;font-family:'ProbeCard',monospace}
 
-/* A local font beside the sheet: same resolution rule as the image, through a
-   different Vite asset branch (`@font-face` src). */
 @font-face{font-family:'ProbeCard';src:url('./probe-font.woff2') format('woff2')}

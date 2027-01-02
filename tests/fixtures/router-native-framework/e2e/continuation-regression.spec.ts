@@ -1,11 +1,9 @@
 /**
- * Adversarial continuation contracts for the shared enhance client.
+ * Adversarial continuation contracts for the shared enhancement client.
  *
- * These are renderer-neutral assertions: they exercise form-enhance.ts's
- * target resolution and its "a disposed form must not apply a late response"
- * guard. They moved here from the retired router-lit-framework fixture so the
- * native/neutral fixture owns the shared coverage before that fixture is
- * deleted (ADR-0152 2026-11-08 owner ruling).
+ * These are renderer-neutral assertions: they exercise the enhancement
+ * client's target resolution (including the document `<base target>` fallback)
+ * and its "a disposed form must not apply a late response" guard.
  */
 import { expect, test } from '@playwright/test';
 import { gotoEnhanceReady } from './enhance-ready.ts';
@@ -17,9 +15,7 @@ for (const target of [undefined, '', '_self'] as const) {
       const base = document.createElement('base');
       base.target = '_blank';
       document.head.append(base);
-      const form = document
-        .querySelector('playground-page')!
-        .shadowRoot!.querySelector<HTMLFormElement>('#plain-form')!;
+      const form = document.querySelector<HTMLFormElement>('#plain-form')!;
       if (override !== undefined) form.setAttribute('target', override);
     }, target);
     if (target === undefined) {
@@ -33,11 +29,17 @@ for (const target of [undefined, '', '_self'] as const) {
       await opened.close();
     } else {
       // An explicit target (even the empty string) overrides the <base>: the
-      // same-origin form stays on the enhancement path.
-      const post = page.waitForRequest((request) => request.method() === 'POST');
+      // same-origin form stays on the enhancement path and morphs in place.
+      const post = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' && response.url().includes('/playground'),
+      );
       await page.click('#plain-submit');
-      expect((await post).headers()['x-openelement-action']).toBe('enhance');
+      const response = await post;
+      expect(response.request().headers()['x-openelement-enhance']).toBe('1');
+      expect(response.status()).toBe(422);
       await expect(page.locator('h1')).toHaveText('playground');
+      await expect(page.locator('#playground-status')).toHaveText('playground form updated');
     }
   });
 }

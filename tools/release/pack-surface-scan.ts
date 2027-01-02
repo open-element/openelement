@@ -14,16 +14,15 @@ export interface PackSurfaceViolation {
   message: string;
 }
 
-const ELEMENT_OPTIONAL_PEERS = ['postcss', 'typescript'] as const;
+const LEGACY_COMPILER_PEERS = ['postcss', 'typescript'] as const;
 
 /**
- * B4-12/ADR-0207: `@openelement/element` ships the TypeScript/PostCSS compiler
- * capability for build-time entries while keeping both packages optional peers.
- * A packed Element manifest that puts either back into hard `dependencies` (or
- * drops its optional peer declaration) would silently re-add ~28 MB to every
- * pure runtime install, so the artifact scan fails closed on it.
+ * The clean-slate compiler has no TypeScript or PostCSS dependency. Packed
+ * Element must never declare either one as a dependency or peer; those were
+ * build-time optional peers of the retired compiler and would re-add large
+ * packages to runtime installs.
  */
-export function findOptionalPeerContractViolations(
+export function findLegacyCompilerDependencyViolations(
   packageName: string,
   packageJson: Record<string, unknown>,
 ): PackSurfaceViolation[] {
@@ -31,32 +30,20 @@ export function findOptionalPeerContractViolations(
   const violations: PackSurfaceViolation[] = [];
   const dependencies = (packageJson.dependencies ?? {}) as Record<string, unknown>;
   const peerDependencies = (packageJson.peerDependencies ?? {}) as Record<string, unknown>;
-  const peerDependenciesMeta = (packageJson.peerDependenciesMeta ?? {}) as Record<
-    string,
-    { optional?: unknown } | undefined
-  >;
-  for (const peer of ELEMENT_OPTIONAL_PEERS) {
+  const peerDependenciesMeta = (packageJson.peerDependenciesMeta ?? {}) as Record<string, unknown>;
+  for (const peer of LEGACY_COMPILER_PEERS) {
     if (Object.hasOwn(dependencies, peer)) {
       violations.push({
         packageName,
         path: 'package.json',
-        message:
-          `packed dependencies must not include optional peer '${peer}' ` +
-          '(runtime consumers must not install the build-time compiler peers)',
+        message: `packed dependencies must not include legacy compiler dependency '${peer}'`,
       });
     }
-    if (typeof peerDependencies[peer] !== 'string' || peerDependencies[peer] === '') {
+    if (Object.hasOwn(peerDependencies, peer) || Object.hasOwn(peerDependenciesMeta, peer)) {
       violations.push({
         packageName,
         path: 'package.json',
-        message: `packed peerDependencies must declare optional peer '${peer}'`,
-      });
-    }
-    if (peerDependenciesMeta[peer]?.optional !== true) {
-      violations.push({
-        packageName,
-        path: 'package.json',
-        message: `packed peerDependenciesMeta.${peer}.optional must be true`,
+        message: `packed manifest must not declare legacy compiler peer '${peer}'`,
       });
     }
   }
@@ -325,7 +312,7 @@ export function scanPackedPackage(
   const packageJson = JSON.parse(manifestText) as Record<string, unknown>;
   const metadata = packedMetadata(packageName);
   violations.push(...findMetadataViolations(packageName, packageJson, metadata));
-  violations.push(...findOptionalPeerContractViolations(packageName, packageJson));
+  violations.push(...findLegacyCompilerDependencyViolations(packageName, packageJson));
   violations.push(...findMissingBinTargets(packageName, packageJson.bin, files));
   violations.push(
     ...findUndocumentedSubpaths(

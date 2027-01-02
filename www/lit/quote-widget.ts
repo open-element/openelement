@@ -88,7 +88,6 @@ export class LitQuoteWidget extends LitElement {
             max="12"
             step="1"
             .value=${String(quantity)}
-            value=${String(quantity)}
             data-lit-range
             aria-valuetext=${zh ? `${quantity} / 12` : `${quantity} of 12`}
             aria-label=${zh ? '数量' : 'Quantity'}

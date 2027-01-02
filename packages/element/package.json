@@ -23,18 +23,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./runtime": "./src/runtime/index.ts",
     "./css-modules": "./src/css-modules.d.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./html": "./src/html.ts",
-    "./internal/server": "./src/server.ts",
     "./internal/build-utils": "./src/build-utils.ts",
-    "./internal/logger": "./src/internal/core/logger.ts",
-    "./internal/security": "./src/internal/core/security.ts",
-    "./internal/style-sheet": "./src/internal/core/style-sheet.ts",
-    "./internal/compiled/generated-element/shell": "./src/internal/compiled/generated-element/shell.ts",
-    "./internal/compiled/leaf-runtime": "./src/internal/compiled/leaf-runtime.ts",
-    "./internal/document-services": "./src/document-services.ts",
+    "./internal/security": "./src/security.ts",
     "./vite": "./src/vite.ts",
     "./package": "./src/package.ts"
   },
@@ -51,24 +46,12 @@
     "browser:gate:full": "OE_BROWSER_MATRIX=full pnpm run browser:test"
   },
   "dependencies": {
-    "@openelement/protocol": "workspace:*",
-    "@openelement/compiler": "workspace:*"
-  },
-  "peerDependencies": {
-    "postcss": ">=8.5.34",
-    "typescript": ">=6.0.2"
-  },
-  "peerDependenciesMeta": {
-    "postcss": {
-      "optional": true
-    },
-    "typescript": {
-      "optional": true
-    }
+    "@openelement/protocol": "workspace:*"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
     "@lit/context": "1.1.6",
+    "@openelement/compiler": "workspace:*",
     "@preact/signals-core": "^1.12.1",
     "@types/node": "26.5.0",
     "lit": "3.3.3",

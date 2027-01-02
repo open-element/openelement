@@ -1,40 +1,26 @@
 /** @jsxImportSource @openelement/element */
-// The fixture islands host the interop probe components; importing them here
-// keeps them reachable from the generated client delivery graph.
-import '../components/interop-fixture.tsx';
-import '../components/interop-generated-host.tsx';
-// M11 complete vertical: the real ssr:true generated shadow host island. Its
-// DSD is produced by the canonical generated host producer through the
-// generated entry's static host import + single-owner registration pairing.
-import '../components/interop-generated-ssr-card.tsx';
+// The page composes the fixture islands through their imported function
+// components; the compiler lowers each live call site to its island SSR host
+// (DSD for shadow roots) plus the client island tracker.
+import InteropFixture from './interop-fixture.tsx';
+import InteropGeneratedHost from './interop-generated-host.tsx';
+import InteropGeneratedSsrCard from './interop-generated-ssr-card.tsx';
 
 /**
- * / page element (compiled) — static page hosting the interop fixture islands.
+ * / page component (static) — hosts the interop fixture islands.
  *
- * GENERATED lane (F16: class → function). No root option is omitted here: the
- * class declared `shadow-open`, and the qualification probes read the fixture
- * THROUGH this page's shadow root (`page.querySelector('index-page').shadowRoot`
- * then `interop-fixture`), so `root: 'shadow'` keeps every probe target in the
- * tree they are read from. The page declares no property rows because the class
- * had none; the `render()` body is unchanged markup.
+ * Static component: erased to server HTML with zero client JavaScript of its
+ * own. The generated host is a live shadow-root island that now DSD SSR by
+ * default (clean-slate has no `ssr` sidecar flag), while its four foreign
+ * probe tags remain authored light children projected through native slots.
+ * The typed shadow card receives the literal attributes plus one light child
+ * projected by its own named slot.
  */
-export const openElement = ({
-  tag: 'index-page',
-  root: 'shadow',
-});
-
 export default function InteropHomePage() {
   return (
     <div id='interop-page'>
-      <interop-fixture></interop-fixture>
-      {/*
-        M09-3 generated-host block: the real generated Native CE (function
-        island compiled by the M09-1 lane) is the host; the four canonical
-        foreign probe tags are its light children and the authored caption is
-        its named slot content. The host renders no DSD (M11 wiring), so SSR
-        ships this as a plain tag plus the authored light children.
-      */}
-      <interop-generated-host id='generated-host'>
+      <InteropFixture />
+      <InteropGeneratedHost id='generated-host'>
         <span id='generated-light-caption' slot='caption'>
           generated host caption
         </span>
@@ -50,21 +36,14 @@ export default function InteropHomePage() {
         <interop-stencil-probe id='generated-stencil' disabled='true'>
           Stencil child
         </interop-stencil-probe>
-      </interop-generated-host>
-      {/*
-        M11 complete vertical: the real ssr:true generated shadow host. The
-        attributes are LITERAL/STATIC (the standard SSR semantics the host
-        producer seeds through the canonical attribute conversion), and the
-        span is the page's light child, projected by the host's own named
-        slot after the DSD template.
-      */}
-      <interop-generated-ssr-card
+      </InteropGeneratedHost>
+      <InteropGeneratedSsrCard
         id='generated-ssr-host'
         title='a "b" <c>'
         note='<script>alert(1)</script>'
       >
         <span slot='x'>light & child</span>
-      </interop-generated-ssr-card>
+      </InteropGeneratedSsrCard>
     </div>
   );
 }

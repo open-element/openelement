@@ -1,8 +1,5 @@
-/**
- * M11-2 generated page error consumer: the loader always throws, so the runtime
- * answers the 500 failure channel.
- */
-import '../components/generated-page-boom.tsx';
+import type { ErrorBoundaryProps } from '@openelement/router';
+import GeneratedPageBoomCard from '../components/generated-page-boom.tsx';
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — generated boom' };
@@ -11,8 +8,15 @@ export function loader(): never {
   throw new Error('generated-page-boom');
 }
 
-export default function GeneratedBoomRoute() {
+export function ErrorBoundary(_props: ErrorBoundaryProps) {
   return (
-    <generated-page-boom title="generated normal" note="not rendered"></generated-page-boom>
+    <main id="generated-boom-boundary">
+      <h1>500 Internal Server Error</h1>
+      <p>generated boom boundary</p>
+    </main>
   );
+}
+
+export default function GeneratedBoomRoute() {
+  return <GeneratedPageBoomCard title="generated normal" note="not rendered" />;
 }

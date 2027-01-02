@@ -27,8 +27,11 @@ For each consumed component kind (Lit, Shoelace, Material Web, FAST,
 Ionic/Stencil, bare-native, plus the OpenElement control island):
 
 - SSR form: tag presence, authored literal attributes, light-DOM children,
-  DSD `<template shadowrootmode>` presence/absence, no `data-eid` markers;
-- the build's `ssrAdmissionPlan` decision per tag;
+  DSD `<template shadowrootmode>` presence/absence, no `data-eid` markers,
+  and the clean `/client/assets/` island loader registry;
+- the observed render path per tag: `ssr+client` for the OpenElement control
+  island (DSD template plus client entry) and `client-only` for opaque foreign
+  hosts;
 - browser capability evidence: registration, upgrade, shadow root, slot
   projection, attribute/property reflection, composed events, interaction
   event propagation; hydration safety is `null` unless pre-upgrade identity
@@ -62,9 +65,9 @@ denies this snapshot path even if T0 succeeds. A successful probe alone
 cannot promote a component. It does not cover versioned cache invalidation,
 style capture, streamed data separation or a T2 adapter.
 
-The separate [adapter route](./adapter/route.ts) uses the installed
-Router document handler and Lit SSR to render a Material Web button at
-`/buy`. The local harness serves that route only during the probe.
+The separate [adapter route](./adapter/route.ts) uses Lit SSR directly to
+render a Material Web button at `/buy`. The local harness serves that route
+through the clean static-file/request handler only during the probe.
 The default route starts with a native POST form. The Material button
 stays hidden until it has updated and belongs to the form. A focused native
 button remains in place. The browser submits the quantity to a local echo
@@ -104,9 +107,14 @@ The adapter client is compiled in memory and excluded from the static
 application's script inventory.
 
 The interactive page checks eight event sources on initial connection
-and again after each of two disconnects. A click on the detached badge
-must leave the application log unchanged. Reconnecting must restore the
-three late light children by identity and deliver one event per action.
+and again after each of two disconnects. The third-party hosts create their
+OpenElement child islands in their own open shadow roots or light DOM; the
+page's hidden island seeds register those children for the clean Beta 4
+island loader. A click on the detached badge must leave the application log
+unchanged. Reconnecting must restore the three appended light children by
+identity and deliver one event per action. The `wc-unused-late` island is
+never hosted, never enters the page registry, and its chunk is requested zero
+times while the hosted island chunks are requested.
 
 The report's `delivery` section compares all published scripts with
 unique same-origin JS paths requested by this page in each engine. The

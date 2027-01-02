@@ -3,14 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { resolveModuleURL } from 'exsolve';
-import type { PublicFiles } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
+import type { PublicManifestFile } from './manifest.ts';
 
 // Build just the two registration entries with the consumer's Vite. Comparing
 // digests avoids assigning a shared chunk to the library that named the file.
 export async function measureDelivery(
   appDir: string,
   publicDir: string,
-  files: PublicFiles,
+  files: readonly PublicManifestFile[],
   requests: Record<string, string[]>,
 ) {
   const vite: typeof import('vite') = await import(
@@ -46,7 +46,7 @@ export async function measureDelivery(
       : [],
   );
   const scripts = await Promise.all(
-    [...files.values()]
+    files
       .filter((file) => file.path.endsWith('.js'))
       .map(async ({ path, size, sha256 }) => ({
         path,

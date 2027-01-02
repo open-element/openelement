@@ -1,4 +1,3 @@
-import { runtimeSources } from '../../packages/router/src/vite/internal/runtime-module-path.ts';
 /**
  * Pack entries and the synthesized manifest: the Router bin/client-runtime entry
  * contract, the export-target classifiers, `vpPackEntries`, and the raw packed
@@ -128,11 +127,21 @@ export function vpPackEntries(pkg: PackageInfo): string[] {
       push(requireSrcModule(pkg, subpath, target));
     }
   }
-  if (pkg.name === '@openelement/element') {
-    push('src/internal/compiled/runtime/observability.ts');
-  }
   if (pkg.name === '@openelement/router') {
-    for (const name of runtimeSources.values()) push(`src/vite/internal/ssg/${name}.ts`);
+    // The CLI entry loads its command module and thin floor-guard entry points
+    // dynamically, so the unbundler needs them as explicit emit roots.
+    for (const entry of [
+      'src/cli/commands.ts',
+      'src/cli/build.ts',
+      'src/cli/dev.ts',
+      'src/cli/start.ts',
+      'src/cli/node-version.ts',
+      'src/cli/static-serve.ts',
+      'src/client/form-enhance.ts',
+      'src/client/island-loader.ts',
+    ]) {
+      push(entry);
+    }
   }
   // Bin targets are not exports subpaths (bins are declared in the manifest),
   // so the pack needs them as explicit entries — the module graph has no

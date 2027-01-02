@@ -2,7 +2,6 @@ import { trustedHtml } from '@openelement/element';
 import HeroIsland from '../components/oe-hero-island.tsx';
 import QuoteScope from '../components/oe-quote-scope.tsx';
 import QuoteLane from '../components/oe-quote-lane.tsx';
-import '../components/oe-lit-quote.ts';
 import heroSource from '../components/oe-hero-island.tsx?raw';
 import { siteMetrics } from '../.openElement/site-ledger.ts';
 import { renderLitQuote } from '../lit/quote-widget-ssr.ts';

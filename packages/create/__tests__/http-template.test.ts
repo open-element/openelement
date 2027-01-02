@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -24,16 +25,44 @@ import {
 const repoRoot = join(packageDir, '..', '..');
 const routerDir = join(repoRoot, 'packages', 'router');
 const executable = join(packageDir, 'src', 'cli.ts');
+const requireFromHere = createRequire(import.meta.url);
+const requireFromRouter = createRequire(join(routerDir, 'package.json'));
+function canResolve(requireFn: ReturnType<typeof createRequire>, specifier: string): boolean {
+  try {
+    requireFn.resolve(specifier);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function packageDirectory(requireFn: ReturnType<typeof createRequire>, specifier: string): string {
+  let current = requireFn.resolve(specifier);
+  for (;;) {
+    const parent = join(current, '..');
+    if (existsSync(join(current, 'package.json'))) return current;
+    if (parent === current) throw new Error(`Cannot locate package.json for ${specifier}`);
+    current = parent;
+  }
+}
 const repoOxfmtBin = join(repoRoot, 'node_modules', '.bin', 'oxfmt');
 const repoOxlintBin = join(repoRoot, 'node_modules', '.bin', 'oxlint');
-const tscBin = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 const oxToolsAvailable = existsSync(repoOxfmtBin) && existsSync(repoOxlintBin);
+const missingBuildSmokeDependencies = [
+  ...(canResolve(requireFromHere, 'typescript') ? [] : ['typescript']),
+  ...(canResolve(requireFromHere, 'vite') ? [] : ['vite']),
+  ...(canResolve(requireFromRouter, 'hono') ? [] : ['hono']),
+  ...(canResolve(requireFromHere, '@types/node/package.json') ? [] : ['@types/node']),
+];
+if (process.env.CI && missingBuildSmokeDependencies.length > 0) {
+  throw new Error(
+    `http-template build smoke dependencies are unavailable in CI: ${missingBuildSmokeDependencies.join(', ')}`,
+  );
+}
 const buildSmokeAvailable =
-  process.platform !== 'win32' &&
-  existsSync(tscBin) &&
-  existsSync(join(repoRoot, 'node_modules', 'vite')) &&
-  existsSync(join(routerDir, 'node_modules', 'hono')) &&
-  existsSync(join(packageDir, 'node_modules', '@types', 'node'));
+  process.platform !== 'win32' && missingBuildSmokeDependencies.length === 0;
+const tscBin = canResolve(requireFromHere, 'typescript')
+  ? join(packageDirectory(requireFromHere, 'typescript'), 'bin', 'tsc')
+  : join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
 const EXPECTED_HTTP_FILES = [
   ...HTTP_TEMPLATE_FILES.map(([, target]) => target),
@@ -109,9 +138,6 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
   const versions = resolveVersions();
   const routerManifest = json<PackageManifest>(
     readFileSync(join(routerDir, 'package.json'), 'utf8'),
-  );
-  const compilerManifest = json<PackageManifest>(
-    readFileSync(join(repoRoot, 'packages', 'compiler', 'package.json'), 'utf8'),
   );
   const repoManifest = json<PackageManifest>(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
   const byMode = await Promise.all(
@@ -191,7 +217,7 @@ test('one HTTP template: shared files plus server.ts and package.json selected b
       'vite',
     ]);
     expect(manifest.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
-    expect(manifest.devDependencies.typescript).toEqual(compilerManifest.dependencies.typescript);
+    expect(manifest.devDependencies.typescript).toEqual(repoManifest.devDependencies.typescript);
     expect(manifest.devDependencies.oxfmt).toEqual(repoManifest.devDependencies.oxfmt);
     expect(manifest.devDependencies.oxlint).toEqual(repoManifest.devDependencies.oxlint);
     expect(manifest.devDependencies['@types/node']).toEqual(
@@ -562,16 +588,20 @@ test.skipIf(!buildSmokeAvailable)(
         // Only the explicit Hono mode may resolve Hono from the application;
         // the framework-neutral modes must typecheck and build without it.
         if (mode === 'hono') {
-          symlinkSync(join(routerDir, 'node_modules', 'hono'), join(nodeModules, 'hono'), 'dir');
+          symlinkSync(
+            packageDirectory(requireFromRouter, 'hono'),
+            join(nodeModules, 'hono'),
+            'dir',
+          );
         }
-        symlinkSync(join(repoRoot, 'node_modules', 'vite'), join(nodeModules, 'vite'), 'dir');
+        symlinkSync(packageDirectory(requireFromHere, 'vite'), join(nodeModules, 'vite'), 'dir');
         symlinkSync(
-          join(repoRoot, 'node_modules', 'typescript'),
+          packageDirectory(requireFromHere, 'typescript'),
           join(nodeModules, 'typescript'),
           'dir',
         );
         symlinkSync(
-          join(packageDir, 'node_modules', '@types', 'node'),
+          packageDirectory(requireFromHere, '@types/node/package.json'),
           join(nodeModules, '@types', 'node'),
           'dir',
         );

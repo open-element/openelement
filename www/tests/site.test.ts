@@ -16,9 +16,7 @@ const repo = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(join(output, path), 'utf8');
 const readJson = <T = unknown>(path: string): T => JSON.parse(read(path)) as T;
 const siteCssHref = () =>
-  /<link rel="stylesheet" href="(\/assets\/site\.[a-f0-9]+\.css)" \/>/.exec(
-    read('index.html'),
-  )?.[1];
+  /<link rel="stylesheet" href="(\/assets\/site\.[a-f0-9]+\.css)">/.exec(read('index.html'))?.[1];
 const readSiteCss = () => {
   const href = siteCssHref();
   if (!href) throw new Error('index.html is missing the hashed site.css link');
@@ -339,7 +337,9 @@ test('homepage ships the bilingual hero, zero-JS X-Ray inspector and two-lane pr
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain('aria-selected');
-    expect(html).toContain('<oe-quote-scope data-island-activate="load">');
+    expect(html).toContain(
+      '<oe-quote-scope data-oe-ssr="" data-oe-activate="load" data-oe-props="{}">',
+    );
     expect(html).toContain('<template shadowrootmode="open"><slot></slot></template>');
     expect(html).toContain('<oe-quote-lane');
     expect(html).toContain('<oe-lit-quote');
@@ -508,7 +508,9 @@ test('the quote lanes share an ancestor WCCG context with no DOM event bus', () 
   expect(scope).toContain('attachContextProvider');
   expect(lane).toContain('context-request');
   expect(widget).toContain('LitContextController');
-  expect(read('index.html')).toContain('<oe-quote-scope data-island-activate="load">');
+  expect(read('index.html')).toContain(
+    '<oe-quote-scope data-oe-ssr="" data-oe-activate="load" data-oe-props="{}">',
+  );
   expect(read('index.html')).toContain('<template shadowrootmode="open"><slot></slot></template>');
   for (const file of fileNames(join(output, 'client'))) {
     if (!file.endsWith('.js')) continue;
@@ -638,7 +640,7 @@ test('blog posts quote the verified build metrics', () => {
       '10,240',
       '4,446',
       '4,086',
-      '1,039',
+      '**1,039 B**',
       '25,632',
       '10,439',
       '25,282',
@@ -885,9 +887,9 @@ test('no page ships inline executable scripts and every page preloads the font',
       page.path + ' search script',
     ).toBe(true);
     const interPreload =
-      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/inter.woff2" />';
+      '<link rel="preload" href="/assets/inter.woff2" type="font/woff2" as="font" crossorigin="anonymous">';
     const monoPreload =
-      '<link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/assets/jetbrains-mono.woff2" />';
+      '<link rel="preload" href="/assets/jetbrains-mono.woff2" type="font/woff2" as="font" crossorigin="anonymous">';
     expect(html, page.path + ' Inter preload').toContain(interPreload);
     expect(html, page.path + ' JetBrains Mono preload').toContain(monoPreload);
     expect(html, page.path + ' charset first').toMatch(
@@ -895,7 +897,7 @@ test('no page ships inline executable scripts and every page preloads the font',
     );
     const cssHref = siteCssHref();
     expect(cssHref, page.path + ' hashed site.css link').toBeTruthy();
-    const cssTag = `<link rel="stylesheet" href="${cssHref}" />`;
+    const cssTag = `<link rel="stylesheet" href="${cssHref}">`;
     const cssAt = html.indexOf(cssTag);
     expect(cssAt, page.path + ' site.css link present').toBeGreaterThan(-1);
     const preferenceAt = html.search(
@@ -1258,15 +1260,16 @@ test('docs and reference use the old three-column reading shell with a rail and 
     expect(routerReference, entry).toContain(entry);
   }
   for (const symbol of [
-    'OpenElementHeadConfig',
+    'SiteHeadOptions',
     'ErrorBoundaryProps',
-    'PageHead',
+    'RouteHead',
     'FormProps',
-    'IslandConfig',
-    'IslandDeliveryStrategy',
-    'IslandPropertyConfig',
+    'IslandUsage',
+    'HydrateStrategy',
     'StructuredDataEntry',
-    'createRequestContext',
+    'OpenElementOptions',
+    'ExternalIslandOption',
+    'createOpenElementHandler',
   ]) {
     expect(routerReference, symbol).toContain('>' + symbol + '<');
   }
@@ -1293,7 +1296,7 @@ test('docs and reference use the old three-column reading shell with a rail and 
   expect(zhRouterReference).not.toContain('Options for the `openElement()` unified Vite entry');
   expect(zhRouterReference).not.toContain('Stable diagnostic identifiers exposed by Router.');
   const llms = read('llms.txt');
-  for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'PageHead', 'EmitOptions']) {
+  for (const symbol of ['OpenElementOptions', 'ErrorBoundaryProps', 'RouteHead', 'EmitOptions']) {
     expect(llms, 'llms.txt ' + symbol).toContain('- ' + symbol + ' —');
   }
   expect(llms).toContain('https://openelement.org/guides/compare/');
@@ -1804,9 +1807,9 @@ test('heading anchors, dialog scroll containment and no-JS control hiding ship i
   expect(read('index.html')).not.toContain('href="/assets/oe-hero-island.css"');
   expect(css).toMatch(/@media \(scripting:\s*none\)/);
   expect(css).not.toContain('oe-quote-lane:not(:defined)');
-  const litChunks = readdirSync(join(output, 'client', 'islands'))
-    .filter((file) => /^lit-.*\.js$/.test(file))
-    .map((file) => read('client/islands/' + file))
+  const litChunks = readdirSync(join(output, 'client', 'assets'))
+    .filter((file) => /^(?:lit|oe-lit-quote)-.*\.js$/.test(file))
+    .map((file) => read('client/assets/' + file))
     .join('\n');
   expect(litChunks).toMatch(
     /@media\s*\(scripting:\s*none\)\s*\{\s*\.lit-actions\s*\{\s*display:\s*none/,

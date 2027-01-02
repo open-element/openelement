@@ -6,15 +6,9 @@
  * indexes). Path traversal (`..`, NUL) is rejected with 403.
  */
 
-import {
-  cacheControlFor,
-  contentTypeFor,
-  staticFileCandidates,
-} from '../../packages/router/src/vite/internal/static-serve.ts';
-import { join } from 'node:path';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import { serveFetch } from '../../packages/router/src/internal/node-http.ts';
+import { contentTypeFor, resolveStaticFile } from '../../packages/router/src/cli/static-serve.ts';
 
 interface StaticServer {
   origin: string;
@@ -25,6 +19,17 @@ export function contentType(path: string): string {
   return contentTypeFor(path);
 }
 
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const REVALIDATE_CACHE_CONTROL = 'no-cache';
+const CONTENT_HASHED_ASSET_RE =
+  /(?:^|\/)(?:client\/(?:assets|islands)|assets)\/(?:[^/]*-[0-9a-zA-Z_-]{8,}|[0-9a-f]{12})\.[^/]+$/;
+
+function cacheControlFor(filePath: string): string {
+  return CONTENT_HASHED_ASSET_RE.test(filePath.replaceAll('\\', '/'))
+    ? IMMUTABLE_CACHE_CONTROL
+    : REVALIDATE_CACHE_CONTROL;
+}
+
 /**
  * Single-range `Range: bytes=a-b` support. Media scrubbing (video.currentTime
  * seeks) requires a seekable resource: without 206 responses the browser
@@ -33,15 +38,15 @@ export function contentType(path: string): string {
  */
 function respondWithRange(
   body: Uint8Array<ArrayBuffer>,
-  path: string,
-  rangeHeader: string | null,
+  filePath: string,
+  rangeHeader: string | undefined,
 ): Response {
   const headers: Record<string, string> = {
-    'content-type': contentType(path),
+    'content-type': contentType(filePath),
     'accept-ranges': 'bytes',
+    'cache-control': cacheControlFor(filePath),
+    'x-content-type-options': 'nosniff',
   };
-  const cacheControl = cacheControlFor(path);
-  if (cacheControl) headers['cache-control'] = cacheControl;
   const match = rangeHeader?.match(/^bytes=(\d*)-(\d*)$/);
   if (!match || (match[1] === '' && match[2] === '')) {
     return new Response(body, { headers });
@@ -64,32 +69,25 @@ function respondWithRange(
 async function readCandidate(
   root: string,
   pathname: string,
-  rangeHeader: string | null,
+  rangeHeader: string | undefined,
 ): Promise<Response | null> {
-  let safePath: string;
+  const lookup = await resolveStaticFile(root, pathname);
+  if (lookup.kind === 'error') {
+    return new Response(lookup.status === 400 ? 'Bad Request' : 'Forbidden', {
+      status: lookup.status,
+    });
+  }
+  if (lookup.kind === 'missing') return null;
   try {
-    safePath = decodeURIComponent(pathname);
-  } catch (error) {
-    if (error instanceof URIError) return new Response('Bad Request', { status: 400 });
-    throw error;
+    const bytes = await readFile(lookup.file);
+    const body = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    return respondWithRange(new Uint8Array(body), lookup.file, rangeHeader);
+  } catch {
+    return null;
   }
-  // Traversal means a `..` path SEGMENT — a substring test would also reject
-  // innocent names like `a..b.txt`.
-  if (safePath.includes('\0') || safePath.split('/').includes('..')) {
-    return new Response('Forbidden', { status: 403 });
-  }
-
-  const candidates = staticFileCandidates(pathname).map((candidate) => join(root, candidate));
-
-  for (const candidate of candidates) {
-    try {
-      const body = await readFile(candidate);
-      return respondWithRange(body, candidate, rangeHeader);
-    } catch {
-      // Try the next candidate.
-    }
-  }
-  return null;
 }
 
 interface ServeStaticOptions {
@@ -123,24 +121,50 @@ function portFree(port: number): Promise<boolean> {
   });
 }
 
+async function serveNodeRequest(
+  root: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const method = (request.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      response.writeHead(405, { allow: 'GET, HEAD' });
+      response.end();
+      return;
+    }
+    const result = await readCandidate(root, url.pathname, request.headers.range);
+    if (!result) {
+      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Not found');
+      return;
+    }
+    const headers: Record<string, string> = {};
+    result.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    response.writeHead(result.status, headers);
+    if (method === 'HEAD' || !result.body) {
+      response.end();
+      return;
+    }
+    const arrayBuffer = await result.arrayBuffer();
+    response.end(Buffer.from(arrayBuffer));
+  } catch {
+    if (!response.headersSent)
+      response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Internal error');
+  }
+}
+
 /**
- * Bind the shared static server on node:http (fetch adapter:
- * packages/router/src/internal/node-http.ts serveFetch). Resolves once the
- * socket is listening, so `origin` carries the OS-assigned port.
+ * Bind a loopback HTTP server serving the static tree at `root`.
  */
 export function serveStatic(root: string, options: ServeStaticOptions = {}): Promise<StaticServer> {
   return new Promise((resolve, reject) => {
-    const server: Server = serveFetch({
-      hostname: '127.0.0.1',
-      port: options.port ?? 0,
-      handler: async (request) => {
-        const response = await readCandidate(
-          root,
-          new URL(request.url).pathname,
-          request.headers.get('range'),
-        );
-        return response ?? new Response('Not found', { status: 404 });
-      },
+    const server: Server = createServer((request, response) => {
+      void serveNodeRequest(root, request, response);
     });
     server.once('listening', () => {
       const addr = server.address();
@@ -158,5 +182,6 @@ export function serveStatic(root: string, options: ServeStaticOptions = {}): Pro
       });
     });
     server.once('error', reject);
+    server.listen({ port: options.port ?? 0, host: '127.0.0.1' });
   });
 }

@@ -5,7 +5,6 @@
  * the static artifact. Runtime mutations of the store never reach this page.
  */
 import type { PageProps } from '@openelement/router';
-import '../components/page-home.tsx';
 import { noteStore } from '../store.ts';
 
 interface HomeData {
@@ -21,7 +20,15 @@ export function loader(): HomeData {
   return { noteCount: noteStore.count() };
 }
 
-export default function HomeRoute({ data }: PageProps<typeof loader>) {
-  const buildCountText = `build-count=${data?.noteCount ?? 0}`;
-  return <index-page buildCountText={buildCountText}></index-page>;
+export default function HomeRoute({ data }: PageProps<HomeData>) {
+  return (
+    <main>
+      <h1 id='home-marker'>app-flow-native home</h1>
+      <p id='build-count'>{`build-count=${data?.noteCount ?? 0}`}</p>
+      <p>This page is prerendered; /notes is rendered at request time.</p>
+      <a id='notes-link' href='/notes'>
+        Notes
+      </a>
+    </main>
+  );
 }

@@ -27,16 +27,6 @@ export const requiredProbes = [
 export const requiredPlacements = ['child', 'application-dependency'] as const;
 export const browserNames = ['chromium', 'firefox', 'webkit'] as const;
 
-/**
- * The admission-plan reason the build writes for a local island whose sidecar
- * declares `ssr: false` (island-scanner.ts writes it as scanned island
- * metadata). Pinned as data because it records the M09-3 client-only boundary:
- * entry-level DSD SSR for generated islands (the `__ssrHost` call target) has
- * no production caller yet and belongs to M11 wiring, so this fixture must not
- * pretend the host is server-rendered.
- */
-export const GENERATED_HOST_CLIENT_ONLY_REASON = 'local island exports openElement.ssr=false';
-
 export type InteropFramework = (typeof requiredFrameworks)[number];
 export type InteropProbe = (typeof requiredProbes)[number];
 export type InteropPlacement = (typeof requiredPlacements)[number];
@@ -66,10 +56,10 @@ export interface InteropApplication {
 }
 
 /**
- * The M09-3 generated-host block: the real generated Native Custom Element
- * (compiled from the function island by the M09-1 lane) hosts the four
- * canonical foreign probe tags as its light DOM children, and the authored
- * caption is the named-slot projection.
+ * The generated-host block: the real live Native Custom Element (compiled from
+ * the function island by the clean-slate compiler) hosts the four canonical
+ * foreign probe tags as its light DOM children, and the authored caption is
+ * the named-slot projection.
  */
 export interface GeneratedHostConfig {
   /** The generated island's derived tag (`app/components/interop-generated-host.tsx`). */
@@ -96,16 +86,15 @@ export interface CorpusConfig {
   application: InteropApplication;
   generatedHost: GeneratedHostConfig;
   /**
-   * M11 complete vertical: the real `ssr: true` generated shadow host island the
-   * class page nests. Its SSR form is the emitted host producer's DSD artifact
-   * (attributes + template + light children), served through the generated
-   * entry's static host import and single-owner registration pairing.
+   * The real live shadow host island the static page nests. Its SSR form is the
+   * compiler's DSD host output (attributes + template + light children), served
+   * alongside the page's island delivery graph and client registration.
    */
   generatedSsrHost: GeneratedSsrHostConfig;
   components: InteropComponent[];
 }
 
-/** The corpus facts of the real ssr:true generated shadow host block. */
+/** The corpus facts of the live generated shadow host block. */
 export interface GeneratedSsrHostConfig {
   /** The generated island's derived tag (`app/components/interop-generated-ssr-card.tsx`). */
   tag: string;
@@ -117,22 +106,27 @@ export interface GeneratedSsrHostConfig {
   /** The light child slot the host's own `<slot name>` projects. */
   lightChildSlot: string;
   lightChildText: string;
-  /** The authored class the declared stylesheet targets (M09-2e / #1803). */
+  /** The authored class the shadow stylesheet targets. */
   styleClass: string;
   /** The authored sheet's computed color the DSD link must apply without JS. */
   styleColor: string;
   /**
-   * The intended DSD style-link delivery (M09-2e / #1803 + P-1b): the
-   * authored sidecar sheet(s) the generated host declares, plus the app-wide
-   * shared COMPONENT stylesheet appended when the island's statically admitted
-   * class candidates reached it. The DSD template declares one marked link per
-   * delivered sheet, authored first, shared component sheet last.
+   * The clean-slate DSD style-link delivery: one marked link per authored ESM
+   * CSS import of the shadow component, each pointing at the emitted
+   * `/client/assets/oe-<tag>.css` asset inside the DSD template.
    */
-  styleDelivery: { authored: number; sharedComponentSheets: number };
+  styleDelivery: { authored: number };
 }
 
 export interface InteropCorpus extends Omit<CorpusConfig, 'cem'> {
   cem: InteropCemManifest;
+}
+
+/** One entry of the build's per-route island manifest (`dist-public/island-manifests`). */
+export interface RouteIslandEntry {
+  tagName: string;
+  chunkUrl: string;
+  strategy: string;
 }
 
 export interface SsrComponentEvidence {
@@ -140,10 +134,10 @@ export interface SsrComponentEvidence {
   tagPresent: boolean;
   lightDomChildPresent: boolean;
   dsdTemplate: boolean;
-  admission: { renderPath: string; reason: string } | null;
+  island: RouteIslandEntry | null;
 }
 
-/** The ssr:true generated shadow host's SSR form (M11 complete vertical). */
+/** The live generated shadow host's SSR form. */
 export interface GeneratedSsrHostSsrEvidence {
   tag: string;
   id: string;
@@ -157,9 +151,8 @@ export interface GeneratedSsrHostSsrEvidence {
   /** The authored `<script>` payload never appears raw in the output. */
   rawScriptAbsent: boolean;
   /**
-   * M09-2e / #1803 + P-1b: one canonical marked link per delivered sheet INSIDE
-   * the DSD template (authored + shared component sheet), matching the build's
-   * seeded delivery list for the tag.
+   * Clean-slate DSD style delivery: one canonical marked link per authored ESM
+   * CSS import INSIDE the DSD template, matching the published shadow CSS asset.
    */
   styleLinks: {
     count: number;
@@ -167,9 +160,8 @@ export interface GeneratedSsrHostSsrEvidence {
     insideTemplate: boolean;
     expected: readonly string[];
     authored: number;
-    sharedComponentSheets: number;
   };
-  admission: { renderPath: string; reason: string } | null;
+  island: RouteIslandEntry | null;
 }
 
 /** The generated host's SSR form: a plain tag with the authored light children. */
@@ -182,11 +174,14 @@ export interface GeneratedHostSsrEvidence {
   lightCaptionPresent: boolean;
   lightChildrenPresent: Record<InteropFramework, boolean>;
   dsdTemplate: boolean;
-  admission: { renderPath: string; reason: string } | null;
+  island: RouteIslandEntry | null;
 }
 
 export interface SsrEvidence {
   htmlPath: string;
+  serverEntryPath: string;
+  publishManifestPath: string;
+  routeIslands: RouteIslandEntry[];
   fixture: { tag: string; tagPresent: boolean; dsdTemplate: boolean };
   foreignComponents: SsrComponentEvidence[];
   generatedHost: GeneratedHostSsrEvidence;
@@ -228,7 +223,7 @@ export interface GeneratedHostComponentEvidence extends Omit<
   eventReachedDocument: boolean;
 }
 
-/** Host-level facts that only the generated Native CE can provide (M09-3). */
+/** Host-level facts that only a live generated Native CE can provide. */
 export interface GeneratedHostEvidence {
   tag: string;
   id: string;
@@ -249,7 +244,7 @@ export interface GeneratedHostEvidence {
   components: GeneratedHostComponentEvidence[];
 }
 
-/** The M11 new-host claim evidence: pre-definition DSD identity vs post-upgrade state. */
+/** The new-host DSD claim evidence: pre-definition DSD identity vs post-upgrade state. */
 export interface GeneratedSsrHostBrowserEvidence {
   tag: string;
   /** The Playwright init-script snapshot never ran: unprovable, treated as red. */
@@ -278,11 +273,11 @@ export interface GeneratedSsrHostBrowserEvidence {
   contentStableAfterUpgrade: boolean;
   /** The page light child is projected by the host's own slot after upgrade. */
   lightChildProjected: boolean;
-  /** M09-2e / #1803 + P-1b: one marked link per delivered sheet before AND after claim. */
+  /** One marked link per authored ESM CSS import before AND after claim. */
   styleLinkCount: number;
-  /** The marked stylesheet hrefs in the shadow root after claim (seeded order). */
+  /** The marked stylesheet hrefs in the shadow root after claim (authored order). */
   styleLinkHrefs: readonly string[];
-  /** The intended count (authored sheets + the shared component sheet). */
+  /** The intended count (authored sheets). */
   styleLinkExpected: number;
   /** The declared sheet applied from the DSD link (computed color before definition). */
   styleApplied: boolean;
@@ -567,7 +562,7 @@ export function validateCorpusConfig(raw: unknown): string[] {
     errors.push('corpus framework order must be native, lit, fast, stencil');
   }
 
-  // The M09-3 generated-host block is validated with the same fail-closed
+  // The generated-host block is validated with the same fail-closed
   // discipline as the canonical corpus: it is hand-maintained source, and a
   // missing or colliding id would silently turn a browser probe into a no-op.
   const generatedHost = raw.generatedHost;
@@ -624,7 +619,7 @@ export function validateCorpusConfig(raw: unknown): string[] {
     usedIds.add(id);
   }
 
-  // The M11 generated-ssr-host block's authored facts, including the intended
+  // The generated-ssr-host block's authored facts, including the intended
   // style-link delivery. The href count is the contract the DSD assertion reads,
   // so a malformed delivery fact must fail here instead of weakening the run.
   const generatedSsrHost = raw.generatedSsrHost;
@@ -650,25 +645,10 @@ export function validateCorpusConfig(raw: unknown): string[] {
   if (!isRecord(styleDelivery)) {
     errors.push('corpus.generatedSsrHost.styleDelivery must be an object');
   } else {
-    const counts: number[] = [];
-    for (const field of ['authored', 'sharedComponentSheets'] as const) {
-      const value = styleDelivery[field];
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-        errors.push(
-          `corpus.generatedSsrHost.styleDelivery.${field} must be a non-negative integer`,
-        );
-      } else {
-        counts.push(value);
-      }
-    }
-    if (counts.length === 2 && counts[0] === 0 && counts[1] === 0) {
-      errors.push('corpus.generatedSsrHost.styleDelivery must deliver at least one sheet');
+    const authored = styleDelivery.authored;
+    if (typeof authored !== 'number' || !Number.isInteger(authored) || authored < 1) {
+      errors.push('corpus.generatedSsrHost.styleDelivery.authored must be a positive integer');
     }
   }
   return errors;
 }
-
-/**
- * Resolve SSR admission without inventing a fallback. A missing or unknown
- * capability is an explicit client-only decision with a stable diagnostic.
- */

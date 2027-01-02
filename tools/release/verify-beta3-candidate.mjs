@@ -199,9 +199,7 @@ await writeFile(
   join(app, 'vite.config.js'),
   `
 import { element } from '@openelement/element/vite';
-export default { plugins: [element({ generatedElementSite(id) {
-  return id === 'counter.tsx' ? { tag: 'proof-counter', root: 'shadow' } : null;
-} }), { name: 'check-browser-graph', generateBundle(_options, bundle) {
+export default { plugins: [element(), { name: 'check-browser-graph', generateBundle(_options, bundle) {
   for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk') {
     for (const id of Object.keys(chunk.modules)) {
       if (id.includes('/typescript/') || id.includes('/@typescript/typescript6/')) {
@@ -214,7 +212,7 @@ export default { plugins: [element({ generatedElementSite(id) {
 );
 await writeFile(
   join(app, 'index.html'),
-  '<proof-counter></proof-counter><script type="module" src="/register.js"></script>',
+  '<oe-counter></oe-counter><script type="module" src="/register.js"></script>',
 );
 for (const file of ['counter.tsx', 'register.js']) {
   await copyFile(
@@ -244,7 +242,7 @@ runNodeEntry(join(app, 'node_modules/@openelement/router/src/cli/cli.js'), ['bui
   cwd: full,
   stdio: 'inherit',
 });
-assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
+assert.match(await readFile(join(full, 'dist-public/index.html'), 'utf8'), /Beta 3 probe/);
 
 async function verifyStartWithoutVite() {
   const prod = await mkdtemp(join(tmpdir(), 'oe-beta3-prod-start-'));
@@ -329,10 +327,10 @@ async function verifyStartWithoutVite() {
 
 await verifyStartWithoutVite();
 if (process.argv.includes('--node22')) {
-  await rm(join(full, 'dist/index.html'));
+  await rm(join(full, 'dist-public/index.html'));
   runNode22(app, ['node_modules/vite/bin/vite.js', 'build']);
   runNode22(full, [join(app, 'node_modules/@openelement/router/src/cli/cli.js'), 'build']);
-  assert.match(await readFile(join(full, 'dist/index.html'), 'utf8'), /Beta 3 probe/);
+  assert.match(await readFile(join(full, 'dist-public/index.html'), 'utf8'), /Beta 3 probe/);
   runNode22(app, [
     join(app, 'node_modules/@openelement/create/src/cli.js'),
     'scaffold-probe',
@@ -351,7 +349,7 @@ if (process.argv.includes('--node22')) {
   // npm and every #!/usr/bin/env node child).
   runPackageScriptsUnderNode22(scaffoldDir);
   assert.match(
-    await readFile(join(scaffoldDir, 'dist/index.html'), 'utf8'),
+    await readFile(join(scaffoldDir, 'dist-public/index.html'), 'utf8'),
     /Rendered before JavaScript arrives/,
   );
   for (const mode of ['wintercg', 'hono', 'fetch']) {

@@ -1,53 +1,155 @@
 /**
  * The SSR fact of the interop qualification (ADR-0189 split of qualify.ts):
- * read the real build's root page and server entry, extract the build's own
- * admission plan, and assert the SSG/DSD SSR contract for the class page and
- * both generated hosts. Server-side only; the browser fact lives in
- * `browser-verify.ts`.
+ * read the real clean-slate build's public root page, server entry, publish
+ * manifest and per-route island manifest, and assert the SSG/DSD SSR contract
+ * for the page and both generated hosts. Server-side only; the browser fact
+ * lives in `browser-verify.ts`.
  */
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { extractSsrAdmissionPlan } from '../../lib/qualify-harness/admission-plan.ts';
+import { escapeAttr, escapeHtml } from '@openelement/element/html';
 import { findServerEntry } from '../../lib/qualify-harness/build-router.ts';
-import {
-  extractRequestTimeStyleLinks,
-  type RequestTimeStyleLinks,
-} from '../../lib/qualify-harness/style-links.ts';
 import { escapeRegExp } from '../../../tools/lib/text.ts';
-import { GENERATED_HOST_CLIENT_ONLY_REASON, requiredFrameworks } from './corpus-schema.ts';
+import { requiredFrameworks } from './corpus-schema.ts';
 import type {
   GeneratedHostSsrEvidence,
-  InteropFramework,
   GeneratedSsrHostSsrEvidence,
   InteropCorpus,
+  InteropFramework,
+  RouteIslandEntry,
   SsrComponentEvidence,
   SsrEvidence,
 } from './corpus-schema.ts';
 
+interface PublishFile {
+  path: string;
+  size: number;
+  sha256: string;
+  cacheControl: string;
+}
+
+/** The clean-slate build manifest (`dist/publish-manifest.json`). */
+interface PublishManifest {
+  version: number;
+  complete: boolean;
+  owner?: string;
+  base?: string;
+  files: PublishFile[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
- * Read the ROOT page's generated HTML (`dist/index.html`).
+ * Read the ROOT page's generated HTML (`dist-public/index.html`).
  *
  * The qualification's SSR assertions describe the fixture route `/`. A tree
  * walk that returns the first `index.html` it meets is order-dependent, and on
- * case-insensitive macOS volumes `dist/about/index.html` sorts before
- * `dist/index.html`. The canonical build output path is therefore read
+ * case-insensitive macOS volumes `dist-public/about/index.html` sorts before
+ * `dist-public/index.html`. The canonical public output path is therefore read
  * directly, and a missing root page is a hard failure: silently asserting
  * against another route's page would turn the SSR contract into a false pass
  * or an unexplainable mismatch, so this never guesses.
  */
-async function readRootPageHtml(distDir: string): Promise<string> {
-  const rootPagePath = join(distDir, 'index.html');
+async function readRootPageHtml(distPublic: string): Promise<string> {
+  const rootPagePath = join(distPublic, 'index.html');
   try {
     return await readFile(rootPagePath, 'utf8');
   } catch {
     throw new Error(
-      `SSG root page missing at ${rootPagePath} (canonical dist layout); refusing to ` +
+      `SSG root page missing at ${rootPagePath} (canonical dist-public layout); refusing to ` +
         'fall back to another index.html because the SSR assertions must read the fixture route "/"',
     );
   }
 }
 
-/** The comparison of a generated shadow host's marked links with the seeded list. */
+/** Read and validate the build's published-file manifest, failing closed. */
+async function readPublishManifest(distRoot: string): Promise<PublishManifest> {
+  const manifestPath = join(distRoot, 'publish-manifest.json');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(manifestPath, 'utf8'));
+  } catch {
+    throw new Error(`clean-slate publish manifest missing or unreadable at ${manifestPath}`);
+  }
+  if (!isRecord(parsed)) throw new Error('publish manifest must be an object');
+  if (parsed.version !== 3) throw new Error('publish manifest version must be 3');
+  if (parsed.complete !== true) throw new Error('publish manifest must be complete');
+  if (!Array.isArray(parsed.files)) throw new Error('publish manifest files must be an array');
+  const files: PublishFile[] = [];
+  for (const [index, entry] of parsed.files.entries()) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.path !== 'string' ||
+      entry.path.length === 0 ||
+      typeof entry.size !== 'number' ||
+      !Number.isInteger(entry.size) ||
+      entry.size < 0 ||
+      typeof entry.sha256 !== 'string' ||
+      typeof entry.cacheControl !== 'string'
+    ) {
+      throw new Error(`publish manifest files[${index}] is malformed`);
+    }
+    files.push({
+      path: entry.path,
+      size: entry.size,
+      sha256: entry.sha256,
+      cacheControl: entry.cacheControl,
+    });
+  }
+  return {
+    version: 3,
+    complete: true,
+    ...(typeof parsed.owner === 'string' ? { owner: parsed.owner } : {}),
+    ...(typeof parsed.base === 'string' ? { base: parsed.base } : {}),
+    files,
+  };
+}
+
+/** Read the build's per-route island manifest entry for one route, failing closed. */
+async function readRouteIslandManifest(
+  distPublic: string,
+  route: string,
+): Promise<{ route: string; islands: RouteIslandEntry[] }> {
+  const manifestDir = join(distPublic, 'island-manifests');
+  let entries: string[];
+  try {
+    entries = await readdir(manifestDir);
+  } catch {
+    throw new Error(`route island manifest directory missing at ${manifestDir}`);
+  }
+  for (const file of entries.sort()) {
+    if (!file.endsWith('.json')) continue;
+    const parsed: unknown = JSON.parse(await readFile(join(manifestDir, file), 'utf8'));
+    if (!isRecord(parsed) || parsed.route !== route) continue;
+    if (!Array.isArray(parsed.islands)) {
+      throw new Error(`${file}: route island manifest islands must be an array`);
+    }
+    const islands: RouteIslandEntry[] = [];
+    for (const [index, entry] of parsed.islands.entries()) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.tagName !== 'string' ||
+        typeof entry.chunkUrl !== 'string' ||
+        typeof entry.strategy !== 'string'
+      ) {
+        throw new Error(`${file}: islands[${index}] must declare tagName, chunkUrl and strategy`);
+      }
+      islands.push({
+        tagName: entry.tagName,
+        chunkUrl: entry.chunkUrl,
+        strategy: entry.strategy,
+      });
+    }
+    return { route, islands };
+  }
+  throw new Error(
+    `route island manifest for ${JSON.stringify(route)} not found under ${manifestDir}`,
+  );
+}
+
+/** The comparison of a generated shadow host's marked links with the published list. */
 interface GeneratedSsrStyleLinkAnalysis {
   readonly expected: readonly string[];
   readonly markedHrefs: readonly string[];
@@ -57,19 +159,16 @@ interface GeneratedSsrStyleLinkAnalysis {
 
 /**
  * Compare a generated shadow host's marked stylesheet links with the build's
- * seeded delivery list for that tag.
+ * delivered list for that tag.
  *
- * Intended after the class-lane deletion (#1805) P-1b delivery: a generated
- * shadow host's DSD template declares ONE marked link per delivered sheet — the
- * island's authored `styles` sheet(s) first, then the app-wide shared COMPONENT
- * stylesheet when the island's statically admitted class candidates reached it
- * (a generated host has no class-lane `static styles`/`__utilityClasses` pair,
- * so the class-candidate registry is the build-time authority and the shared
- * sheet styles the shadow tree through the same content-addressed asset). Both
- * links must be INSIDE the template (a document link cannot reach a shadow
- * tree), name emitted client assets, and appear exactly once, in seeded order.
+ * Clean-slate shadow components declare styles through side-effect ESM CSS
+ * imports; the compiler resolves each import to an emitted
+ * `/client/assets/oe-<tag>.css` asset and the SSR host serializer emits ONE
+ * marked link per delivered sheet INSIDE the DSD template (a document link
+ * cannot reach a shadow tree). Links must appear exactly once, in authored
+ * order, and inside the template.
  *
- * Pure: the caller supplies the seeded list and the host region, so the
+ * Pure: the caller supplies the delivered list and the host region, so the
  * negative controls in the fixture test can falsify every half of the rule
  * without a build.
  */
@@ -94,14 +193,14 @@ export function analyzeGeneratedSsrStyleLinks(
     marked.every((entry) => entry.at > templateOpen && entry.at < templateClose);
   if (expected.length === 0) {
     failures.push(
-      `${tag}: the build seeded no style-link row for this generated host (its authored ` +
-        'sheet(s) and, when the shadow tree consumes it, the shared component sheet must be delivered)',
+      `${tag}: the build published no style-link row for this generated host (its authored ` +
+        'ESM CSS import must be delivered as a marked DSD link)',
     );
   }
   if (marked.length !== expected.length) {
     failures.push(
       `${tag}: the DSD template must declare exactly one marked stylesheet link per delivered ` +
-        `sheet (expected ${expected.length}: authored + shared component sheet), saw ${marked.length}`,
+        `sheet (expected ${expected.length}, saw ${marked.length})`,
     );
   }
   for (const entry of marked) {
@@ -123,16 +222,16 @@ export function analyzeGeneratedSsrStyleLinks(
     if (hrefs.length === expected.length && expected.some((url, index) => hrefs[index] !== url)) {
       failures.push(
         `${tag}: the marked stylesheet links ${JSON.stringify(hrefs)} do not match the build's ` +
-          `seeded delivery list ${JSON.stringify(expected)} (authored first, shared component sheet appended)`,
+          `delivered list ${JSON.stringify(expected)} (authored CSS import order)`,
       );
     }
   }
   return { expected, markedHrefs: hrefs, insideTemplate, failures };
 }
 
-/** Read the emitted client asset a seeded stylesheet URL names, or report why not. */
+/** Read the emitted client CSS asset a stylesheet URL names, or report why not. */
 async function readEmittedCss(
-  distDir: string,
+  distPublic: string,
   href: string,
   tag: string,
   failures: string[],
@@ -144,7 +243,7 @@ async function readEmittedCss(
     return null;
   }
   try {
-    const text = await readFile(join(distDir, href.replace(/^\/+/, '')), 'utf8');
+    const text = await readFile(join(distPublic, href.replace(/^\/+/, '')), 'utf8');
     if (text.trim() === '') {
       failures.push(`${tag}: the emitted stylesheet ${href} is empty`);
       return null;
@@ -156,86 +255,96 @@ async function readEmittedCss(
   }
 }
 
+/** Assert one public path is present and non-empty in the publish manifest. */
+function assertPublishedFile(
+  manifest: PublishManifest,
+  publicPath: string,
+  label: string,
+  failures: string[],
+): void {
+  const normalized = publicPath.replace(/^\/+/, '');
+  const file = manifest.files.find((entry) => entry.path === normalized);
+  if (!file) {
+    failures.push(
+      `${label}: public asset ${JSON.stringify(publicPath)} is missing from publish-manifest.json`,
+    );
+  } else if (file.size <= 0) {
+    failures.push(`${label}: public asset ${JSON.stringify(publicPath)} is empty`);
+  }
+}
+
 /**
- * The intended two-link delivery, proven from build facts and emitted bytes:
- * the seeded list has exactly the authored sheets followed by the app-wide
- * shared component sheet; the DSD template declares exactly that list inside
- * the template; the authored asset carries the authored rule; the shared asset
- * is the shadow-applicable component sheet (`:host`), which is why the DSD —
- * and not a document link — has to declare it.
- *
- * The fixture's authored truth is `styleDelivery` in `corpus.json`: the
- * authored sheet count is the island's declared `styles` list; the shared
- * component sheet count is what P-1b appends for a generated shadow host whose
- * module contributed static class candidates. A regression on either side
- * (missing/extra link, outside the template, duplicate, wrong asset, stale
- * fixture fact) is a failure, never a skip.
+ * The intended clean-slate style delivery, proven from build facts and emitted
+ * bytes: the shadow host's side-effect CSS import resolves to the published
+ * `/client/assets/oe-<tag>.css` asset; the DSD template declares exactly one
+ * marked link for it inside the template; and the emitted asset carries the
+ * authored rule.
  */
 async function assertGeneratedSsrStyleDelivery(
-  distDir: string,
+  distPublic: string,
+  publishManifest: PublishManifest,
   corpus: InteropCorpus,
-  seed: RequestTimeStyleLinks,
   region: string,
   failures: string[],
 ): Promise<GeneratedSsrStyleLinkAnalysis> {
   const host = corpus.generatedSsrHost;
-  const expected = seed.byTag.get(host.tag) ?? [];
-  const analysis = analyzeGeneratedSsrStyleLinks(region, host.tag, expected);
-  failures.push(...analysis.failures);
-  const delivery = host.styleDelivery;
-  const authored = expected.slice(0, delivery.authored);
-  const shared = expected.slice(delivery.authored);
-  if (expected.length !== delivery.authored + delivery.sharedComponentSheets) {
+  const authoredHref = `/client/assets/oe-${host.tag}.css`;
+  const expected = [authoredHref];
+  if (host.styleDelivery.authored !== expected.length) {
     failures.push(
-      `${host.tag}: the build seeded ${expected.length} stylesheet link(s); the authored contract ` +
-        `is ${delivery.authored} authored + ${delivery.sharedComponentSheets} shared component sheet(s)`,
+      `${host.tag}: the clean-slate build delivers ${expected.length} authored stylesheet link(s); ` +
+        `the corpus styleDelivery declares ${host.styleDelivery.authored}`,
     );
   }
-  if (delivery.sharedComponentSheets > 0) {
-    if (seed.componentSheets.length !== delivery.sharedComponentSheets) {
-      failures.push(
-        `${host.tag}: the build seeded ${seed.componentSheets.length} app-wide shared component ` +
-          `sheet(s), the authored contract declares ${delivery.sharedComponentSheets}`,
-      );
-    }
-    if (shared.some((href, index) => href !== seed.componentSheets[index])) {
-      failures.push(
-        `${host.tag}: the shared component sheet must be appended after the authored sheet(s) ` +
-          `(seeded ${JSON.stringify(expected)}, component sheets ${JSON.stringify(seed.componentSheets)})`,
-      );
-    }
-  }
-  for (const href of authored) {
-    const css = await readEmittedCss(distDir, href, host.tag, failures);
-    if (css !== null && !css.includes(`.${host.styleClass}`)) {
-      failures.push(
-        `${host.tag}: the authored stylesheet ${href} does not carry the authored ` +
-          `.${host.styleClass} rule`,
-      );
-    }
-  }
-  for (const href of shared) {
-    const css = await readEmittedCss(distDir, href, host.tag, failures);
-    if (css !== null && !css.includes(':host')) {
-      failures.push(
-        `${host.tag}: the shared component stylesheet ${href} carries no :host rule; the DSD ` +
-          'declares it so the shadow tree can be styled, so it is not the shared component sheet',
-      );
-    }
+  assertPublishedFile(publishManifest, authoredHref, host.tag, failures);
+  const analysis = analyzeGeneratedSsrStyleLinks(region, host.tag, expected);
+  failures.push(...analysis.failures);
+  const css = await readEmittedCss(distPublic, authoredHref, host.tag, failures);
+  if (css !== null && !css.includes(`.${host.styleClass}`)) {
+    failures.push(
+      `${host.tag}: the authored stylesheet ${authoredHref} does not carry the authored ` +
+        `.${host.styleClass} rule`,
+    );
   }
   return analysis;
 }
 
 export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<SsrEvidence> {
-  const distDir = join(appDir, 'dist');
-  const html = await readRootPageHtml(distDir);
-  const entryPath = await findServerEntry(distDir);
-  const entryText = await readFile(entryPath, 'utf8');
-  const plan = extractSsrAdmissionPlan(entryText);
-  const styleLinkSeed = extractRequestTimeStyleLinks(entryText);
-  const decisions = new Map(plan.decisions.map((decision) => [decision.tagName, decision]));
-  const foreignComponents: SsrComponentEvidence[] = [];
+  const distPublic = join(appDir, 'dist-public');
+  const distRoot = join(appDir, 'dist');
+  const html = await readRootPageHtml(distPublic);
+  const serverEntryPath = await findServerEntry(distRoot);
+  const entryText = await readFile(serverEntryPath, 'utf8');
+  const publishManifest = await readPublishManifest(distRoot);
+  const routeManifest = await readRouteIslandManifest(distPublic, corpus.application.route);
   const failures: string[] = [];
+
+  assertPublishedFile(publishManifest, '/index.html', 'index.html', failures);
+  if (!entryText.includes('createOpenElementHandler')) {
+    failures.push('server entry does not create the clean-slate openElement handler');
+  }
+  if (!entryText.includes('islandAssets')) {
+    failures.push('server entry manifest does not carry islandAssets');
+  }
+  const islandByTag = new Map<string, RouteIslandEntry>();
+  for (const entry of routeManifest.islands) {
+    if (islandByTag.has(entry.tagName)) {
+      failures.push(`${entry.tagName}: route island manifest declares the tag more than once`);
+      continue;
+    }
+    islandByTag.set(entry.tagName, entry);
+    if (!/^\/client\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(entry.chunkUrl)) {
+      failures.push(
+        `${entry.tagName}: island chunk URL ${JSON.stringify(entry.chunkUrl)} is not a local client JS asset`,
+      );
+    }
+    assertPublishedFile(publishManifest, entry.chunkUrl, entry.tagName, failures);
+    if (!entryText.includes(entry.chunkUrl)) {
+      failures.push(
+        `${entry.tagName}: island chunk ${entry.chunkUrl} is not referenced by the server entry islandAssets manifest`,
+      );
+    }
+  }
 
   // The canonical fixture island's region. The generated-host block authors the
   // same foreign tags and the same child texts, so the pre-existing
@@ -255,6 +364,7 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     failures.push(`${fixtureTag}: canonical fixture region missing from SSR HTML`);
   }
 
+  const foreignComponents: SsrComponentEvidence[] = [];
   for (const component of corpus.components) {
     const escapedTag = escapeRegExp(component.tag);
     const tagPresent = new RegExp(`<${escapedTag}(?:\\s[^>]*)?>`, 'i').test(fixtureRegion);
@@ -263,13 +373,13 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
       `<${escapedTag}(?:\\s[^>]*)?>\\s*<template\\s+shadowrootmode`,
       'i',
     ).test(fixtureRegion);
-    const decision = decisions.get(component.tag) ?? null;
+    const island = islandByTag.get(component.tag) ?? null;
     foreignComponents.push({
       tag: component.tag,
       tagPresent,
       lightDomChildPresent,
       dsdTemplate,
-      admission: decision ? { renderPath: decision.renderPath, reason: decision.reason } : null,
+      island,
     });
     if (!tagPresent) {
       failures.push(`${component.tag}: tag missing from SSR HTML`);
@@ -280,10 +390,10 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     if (dsdTemplate) {
       failures.push(`${component.tag}: unknown foreign tag received a DSD template`);
     }
-    if (!decision) {
-      failures.push(`${component.tag}: no admission decision was emitted`);
-    } else if (decision.renderPath !== 'client-only') {
-      failures.push(`${component.tag}: admission=${decision.renderPath}, expected client-only`);
+    if (island) {
+      failures.push(
+        `${component.tag}: unknown foreign tag was published as an island entry (${island.chunkUrl})`,
+      );
     }
   }
 
@@ -298,10 +408,9 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     failures.push(`${fixtureTag}: expected DSD fixture root missing`);
   }
 
-  // M09-3 generated-host block. The generated island declares `ssr: false`
-  // (M11 wiring owns entry-level DSD SSR), so its only honest server form is a
-  // plain host tag carrying the authored light children; the admission plan
-  // must say client-only and must not list the tag as renderable.
+  // The live generated host is a shadow-root live component in the clean-slate
+  // compiler, so it DSD SSR by default and carries its authored light children
+  // after the template.
   const generated = corpus.generatedHost;
   const escapedGenerated = escapeRegExp(generated.tag);
   const generatedTagPattern = new RegExp(`<${escapedGenerated}(?:\\s[^>]*)?>`, 'i');
@@ -339,7 +448,7 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
       ];
     }),
   ) as Record<InteropFramework, boolean>;
-  const generatedDecision = decisions.get(generated.tag) ?? null;
+  const generatedIsland = islandByTag.get(generated.tag) ?? null;
   const generatedHostEvidence: GeneratedHostSsrEvidence = {
     tag: generated.tag,
     id: generated.id,
@@ -348,9 +457,7 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     lightCaptionPresent,
     lightChildrenPresent,
     dsdTemplate: generatedDsdTemplate,
-    admission: generatedDecision
-      ? { renderPath: generatedDecision.renderPath, reason: generatedDecision.reason }
-      : null,
+    island: generatedIsland,
   };
 
   if (!generatedTagPresent) {
@@ -362,12 +469,10 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     );
   }
   if (generatedOpen < 0 || generatedClose <= generatedOpen) {
-    failures.push(`${generated.tag}: generated host is not a plain tag carrying light children`);
+    failures.push(`${generated.tag}: generated host region missing from SSR HTML`);
   }
-  if (generatedDsdTemplate) {
-    failures.push(
-      `${generated.tag}: generated host received a DSD template (client-only boundary violated)`,
-    );
+  if (!generatedDsdTemplate) {
+    failures.push(`${generated.tag}: generated host has no DSD template in SSR HTML`);
   }
   if (!lightCaptionPresent) {
     failures.push(`${generated.lightCaptionId}: authored named-slot light child missing`);
@@ -379,32 +484,19 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
       );
     }
   }
-  if (!generatedDecision) {
-    failures.push(`${generated.tag}: no admission decision was emitted`);
-  } else if (generatedDecision.renderPath !== 'client-only') {
+  if (!generatedIsland) {
+    failures.push(`${generated.tag}: live generated host has no route island manifest entry`);
+  } else if (generatedIsland.strategy !== 'load') {
     failures.push(
-      `${generated.tag}: admission=${generatedDecision.renderPath}, expected client-only`,
-    );
-  } else if (generatedDecision.reason !== GENERATED_HOST_CLIENT_ONLY_REASON) {
-    failures.push(
-      `${generated.tag}: admission reason=${JSON.stringify(generatedDecision.reason)}, ` +
-        `expected ${JSON.stringify(GENERATED_HOST_CLIENT_ONLY_REASON)}`,
-    );
-  }
-  if (!plan.clientOnlyTags.includes(generated.tag)) {
-    failures.push(`${generated.tag}: tag is not in the admission plan's client-only set`);
-  }
-  if (plan.renderableTags.includes(generated.tag)) {
-    failures.push(
-      `${generated.tag}: tag was admitted as server-rendered without entry-level DSD SSR`,
+      `${generated.tag}: island strategy=${JSON.stringify(generatedIsland.strategy)}, expected "load"`,
     );
   }
 
-  // M11 complete vertical: the REAL build must serve the page's `ssr: true`
-  // generated shadow host through the generated entry's static host import +
-  // single-owner registration pairing + serializer nested seam + emitted
-  // producer. Structural facts only (the byte-level escaping is pinned by the
-  // Node vertical suite); the admission decision must be server-rendered.
+  // The REAL build must serve the page's live generated shadow host through the
+  // compiler DSD SSR host, the route island manifest entry and the emitted
+  // shadow stylesheet asset. Structural facts only (the byte-level escaping is
+  // pinned by the Node compiler tests); the host must be server-rendered with
+  // literal attributes and the light child after `</template>`.
   const generatedSsr = corpus.generatedSsrHost;
   const generatedSsrOpenTagPattern = new RegExp(`<${escapeRegExp(generatedSsr.tag)}([^>]*)>`, 'i');
   const generatedSsrOpenTag = generatedSsrOpenTagPattern.exec(html);
@@ -415,33 +507,34 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
       ? html.slice(generatedSsrOpen, generatedSsrClose + generatedSsr.tag.length + 3)
       : '';
   const generatedSsrTagPresent = generatedSsrOpen >= 0;
+  const generatedSsrOpenAttrs = generatedSsrOpenTag?.[1] ?? '';
   const generatedSsrIdMatches =
     generatedSsrOpenTag !== null &&
-    new RegExp(`\\sid="${escapeRegExp(generatedSsr.id)}"`, 'i').test(generatedSsrOpenTag[1] ?? '');
+    new RegExp(`\\sid="${escapeRegExp(generatedSsr.id)}"`, 'i').test(generatedSsrOpenAttrs);
   const generatedSsrDsdTemplate = /<template\s+shadowrootmode="open"/i.test(generatedSsrRegion);
   const generatedSsrTemplateClose = generatedSsrRegion.indexOf('</template>');
   const generatedSsrLightChild = generatedSsrRegion.indexOf(
     `<span slot="${generatedSsr.lightChildSlot}">`,
   );
   const generatedSsrLightChildAfterTemplate =
-    generatedSsrTemplateClose >= 0 &&
-    generatedSsrLightChild > generatedSsrTemplateClose &&
-    generatedSsrTemplateClose < generatedSsrLightChild;
+    generatedSsrTemplateClose >= 0 && generatedSsrLightChild > generatedSsrTemplateClose;
   const generatedSsrRawScriptAbsent = !generatedSsrRegion.includes('<script');
-  // M09-2e / #1803 + P-1b: the shadow host's delivered sheets are canonical
-  // marked links INSIDE the template (no JS required to apply them) — one per
-  // delivered sheet, no duplicates. The generated entry's seeded per-tag list is
-  // the build fact this asserts against, and the fixture's authored truth is
-  // corpus.generatedSsrHost.styleDelivery (authored sheet + shared component
-  // sheet).
+  const generatedSsrEscapedTitleAttr = ` title="${escapeAttr(generatedSsr.title)}"`;
+  const generatedSsrEscapedNoteAttr = ` note="${escapeAttr(generatedSsr.note)}"`;
+  const generatedSsrEscapedTitleText = escapeHtml(generatedSsr.title);
+  const generatedSsrEscapedNoteText = escapeHtml(generatedSsr.note);
+  const generatedSsrTitleAttrPresent = generatedSsrOpenAttrs.includes(generatedSsrEscapedTitleAttr);
+  const generatedSsrNoteAttrPresent = generatedSsrOpenAttrs.includes(generatedSsrEscapedNoteAttr);
+  const generatedSsrTitleTextPresent = generatedSsrRegion.includes(generatedSsrEscapedTitleText);
+  const generatedSsrNoteTextPresent = generatedSsrRegion.includes(generatedSsrEscapedNoteText);
   const styleLinkAnalysis = await assertGeneratedSsrStyleDelivery(
-    distDir,
+    distPublic,
+    publishManifest,
     corpus,
-    styleLinkSeed,
     generatedSsrRegion,
     failures,
   );
-  const generatedSsrDecision = decisions.get(generatedSsr.tag) ?? null;
+  const generatedSsrIsland = islandByTag.get(generatedSsr.tag) ?? null;
   const generatedSsrHostEvidence: GeneratedSsrHostSsrEvidence = {
     tag: generatedSsr.tag,
     id: generatedSsr.id,
@@ -456,14 +549,11 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
       insideTemplate: styleLinkAnalysis.insideTemplate,
       expected: styleLinkAnalysis.expected,
       authored: generatedSsr.styleDelivery.authored,
-      sharedComponentSheets: generatedSsr.styleDelivery.sharedComponentSheets,
     },
-    admission: generatedSsrDecision
-      ? { renderPath: generatedSsrDecision.renderPath, reason: generatedSsrDecision.reason }
-      : null,
+    island: generatedSsrIsland,
   };
   if (!generatedSsrTagPresent) {
-    failures.push(`${generatedSsr.tag}: ssr:true generated host tag missing from SSR HTML`);
+    failures.push(`${generatedSsr.tag}: generated shadow host tag missing from SSR HTML`);
   }
   if (!generatedSsrIdMatches) {
     failures.push(
@@ -472,7 +562,7 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
   }
   if (!generatedSsrDsdTemplate) {
     failures.push(
-      `${generatedSsr.tag}: ssr:true generated host has no canonical DSD template in the real build`,
+      `${generatedSsr.tag}: generated shadow host has no canonical DSD template in the real build`,
     );
   }
   if (!generatedSsrLightChildAfterTemplate) {
@@ -483,11 +573,26 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
   if (!generatedSsrRawScriptAbsent) {
     failures.push(`${generatedSsr.tag}: raw script markup reached the generated host content`);
   }
-  if (!generatedSsrDecision) {
-    failures.push(`${generatedSsr.tag}: no admission decision was emitted`);
-  } else if (generatedSsrDecision.renderPath !== 'ssr+client') {
+  if (!generatedSsrTitleAttrPresent) {
     failures.push(
-      `${generatedSsr.tag}: admission=${generatedSsrDecision.renderPath}, expected ssr+client`,
+      `${generatedSsr.tag}: literal title attribute is not safely escaped on the host element`,
+    );
+  }
+  if (!generatedSsrNoteAttrPresent) {
+    failures.push(
+      `${generatedSsr.tag}: literal note attribute is not safely escaped on the host element`,
+    );
+  }
+  if (!generatedSsrTitleTextPresent || !generatedSsrNoteTextPresent) {
+    failures.push(
+      `${generatedSsr.tag}: literal prop values are not safely escaped in the shadow content`,
+    );
+  }
+  if (!generatedSsrIsland) {
+    failures.push(`${generatedSsr.tag}: live shadow host has no route island manifest entry`);
+  } else if (generatedSsrIsland.strategy !== 'load') {
+    failures.push(
+      `${generatedSsr.tag}: island strategy=${JSON.stringify(generatedSsrIsland.strategy)}, expected "load"`,
     );
   }
 
@@ -495,7 +600,10 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     throw new Error(`SSR interoperability mismatches:\n- ${failures.join('\n- ')}`);
   }
   return {
-    htmlPath: 'dist/index.html',
+    htmlPath: 'dist-public/index.html',
+    serverEntryPath: 'dist/server/entry.js',
+    publishManifestPath: 'dist/publish-manifest.json',
+    routeIslands: routeManifest.islands,
     fixture: {
       tag: fixtureTag,
       tagPresent: fixtureTagPresent,

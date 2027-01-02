@@ -33,7 +33,7 @@
     "lightChildText": "light & child",
     "styleClass": "interop-styled",
     "styleColor": "rgb(12, 34, 56)",
-    "styleDelivery": { "authored": 1, "sharedComponentSheets": 1 }
+    "styleDelivery": { "authored": 1 }
   },
   "components": [
     {

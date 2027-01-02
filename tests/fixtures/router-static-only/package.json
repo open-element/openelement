@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "node ../../../tools/repo/clean.ts dist && oe build",
-    "build:base-path": "node ../../../tools/repo/clean.ts dist && node build-base-path.ts",
+    "build": "node ../../../tools/repo/clean.ts dist dist-public && oe build",
+    "build:base-path": "node ../../../tools/repo/clean.ts dist dist-public && node build-base-path.ts",
     "check:zero-island": "node check-zero-island.ts",
     "e2e:browsers": "playwright test --config ../playwright.config.ts",
     "gate": "node ../../../tools/repo/gate.ts @openelement/fixture-router-static-only#build @openelement/fixture-router-static-only#typecheck @openelement/fixture-router-static-only#check:zero-island @openelement/fixture-router-static-only#build:base-path @openelement/fixture-router-static-only#e2e:browsers",

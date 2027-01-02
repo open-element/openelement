@@ -1,7 +1,4 @@
 // Runs inside the disposable consumer. Only this placement opts into Lit SSR.
-import { attachPageDescriptor } from '@openelement/router/internal/page';
-import { createPageHandler } from '@openelement/router/internal/document';
-
 const bytes = new TextEncoder();
 type Fault = 'missing' | 'preflight' | 'late' | 'shoelace';
 
@@ -24,8 +21,9 @@ async function prepare(count: number, version: string, fault?: Fault) {
       : html`<md-filled-button>Buy ${count}</md-filled-button>`;
     const markup = collectResultSync(render(template, { deferHydration: true }));
     if (fault === 'preflight') throw Error('failed preflight');
-    if (!markup.includes('defer-hydration') || !markup.includes('shadowrootmode="open"'))
+    if (!markup.includes('defer-hydration') || !markup.includes('shadowrootmode="open"')) {
       throw Error('missing deferred DSD');
+    }
     return { markup, reason: null };
   } catch (error) {
     return { markup: fallback, reason: error instanceof Error ? error.message : String(error) };
@@ -40,8 +38,11 @@ export async function respond(
 ): Promise<{ response: Response; reason: string | null }> {
   const url = new URL(request.url);
   if (request.method === 'POST') {
-    if (request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
+    if (
+      request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded'
+    ) {
       return { response: new Response(null, { status: 415 }), reason: null };
+    }
     const values = (await request.formData()).getAll('count');
     const count = Number(values[0]);
     if (
@@ -49,72 +50,67 @@ export async function respond(
       !Number.isSafeInteger(count) ||
       count < 1 ||
       String(count) !== values[0]
-    )
+    ) {
       return { response: new Response(null, { status: 400 }), reason: null };
+    }
     return { response: new Response('Received ' + count), reason: null };
   }
-  let reason: string | null = null;
-  const page = attachPageDescriptor(async (data: { count: number }) => {
-    const result = await prepare(data.count, version, fault);
-    reason = result.reason;
-    // The isolated probe also exercises focus inside DSD before upgrade.
-    if (url.searchParams.has('probe')) return result.markup;
-    const enhanced = result.reason ? '' : '<span hidden>' + result.markup + '</span>';
-    return `<form action="/buy" method="post"><input type="hidden" name="count" value="${data.count}"><button type="submit">Buy ${data.count}</button>${enhanced}</form>`;
-  });
-  const handler = createPageHandler(page, {
-    load() {
-      const count = Number(url.searchParams.get('count'));
-      return Number.isSafeInteger(count) && count > 0
-        ? { count }
-        : new Response(null, { status: 400 });
+  const count = Number(url.searchParams.get('count'));
+  if (!Number.isSafeInteger(count) || count < 1) {
+    return { response: new Response(null, { status: 400 }), reason: null };
+  }
+  const result = await prepare(count, version, fault);
+  const probe = url.searchParams.has('probe');
+  const htmlHeaders = { 'content-type': 'text/html; charset=utf-8' };
+  if (result.reason) {
+    const markup = probe
+      ? result.markup
+      : `<form action="/buy" method="post"><input type="hidden" name="count" value="${count}"><button type="submit">Buy ${count}</button></form>`;
+    return {
+      response: new Response('<!doctype html>' + markup, { headers: htmlHeaders }),
+      reason: result.reason,
+    };
+  }
+  const markup = probe
+    ? result.markup
+    : `<form action="/buy" method="post"><input type="hidden" name="count" value="${count}"><button type="submit">Buy ${count}</button><span hidden>${result.markup}</span></form>`;
+  const work = new AbortController();
+  let abort: () => void = () => {};
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        abort = () => {
+          controller.error(request.signal.reason);
+          work.abort(request.signal.reason);
+        };
+        if (request.signal.aborted) {
+          abort();
+          return;
+        }
+        request.signal.addEventListener('abort', abort, { once: true });
+        controller.enqueue(
+          bytes.encode(
+            '<!doctype html><main>' + markup + '<script>import("/material.js")</script>',
+          ),
+        );
+      },
+      async pull(controller) {
+        try {
+          await tail(work.signal);
+          if (work.signal.aborted) return;
+          if (fault === 'late') throw Error('post-flush failure');
+          controller.enqueue(bytes.encode('<p id="done">Complete</p></main>'));
+          controller.close();
+        } finally {
+          request.signal.removeEventListener('abort', abort);
+        }
+      },
+      cancel(reason) {
+        request.signal.removeEventListener('abort', abort);
+        work.abort(reason);
+      },
     },
-    render(view) {
-      const markup = String(view);
-      if (reason) return '<!doctype html>' + markup;
-      const work = new AbortController();
-      let abort: () => void;
-      return new ReadableStream(
-        {
-          start(controller) {
-            abort = () => {
-              controller.error(request.signal.reason);
-              work.abort(request.signal.reason);
-            };
-            if (request.signal.aborted) return abort();
-            request.signal.addEventListener('abort', abort, { once: true });
-            controller.enqueue(
-              bytes.encode(
-                '<!doctype html><main>' + markup + '<script>import("/material.js")</script>',
-              ),
-            );
-          },
-          async pull(controller) {
-            try {
-              await tail(work.signal);
-              if (work.signal.aborted) return;
-              if (fault === 'late') throw Error('post-flush failure');
-              controller.enqueue(bytes.encode('<p id="done">Complete</p></main>'));
-              controller.close();
-            } finally {
-              request.signal.removeEventListener('abort', abort);
-            }
-          },
-          cancel(reason) {
-            request.signal.removeEventListener('abort', abort);
-            work.abort(reason);
-          },
-        },
-        { highWaterMark: 0 },
-      );
-    },
-  });
-  // createPageHandler returns the framework-neutral HttpHandler
-  // `(request, route, next) => Response`. This probe has no router of its own
-  // and the page needs no route params, so hand it the route context a host
-  // would supply and a fallthrough next the standalone page handler never uses.
-  const response = await handler(request, { url, params: {}, searchParams: url.searchParams }, () =>
-    Promise.resolve(new Response(null, { status: 404 })),
+    { highWaterMark: 0 },
   );
-  return { response, reason };
+  return { response: new Response(stream, { headers: htmlHeaders }), reason: null };
 }

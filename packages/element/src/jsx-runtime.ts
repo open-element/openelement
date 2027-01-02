@@ -1,58 +1,40 @@
-/**
- * Supported JSX transform entrypoint for Element authors.
- *
- * This module exists only so TSX sources typecheck
- * (`jsxImportSource: @openelement/element`) while authoring components that
- * the OpenElement Vite plugin lowers to generated element modules. Compiled output
- * never calls these factories, so `jsx`/`jsxs`/`Fragment` fail closed with a
- * diagnostic: JSX executing at runtime means the module never passed through
- * the compiler.
- */
-import { jsxOutsideCompiler } from './internal/core/compile-lifecycle.ts';
+import { OpenElementError } from '@openelement/protocol/errors';
+import type { HydrateStrategy } from '@openelement/protocol/island';
 
-/** Typechecking-only factory; fails closed when executed at runtime. */
-export function jsx(_type: unknown, _props: unknown): JSX.Element {
-  return jsxOutsideCompiler();
+function fail(): never {
+  throw new OpenElementError(
+    'OE_JSX_OUTSIDE_COMPILER',
+    'JSX executed outside the OpenElement compiler pipeline',
+  );
 }
 
-/** Typechecking-only factory; fails closed when executed at runtime. */
-export function jsxs(_type: unknown, _props: unknown): JSX.Element {
-  return jsxOutsideCompiler();
+/** Typechecking-only factory; fails closed if executed at runtime. */
+export function jsx(_type: unknown, _props: unknown, _key?: unknown): never {
+  return fail();
 }
 
-/** Typechecking-only fragment marker; fails closed when executed at runtime. */
-export function Fragment(_props?: unknown): JSX.Element {
-  return jsxOutsideCompiler();
+/** Typechecking-only factory; fails closed if executed at runtime. */
+export function jsxs(_type: unknown, _props: unknown, _key?: unknown): never {
+  return fail();
 }
 
-/**
- * ADR-0207 §4 — call-site hydration override on live island JSX call sites.
- * `hydrate` is compiler-reserved: it is consumed at compile time and never
- * leaked to the component's own props record.
- */
-export type IslandHydrateStrategy = 'load' | 'idle' | 'visible' | 'only';
+/** Typechecking-only fragment marker; fails closed if executed at runtime. */
+export function Fragment(_props?: unknown): never {
+  return fail();
+}
 
 /** JSX type interface consumed by TypeScript's automatic JSX transform. */
 export declare namespace JSX {
-  /**
-   * JSX expression result — a nominal opaque type. The compiler lowers JSX
-   * expressions into generated element code at build time; at runtime no
-   * JSX value exists, so this type is intentionally uninhabited.
-   */
   interface Element {
-    readonly __compiledJsxElement: unique symbol;
+    readonly __oeJsxElement: unique symbol;
   }
 
   interface ElementClass {
     render(): unknown;
   }
 
-  /**
-   * Native Declarative Shadow DOM `<template>` attributes (ADR-0207 §3):
-   * `shadowrootmode` is the opt-in and the standard DSD flags are forwarded
-   * natively. Ordinary `<template>` elements without `shadowrootmode` keep
-   * their platform HTML semantics.
-   */
+  type IslandHydrateStrategy = HydrateStrategy;
+
   interface TemplateAttributes {
     shadowrootmode?: 'open' | 'closed';
     shadowrootdelegatesfocus?: boolean;
@@ -61,23 +43,40 @@ export declare namespace JSX {
     [attribute: string]: unknown;
   }
 
+  interface HTMLAttributes {
+    popover?: string | boolean;
+    popovertarget?: string;
+    popovertargetaction?: string;
+    commandfor?: string;
+    command?: string;
+    inert?: boolean;
+    enterkeyhint?: string;
+    inputmode?: string;
+    class?: string;
+    className?: string;
+    style?: string | Record<string, string | number | null | undefined>;
+    ref?: unknown;
+    key?: string | number;
+    children?: unknown;
+    [attribute: string]: unknown;
+  }
+
   interface IntrinsicElements {
-    template: TemplateAttributes & { children?: unknown };
-    [elemName: string]: Record<string, unknown>;
+    template: TemplateAttributes & {
+      key?: string | number;
+      ref?: unknown;
+      hydrate?: IslandHydrateStrategy;
+      media?: string;
+      children?: unknown;
+    };
+    [elemName: string]: HTMLAttributes;
   }
 
   interface IntrinsicAttributes {
     key?: string | number;
-    ref?: (el: globalThis.Element) => void;
-    /**
-     * Call-site hydration strategy (ADR-0207 §4). Accepted on every JSX
-     * component call without widening the component's own props contract.
-     */
+    ref?: unknown;
     hydrate?: IslandHydrateStrategy;
-    /**
-     * Slotted / projected children (e.g. a shadow DSD `<slot />` host with no
-     * declared JS props). Accepted without widening the component's own props.
-     */
+    media?: string;
     children?: unknown;
   }
 
@@ -89,3 +88,7 @@ export declare namespace JSX {
     children: unknown;
   }
 }
+
+export type IslandHydrateStrategy = JSX.IslandHydrateStrategy;
+export type TemplateAttributes = JSX.TemplateAttributes;
+export type HTMLAttributes = JSX.HTMLAttributes;

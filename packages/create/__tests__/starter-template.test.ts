@@ -654,9 +654,9 @@ test.skipIf(!buildSmokeAvailable)(
       expect(build.status, `showcase oe build:\n${build.stdout}${build.stderr}`).toEqual(0);
 
       const homeHtml = readFileSync(join(appDir, 'dist-public', 'index.html'), 'utf8');
-      expect(homeHtml).toMatch(/<my-counter\b[^>]*data-oe-light/);
+      expect(homeHtml).toMatch(/<my-counter\b[^>]*data-oe-ssr/);
       expect(homeHtml).not.toContain('shadowrootmode');
-      expect(homeHtml).toMatch(/<output[^>]*><!--oe:t:0-->0<!--oe:\/t:0--><\/output>/);
+      expect(homeHtml).toMatch(/<output[^>]*>0<\/output>/);
       expect(homeHtml).toMatch(/aria-label="Reset count"[^>]*disabled=""/);
       expect(homeHtml).toMatch(/<main[^>]*id="content"[^>]*tabindex="-1"/);
       expect(homeHtml).toContain('focus:not-sr-only focus:fixed');
@@ -666,7 +666,7 @@ test.skipIf(!buildSmokeAvailable)(
       expect(homeHtml).toContain('aria-label="Decrease count"');
       expect(homeHtml).toContain('aria-label="Increase count"');
       expect(homeHtml).toContain('−');
-      expect(homeHtml).toContain('<live-timer data-island-activate="only"></live-timer>');
+      expect(homeHtml).toContain('<live-timer data-oe-activate="only"></live-timer>');
       expect(homeHtml).toContain('<noscript>Enable JavaScript to start the timer.</noscript>');
       expect(homeHtml).not.toContain('seconds on this page');
       // The unified <MyCounter /> import carries no literal tag, so the route
@@ -1005,8 +1005,8 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
     (await buildTemplates(resolveVersions(), 'sample-app'))['package.json'],
   );
   const routerManifest = JSON.parse(readFileSync(join(packageDir, '..', 'router', 'package.json')));
-  const compilerManifest = JSON.parse(
-    readFileSync(join(packageDir, '..', 'compiler', 'package.json')),
+  const repoManifest = JSON.parse(
+    readFileSync(join(packageDir, '..', '..', 'package.json'), 'utf8'),
   );
   expect(routerManifest.peerDependencies.vite).toEqual('>=8.1.7');
   expect(routerManifest.dependencies.vite).toBeUndefined();
@@ -1014,15 +1014,13 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   expect(generated.devDependencies.vite).toEqual(routerManifest.devDependencies.vite);
   expect(raw.devDependencies['vite-plus']).toEqual(undefined);
   expect(generated.devDependencies['vite-plus']).toEqual(undefined);
-  // The build-time TypeScript pin stays aligned with @openelement/compiler.
-  expect(raw.devDependencies.typescript).toEqual(compilerManifest.dependencies.typescript);
+  // The build-time TypeScript pin stays aligned with the repository toolchain.
+  expect(raw.devDependencies.typescript).toEqual(repoManifest.devDependencies.typescript);
+  expect(generated.devDependencies.typescript).toEqual(repoManifest.devDependencies.typescript);
   expect(generated.devDependencies).not.toHaveProperty('hono');
   expect(generated.devDependencies).not.toHaveProperty('@hono/vite-dev-server');
   // The two formatter/linter tools are the repo's own pins, so the scaffold
   // formats and lints exactly like the repository it was generated from.
-  const repoManifest = JSON.parse(
-    readFileSync(join(packageDir, '..', '..', 'package.json'), 'utf8'),
-  );
   expect(raw.devDependencies.oxfmt).toEqual(repoManifest.devDependencies.oxfmt);
   expect(raw.devDependencies.oxlint).toEqual(repoManifest.devDependencies.oxlint);
   // TPL-01: the Node type surface is the repo's own exact pin. The generated

@@ -1,16 +1,18 @@
-/* Shadow-root sheet of the resource-resolution probe (S-C1.3 follow-up).
+/* Shadow-root sheet of the delivery probe.
 
-   A shadow tree already IS the boundary, so this sheet is emitted WITHOUT a
-   scope wrapper — but its `@import` and its `url()` references must be resolved
-   by the same processing path the light sheet uses: a constructed sheet parses
-   the emitted bytes directly, so an unresolved import or a relative url is
-   simply broken CSS. */
-@import './probe-shadow-tokens.css';
-
+   The clean-slate build copies shadow component CSS verbatim to
+   `client/assets/oe-<tag>.css` and declares it as a marked link inside the
+   component's DSD template. The sheet is therefore self-contained: no
+   `@import` (a constructed sheet cannot load one either) and only resolved
+   URLs that the static server actually serves. */
 :host{display:block}
+
+:host{--probe-shadow-imported-token:rgb(0,90,90)}
+
+.probe-shadow-imported{color:rgb(120,60,0)}
 
 .shadow-card{
   padding:3px 6px;
-  background-image:url('./probe-texture.png');
+  background-image:url('/sub/assets/probe-texture.png');
   border:2px solid var(--probe-shadow-imported-token);
 }

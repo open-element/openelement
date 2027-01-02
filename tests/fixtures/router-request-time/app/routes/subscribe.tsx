@@ -1,52 +1,50 @@
-/**
- * /subscribe — valibot validation recipe (0.42.0-alpha.4).
- */
-import {
-  fail,
-  redirect,
-  type OpenElementActionFailure,
-  type PageProps,
-} from '@openelement/router';
+import { fail, redirect } from '@openelement/router';
+import type { ActionContext, LoaderContext, PageProps } from '@openelement/router';
 import * as v from 'valibot';
-import '../components/page-subscribe.tsx';
+import SubscribePage from '../components/page-subscribe.tsx';
 
 const subscribeSchema = v.object({
   email: v.pipe(v.string(), v.email('a valid email is required')),
 });
 
+interface SubscribeLoaderData {
+  welcome: string | null;
+}
+
 interface SubscribeActionData {
-  error?: string;
-  email?: string;
+  error: string;
+  email: string;
 }
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — subscribe (valibot)' };
 
-export function loader(ctx: { request: Request }) {
-  return { welcome: new URL(ctx.request.url).searchParams.get('welcome') ?? '' };
+export function loader(ctx: LoaderContext): SubscribeLoaderData {
+  return { welcome: ctx.searchParams.get('welcome') };
 }
 
-export function action(ctx: { formData: FormData }): OpenElementActionFailure<SubscribeActionData> {
-  const email = String(ctx.formData.get('email') ?? '');
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  const email = String(form.get('email') ?? '');
   const parsed = v.safeParse(subscribeSchema, { email });
   if (!parsed.success) {
     return fail(422, {
       error: parsed.issues[0]?.message ?? 'invalid input',
       email,
-    });
+    } satisfies SubscribeActionData);
   }
-  throw redirect(`/subscribe?welcome=${encodeURIComponent(parsed.output.email)}`);
+  return redirect(`/subscribe?welcome=${encodeURIComponent(parsed.output.email)}`);
 }
 
 export default function SubscribeRoute({
   data,
   actionData,
-}: PageProps<typeof loader, typeof action>) {
-  const action = actionData as SubscribeActionData | undefined;
-  const email = action?.email ?? '';
-  const welcomeText = `welcome=${data!.welcome}`;
-  const hasError = action?.error ? 1 : 0;
+}: PageProps<SubscribeLoaderData, SubscribeActionData>) {
   return (
-    <subscribe-page email={email} welcomeText={welcomeText} hasError={hasError}></subscribe-page>
+    <SubscribePage
+      email={actionData?.email ?? ''}
+      welcomeText={`welcome=${data?.welcome ?? ''}`}
+      error={actionData?.error ?? ''}
+    />
   );
 }

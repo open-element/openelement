@@ -26,26 +26,26 @@ Element 轨道（`<oe-quote-lane>`）是编译出的 Light DOM 组件，包含�
 | 浏览器实际交付 | Raw | gzip -9 |
 | --- | ---: | ---: |
 | 首屏绘制前所需的框架 JS | **0 B** | **0 B** |
-| Element 轨道（`oe-quote-lane`，Light DOM，`visible`） | **23,724 B**（23.7 kB） | **9,643 B**（9.6 kB） |
-| Shadow DSD 首屏岛（`oe-hero-island`，交互式生成器） | **28,082 B**（28.1 kB） | **10,867 B**（10.9 kB） |
-| 报价上下文作用域（`oe-quote-scope`，共享 signal 提供方） | **1,816 B**（1.8 kB） | **931 B**（0.9 kB） |
+| Element 轨道（`oe-quote-lane`，Light DOM，`visible`） | **10,424 B**（10.4 kB） | **5,064 B**（5.1 kB） |
+| Shadow DSD 首屏岛（`oe-hero-island`，交互式生成器） | **11,669 B**（11.7 kB） | **5,399 B**（5.4 kB） |
+| 报价上下文作用域（`oe-quote-scope`，共享 signal 提供方） | **7,394 B**（7.4 kB） | **3,425 B**（3.4 kB） |
 | 纯 HTML/CSS X-Ray 检查器（原生单选 + 复选框，无交互岛） | **0 B** | **0 B** |
-| Lit 轨道（`oe-lit-quote`，相同控件，`visible`） | **28,407 B**（28.4 kB） | **10,902 B**（10.9 kB） |
-| 首页初始模块图（`homepage`，脚本 + modulepreload + 静态 import） | **34,811 B**（34.8 kB） | **14,509 B**（14.5 kB） |
-| 首页加载时 JS（`homepageJs`，初始图 + 急加载 `load` 岛） | **48,257 B**（48.3 kB） | **19,690 B**（19.7 kB） |
+| Lit 轨道（`oe-lit-quote`，相同控件，`visible`） | **28,812 B**（28.8 kB） | **11,028 B**（11.0 kB） |
+| 首页初始模块图（`homepage`，脚本 + modulepreload + 静态 import） | **13,546 B**（13.5 kB） | **5,862 B**（5.9 kB） |
+| 首页加载时 JS（`homepageJs`，初始图 + 急加载 `load` 岛） | **19,314 B**（19.3 kB） | **8,519 B**（8.5 kB） |
 | 站内搜索触发器（属初始图；对话框与 Pagefind 在打开时加载） | **1,029 B** | **643 B** |
 | 懒加载搜索对话框模块（首次打开时加载） | 5,651 B（5.7 kB） | 2,351 B（2.4 kB） |
 | 首绘前主题脚本（站点自身，不属于框架运行时） | 434 B | 270 B |
 
 禁用 JavaScript 时，页面仍以 0 B 框架 JavaScript 完整呈现 HTML 与声明式 Shadow DOM。434 B 的主题脚本是站点自己的首绘偏好引导，不是框架依赖。生产环境 `oe start` 提供构建产物时不需要任何 Vite 运行时依赖。
 
-首页的两个总量分开计算，不应混用。`homepage`（**34,811 B raw / 14,509 B gzip -9**）是脚本、modulepreload 及其静态 import 组成的初始模块图，其中包含站点自身的 1,029 B（643 B gzip -9）搜索触发器（5,651 B / 2,351 B gzip -9 对话框在打开时加载） 与 434 B（270 B gzip -9）首绘前主题脚本，两者都不是框架运行时。`homepageJs`（**48,257 B raw / 19,690 B gzip -9**）是首页加载时实际下载的 JavaScript：初始模块图加上按 `load` 策略急加载的交互岛 chunk（`oe-hero-island` 11,630 B raw / 4,250 B gzip -9 与 `oe-quote-scope` 上下文提供方 1,816 B raw / 931 B gzip -9，合计 13,446 B raw / 5,181 B gzip -9），也就是首页证据条展示的数字。X-Ray 检查器由原生 HTML/CSS 实现，不产生交互岛 chunk；两条 `visible` 策略轨道位于首屏之下，不计入这两个总量。
+首页的两个总量分开计算，不应混用。`homepage`（**13,546 B raw / 5,862 B gzip -9**）是脚本、modulepreload 及其静态 import 组成的初始模块图，其中包含站点自身的 1,029 B（643 B gzip -9）搜索触发器（5,651 B / 2,351 B gzip -9 对话框在打开时加载） 与 434 B（270 B gzip -9）首绘前主题脚本，两者都不是框架运行时。`homepageJs`（**19,314 B raw / 8,519 B gzip -9**）是首页加载时实际下载的 JavaScript：初始模块图加上按 `load` 策略急加载的交互岛 chunk（`oe-hero-island` 5,067 B raw / 2,222 B gzip -9 与 `oe-quote-scope` 上下文提供方 chunk 701 B raw / 435 B gzip -9，合计 5,768 B raw / 2,657 B gzip -9），也就是首页证据条展示的数字。X-Ray 检查器由原生 HTML/CSS 实现，不产生交互岛 chunk；两条 `visible` 策略轨道位于首屏之下，不计入这两个总量。
 
-对比的优势来自 **SSR/DSD 水合交互岛**。openElement 的编译器生成 `claim` 直接把事件和绑定挂到已有 DOM 上，因此 Element 闭包不需要水合框架。Lit 轨道则必须在 `lit` 运行时（13,812 B raw / 4,942 B gzip -9）之外再加载 `@lit-labs/ssr-client`、`lit-html` 与极薄 `LitContextController` 适配器的 14,469 B raw / 5,839 B gzip -9 水合块（14.5 kB / 5.8 kB），而且 Lit 会把 `static styles` CSS 内嵌在客户端 JS chunk 里。openElement 的 Shadow CSS 通过 DSD `<template>` 中的外部链接加载，不进入交互岛 JS chunk。对 Lit 公平地说：不进行 SSR 水合的纯客户端 Lit 岛不需要这层 `@lit-labs/ssr-client` 水合运行时，体积可能更小；openElement 在这里的胜出范围是 SSR/DSD 水合岛。
+对比的优势来自 **SSR/DSD 水合交互岛**。openElement 的编译器生成 `claim` 直接把事件和绑定挂到已有 DOM 上，因此 Element 闭包不需要水合框架。Lit 轨道则必须在 `lit` 运行时（7,635 B raw / 2,813 B gzip -9）之外再加载 `@lit-labs/ssr-client`、`lit-html` 与极薄 `LitContextController` 适配器的 14,986 B raw / 6,012 B gzip -9 水合块（15.0 kB / 6.0 kB），而且 Lit 会把 `static styles` CSS 内嵌在客户端 JS chunk 里。openElement 的 Shadow CSS 通过 DSD `<template>` 中的外部链接加载，不进入交互岛 JS chunk。对 Lit 公平地说：不进行 SSR 水合的纯客户端 Lit 岛不需要这层 `@lit-labs/ssr-client` 水合运行时，体积可能更小；openElement 在这里的胜出范围是 SSR/DSD 水合岛。
 
 **关键结论：在 SSR/DSD 水合交互岛上，openElement 在 Light DOM 与 Shadow DSD 两条路径上都实测比 Lit 更轻——同时仍然给你 TSX 编译器、细粒度 Signals、全栈路由、原生表单、CSRF，以及零 Vite 运行时依赖的生产服务。**
 
-这不是空白组件的微基准。Element 轨道实测 23,724 B raw / 9,643 B gzip，对比 Lit 的 28,407 B raw / 10,902 B gzip——原始体积少 4,683 B，gzip 少 1,259 B——二者使用相同的滑块、步进按钮和祖先 WCCG 上下文 signal。Shadow DSD 首屏岛为 28,082 B raw / 10,867 B gzip，同样低于 Lit 轨道的 28,407 B raw / 10,902 B gzip。首页检查器的四个视图与 No-JS 快照开关由原生 HTML/CSS 控件实现，不发送任何 JavaScript。编译器只生成直接 DOM 配方和信号绑定；不携带虚拟 DOM，不携带模板字符串运行时，也不为静态组件生成任何 JavaScript。静态页保持 0 B，每个岛只为其自身的编译闭包付费。
+这不是空白组件的微基准。Element 轨道实测 10,424 B raw / 5,064 B gzip，对比 Lit 的 28,812 B raw / 11,028 B gzip——原始体积少 18,388 B，gzip 少 5,964 B——二者使用相同的滑块、步进按钮和祖先 WCCG 上下文 signal。Shadow DSD 首屏岛为 11,669 B raw / 5,399 B gzip，同样低于 Lit 轨道的 28,812 B raw / 11,028 B gzip。首页检查器的四个视图与 No-JS 快照开关由原生 HTML/CSS 控件实现，不发送任何 JavaScript。编译器只生成直接 DOM 配方和信号绑定；不携带虚拟 DOM，不携带模板字符串运行时，也不为静态组件生成任何 JavaScript。静态页保持 0 B，每个岛只为其自身的编译闭包付费。
 
 ## 不需要 VDOM 和 `$` 魔法的 10/10 TSX 开发体验
 

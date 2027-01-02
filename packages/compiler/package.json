@@ -1,7 +1,7 @@
 {
   "name": "@openelement/compiler",
   "version": "1.0.0-beta.3",
-  "description": "Build-time compiler for OpenElement function components. Generates custom elements and server rendering code from JSX and TSX.",
+  "description": "Clean-slate Vite 8 Rust Oxc single-model TSX compiler for OpenElement components.",
   "keywords": [
     "openelement",
     "web-components",
@@ -13,46 +13,35 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "test": "vitest run --root ../.. --project compiler",
+    "test": "vitest run --config vitest.config.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@csstools/css-tokenizer": "4.0.3",
-    "@jridgewell/sourcemap-codec": "1.6.0",
-    "@openelement/protocol": "workspace:*",
-    "postcss": "^8.5.34",
-    "typescript": "6.0.3"
+    "@openelement/protocol": "workspace:*"
   },
   "peerDependencies": {
     "vite": ">=8.1.7"
   },
-  "//": "The optional peer drives the packed-dependencies prune in the publish path (a peer marked optional is removed from dependencies), so vite rides peer-only in the packed manifest.",
   "peerDependenciesMeta": {
     "vite": {
       "optional": true
     }
   },
   "exports": {
-    ".": "./src/compiler.ts",
-    "./internal/package-identity": "./src/internal/package-identity.ts",
-    "./internal/postcss": "./src/internal/postcss.ts",
-    "./internal/typescript": "./src/internal/typescript.ts",
-    "./package": "./src/package.ts",
-    "./vite": "./src/vite.ts"
+    ".": "./src/index.ts",
+    "./vite": "./src/vite.ts",
+    "./package": "./src/package.ts"
   },
+  "sideEffects": false,
   "files": [
     "src",
     "README.md",
-    "LICENSE",
-    "!src/internal/compiler/semantic-ir",
-    "!src/internal/compiler/semantic-core/scope-resolution.ts",
-    "!src/internal/compiler/semantic-core/expression-lowering.ts",
-    "!src/internal/compiler/semantic-core/expression-registry.ts",
-    "!src/internal/compiler/semantic-core/type-erasure.ts",
-    "!src/internal/compiler/semantic-core/function-frontend.ts"
+    "LICENSE"
   ],
   "devDependencies": {
-    "@jridgewell/trace-mapping": "0.3.31"
+    "@openelement/element": "workspace:*",
+    "@types/node": "26.5.0",
+    "vite": "8.1.7"
   },
   "private": true
 }

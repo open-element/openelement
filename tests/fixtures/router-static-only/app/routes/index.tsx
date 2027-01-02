@@ -1,11 +1,6 @@
 /**
- * static-only home route — the page component is declared IN THIS MODULE.
- *
- * Generated-element page lane (2026-11-21 closeout): the route module records
- * `pageComponentName` only for an exported function it declares itself, so the
- * page renders through the compiled function page lane instead of a registered
- * class element. A LIGHT root owns no element sheet, so no `styles` declaration
- * exists here — the fixture renders plain markup.
+ * static-only home route — a plain server-rendered page with no live state,
+ * event handlers, or side-effect CSS, so the root build stays zero-island.
  */
 
 export default function HomePage() {

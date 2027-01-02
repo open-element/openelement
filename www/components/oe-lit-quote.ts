@@ -8,13 +8,6 @@ import '@openelement/router/lit/hydrate';
 import { hydrateLitElements } from '@openelement/router/lit/hydrate';
 import { LitQuoteWidget } from '../lit/quote-widget.ts';
 
-export const openElement = {
-  tag: 'oe-lit-quote',
-  root: 'shadow',
-  hydrate: 'visible',
-  ssr: false,
-};
-
 hydrateLitElements('oe-lit-quote');
 
 export default LitQuoteWidget;

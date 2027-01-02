@@ -1,19 +1,22 @@
-/**
- * M11-2 request-time generated page: a direct page renders the generated
- * function island host on the request-time channel.
- */
-import { fail, type OpenElementActionFailure } from '@openelement/router';
-import type { PageProps } from '@openelement/router';
-import '../components/generated-page-live.tsx';
+import { fail } from '@openelement/router';
+import type { ActionContext, PageProps } from '@openelement/router';
+import GeneratedPageLiveCard from '../components/generated-page-live.tsx';
 
-interface GeneratedActionData {
-  notice?: string;
+interface GeneratedLiveData {
+  title: string;
+  dataNote: string;
+  count: number;
+  enabled: boolean;
+}
+
+interface GeneratedLiveActionData {
+  notice: string;
 }
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — generated live page' };
 
-export function loader() {
+export function loader(): GeneratedLiveData {
   return {
     title: 'Generated page — request time',
     dataNote: 'served from dist/server',
@@ -22,30 +25,31 @@ export function loader() {
   };
 }
 
-export function action(ctx: { formData: FormData }): OpenElementActionFailure<GeneratedActionData> {
-  const value = String(ctx.formData.get('value') ?? '');
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  const value = String(form.get('value') ?? '');
   if (value === '') {
-    return fail(422, { notice: 'generated action: value required' });
+    return fail(422, { notice: 'generated action: value required' } satisfies GeneratedLiveActionData);
   }
-  return fail(422, { notice: `generated action: ${value}` });
+  return fail(422, { notice: `generated action: ${value}` } satisfies GeneratedLiveActionData);
 }
 
 export default function GeneratedLiveRoute({
   data,
   actionData,
-}: PageProps<typeof loader, typeof action>) {
-  const pageData = data!;
-  const actionNotice = (actionData as GeneratedActionData | undefined)?.notice;
-  const title = pageData.title ?? 'Generated page — request time';
-  const dataNote = actionNotice ?? pageData.dataNote ?? '';
-  const count = pageData.count ?? 0;
-  const enabled = pageData.enabled ?? false;
+}: PageProps<GeneratedLiveData, GeneratedLiveActionData>) {
+  const page = data ?? {
+    title: 'Generated page — request time',
+    dataNote: 'served from dist/server',
+    count: 3,
+    enabled: true,
+  };
   return (
-    <generated-page-live
-      title={title}
-      dataNote={dataNote}
-      count={count}
-      enabled={enabled}
-    ></generated-page-live>
+    <GeneratedPageLiveCard
+      title={page.title}
+      dataNote={actionData?.notice ?? page.dataNote}
+      count={page.count}
+      enabled={page.enabled}
+    />
   );
 }

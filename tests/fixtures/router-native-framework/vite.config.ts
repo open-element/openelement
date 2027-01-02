@@ -1,13 +1,10 @@
 /**
- * Minimal openElement app proving the complete Native Framework Mode
- * application flow (Beta.2.2 #1339): a notes app with a static home page
- * (build-time data), request-time list/detail/create/edit pages, the
- * ADR-0120 action protocol with native validation, the ADR-0129
- * response-header channel, loader notFound(), and a styled 404.
- *
- * No client-script workaround: the generated request-time server entry injects
- * the island client entry into request-time HTML itself, so the counter island
- * hydrates on dynamic pages exactly like on prerendered pages.
+ * Minimal openElement Beta 4 Clean-Slate app proving the complete Native
+ * Framework Mode application flow: a notes app with a static home page
+ * (build-time data), request-time list/detail/create/edit pages, the clean
+ * `<Form enhance>` + fail(422)/redirect(303) action protocol, loader 404 HTML
+ * responses, ErrorBoundary 500 pages, WCCG context/keyed-list islands, and
+ * visible hydration.
  */
 import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';

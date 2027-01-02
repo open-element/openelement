@@ -1,6 +1,6 @@
-/* Nested SHADOW component sheet (S-C2/S-12): a shadow tree already is the
-   boundary, so the asset ships unscoped and the DSD template declares it as a
-   marked link — under the configured base, like every other resource URL. */
+/* Shadow component sheet on the base-path home page: copied verbatim and
+   declared as a marked link inside the component's DSD template under the
+   configured `/sub/` base. */
 :host{display:block}
 
 .subpage-card{color:rgb(120,40,10)}

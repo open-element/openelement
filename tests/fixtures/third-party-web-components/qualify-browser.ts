@@ -1,9 +1,10 @@
 /**
  * Third-party Web Components qualification — browser capability probes.
  *
- * Extracted from `qualify.ts` (1382 lines) by the Alpha18 size pass: the
- * per-engine capability probe (`verifyBrowser`) and the interaction event
- * counters it drives. The probe contract is unchanged.
+ * The probe drives the clean-slate page: the `wc-fixture` island activates,
+ * loads its third-party registration modules, and hosts the foreign custom
+ * elements in its shadow root. Hosted OpenElement children are seeded by the
+ * page and created inside third-party shadow roots or light DOM.
  */
 import { probeSwitchSnapshot } from './qualify-snapshot.ts';
 import { expect, type Page } from '@playwright/test';
@@ -14,12 +15,12 @@ import {
 import {
   CORPUS,
   type BrowserCapabilityEvidence,
-  type LateHostEvidence,
+  type HostedIslandEvidence,
   type SlotFirstEvidence,
 } from './qualify-corpus.ts';
 
 async function interactAndVerifyEventCount(page: Page, startCount: number): Promise<void> {
-  const counter = page.locator('third-party-wc wc-fixture #event-count');
+  const counter = page.locator('wc-fixture #event-count');
   const expectCount = async (expected: number, label: string) => {
     await expect
       .poll(async () => Number(((await counter.textContent()) ?? '').replace(/\D+/g, '')), {
@@ -69,7 +70,7 @@ export async function verifyBrowser(
   browserVersion: string;
   scripts: string[];
   switchSnapshot: Awaited<ReturnType<typeof probeSwitchSnapshot>>;
-  lateHosts: LateHostEvidence;
+  hostedIslands: HostedIslandEvidence;
 }> {
   const session = await launchQualifyBrowser({ distDir, browserName });
   try {
@@ -110,18 +111,6 @@ export async function verifyBrowser(
     const page = await session.browser.newPage();
     session.watchPageErrors(page);
     const browserErrors = session.pageErrors;
-    // The probe's give-up signal: registered before load so nothing is missed,
-    // and read back after the readiness poll. It is informational — an app may
-    // legitimately declare islands a page never hosts — so the fixture uses it
-    // as evidence about WHICH tags the runtime could not reach, not as a
-    // failure trigger of its own.
-    await page.addInitScript(() => {
-      const seen: unknown[] = [];
-      (globalThis as typeof globalThis & { __oeHostTimeouts?: unknown[] }).__oeHostTimeouts = seen;
-      document.addEventListener('open:island-host-timeout', (event) => {
-        seen.push((event as CustomEvent).detail);
-      });
-    });
     // C4 negative control: which island chunks this page actually fetched. The
     // island that is declared but never hosted must not appear here, and a tag
     // that DID activate must — the second half is the positive control that
@@ -133,30 +122,19 @@ export async function verifyBrowser(
         const captured = new Map<string, { host: Element; child: Node | null }>();
         const observed = new Set<Node>();
         const watch = new MutationObserver(() => {
-          // The route element is body-level (no layout island, #1530): body is
-          // the outermost node the pre-upgrade capture watches.
-          const appRoot = document.body;
-          const pierce = (sel: string): Element | null => {
-            const flat = document.querySelector(sel);
-            if (flat) return flat;
-            for (const shell of document.querySelectorAll('app-layout')) {
-              const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-              if (hit) return hit;
-            }
-            return null;
-          };
-          const routeRoot = pierce('third-party-wc')?.shadowRoot;
-          const root = routeRoot?.querySelector('wc-fixture')?.shadowRoot;
-          for (const candidate of [appRoot, routeRoot, root]) {
-            if (candidate && !observed.has(candidate)) {
-              watch.observe(candidate, { childList: true, subtree: true });
-              observed.add(candidate);
-            }
+          const fixtureRoot = document.querySelector('wc-fixture')?.shadowRoot;
+          if (document.body && !observed.has(document.body)) {
+            watch.observe(document.body, { childList: true, subtree: true });
+            observed.add(document.body);
           }
-          if (!root) return;
+          if (!fixtureRoot) return;
+          if (!observed.has(fixtureRoot)) {
+            watch.observe(fixtureRoot, { childList: true, subtree: true });
+            observed.add(fixtureRoot);
+          }
           for (const [tag, expected] of entries) {
             if (captured.has(tag) || customElements.get(tag)) continue;
-            const host = root.querySelector(tag);
+            const host = fixtureRoot.querySelector(tag);
             // Pure-text light children (sl-button, md-filled-button) have no
             // firstElementChild, so the identity snapshot pins the first child
             // NODE — a text node carries the same host/child identity evidence
@@ -192,10 +170,8 @@ export async function verifyBrowser(
       'md-switch',
       'wc-fast-counter',
       'ion-button',
-      // Late-host corpus (A2/A4/B/C1). Registration is the contract-level
-      // assertion: each of these tags has no host at page ready, so it can
-      // only appear here if the runtime rediscovered a late host. The two
-      // deliberate exceptions are asserted the other way round below.
+      // Seeded OpenElement child islands hosted inside third-party shadow
+      // roots or light DOM.
       'wc-open-fast',
       'wc-open-native',
       'wc-open-light',
@@ -221,20 +197,7 @@ export async function verifyBrowser(
     }
 
     const thirdPartyReady = (diagnostic = false) => {
-      // Browser-evaluable end to end: the page element composes through the
-      // starter's layout shadow root, so the probe pierces the layout.
-      const pierce = (sel: string): Element | null => {
-        const flat = document.querySelector(sel);
-        if (flat) return flat;
-        for (const shell of document.querySelectorAll('app-layout')) {
-          const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-          if (hit) return hit;
-        }
-        return null;
-      };
-      const fixture = pierce('third-party-wc')?.shadowRoot?.querySelector(
-        'wc-fixture',
-      ) as HTMLElement | null;
+      const fixture = document.querySelector('wc-fixture') as HTMLElement | null;
       const lit = fixture?.shadowRoot?.querySelector('wc-lit-counter') as HTMLElement & {
         shadowRoot?: ShadowRoot;
       };
@@ -248,25 +211,26 @@ export async function verifyBrowser(
         litOpenChild: !!litHost?.shadowRoot?.querySelector('wc-open-child'),
         fastShadow: !!fixture?.shadowRoot?.querySelector('wc-fast-counter')?.shadowRoot,
         ionicShadow: !!fixture?.shadowRoot?.querySelector('ion-button')?.shadowRoot,
-        // Late-host corpus: the host exists only after the dynamically
-        // imported module defined its creator, so these clauses can only be
-        // true if the runtime found a host that appeared after page ready.
-        // Each is read through the creator's OWN open shadow root (or, for the
-        // light-DOM case, as a light child of the third-party host).
-        fastLateHost: !!fixture?.shadowRoot
-          ?.querySelector('wc-fast-host')
-          ?.shadowRoot?.querySelector('wc-open-fast'),
-        nativeLateHost: !!fixture?.shadowRoot
-          ?.querySelector('wc-native-late-host')
-          ?.shadowRoot?.querySelector('wc-open-native'),
-        stencilLateHost: !!fixture?.shadowRoot
-          ?.querySelector('wc-stencil-host')
-          ?.shadowRoot?.querySelector('wc-open-stencil'),
-        nestedLateHost: !!fixture?.shadowRoot
-          ?.querySelector('wc-nested-outer')
-          ?.shadowRoot?.querySelector('wc-lit-nested-host')
+        // Third-party hosts create their OpenElement child inside their own
+        // shadow root; each child must be present and upgraded by its seed.
+        fastHosted: !!(
+          fixture?.shadowRoot?.querySelector('wc-fast-host') as HTMLElement | null | undefined
+        )?.shadowRoot?.querySelector('wc-open-fast'),
+        nativeHosted: !!(
+          fixture?.shadowRoot?.querySelector('wc-native-late-host') as
+            | HTMLElement
+            | null
+            | undefined
+        )?.shadowRoot?.querySelector('wc-open-native'),
+        stencilHosted: !!(
+          fixture?.shadowRoot?.querySelector('wc-stencil-host') as HTMLElement | null | undefined
+        )?.shadowRoot?.querySelector('wc-open-stencil'),
+        nestedHosted: !!(
+          fixture?.shadowRoot?.querySelector('wc-nested-outer') as HTMLElement | null | undefined
+        )?.shadowRoot
+          ?.querySelector('wc-lit-nested-host')
           ?.shadowRoot?.querySelector('wc-open-nested'),
-        lightLateHosts: ['sl-button', 'md-filled-button', 'ion-button'].every(
+        lightHosted: ['sl-button', 'md-filled-button', 'ion-button'].every(
           (selector) =>
             !!fixture?.shadowRoot?.querySelector(selector)?.querySelector('wc-open-light'),
         ),
@@ -283,38 +247,19 @@ export async function verifyBrowser(
       );
     }
 
-    // Read back the probe's give-up signal now that the page has settled: on
-    // this page the closed-root island is expected to appear here (that is the
-    // diagnosable substitute for a silent drop), while the unused island's
-    // absence from the request log is the negative control on fetching.
-    //
-    // The wait is real and bounded: the probe spends its whole budget before it
-    // gives up, so at readiness time the event has not fired yet. A miss here
-    // is not thrown — the assertion below reports it with the event payloads,
-    // which is a far better message than a raw poll timeout.
-    await page
-      .waitForFunction(
-        () =>
-          (globalThis as typeof globalThis & { __oeHostTimeouts?: unknown[] }).__oeHostTimeouts
-            ?.length !== 0,
-        undefined,
-        { timeout: 15_000 },
-      )
-      .catch(() => undefined);
-    const hostTimeouts = (await page.evaluate(
-      () =>
-        (
-          globalThis as typeof globalThis & {
-            __oeHostTimeouts?: { pending: string[]; attempts: number; elapsedMs: number }[];
-          }
-        ).__oeHostTimeouts ?? [],
-    )) as { pending: string[]; attempts: number; elapsedMs: number }[];
-    const strandedTags = new Set(hostTimeouts.flatMap((entry) => entry.pending));
-    const fetchedIslandChunks = requestedUrls.filter(
-      (url) => url.includes('/islands/') || url.includes('island'),
+    const registryPaths = await page.evaluate(() => {
+      const raw = document
+        .querySelector('script[data-oe-islands]')
+        ?.getAttribute('data-oe-islands');
+      if (!raw) return [] as string[];
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return Object.values(parsed).filter((value): value is string => typeof value === 'string');
+    });
+    const fetchedIslandChunks = requestedUrls.filter((url) =>
+      registryPaths.includes(new URL(url).pathname),
     );
 
-    const fixtureHost = page.locator('third-party-wc wc-fixture');
+    const fixtureHost = page.locator('wc-fixture');
     const summary = await fixtureHost.evaluate((fixture) => {
       const root = fixture.shadowRoot;
       if (!root) throw new Error('wc-fixture shadow root missing');
@@ -327,17 +272,12 @@ export async function verifyBrowser(
       const openChild = litHost.shadowRoot.querySelector('wc-open-child') as HTMLElement & {
         shadowRoot: ShadowRoot;
       };
+      const slDialog = root.querySelector('sl-dialog') as HTMLElement | null;
       const eventText = root.querySelector('#event-count')?.textContent ?? '';
       const eventCount = Number(eventText.replace(/\D+/g, ''));
 
-      // Late-host corpus: the island tag has to be there AND have upgraded —
-      // registration alone would prove the chunk loaded, not that it landed on
-      // a host that arrived after page ready.
-      //
-      // Shadow-interior islands are NOT reachable from this root with a plain
-      // querySelector: they live inside the creator's own shadow root, which is
-      // the entire point of the corpus. Each one is resolved through its
-      // creator's chain instead, and `upgraded` is only the last step.
+      // Each hosted island tag must be present AND have upgraded inside the
+      // third-party host's own open shadow root (or light DOM).
       const upgraded = (el: Element | null | undefined, marker: string): boolean => {
         const host = el as (HTMLElement & { shadowRoot?: ShadowRoot }) | null | undefined;
         return !!host?.shadowRoot?.textContent?.includes(marker);
@@ -360,11 +300,11 @@ export async function verifyBrowser(
         litHostContainsOpenElement:
           !!openChild &&
           openChild.shadowRoot?.textContent?.includes('openElement child inside Lit'),
-        shoelaceReady: !!root.querySelector('sl-dialog'),
+        shoelaceReady: Boolean(slDialog?.shadowRoot),
         materialReady:
-          !!root.querySelector('md-filled-button') &&
-          !!root.querySelector('md-outlined-text-field') &&
-          !!root.querySelector('md-switch'),
+          !!(root.querySelector('md-filled-button') as HTMLElement | null)?.shadowRoot &&
+          !!(root.querySelector('md-outlined-text-field') as HTMLElement | null)?.shadowRoot &&
+          !!(root.querySelector('md-switch') as HTMLElement | null)?.shadowRoot,
         nativeBadgeShadow: !!(
           root.querySelector('wc-native-badge') as HTMLElement
         )?.shadowRoot?.querySelector('slot'),
@@ -372,33 +312,26 @@ export async function verifyBrowser(
           root.querySelector('wc-fast-counter') as HTMLElement
         )?.shadowRoot?.querySelector('#fast-button'),
         ionicReady: !!(root.querySelector('ion-button') as HTMLElement)?.shadowRoot,
-        lateFast: upgraded(
+        fastHosted: upgraded(
           pierceRoot(['wc-fast-host', 'wc-open-fast']),
           'openElement child inside FAST',
         ),
-        lateNative: upgraded(
+        nativeHosted: upgraded(
           pierceRoot(['wc-native-late-host', 'wc-open-native']),
           'openElement child inside a native element',
         ),
-        lateNested: upgraded(
+        nestedHosted: upgraded(
           pierceRoot(['wc-nested-outer', 'wc-lit-nested-host', 'wc-open-nested']),
           'openElement child inside nested shadow roots',
         ),
-        lateStencil: upgraded(
+        stencilHosted: upgraded(
           pierceRoot(['wc-stencil-host', 'wc-open-stencil']),
           'openElement child inside Stencil',
         ),
-        lateLight: upgraded(root.querySelector('wc-open-light'), 'openElement child appended late'),
-        // The closed-root gap, stated as an observation rather than a failure:
-        // `wc-open-closed` is created inside a closed root, so it can never be
-        // reached and must NOT be registered. Recorded as a documented gap.
-        closedRootProbe: {
-          closedHostPresent: !!root.querySelector('wc-closed-host'),
-          unreachableNotRegistered: !customElements.get('wc-open-closed'),
-          unreachableNotUpgraded: !(
-            root.querySelector('wc-closed-host') as HTMLElement & { shadowRoot?: ShadowRoot }
-          )?.shadowRoot,
-        },
+        lightHosted: upgraded(
+          root.querySelector('wc-open-light'),
+          'openElement child appended late',
+        ),
         // The negative control: a declared island this page never hosts.
         unusedNotRegistered: !customElements.get('wc-unused-late'),
       };
@@ -415,58 +348,37 @@ export async function verifyBrowser(
     if (!summary.fastReady) throw new Error('FAST fixture did not upgrade');
     if (!summary.ionicReady) throw new Error('Stencil/Ionic fixture did not upgrade');
 
-    // ── Late-host contract (the assertions the probe exists to satisfy) ──
-    const lateHostFailures: string[] = [];
-    if (!summary.lateFast) lateHostFailures.push('FAST open shadow root late host did not upgrade');
-    if (!summary.lateNative) {
-      lateHostFailures.push('bare-native open shadow root late host did not upgrade');
+    const hostedFailures: string[] = [];
+    if (!summary.fastHosted) hostedFailures.push('FAST shadow root hosted island did not upgrade');
+    if (!summary.nativeHosted) {
+      hostedFailures.push('bare-native shadow root hosted island did not upgrade');
     }
-    if (!summary.lateNested) {
-      lateHostFailures.push('nested open shadow root late host did not upgrade');
+    if (!summary.nestedHosted) {
+      hostedFailures.push('nested shadow root hosted island did not upgrade');
     }
-    if (!summary.lateStencil) {
-      lateHostFailures.push('Stencil open shadow root late host did not upgrade');
+    if (!summary.stencilHosted) {
+      hostedFailures.push('Stencil shadow root hosted island did not upgrade');
     }
-    if (!summary.lateLight) {
-      lateHostFailures.push('light-DOM appended late host did not upgrade');
-    }
-    if (!summary.closedRootProbe.closedHostPresent) {
-      lateHostFailures.push('closed-root host was not created (fixture wiring broken)');
-    }
-    if (!summary.closedRootProbe.unreachableNotRegistered) {
-      // If this ever fires, something reached into a closed root — a contract
-      // violation, not a missing feature.
-      lateHostFailures.push('a host inside a CLOSED shadow root was activated');
+    if (!summary.lightHosted) {
+      hostedFailures.push('light-DOM appended hosted island did not upgrade');
     }
     if (!summary.unusedNotRegistered) {
-      lateHostFailures.push('an island this page never hosts was registered (B2 violation)');
+      hostedFailures.push('an island this page never hosts was registered');
     }
-    // C5: the unreachable tag must be NAMED, not silently dropped. The probe's
-    // event is informational, so the fixture reads it as evidence that the
-    // runtime knew it had given up and said which tag it gave up on.
-    if (!strandedTags.has('wc-open-closed')) {
-      lateHostFailures.push(
-        'the closed-root island was never named by open:island-host-timeout ' +
-          `(a silent drop); events=${JSON.stringify(hostTimeouts)}`,
-      );
-    }
-    // C4 negative: an island this page never hosts must cost zero fetches. The
-    // positive half keeps the assertion honest — a chunk that DID activate has
-    // to show up in the same log, otherwise the check proves nothing.
-    const unusedFetched = fetchedIslandChunks.filter((url) => url.includes('wc-unused-late'));
+    const unusedFetched = requestedUrls.filter((url) => url.includes('wc-unused-late'));
     if (unusedFetched.length > 0) {
-      lateHostFailures.push(`unused island chunk was fetched: ${unusedFetched.join(', ')}`);
+      hostedFailures.push(`unused island chunk was fetched: ${unusedFetched.join(', ')}`);
+    }
+    if (registryPaths.some((path) => path.includes('wc-unused-late'))) {
+      hostedFailures.push('unused island entered the page island registry');
     }
     if (fetchedIslandChunks.length === 0) {
-      lateHostFailures.push(
+      hostedFailures.push(
         'no island chunk URLs were observed at all: the 0-fetch control cannot be trusted',
       );
     }
-    if (lateHostFailures.length > 0) {
-      throw new Error(
-        `late-host contract failed: ${lateHostFailures.join('; ')}; ` +
-          `hostTimeouts=${JSON.stringify(hostTimeouts)}`,
-      );
+    if (hostedFailures.length > 0) {
+      throw new Error(`hosted-island contract failed: ${hostedFailures.join('; ')}`);
     }
 
     // Interaction event propagation checks for #221.
@@ -582,7 +494,7 @@ export async function verifyBrowser(
       return evidence;
     });
     // Detached foreign controls must stop notifying the application. Reuse
-    // all three late children and re-arm each listener once on reconnect.
+    // all three hosted light children and re-arm each listener once on reconnect.
     for (let cycle = 0; cycle < 2; cycle++) {
       const children = await fixtureHost.evaluateHandle((host) => {
         const root = host.shadowRoot!;
@@ -654,25 +566,19 @@ export async function verifyBrowser(
       capabilities: evidence,
       slotFirst,
       browserVersion: session.browser.version(),
-      lateHosts: {
+      hostedIslands: {
         upgraded: {
           lit: summary.litHostContainsOpenElement,
-          fast: summary.lateFast,
-          native: summary.lateNative,
-          nested: summary.lateNested,
-          stencil: summary.lateStencil,
-          lightDom: summary.lateLight,
-        },
-        closedRoot: {
-          hostPresent: summary.closedRootProbe.closedHostPresent,
-          notRegistered: summary.closedRootProbe.unreachableNotRegistered,
-          notUpgraded: summary.closedRootProbe.unreachableNotUpgraded,
+          fast: summary.fastHosted,
+          native: summary.nativeHosted,
+          nested: summary.nestedHosted,
+          stencil: summary.stencilHosted,
+          lightDom: summary.lightHosted,
         },
         unused: {
           registered: !summary.unusedNotRegistered,
           chunkRequests: requestedUrls.filter((url) => url.includes('wc-unused-late')).length,
         },
-        hostTimeouts,
         islandChunkRequests: fetchedIslandChunks.length,
       },
     };

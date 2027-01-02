@@ -1,8 +1,8 @@
 /**
- * Effective submission tuple E2E (Beta.2.2, #1339 §5): the enhanced submit
- * path and the JS-disabled native path must produce the SAME request on the
- * wire — method, URL, Content-Type and raw body — per the platform's
- * effective submission tuple (submitter overrides win over form attributes).
+ * Effective submission tuple E2E: the enhanced submit path and the JS-disabled
+ * native path must produce the SAME request on the wire — method, URL,
+ * Content-Type and raw body — per the platform's effective submission tuple
+ * (submitter overrides win over form attributes).
  *
  * The server-side observer in e2e/server.ts records exactly what arrives over
  * HTTP (before the framework parses anything); assertions compare the two
@@ -17,12 +17,13 @@ import {
   type Request,
   test,
 } from '@playwright/test';
+import { gotoEnhanceReady } from './enhance-ready.ts';
 
 interface WireRecord {
   method: string;
   url: string;
   contentType: string;
-  actionHeader: string | null;
+  enhanceHeader: string | null;
   rawBody: string;
 }
 
@@ -61,7 +62,7 @@ async function enhancedSubmit(
   selector: string,
   prepare?: (page: Page) => Promise<void>,
 ): Promise<WireRecord> {
-  await page.goto('/tuple-probes');
+  await gotoEnhanceReady(page, '/tuple-probes');
   await prepare?.(page);
   const documents: string[] = [];
   let loads = 0;
@@ -82,7 +83,7 @@ async function enhancedSubmit(
     expect(loads, 'the enhanced PRG morph does not load a new document').toBe(0);
     expect(wire?.method).toBe('POST');
     expect(new URL(wire!.url).pathname).toBe('/tuple-probes');
-    expect(wire!.actionHeader).toBe('enhance');
+    expect(wire!.enhanceHeader).toBe('1');
     return wire!;
   } finally {
     page.off('request', recordDocument);
@@ -103,7 +104,7 @@ async function submitDocument(
 ): Promise<void> {
   const enhancedRequests: string[] = [];
   const recordEnhanced = (request: Request): void => {
-    if (request.headers()['x-openelement-action'] !== undefined)
+    if (request.headers()['x-openelement-enhance'] !== undefined)
       enhancedRequests.push(request.url());
   };
   page.on('request', recordEnhanced);
@@ -157,7 +158,7 @@ async function nativeSubmit(
   }
 }
 
-test.describe('effective submission tuple (#1339 §5)', () => {
+test.describe('effective submission tuple', () => {
   test('urlencoded default: enhanced and native are byte-identical on the wire', async ({
     page,
     request,
@@ -166,7 +167,7 @@ test.describe('effective submission tuple (#1339 §5)', () => {
     await wireReset(request);
     const countBefore = await actionCount(request);
     const enhanced = await enhancedSubmit(page, request, '#urlenc-submit');
-    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded');
+    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded;charset=UTF-8');
     expect(enhanced.rawBody).toBe('title=hello+world&tag=a%26b&intent=urlenc');
     expect(await actionCount(request)).toBe(countBefore + 1);
 
@@ -177,7 +178,8 @@ test.describe('effective submission tuple (#1339 §5)', () => {
     expect(native!.method).toBe('POST');
     expect(new URL(native!.url).pathname).toBe('/tuple-probes');
     expect(native!.contentType).toBe('application/x-www-form-urlencoded');
-    expect(native!.actionHeader).toBeNull();
+    expect(native!.contentType.split(';')[0]).toBe(enhanced.contentType.split(';')[0]);
+    expect(native!.enhanceHeader).toBeNull();
     expect(native!.rawBody).toBe(enhanced.rawBody); // byte parity
     expect(await actionCount(request)).toBe(countBefore + 2);
   });
@@ -187,20 +189,15 @@ test.describe('effective submission tuple (#1339 §5)', () => {
     request,
     browser,
   }) => {
-    // Mixed newlines in one value: lone LF, lone CR and an existing CRLF all
-    // become exactly one CRLF on the wire (the platform urlencoded newline
-    // rule). The enhanced path must produce the same raw bytes as the native
-    // JS-disabled path — never a bare %0A or %0D.
     const typed = 'alpha\nbeta\rgamma\r\ndelta';
     const expectedBody = 'note=alpha%0D%0Abeta%0D%0Agamma%0D%0Adelta&intent=nl';
     const fillNote = (page: Page) => page.locator('#nl-note').fill(typed);
 
     await wireReset(request);
     const enhanced = await enhancedSubmit(page, request, '#nl-submit', fillNote);
-    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded');
+    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded;charset=UTF-8');
     expect(enhanced.rawBody).toBe(expectedBody);
     expect(enhanced.rawBody).toContain('%0D%0A');
-    // No lone LF/CR may survive: every %0A is preceded by %0D and vice versa.
     expect(enhanced.rawBody.replaceAll('%0D%0A', '')).not.toMatch(/%0[AD]/);
 
     await wireReset(request);
@@ -209,9 +206,9 @@ test.describe('effective submission tuple (#1339 §5)', () => {
     expect(native).not.toBeNull();
     expect(native!.method).toBe('POST');
     expect(native!.contentType).toBe('application/x-www-form-urlencoded');
-    expect(native!.actionHeader).toBeNull();
+    expect(native!.contentType.split(';')[0]).toBe(enhanced.contentType.split(';')[0]);
+    expect(native!.enhanceHeader).toBeNull();
     expect(native!.rawBody).toContain('%0D%0A');
-    // Byte-level wire parity between the native and the enhanced path.
     expect(native!.rawBody).toBe(enhanced.rawBody);
   });
 
@@ -232,13 +229,113 @@ test.describe('effective submission tuple (#1339 §5)', () => {
     await nativeSubmit(browser, '#multipart-submit');
     const native = await wireLast(request);
     expect(native!.contentType).toMatch(/^multipart\/form-data; boundary=.+/);
-    expect(native!.actionHeader).toBeNull();
-    // Boundary differs per request by design; normalize before comparing.
+    expect(native!.enhanceHeader).toBeNull();
     const normalize = (record: WireRecord): string => {
-      const boundary = record.contentType.split('boundary=')[1];
+      const boundary = record.contentType.split('boundary=')[1] ?? '';
       return record.rawBody.replaceAll(boundary, 'BOUNDARY');
     };
     expect(normalize(native!)).toBe(normalize(enhanced));
+  });
+
+  test('submitter formenctype multipart override: enhanced and native agree', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    await wireReset(request);
+    const enhanced = await enhancedSubmit(page, request, '#mo-submit');
+    expect(enhanced.contentType).toMatch(/^multipart\/form-data; boundary=.+/);
+    expect(enhanced.rawBody).toContain('name="title"');
+    expect(enhanced.rawBody).toContain('via override');
+    expect(enhanced.rawBody).toContain('name="intent"');
+    expect(enhanced.rawBody).toContain('mo');
+
+    await wireReset(request);
+    await nativeSubmit(browser, '#mo-submit');
+    const native = await wireLast(request);
+    expect(native!.contentType).toMatch(/^multipart\/form-data; boundary=.+/);
+    expect(native!.enhanceHeader).toBeNull();
+    const normalize = (record: WireRecord): string => {
+      const boundary = record.contentType.split('boundary=')[1] ?? '';
+      return record.rawBody.replaceAll(boundary, 'BOUNDARY');
+    };
+    expect(normalize(native!)).toBe(normalize(enhanced));
+  });
+
+  test('submitter formmethod POST override on a GET form enhances as POST', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    await wireReset(request);
+    const countBefore = await actionCount(request);
+    const enhanced = await enhancedSubmit(page, request, '#gp-submit');
+    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded;charset=UTF-8');
+    expect(enhanced.rawBody).toBe('q=via-post&intent=gp');
+    expect(await actionCount(request)).toBe(countBefore + 1);
+
+    await wireReset(request);
+    await nativeSubmit(browser, '#gp-submit');
+    const native = await wireLast(request);
+    expect(native).not.toBeNull();
+    expect(native!.method).toBe('POST');
+    expect(native!.enhanceHeader).toBeNull();
+    expect(native!.rawBody).toBe(enhanced.rawBody);
+    expect(await actionCount(request)).toBe(countBefore + 2);
+  });
+
+  test('submitter formmethod GET override on a POST form navigates natively', async ({
+    page,
+    request,
+  }) => {
+    await wireReset(request);
+    const countBefore = await actionCount(request);
+    await gotoEnhanceReady(page, '/tuple-probes');
+    await page.evaluate(() => {
+      (window as unknown as { __postGet?: string }).__postGet = 'alive';
+    });
+    const [navigation] = await Promise.all([
+      page.waitForResponse((response) => {
+        const outgoing = response.request();
+        return (
+          outgoing.isNavigationRequest() &&
+          outgoing.method() === 'GET' &&
+          /\/tuple-probes\?q=via-get$/.test(outgoing.url())
+        );
+      }),
+      page.locator('#pg-submit').click(),
+    ]);
+    expect(navigation.request().headers()['x-openelement-enhance']).toBeUndefined();
+    expect(await wireLast(request)).toBeNull();
+    expect(await actionCount(request)).toBe(countBefore);
+    await expect(page).toHaveURL(/\/tuple-probes\?q=via-get$/);
+    expect(
+      await page.evaluate(() => (window as unknown as { __postGet?: string }).__postGet),
+    ).toBeUndefined();
+  });
+
+  test('text/plain form is never intercepted and posts natively', async ({ page, request }) => {
+    await wireReset(request);
+    const countBefore = await actionCount(request);
+    await gotoEnhanceReady(page, '/tuple-probes');
+    const [submission] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' && response.request().isNavigationRequest(),
+      ),
+      page.locator('#tp-submit').click(),
+    ]);
+    expect(submission.request().resourceType()).toBe('document');
+    expect(submission.request().headers()['x-openelement-enhance']).toBeUndefined();
+    await page.waitForURL(sentUrl);
+    const wire = await wireLast(request);
+    expect(wire).not.toBeNull();
+    expect(wire!.method).toBe('POST');
+    expect(wire!.contentType).toMatch(/^text\/plain/);
+    expect(wire!.enhanceHeader).toBeNull();
+    expect(wire!.rawBody).toContain('title=plain text');
+    expect(wire!.rawBody).toContain('intent=tp');
+    expect(await actionCount(request)).toBe(countBefore + 1);
   });
 
   test("submitter formtarget=_blank keeps the browser's new-tab behavior", async ({
@@ -247,11 +344,10 @@ test.describe('effective submission tuple (#1339 §5)', () => {
   }) => {
     const actionHeaderRequests: string[] = [];
     page.on('request', (r) => {
-      if (r.headers()['x-openelement-action']) actionHeaderRequests.push(r.url());
+      if (r.headers()['x-openelement-enhance']) actionHeaderRequests.push(r.url());
     });
     await wireReset(request);
-    await page.goto('/tuple-probes');
-    // The initial popup POST can start before Playwright exposes the popup page.
+    await gotoEnhanceReady(page, '/tuple-probes');
     const [popup, posted] = await Promise.all([
       page.waitForEvent('popup', { timeout: 5000 }),
       page.context().waitForEvent('response', (response) => {
@@ -266,14 +362,12 @@ test.describe('effective submission tuple (#1339 §5)', () => {
       page.locator('#to-submit').click(),
     ]);
     await popup.waitForURL(sentUrl, { waitUntil: 'load' });
-    expect(posted.request().headers()['x-openelement-action']).toBeUndefined();
+    expect(posted.request().headers()['x-openelement-enhance']).toBeUndefined();
     expect(actionHeaderRequests).toEqual([]);
-    // The native submission happens inside the new tab and lands on the wire
-    // as a plain POST with no enhancement header.
     const wire = await wireLast(request);
     expect(wire).not.toBeNull();
     expect(wire!.method).toBe('POST');
-    expect(wire!.actionHeader).toBeNull();
+    expect(wire!.enhanceHeader).toBeNull();
     expect(wire!.rawBody).toBe('to=t');
     await popup.close();
   });

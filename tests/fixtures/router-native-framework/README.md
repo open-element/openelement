@@ -1,12 +1,16 @@
 # router-native-framework
 
-Minimal openElement app proving the complete **Native Framework Mode**
-application flow: a notes app with a static home page
-(build-time data), request-time list/detail/create/edit pages, the action
-protocol with native validation, the response-header channel,
-`loader notFound()`, and a styled 404. The counter island hydrates on dynamic
-pages exactly like on prerendered pages — the generated request-time server
-entry injects the island client entry itself.
+Minimal openElement Beta 4 Clean-Slate app proving the complete **Native
+Framework Mode** application flow: a notes app with a static prerendered home
+page (build-time data), request-time list/detail/create/edit pages, clean
+route `loader`/`action` modules (`fail(422)`, `redirect(303)`, loader 404
+responses, `ErrorBoundary`), `<Form enhance>` morphing, WCCG context and keyed
+list islands, `hydrate="visible"` deferred activation, and a styled 404.
+
+Components are plain TSX functions in `app/components/` with no sidecars;
+hydration is chosen at the call site and shadow roots use
+`<template shadowrootmode="open">`. Public counters are exposed through
+`app/middleware.ts` on dynamic responses.
 
 ```bash
 pnpm --dir tests/fixtures/router-native-framework run build   # build

@@ -1,5 +1,5 @@
 /**
- * App-flow-native E2E (Beta.2.2 #1339): the complete Native Framework Mode
+ * App-flow-native E2E: the complete clean-slate Native Framework Mode
  * application flow acceptance matrix, run in Chromium, Firefox and WebKit
  * against the built fixture (one shared server per run).
  *
@@ -9,10 +9,8 @@
  * are exactly the seed values (2 notes, action count 0); later projects observe
  * higher baselines — the deltas are the contract.
  *
- * notFound channel note: a loader-thrown notFound() answers 404 with the
- * author's message on the framework status page (#922, pinned by the
- * request-time parity suite); the custom styled 404 page is the unmatched-path
- * channel (#923) and is proven separately against /no-such-page.
+ * The styled 404 route answers unmatched paths; loader 404 responses and
+ * ErrorBoundary 500 pages are proven separately.
  */
 import { type APIRequestContext, expect, test } from '@playwright/test';
 import { gotoEnhanceReady } from './enhance-ready.ts';
@@ -34,6 +32,15 @@ async function noteRowCount(request: APIRequestContext): Promise<number> {
   return (html.match(/<li><a href="\/notes\/[^"]+">/g) ?? []).length;
 }
 
+/** Origin of the running app server, for same-origin CSRF headers on API posts. */
+async function requestOrigin(request: APIRequestContext): Promise<string> {
+  const response = await request.get('/');
+  expect(response.ok()).toBe(true);
+  return new URL(response.url()).origin;
+}
+
+const notDevVariant = process.env.OE_PACKED_VARIANT !== 'dev';
+
 test(
   'the server renders home and the current notes',
   { tag: '@packed' },
@@ -42,17 +49,25 @@ test(
     expect(home.status()).toBe(200);
     const html = await home.text();
     for (const marker of [
-      '<index-page',
-      'shadowrootmode="open"',
+      '<main>',
       'id="home-marker"',
       'app-flow-native home',
+      '<link rel="canonical" href="https://fixture.example.test/">',
     ])
       expect(html).toContain(marker);
+    if (notDevVariant) expect(html).not.toContain('<script');
+
     const list = await request.get('/notes');
     expect(list.status()).toBe(200);
     const body = await list.text();
     expect(body).toContain('app-flow-native notes');
     for (const title of ['Seed note one', 'Seed note two']) expect(body).toContain(title);
+    expect(body).toMatch(/<note-counter[^>]*><template shadowrootmode="open">/);
+    expect(body).toContain('/client/assets/oe-note-counter.css');
+    const css = await request.get('/client/assets/oe-note-counter.css');
+    expect(css.ok()).toBe(true);
+    expect(await css.text()).toContain('.counter-row');
+
     if (process.env.OE_PACKED_SERVER_PORT && browserName === 'chromium') {
       expect(html).toContain('build-count=2');
       expect(body).toContain('note-count=2');
@@ -65,17 +80,10 @@ test.describe('SSR and native claim', () => {
     browser,
     request,
   }) => {
-    // The wire format: the page host carries a DSD template with both rows and
-    // the island's own DSD subtree — no client JS is needed to render. The host
-    // tag may also carry compiler-owned host attributes (the JSON prop seed,
-    // `data-oe-prop-seed`), which the claim consumes and removes; they are
-    // transport, not authored surface, so the RCDATA/DSD bytes are asserted
-    // with the attribute tail allowed.
     const html = await (await request.get('/notes')).text();
-    expect(html).toMatch(/<notes-index[^>]*><template shadowrootmode="open">/);
+    expect(html).toMatch(/<note-counter[^>]*><template shadowrootmode="open">/);
     expect(html).toContain('Seed note one');
     expect(html).toContain('Seed note two');
-    expect(html).toContain('<note-counter><template shadowrootmode="open">');
 
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
@@ -91,8 +99,6 @@ test.describe('SSR and native claim', () => {
     'JS on: each note renders exactly once and the island activates in place',
     { tag: '@packed' },
     async ({ page, browserName }) => {
-      // Vite's first dependency optimization may reload the page. Stabilize the
-      // dev server before measuring document requests on a cold client.
       if (process.env.OE_PACKED_VARIANT === 'dev' && browserName === 'chromium') {
         test.setTimeout(180_000);
         await page.goto('/notes');
@@ -114,7 +120,6 @@ test.describe('SSR and native claim', () => {
       });
       const count = page.locator('note-counter #count');
       let navigations = 0;
-      let loads = 0;
       const original = await (async () => {
         try {
           await page.goto('/notes', { waitUntil: 'commit' });
@@ -131,15 +136,15 @@ test.describe('SSR and native claim', () => {
           expect(await page.evaluate(() => customElements.get('note-counter') === undefined)).toBe(
             true,
           );
+          await page.evaluate(() => {
+            (window as unknown as { __noReload?: string }).__noReload = 'alive';
+          });
           return ssr!;
         } finally {
           release();
         }
       })();
       await page.waitForLoadState('load');
-      page.on('load', () => {
-        loads++;
-      });
       await page.evaluate(() => customElements.whenDefined('note-counter').then(() => undefined));
       for (const name of ['Seed note one', 'Seed note two'])
         await expect(page.getByText(name, { exact: true })).toHaveCount(1);
@@ -151,7 +156,10 @@ test.describe('SSR and native claim', () => {
       expect(
         await original.evaluate((node, current) => node === current, await count.elementHandle()),
       ).toBe(true);
-      expect({ navigations, loads }).toEqual({ navigations: 0, loads: 0 });
+      expect(
+        await page.evaluate(() => (window as unknown as { __noReload?: string }).__noReload),
+      ).toBe('alive');
+      expect(navigations).toBe(0);
     },
   );
 });
@@ -161,9 +169,11 @@ for (const status of [422, 303] as const) {
     'POST /notes/new returns ' + status + ' and dispatches once',
     { tag: '@packed' },
     async ({ request }) => {
+      const origin = await requestOrigin(request);
       const before = await actionCount(request);
       const title = 'Created over HTTP';
       const response = await request.post('/notes/new', {
+        headers: { Origin: origin },
         form: {
           intent: 'create',
           body: 'from the request client',
@@ -174,6 +184,7 @@ for (const status of [422, 303] as const) {
       expect(response.status()).toBe(status);
       expect(response.headers()['x-action-count']).toBe(String(before + 1));
       if (status === 422) {
+        expect(response.headers()['content-type']).toContain('text/html');
         expect(await response.text()).toContain('title must be at least 3 characters');
         return;
       }
@@ -187,33 +198,35 @@ for (const status of [422, 303] as const) {
 }
 
 test.describe('create flow (JS on)', () => {
-  test('title typed into the static server shadow form survives enhancement without component activation', async ({
+  test('title typed into the server-rendered form survives enhancement without island activation', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      document.addEventListener(
-        'open:enhance-ready',
-        () => document.documentElement.setAttribute('data-dx-enhance-ready', ''),
-        { once: true },
-      );
-    });
     let releaseClient!: () => void;
     const clientHeld = new Promise<void>((resolve) => (releaseClient = resolve));
-    const entry = '**/client/islands/client-*.js';
-    const requested = page.waitForRequest(entry);
-    await page.route(entry, async (route) => {
-      await clientHeld;
+    const requested = page.waitForRequest(
+      (request) => request.resourceType() === 'script' && /form-enhance/.test(request.url()),
+    );
+    await page.route('**/*', async (route) => {
+      if (
+        route.request().resourceType() === 'script' &&
+        /form-enhance/.test(route.request().url())
+      ) {
+        await clientHeld;
+      }
       await route.continue();
     });
 
     await page.goto('/notes/new', { waitUntil: 'commit' });
-    const host = page.locator('notes-new');
-    const title = page.locator('notes-new #title');
+    const title = page.locator('#title');
     const ssrTitle = await title.evaluateHandle((field) => field);
     try {
       await requested;
-      expect(await page.evaluate(() => customElements.get('notes-new') === undefined)).toBe(true);
-      await expect(host).toHaveAttribute('data-oe-prop-seed');
+      expect(await page.evaluate(() => customElements.get('note-counter') === undefined)).toBe(
+        true,
+      );
+      expect(
+        await page.evaluate(() => document.querySelector('script[data-oe-islands]') === null),
+      ).toBe(true);
       await expect(title).toHaveJSProperty('defaultValue', '');
       await title.fill('ab');
       await expect(title).toHaveValue('ab');
@@ -221,13 +234,10 @@ test.describe('create flow (JS on)', () => {
       releaseClient();
     }
 
-    // Direct server-function pages compose generated components as static
-    // server components unless they declare client behavior. Enhancement must
-    // reach the form inside the DSD shadow root without defining `notes-new`,
-    // and typed input must survive that upgrade without a claim pass.
-    await page.locator('html[data-dx-enhance-ready]').waitFor({ state: 'attached' });
-    expect(await page.evaluate(() => customElements.get('notes-new') === undefined)).toBe(true);
-    await expect(host).toHaveAttribute('data-oe-prop-seed');
+    await page.waitForLoadState('load');
+    // The clean-slate create page is static server-rendered markup: loading
+    // form enhancement defines no custom element and claims no page host.
+    expect(await page.evaluate(() => customElements.get('note-counter') === undefined)).toBe(true);
     expect(await title.evaluate((field, beforeClaim) => field === beforeClaim, ssrTitle)).toBe(
       true,
     );
@@ -238,7 +248,7 @@ test.describe('create flow (JS on)', () => {
     );
     await page.click('#submit');
     const failure = await post;
-    expect(failure.request().headers()['x-openelement-action']).toBe('enhance');
+    expect(failure.request().headers()['x-openelement-enhance']).toBe('1');
     expect(failure.status()).toBe(422);
     await expect(page.locator('#error')).toHaveText('title must be at least 3 characters');
   });
@@ -260,7 +270,6 @@ test.describe('native validation ordering (JS on)', () => {
     await title.fill('to be cleared');
     await title.fill('');
     await page.click('#submit');
-    // Native constraint validation focuses the invalid control in its shadow root.
     await expect(title).toBeFocused();
     await expect(title).toHaveCount(1);
     await expect(title).toHaveJSProperty('validity.valueMissing', true);
@@ -271,11 +280,11 @@ test.describe('native validation ordering (JS on)', () => {
   });
 });
 
-test.describe('back/forward after an enhanced submit', () => {
-  test('Back reloads /notes/new, Forward reloads the detail page', async ({ page }, info) => {
+test.describe('enhanced PRG history', () => {
+  test('morph pushes the created URL and a real reload serves the detail document', async ({
+    page,
+  }, info) => {
     const title = `History note ${info.project.name}`;
-    // Track document identity across the morph and both history traversals.
-    // Restoring either earlier window from the back-forward cache is not a reload.
     await page.addInitScript(() => {
       Object.defineProperty(window, '__historyDocument', { value: crypto.randomUUID() });
     });
@@ -289,28 +298,64 @@ test.describe('back/forward after an enhanced submit', () => {
       page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/notes/new')),
       page.click('#submit'),
     ]);
-    expect(post.headers()['x-openelement-action']).toBe('enhance');
+    expect(post.headers()['x-openelement-enhance']).toBe('1');
     await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
     await expect(page.locator('#note-title')).toHaveText(title);
+    await expect(page.locator('#flash-created')).toHaveText('created=1');
+    await expect(page.locator('#last-intent')).toHaveText('intent=create');
     expect(await documentId()).toBe(original);
+    await expect(page).toHaveTitle(`app-flow-native fixture — ${title}`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      /\/notes\/note-\d+$/,
+    );
 
-    // The address changes before popstate triggers a reload (ADR-0121 §10).
-    // Subscribe before traversing: polling the outgoing window can stall in WebKit.
-    await Promise.all([page.waitForEvent('load'), page.goBack()]);
-    await expect(page).toHaveURL(/\/notes\/new$/);
-    const back = await documentId();
-    expect(back).toBeTruthy();
-    expect(back).not.toBe(original);
-    await expect(page.locator('h1')).toHaveText('new note');
-    await expect(page.locator('#error')).toHaveCount(0);
-
-    await Promise.all([page.waitForEvent('load'), page.goForward()]);
-    await expect(page).toHaveURL(/\/notes\/note-\d+\?created=1$/);
-    const forward = await documentId();
-    expect(forward).toBeTruthy();
-    expect([original, back]).not.toContain(forward);
+    // The pushed URL is a real server route: reloading it renders fresh HTML.
+    await page.reload();
+    expect(await documentId()).not.toBe(original);
     await expect(page.locator('#note-title')).toHaveText(title);
     await expect(page.locator('#flash-created')).toHaveText('created=1');
+    await page.goto('/notes/new');
+    await expect(page.locator('h1')).toHaveText('new note');
+    await expect(page.locator('#error')).toHaveCount(0);
+  });
+});
+
+test.describe('edit flow (native no-JS)', () => {
+  test('prefill, 422 re-render and 303 PRG update', async ({ browser, request }, info) => {
+    const origin = await requestOrigin(request);
+    const createdTitle = `Edit target ${info.project.name}`;
+    const created = await request.post('/notes/new', {
+      headers: { Origin: origin },
+      form: { intent: 'create', title: createdTitle, body: 'original body' },
+      maxRedirects: 0,
+    });
+    expect(created.status()).toBe(303);
+    const id = /^\/notes\/([^?]+)/.exec(created.headers().location ?? '')?.[1];
+    expect(id).toBeTruthy();
+
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto(`/notes/${id}/edit`);
+    await expect(page.locator('#title')).toHaveValue(createdTitle);
+    await expect(page.locator('#body')).toHaveValue('original body');
+
+    await page.fill('#title', 'ab');
+    await page.click('#submit');
+    await expect(page).toHaveURL(new RegExp(`/notes/${id}/edit$`));
+    await expect(page.locator('#error')).toHaveText('title must be at least 3 characters');
+    await expect(page.locator('#title')).toHaveValue('ab');
+    await expect(page.locator('#body')).toHaveValue('original body');
+
+    const editedTitle = `Edited note ${info.project.name}`;
+    await page.fill('#title', editedTitle);
+    await page.fill('#body', 'edited body');
+    await page.click('#submit');
+    await page.waitForURL(new RegExp(`/notes/${id}\\?updated=1$`));
+    await expect(page.locator('#note-title')).toHaveText(editedTitle);
+    await expect(page.locator('#note-body')).toHaveText('edited body');
+    await expect(page.locator('#flash-updated')).toHaveText('updated=1');
+    await context.close();
   });
 });
 
@@ -319,18 +364,16 @@ test.describe('SSG/request-time separation', () => {
     page,
     request,
   }) => {
-    // The store has been mutated by earlier tests in this project run; the
-    // prerendered artifact still carries the seed count captured at build time.
     const html = await (await request.get('/')).text();
     expect(html).toContain('build-count=2');
     expect(html).toContain('<title>app-flow-native fixture — home</title>');
+    if (notDevVariant) expect(html).not.toContain('<script');
 
     const rowsNow = await noteRowCount(request);
     await page.goto('/');
     await expect(page.locator('#build-count')).toHaveText('build-count=2');
     await expect(page).toHaveTitle('app-flow-native fixture — home');
 
-    // The dynamic list reflects the current runtime store instead.
     await page.goto('/notes');
     await expect(page.locator('#note-count')).toHaveText(`note-count=${rowsNow}`);
     await expect(page.locator('ul > li')).toHaveCount(rowsNow);
@@ -338,20 +381,57 @@ test.describe('SSG/request-time separation', () => {
 });
 
 test.describe('error and not-found channels', () => {
-  test('an unknown note id is a loader-notFound 404 carrying the message', async ({
+  test('an unknown note id is a loader 404 HTML response carrying the message', async ({
     browser,
     request,
   }) => {
     const response = await request.get('/notes/does-not-exist');
     expect(response.status()).toBe(404);
-    expect(await response.text()).toContain('note not found: does-not-exist');
+    expect(response.headers()['content-type']).toContain('text/html');
+    const body = await response.text();
+    expect(body).toContain('note not found: does-not-exist');
+    expect(body).not.toContain('rel="canonical"');
 
-    // Same channel in a real browser (JS off: pure SSR status page).
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     const pageResponse = await page.goto('/notes/does-not-exist');
     expect(pageResponse!.status()).toBe(404);
     await expect(page.getByText('note not found: does-not-exist')).toBeVisible();
+    await context.close();
+  });
+
+  test('an unmatched path renders the styled 404 route', async ({ browser, request }) => {
+    const response = await request.get('/definitely-not-a-route');
+    expect(response.status()).toBe(404);
+    const body = await response.text();
+    expect(body).toContain('app-flow-native styled not found');
+    expect(body).toContain('id="back-home"');
+    expect(body).not.toContain('rel="canonical"');
+
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    const pageResponse = await page.goto('/definitely-not-a-route');
+    expect(pageResponse!.status()).toBe(404);
+    await expect(page.locator('#styled-404')).toHaveText('app-flow-native styled not found');
+    await context.close();
+  });
+
+  test('a loader error renders the route ErrorBoundary with status 500', async ({
+    browser,
+    request,
+  }) => {
+    const response = await request.get('/boom');
+    expect(response.status()).toBe(500);
+    const body = await response.text();
+    expect(body).toContain('boom boundary: boom-loader');
+    expect(body).toContain('status=500');
+    expect(body).not.toContain('rel="canonical"');
+
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    const pageResponse = await page.goto('/boom');
+    expect(pageResponse!.status()).toBe(500);
+    await expect(page.locator('#boundary')).toHaveText('boom boundary: boom-loader');
     await context.close();
   });
 
@@ -379,12 +459,12 @@ test.describe('submitter name/value', () => {
   });
 });
 
-// ─── Resolved Document (#1326) ─────────────────────────────────────────────
+// ─── Resolved Document ─────────────────────────────────────────────────────
 // One resolution policy drives page meaning before serialization: the detail
 // route's head resolver reads loader data/params; the static home carries a
-// build-time canonical; neither 404 channel emits a canonical.
+// build-time canonical; no 404/500 channel emits a canonical.
 
-test.describe('resolved document (#1326)', () => {
+test.describe('resolved document', () => {
   test(
     'detail head resolves from loader data: title, canonical, hreflang alternates',
     { tag: '@packed' },

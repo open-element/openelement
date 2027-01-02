@@ -1,7 +1,7 @@
 ---
 status: active
 topic: Shim inventory
-summary: Active platform adapters and temporary shims with their owners, source locations, removal conditions and dispositions.
+summary: Active Clean-Slate platform adapters and temporary shims with their owners, source locations, removal conditions and dispositions.
 ---
 
 # 平台适配与临时实现（P5）
@@ -12,17 +12,8 @@ summary: Active platform adapters and temporary shims with their owners, source 
 
 | # | 职责与原因 | 位置 | 所有者 | 退役条件 | 处置 |
 | --- | --- | --- | --- | --- | --- |
-| 4 | SSR 引用已发射的样式 URL。项目内样式缺失时报错，仅根目录外且未进入客户端图的包样式告警后内联。 | `packages/router/src/vite/internal/style-assets-server-edges.ts`、`packages/router/src/vite/internal/style-assets-server-build.ts` | Router 样式构建 | 服务端独用的外部包样式都可发射为资源并通过链接交付时删除文本分支。 | 保留为平台边缘 |
-| 5 | `ShimStyleSheet` 和 `parseRules` 为无 CSSOM 的服务端提供 `replaceSync` 和可读规则。 | `packages/element/src/internal/core/style-sheet.ts` | Element core | 所有受支持服务端都可构造 `CSSStyleSheet`、替换并读取规则。 | 保留为平台边缘 |
-| 6 | 模块求值前提供 `customElements` 注册表与 `CSSStyleSheet`，注册表标记支持开发重求值。 | `packages/router/src/vite/internal/ssg/ssr-polyfills.ts`、`packages/router/src/cli/build-ssg.ts` | Router SSR | 目标环境原生提供对应能力，或模块不再依赖相应全局时逐项移除。 | 保留为平台边缘 |
-| 7 | 解析后实例化 DSD，重插 WebKit 迁入未升级宿主阴影树的嵌套元素，并逐根监听提交事件。 | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts`、`packages/router/__tests__/morph-webkit-upgrade-pin.browser.test.ts` | Router morph 与表单增强 | 逐项移除。所有目标引擎的 DOMParser 实例化 DSD 后删 #579。WebKit 在迁入时原生升级且禁用重插后三条回归路径 s5、s7、s8 仍通过时删 #604。所有引擎的 submit 跨阴影边界传播后删 #610。见 [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)。 | 保留为平台边缘 |
-| 9 | 把 Nitro 事件转换为标准请求上下文，隔离宿主差异。 | `packages/router/src/nitro-mount.ts` | Router 部署入口 | 停止支持 Nitro 或其原生入口可直接消费标准处理器。 | 保留为平台边缘 |
-| 10 | `serveFetch` / `fetchListener` 基于 UnJS `srvx/node` 适配 node:http 与 Fetch 处理器，仅保留 CSRF origin 策略与断连中止边界。 | `packages/router/src/internal/node-http.ts` | Router 本地服务 | Node 原生提供 Fetch 处理器服务器或移除本地 Node 服务目标。 | 保留为平台边缘 |
-| 11 | Workers 通过 `nodeCompat` 提供服务端依赖的 Node 内建模块。 | `tests/fixtures/router-nitro/nitro.config.ts`、`tests/fixtures/router-nitro/proof.ts` | Nitro 部署配置 | Workers 产物无需 Node 内建模块且完整通过运行时与资源校验后关闭该选项。 | 保留为平台边缘 |
-| 13 | `ParserPort` 为严格编译提供 TypeScript AST、父节点、源码位置和诊断。 | `packages/compiler/src/internal/compiler/semantic-core/parse-module.ts` | Compiler 语义核 | 替代解析器覆盖严格编译、发现和类型宿主，并验证节点语义、绑定、位置与诊断等价。 | 保留为平台边缘 |
-| 14 | `@preact/signals-core` 提供响应式原语。 | `packages/element/src/internal/signal/` | Element signals | 平台 Signals 可用或替换内建引擎时移除 Preact 适配。 | 保留为平台边缘 |
-| 15 | `URLPatternRouter` 归一化路径，`URLPatternList` 按注册顺序匹配多个模式。单模式使用原生或注入的构造器。见 [ADR-0152](../adr/ADR-0152-product-router-and-alpha-convergence.md)。 | `packages/router/src/internal/router/url-pattern-router.ts`、`packages/router/package.json` | Router 路由核 | 平台或路由核提供等价批量匹配并验证顺序、优先级、参数和路由身份。 | 保留为平台边缘 |
-| 16 | 依据 [ADR-0157](../adr/ADR-0157-web-component-admission-tiers.md) 将第三方 CEM 映射到 T0–T3 准入层级。 | `packages/router/src/vite/internal/ssg/cem-compat.ts`、`packages/router/src/vite/internal/ssg/cem-scanner.ts` | Router SSG | CEM 规范变更时替换对应分类逻辑，终止互操作承诺时移除。 | 保留为平台边缘 |
-| 21 | `registryGuardFor` 按标签原子配对构造器与宿主渲染器。`registeredGeneratedHostRenderer` 在请求期嵌套序列化时读取配对，避免探测模块形状。 | `packages/router/src/vite/internal/server-runtime/security.ts`、`packages/router/src/vite/internal/server-runtime/app.ts`、`packages/router/src/vite/internal/ssg/entry-ssr-registration.ts`、`packages/router/src/vite/internal/ssg/entry-orchestrator.ts`、`packages/protocol/src/registry-markers.ts`、`packages/element/src/internal/compiled/server/generated-host-renderer.ts` | Router 的 `registryGuardFor` | 请求渲染器从编译产物或静态导入取得宿主且不再读取 `SSR_REGISTRY_GENERATED_HOSTS` 时同步删除配对、装配、发射、读者和标记。更新 `interface:snapshot:write`，同一干净提交的适用生产图须全部 MET，`gate:source` 和 `gate:packed` 通过。 | 条件到即删 |
-| 22 | mount 和 claim 按轮次保留子实例，结构变化或销毁时释放，重连时避免重复 setup。 | `packages/element/src/internal/compiled/runtime/instance-ledger-core.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-retention.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-passes.ts`、`packages/element/src/internal/compiled/generated-element/shell-state.ts`、`packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/instance-retention.ts`、`packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/runtime-imports.ts`、`packages/element/src/internal/compiled/leaf-runtime.ts` | Element 生成运行时与 Compiler 保留计划 | 预编译分发取代发射式保留计划，编译产物不再导入账本且 `gate:source` 通过。 | 条件到即删 |
-| 24 | 服务端阴影岛没有可证实的 DSD 生产者时以 `OE_ISLAND_STYLE_SHADOW_UNWIRED` 拒绝样式。纯客户端实例不需要服务端生产者；跨模块组合的服务端阴影岛在 recipe 扫描后经 `generated-element-host-refresh.ts` 证实 DSD 生产者即可准入。 | `packages/router/src/vite/internal/ssg/island-style-admission.ts`、`packages/router/src/vite/internal/ssg/package-component-styles.ts`、`packages/router/src/vite/internal/ssg/island-scanner.ts`、`packages/router/src/vite/internal/ssg/generated-element-host-refresh.ts`、`packages/router/__tests__/island-styles.test.ts`、`packages/router/__tests__/composing-shadow-island-styles.test.ts`、`packages/element/__tests__/compiled-server/generated-light-styles.test.ts`、`packages/compiler/__tests__/semantic-ir/generated-element.client-styles.test.ts`、`packages/element/__wtr__/tests/client-only-styles.test.js` | Router SSG 样式准入 | 所有普通与预编译包阴影岛均保证具备 DSD 宿主生产者后才可移除拒绝分支；删除公开错误码 `OE_ISLAND_STYLE_SHADOW_UNWIRED` 另需所有者批准。 | 条件到即删 |
+| 1 | `URLPattern` 回退实现用于在没有原生构造器的 Node 或宿主环境中匹配路由模式。 | `packages/router/src/http.ts`、`packages/router/src/runtime/server.ts` | Router 路由核 | 所有受支持运行时原生提供 URLPattern 且测试覆盖一致。 | 保留为平台边缘 |
+| 2 | 在 Node `http` 请求/响应与 WinterCG `Request`/`Response` 之间桥接并做真实路径包含校验。 | `packages/router/src/cli/static-serve.ts` | Router 本地服务 | Node 原生提供 Fetch 处理器服务器并移除本地 Node 服务目标。 | 保留为平台边缘 |
+| 3 | 显式 HTTP 入口在 Node `http` 与 Vite 中间件之间转换请求和响应。 | `packages/router/src/vite/http.ts` | Router HTTP 构建 | 本地开发或构建不再需要 Node `http` 适配层。 | 保留为平台边缘 |
+| 4 | 服务端渲染用无副作用桩替代浏览器信号、生命周期和表单原语，避免 SSR 执行客户端副作用。 | `packages/compiler/src/codegen-ssr.ts` | Compiler SSR 代码生成 | SSR 运行时原生提供同等客户端原语抽象且不引入浏览器副作用。 | 保留为平台边缘 |
+| 5 | 声明式 Shadow DOM 标记样式链接跳过与重复注入保护，适配不支持或部分支持 DSD 的宿主环境。 | `packages/element/src/runtime/dom.ts`、`packages/element/src/runtime/host.ts` | Element 运行时 | 所有受支持浏览器原生覆盖 DSD 初始化与样式链接生命周期。 | 保留为平台边缘 |

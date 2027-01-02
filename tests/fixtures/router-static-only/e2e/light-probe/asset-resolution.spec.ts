@@ -1,35 +1,35 @@
 /**
- * E2E: component-CSS resource resolution (alpha15 S lane, S-C1.3 follow-up).
+ * E2E: component-CSS resource resolution in the clean-slate runtime.
  *
- * A component sheet is not a document stylesheet: its bytes are consumed twice —
- * as the emitted `.css` asset a `<link>` points at (the light path) and as the
- * text a constructed `CSSStyleSheet` parses (the shadow path). A relative
- * `url()` or an `@import` left in those bytes resolves against the ASSET's own
- * location, not the authoring file's, so the same CSS that works in dev
- * (`url()` rewritten relative to the source file) breaks in production unless
- * the emitted bytes went through the build's own CSS processing.
+ * Light-root component sheets are processed by Vite, so their `url()`
+ * references (image + `@font-face`) are rewritten to emitted, base-prefixed
+ * asset URLs. Shadow-root sheets are copied verbatim to
+ * `client/assets/oe-<tag>.css`, so the fixture authors those self-contained
+ * with only resolved URLs (no `@import` and only base-prefixed public assets).
  *
  * This spec pins the observable consequence on three engines:
  *
- *   1. the light card's `background-image` resolves to a URL the server serves
- *      (200), and its `@font-face` really loads (`document.fonts.check`);
- *   2. the shadow card's adopted sheet has its `@import` INLINED (the imported
- *      token applies) and its image loads;
- *   3. no emitted asset references a relative path that only existed in the
- *      source tree, and no stylesheet request 404s.
+ *   1. every emitted stylesheet references only resolved, served resources
+ *      (no source-relative `url()` or leftover `@import`);
+ *   2. the light card's `background-image` and `@font-face` load;
+ *   3. the shadow card's DSD-marked sheet parses as a constructed stylesheet,
+ *      applies its custom-property token and border, and its image loads;
+ *   4. without client JavaScript the same resources resolve and paint.
  *
  * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
  *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import '../setup-env.ts';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { strict as assert } from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
 
 const CARD_TAG = 'light-probe-card';
 const SHADOW_TAG = 'probe-shadow-card';
+const BASE = '/sub';
 
-const DIST = new URL('../../dist/', import.meta.url);
+const DIST = new URL('../../dist-public/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
 
 interface EmittedAsset {
@@ -42,58 +42,61 @@ function emittedStyleAssets(): Map<string, EmittedAsset> {
   const assets = new Map<string, EmittedAsset>();
   for (const name of readdirSync(CLIENT_ASSETS_DIR)) {
     if (!name.endsWith('.css')) continue;
-    assets.set(`/sub/client/assets/${name}`, {
-      href: `/sub/client/assets/${name}`,
-      css: readFileSync(new URL(name, CLIENT_ASSETS_DIR), 'utf8'),
-    });
+    const href = `${BASE}/client/assets/${name}`;
+    assets.set(href, { href, css: readFileSync(new URL(name, CLIENT_ASSETS_DIR), 'utf8') });
   }
   return assets;
 }
 
-/** Every emitted non-CSS asset (images, fonts) actually present in the build. */
-function emittedResourceFiles(): Set<string> {
-  return new Set(readdirSync(CLIENT_ASSETS_DIR).filter((name) => !name.endsWith('.css')));
-}
-
 const assets = emittedStyleAssets();
-const shadowAsset = [...assets.values()].find((asset) => asset.css.includes('.shadow-card'));
+const shadowAsset = assets.get(`${BASE}/client/assets/oe-probe-shadow-card.css`);
 
 test('every emitted stylesheet references only resolved, served resources', () => {
   assert.ok(assets.size > 0, 'fixture emitted no stylesheets; build first');
-  const emitted = emittedResourceFiles();
 
   for (const asset of assets.values()) {
-    // No relative reference survives into an emitted asset: a `url(./x.png)` or
-    // a leftover `@import './y.css'` would resolve against /client/assets/.
+    const css = asset.css.replace(/\/\*[\s\S]*?\*\//g, '');
+    // No source-relative reference survives into an emitted asset: a
+    // `url(./x.png)` or a leftover `@import './y.css'` would resolve against
+    // the asset directory and request a file that does not exist.
     assert.equal(
-      /url\(\s*['"]?\.{1,2}\//.test(asset.css),
+      /url\(\s*['"]?\.{1,2}\//.test(css),
       false,
-      `${asset.href} carries a relative url() reference`,
+      `${asset.href} carries a source-relative url() reference`,
     );
-    assert.equal(
-      /@import/.test(asset.css),
-      false,
-      `${asset.href} still carries an unresolved @import`,
-    );
-    // Every referenced emitted file exists.
-    for (const [, url] of asset.css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
+    assert.equal(/@import/.test(css), false, `${asset.href} still carries an unresolved @import`);
+    // Every referenced URL resolves under the configured base to a file that
+    // exists in the published tree.
+    for (const [, url] of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
       if (url!.startsWith('data:')) continue;
-      const name = url!.split('/').pop();
+      const resolved = new URL(url!, `http://fixture.test${asset.href}`);
       assert.ok(
-        emitted.has(name!),
-        `${asset.href} references ${url}, which the build did not emit (have: ${[...emitted].join(', ')})`,
+        resolved.pathname.startsWith(`${BASE}/`),
+        `${asset.href} references ${url}, outside the base`,
+      );
+      const relative = resolved.pathname.slice(`${BASE}/`.length);
+      assert.ok(
+        existsSync(new URL(relative, DIST)),
+        `${asset.href} references ${url}, which is missing from dist-public/${relative}`,
       );
     }
   }
 });
 
-test('the shadow sheet inlines its import and keeps one resolved image', () => {
-  assert.ok(shadowAsset, 'no emitted stylesheet carries the shadow card rules');
-  assert.ok(
-    shadowAsset.css.includes('rgb(0,90,90)') || shadowAsset.css.includes('#005a5a'),
-    `the imported token is not inlined: ${shadowAsset.css.slice(0, 200)}`,
+test('the shadow sheet is the raw authored copy and is self-contained', () => {
+  assert.ok(shadowAsset, 'no emitted shadow stylesheet for probe-shadow-card');
+  const source = readFileSync(
+    new URL('../../app/base-path/components/probe-shadow-card.css', import.meta.url),
+    'utf8',
   );
-  assert.match(shadowAsset.css, /url\([^)]*(assets\/|data:)/);
+  assert.equal(shadowAsset.css, source, 'shadow CSS is copied verbatim');
+  assert.equal(
+    /@import/.test(shadowAsset.css.replace(/\/\*[\s\S]*?\*\//g, '')),
+    false,
+    'shadow CSS carries no @import',
+  );
+  assert.ok(shadowAsset.css.includes('--probe-shadow-imported-token:rgb(0,90,90)'));
+  assert.ok(shadowAsset.css.includes("url('/sub/assets/probe-texture.png')"));
 });
 
 test('the light card paints its own asset and loads its own font', async ({ page }) => {
@@ -101,11 +104,8 @@ test('the light card paints its own asset and loads its own font', async ({ page
   page.on('response', (response) => {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
   });
-  await page.goto('light-probe');
+  await page.goto('light-probe', { waitUntil: 'load' });
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, CARD_TAG, {
-    timeout: 30_000,
-  });
-  await page.waitForFunction((tag) => customElements.get(tag) !== undefined, SHADOW_TAG, {
     timeout: 30_000,
   });
 
@@ -113,6 +113,7 @@ test('the light card paints its own asset and loads its own font', async ({ page
     async ([cardTag]) => {
       const shell = document.querySelector(cardTag)?.querySelector('.card-shell');
       if (!shell) throw new Error('card shell missing');
+      await document.fonts.ready;
       const background = getComputedStyle(shell).backgroundImage;
       const url = /url\(["']?(.*?)["']?\)/.exec(background)?.[1] ?? '';
       const fetched = url.startsWith('data:')
@@ -133,18 +134,19 @@ test('the light card paints its own asset and loads its own font', async ({ page
   );
 
   expect(measured.url, `computed background-image: ${measured.background}`).not.toBe('');
+  expect(measured.url, 'the image URL is base-prefixed and emitted').toContain('/sub/');
   expect(measured.fetched.status, `the painted asset ${measured.url} must be served`).toBe(200);
   expect(measured.fontFamily, 'the authored family reaches the element').toContain('ProbeCard');
   expect(measured.fontLoaded, `the @font-face file must load (${measured.url})`).toBe(true);
   expect(failures, 'no stylesheet or asset request may fail').toEqual([]);
 });
 
-test('the shadow card parses an inlined import and a resolved image', async ({ page }) => {
+test('the shadow card parses a self-contained sheet and loads its image', async ({ page }) => {
   const failures: string[] = [];
   page.on('response', (response) => {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
   });
-  await page.goto('light-probe');
+  await page.goto('light-probe', { waitUntil: 'load' });
   await page.waitForFunction((tag) => customElements.get(tag) !== undefined, SHADOW_TAG, {
     timeout: 30_000,
   });
@@ -154,12 +156,12 @@ test('the shadow card parses an inlined import and a resolved image', async ({ p
       const host = document.querySelector(shadowTag)!;
       const root = host.shadowRoot;
       if (!root) throw new Error('shadow root missing');
-      // The shadow sheet's resource, as the server-declared link delivers it.
+      // The shadow sheet's resource, as the DSD-declared link delivers it.
       const link = root.querySelector('link[data-oe-static-styles]');
       const href = link?.getAttribute('href') ?? '';
       const text = await fetch(href).then((response) => response.text());
-      // The client consumes the SAME bytes through a constructed sheet — the
-      // operation a `@import` or an unresolved url() makes impossible.
+      // The sheet bytes are directly parseable by a constructed stylesheet:
+      // no @import and no unresolved relative URL.
       const sheet = new CSSStyleSheet();
       let constructError = '';
       try {
@@ -167,19 +169,22 @@ test('the shadow card parses an inlined import and a resolved image', async ({ p
       } catch (error) {
         constructError = String(error);
       }
-      const importedRule = [...sheet.cssRules].find((rule) =>
+      const tokenRule = [...sheet.cssRules].find((rule) =>
         rule.cssText.includes('--probe-shadow-imported-token'),
       );
-      const imageUrl = /url\(([^)]+)\)/.exec(text.replace(/^[\s\S]*?\.shadow-card/, ''))?.[1] ?? '';
       const card = root.querySelector('.shadow-card');
       if (!card) throw new Error('shadow card missing');
       const imported = root.querySelector('.probe-shadow-imported');
+      const background = getComputedStyle(card).backgroundImage;
+      const imageUrl = /url\(["']?(.*?)["']?\)/.exec(background)?.[1] ?? '';
+      const imageStatus = imageUrl ? (await fetch(imageUrl)).status : 0;
       return {
         href,
         constructError,
-        importedRule: importedRule?.cssText.slice(0, 80) ?? '',
+        tokenRule: tokenRule?.cssText.slice(0, 80) ?? '',
         sheets: sheet.cssRules.length,
-        imageUrl: imageUrl.replace(/["']/g, ''),
+        imageUrl,
+        imageStatus,
         borderColor: getComputedStyle(card).borderColor,
         importedColor: imported ? getComputedStyle(imported).color : 'missing',
       };
@@ -187,18 +192,20 @@ test('the shadow card parses an inlined import and a resolved image', async ({ p
     [SHADOW_TAG],
   );
 
-  expect(measured.href, 'the shadow root declares its sheet resource').not.toBe('');
+  expect(measured.href, 'the shadow root declares its sheet resource').toBe(
+    '/sub/client/assets/oe-probe-shadow-card.css',
+  );
   expect(measured.constructError, 'a constructed sheet must accept the emitted bytes').toBe('');
   expect(measured.sheets, 'the emitted bytes parsed into rules').toBeGreaterThan(0);
-  expect(measured.importedRule, 'the imported file is inlined, not left as an @import').not.toBe(
-    '',
-  );
-  // The imported file's token reaches the shadow tree through the link too.
-  expect(measured.borderColor, 'the imported custom property applies').toBe('rgb(0, 90, 90)');
+  expect(measured.tokenRule, 'the token rule is present in the sheet').not.toBe('');
+  expect(measured.borderColor, 'the token custom property applies').toBe('rgb(0, 90, 90)');
   expect(measured.importedColor, 'the imported rule applies inside the shadow tree').toBe(
     'rgb(120, 60, 0)',
   );
-  expect(measured.imageUrl, 'the shadow sheet names a resolved asset').toContain('/assets/');
+  expect(measured.imageUrl, 'the shadow sheet names its resolved asset').toContain(
+    '/sub/assets/probe-texture.png',
+  );
+  expect(measured.imageStatus, 'the shadow card image is served').toBe(200);
   expect(failures, 'no stylesheet or asset request may fail').toEqual([]);
 });
 
@@ -228,14 +235,15 @@ test.describe('resolved resources without client JavaScript', () => {
       [CARD_TAG, SHADOW_TAG] as const,
     );
 
-    // The paint happens on the first response: every URL the server wrote into
-    // the emitted sheets is the emitted asset, both inside a shadow tree (the
-    // DSD link) and in the document.
-    expect(measured.lightBackground).toContain('/assets/');
+    expect(measured.lightBackground, 'the light CSS url() resolves under the base').toContain(
+      '/sub/assets/',
+    );
     expect(measured.lightFont).toContain('ProbeCard');
-    expect(measured.shadowBackground).toContain('/assets/');
-    expect(measured.shadowBorder, 'the inlined import applies without JS').toBe('rgb(0, 90, 90)');
-    expect(measured.shadowImported, 'the imported class reaches the DSD-rendered tree').toBe(true);
+    expect(measured.shadowBackground, 'the DSD shadow CSS url() resolves under the base').toContain(
+      '/sub/assets/probe-texture.png',
+    );
+    expect(measured.shadowBorder, 'the shadow sheet rules apply without JS').toBe('rgb(0, 90, 90)');
+    expect(measured.shadowImported, 'the DSD-rendered class exists without JS').toBe(true);
     expect(failures, 'no stylesheet or asset request may fail').toEqual([]);
   });
 });

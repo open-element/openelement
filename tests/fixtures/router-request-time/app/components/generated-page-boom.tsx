@@ -1,29 +1,15 @@
-/**
- * M11-2 generated element page (fixture island).
- *
- * A plain function component compiled through the generated Native Custom
- * Element lane (`root: 'shadow'`, compiler-emitted `<Name>__ssrHost`). The route
- * module renders it by tag inside the direct page
- * class — the public authoring API does not change. Declared primitive props
- * (`title`, `note`) are attribute-backed so the SSR/client seed parity of the
- * page host is observable.
- */
+interface GeneratedPageBoomCardProps {
+  title: string;
+  note: string;
+}
 
-export const openElement = ({
-  hydrate: 'load',
-  ssr: true,
-  root: 'shadow',
-  properties: {
-    title: { default: '' },
-    note: { default: '' },
-  },
-});
-
-export default function GeneratedPageBoomCard(props: { title: string; note: string }) {
+export default function GeneratedPageBoomCard(props: GeneratedPageBoomCardProps) {
   return (
-    <section part='generated-page-boom'>
-      <h1 id='generated-page-boom-title'>{props.title}</h1>
-      <p id='generated-page-boom-note'>{props.note}</p>
-    </section>
+    <main>
+      <section part="generated-page-boom">
+        <h1 id="generated-page-boom-title">{props.title}</h1>
+        <p id="generated-page-boom-note">{props.note}</p>
+      </section>
+    </main>
   );
 }

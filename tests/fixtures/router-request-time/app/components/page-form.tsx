@@ -1,57 +1,35 @@
-/**
- * /form page element — the ADR-0120 action protocol page (compiled, v0.44).
- *
- * - `message` echoes the submitted value into the input (prop Part on value);
- * - `hasError` (0/1) drives the static-text error Block — the compiled grammar's
- *   conditional branches are fully static, and the action's failure message is the
- *   constant 'message is required';
- * - `echoText` carries the PRG echo as one dynamic text Part so the raw HTML keeps
- *   the assertion-contiguous 'echo=<value>' string.
- *
- * GENERATED lane (F16: class → function).
- */
-import { signal } from '@openelement/element';
-
-export const openElement = ({
-  tag: 'form-page',
-  root: 'shadow',
-  properties: {
-    message: { attribute: false, default: '' },
-    echoText: { attribute: false, default: 'echo=' },
-    hasError: { attribute: false, default: 0 },
-  },
-});
+import { Form } from '@openelement/router';
+import LiveCounter from './live-counter.tsx';
 
 interface FormPageProps {
   message: string;
   echoText: string;
-  hasError: number;
+  error: string;
 }
 
 export default function FormPage(props: FormPageProps) {
-  const count = signal(0);
   return (
     <main>
       <h1>request-time form</h1>
-      <form method="post" data-open-enhance>
+      <Form enhance action="/form" method="post" id="form">
+        <label for="message">Message</label>
         <input id="message" name="message" type="text" value={props.message} />
         <button id="submit" type="submit">
           Send
         </button>
-        <button id="shout" type="submit" formaction="?/shout">
-          Shout
-        </button>
-      </form>
-      {props.hasError > 0 ? (
-        <p id="error">message is required</p>
-      ) : (
-        <span data-error="none"></span>
-      )}
+      </Form>
+      {props.error
+        ? <p id="error" role="alert">{props.error}</p>
+        : <span data-error="none"></span>}
       <p id="echo">{props.echoText}</p>
-      <button id="page-increment" type="button" onClick={() => (count.value += 1)}>
-        {count.value}
-      </button>
-      <live-counter></live-counter>
+      <div id="preserved-widget" data-oe-morph-ignore="keep">
+        <details id="preserved-details">
+          <summary>keep me</summary>
+          secret
+        </details>
+        <input id="preserved-input" name="preserved" type="text" />
+      </div>
+      <LiveCounter />
     </main>
   );
 }

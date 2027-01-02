@@ -1,71 +1,52 @@
 export {
-  classifyActionResult,
+  ActionFailure,
+  RedirectResponse,
   fail,
   isActionFailure,
-  isOpenElementNotFound,
-  isOpenElementRedirect,
-  notFound,
-  OpenElementActionFailure,
-  OpenElementNotFound,
-  OpenElementRedirect,
+  isRedirectResponse,
   redirect,
 } from './authoring.ts';
 export type {
-  ActionFailure,
-  ActionOutcome,
-  IslandConfig,
-  IslandDeliveryStrategy,
-  IslandPropertyConfig,
-  JsonValue,
-  PageHead,
-  StructuredDataEntry,
-} from './authoring.ts';
-
-// Re-export route data types from protocol for convenience
-export type {
-  Action,
-  ActionResult,
-  Loader,
-  ProblemDetails,
-  ServerRouteContext,
-  ServerRouteMetadata,
-} from '@openelement/protocol/data';
-export { ACTION_FETCH_HEADER, PROBLEM_JSON_MEDIA_TYPE } from '@openelement/protocol/data';
-
-// OpenElement-owned request context contract and convenience constructor.
-// This is the single canonical RequestContext authority. Adapters build it
-// from their own request event:
-//   - the Nitro integration (nitro-mount.ts) re-implements the
-//     shape inline (createNitroRequestContext) because generated Nitro server
-//     output must stay free of unresolved bare package imports; the type-only
-//     import in nitro-mount pins it to this contract.
-// There is no request-driver-bridge export: each adapter owns its own
-// request-event -> RequestContext construction.
-export { createRequestContext } from './model.ts';
-export type { CreateRequestContextOptions, OpenElementRequestContext } from './model.ts';
-
-// Framework option shapes shared with the `openElement()` surface in
-// @openelement/router/vite. Host-neutral — this module reads no files and
-// imports no host APIs.
-export type {
-  OpenElementBuildConfig,
-  OpenElementDirsConfig,
-  OpenElementHeadConfig,
-  OpenElementHeadScript,
-  OpenElementI18nConfig,
-} from './config.ts';
-
-export { json } from './page-api.ts';
-export type {
   ActionContext,
-  ActionData,
   ErrorBoundaryProps,
   LoaderContext,
-  LoaderData,
+  Middleware,
+  MiddlewareNext,
   PageProps,
-  RouteRequestContext,
-} from './page-api.ts';
+} from './authoring.ts';
 
+export type { HydrateStrategy } from '@openelement/protocol/island';
 export { Form } from './form.ts';
 export type { FormProps } from './form.ts';
 export { errorCodes } from './error-catalog.ts';
+export type {
+  HeadAlternate,
+  HeadEntry,
+  HeadLink,
+  HeadMeta,
+  HeadScript,
+  RouteHead,
+  SiteHeadOptions,
+  SpeculationRulesConfig,
+  SpeculationRulesOption,
+  StructuredDataEntry,
+} from './types.ts';
+
+export { createOpenElementHandler } from './runtime/server.ts';
+export type {
+  ApiRouteModule,
+  ApiRouteManifest,
+  AsyncModule,
+  DocumentAssetsResolver,
+  HeadModule,
+  IslandAsset,
+  IslandLoaderConfig,
+  LayoutModule,
+  MiddlewareModule,
+  OpenElementManifest,
+  PageAssets,
+  PageModule,
+  PageRouteManifest,
+  RouteModule,
+} from './runtime/server.ts';
+export type { IslandUsage } from './types.ts';

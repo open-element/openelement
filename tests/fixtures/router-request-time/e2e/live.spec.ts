@@ -1,983 +1,648 @@
 /**
- * Request-time rendering E2E (0.42.0-alpha.1).
- *
- * Proves that renderIntent: { mode: 'dynamic' } routes are rendered per
- * request (not prerendered), that islands hydrate on request-time pages
- * exactly like on static pages, and that static routes are untouched.
+ * Request-time rendering, action protocol, enhanced/native forms, params,
+ * validation recipes, middleware and island scheduling for the clean-slate
+ * Beta 4 fixture.
  */
-import { expect, test, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
 import {
-  clientChunkUrl,
-  clientImportGraph,
-  payloadClosure,
-} from '../../../../tools/lib/payload-closure.ts';
-import {
-  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
-  type BrowserEntryGraphArtifact,
-} from '../../../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
-
-/**
- * Wait until a page root has finished its claim.
- *
- * A page root is an idle-strategy generated host: its SSR markup carries the
- * `data-oe-prop-seed` transport attribute and the claim consumes it on connect.
- * A row that TYPES INTO a claimed form must do so after the claim, otherwise the
- * claim restores the server state over the typed value and the submit sends the
- * wrong body (measured: `#message` filled before the claim → the 422 branch
- * instead of the PRG navigation, so `waitForURL` times out).
- */
-async function waitForPageClaim(page: Page, tag: string): Promise<void> {
-  await page.locator(`${tag}:defined:not([data-oe-prop-seed])`).waitFor({
-    state: 'attached',
-    timeout: 10_000,
-  });
-}
-
-// SSR exposes a usable native form before either the idle page or the
-// enhancement module is ready. A native POST cannot prove morph behavior.
-async function openEnhancedPage(page: Page, path: '/form' | '/boom' | '/regions'): Promise<void> {
-  await page.addInitScript(() =>
-    document.addEventListener(
-      'open:enhance-ready',
-      () => (document.documentElement.dataset.ready = 'yes'),
-    ),
-  );
-  await page.goto(path);
-  await page.locator('html[data-ready=yes]').waitFor({ state: 'attached' });
-  const pageTag = path.slice(1) + '-page';
-  if (path === '/form') {
-    // /form's generated page root declares client behavior, so it is an
-    // interactive island and its idle claim must settle before a row types.
-    await waitForPageClaim(page, pageTag);
-  } else {
-    // Under the direct-page contract the other page roots are static server
-    // components (zero client JS) and never claim.
-    await page.locator(pageTag).waitFor({ state: 'attached' });
-  }
-}
+  BASE,
+  islandClientPath,
+  postForm,
+  publicFileExists,
+  rawHttpGet,
+  readPublic,
+  waitForTagsDefined,
+} from './fixture-helpers.ts';
 
 test.describe('request-time rendering', () => {
-  test('counter island hydrates on the request-time page', async ({ page }) => {
+  test('dynamic routes render per request and hydrate islands', async ({ request, page }) => {
+    expect(publicFileExists('live/index.html')).toBe(false);
+    const first = await request.get('/live?x=first');
+    const second = await request.get('/live?x=second');
+    expect(first.status()).toBe(200);
+    expect(second.status()).toBe(200);
+    expect(first.headers()['cache-control']).toBe('private, no-cache');
+    expect(second.headers()['cache-control']).toBe('private, no-cache');
+    const firstHtml = await first.text();
+    const secondHtml = await second.text();
+    expect(firstHtml).toContain('x=first');
+    expect(firstHtml).not.toContain('x=second');
+    expect(secondHtml).toContain('x=second');
+    expect(secondHtml).not.toContain('x=first');
+    const firstNonce = /id="nonce">nonce=(\d+)</.exec(firstHtml)?.[1];
+    const secondNonce = /id="nonce">nonce=(\d+)</.exec(secondHtml)?.[1];
+    expect(firstNonce).toBeTruthy();
+    expect(secondNonce).toBeTruthy();
+    expect(Number(secondNonce)).toBeGreaterThan(Number(firstNonce));
+    expect(firstHtml).toContain('<live-counter');
+
     await page.goto('/live?x=42');
-    const button = page.locator('live-counter #increment');
-    const count = page.locator('live-counter #count');
-    await expect(button).toBeVisible();
-    await button.click();
-    await expect(count).toHaveText('1');
-    await button.click();
-    await expect(count).toHaveText('2');
+    await expect(page.locator('#x-value')).toHaveText('x=42');
+    await expect(page.locator('#nonce')).toHaveText(/^nonce=\d+$/);
+    const counter = page.locator('live-counter');
+    await expect(counter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await counter.locator('#increment').click();
+    await expect(counter.locator('#count')).toHaveText('1');
+    await counter.locator('#increment').click();
+    await expect(counter.locator('#count')).toHaveText('2');
   });
 
-  test('GET / serves the prerendered static page', async ({ page }) => {
-    const response = await page.goto('/');
-    if (!response) throw new Error('Expected the prerendered document');
-    expect(response.ok()).toBe(true);
-    expect(response.headers()['cache-control']).toBe('no-cache');
-    const artifact = await readFile(new URL('../dist-public/index.html', import.meta.url), 'utf8');
-    expect(await response.text()).toBe(artifact);
-    expect(response.headers()['x-oe-channel']).toBeUndefined();
+  test('the static home page is prerendered and ships zero scripts', async ({
+    request,
+    browser,
+  }) => {
+    expect(publicFileExists('index.html')).toBe(true);
+    const response = await request.get('/');
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
+    expect(response.headers()['x-fixture-middleware']).toBeUndefined();
+    const html = await response.text();
+    expect(html).toBe(readPublic('index.html'));
+    expect(html).toContain('request-time fixture home');
+    expect(html).not.toContain('<script');
 
-    await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const scripts: string[] = [];
+    page.on('request', (request_) => {
+      if (request_.resourceType() === 'script') scripts.push(request_.url());
+    });
+    try {
+      await page.goto('/', { waitUntil: 'load' });
+      await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
+      expect(scripts).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('async loaders settle before rendering awaited markers', async ({ request }) => {
+    expect(publicFileExists('awaited/index.html')).toBe(false);
+    const response = await request.get('/awaited');
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('private, no-cache');
+    const html = await response.text();
+    expect(html).toContain('id="awaited-marker">awaited-settled-value</p>');
+    expect(html).toContain('id="awaited-prop-marker">awaited-prop-settled-value</p>');
+    expect(html).not.toContain('[object Promise]');
+  });
+
+  test('stream=true streams a dynamic document in order and hydrates', async ({ page }) => {
+    expect(publicFileExists('stream/index.html')).toBe(false);
+    const raw = await rawHttpGet('/stream');
+    expect(raw.status).toBe(200);
+    expect(raw.headers['transfer-encoding']).toBe('chunked');
+    expect(raw.headers['content-length']).toBeUndefined();
+    const full = raw.chunks.join('');
+    expect(full.indexOf('<!doctype html>')).toBe(0);
+    expect(full.indexOf('</head>')).toBeGreaterThan(-1);
+    expect(full.indexOf('stream body chunk')).toBeGreaterThan(full.indexOf('</head>'));
+    expect(full.indexOf('</body></html>')).toBeGreaterThan(full.indexOf('stream body chunk'));
+    // Streaming must not be buffered into one giant response chunk by the
+    // middleware that injects the CSP nonce.
+    expect(raw.chunks.length).toBeGreaterThan(1);
+    expect(raw.chunks[0]).toContain('</head>');
+    expect(raw.chunks[0]).not.toContain('stream body chunk');
+
+    await page.goto('/stream', { waitUntil: 'load' });
+    await expect(page.locator('#stream-marker')).toHaveText('stream body chunk');
+    const counter = page.locator('live-counter');
+    await expect(counter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await counter.locator('#increment').click();
+    await expect(counter.locator('#count')).toHaveText('1');
   });
 });
 
-test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {
-  test('named action via formaction dispatches to ?/shout', async ({ request }) => {
-    const response = await request.post('/form?/shout', {
-      form: { message: 'hi there' },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toBe('/live?x=HI%20THERE');
-  });
-
-  test('fetch callers receive the ActionResult union', async ({ request }) => {
-    const failure = await request.post('/form', {
-      form: { message: '' },
-      headers: { 'x-openelement-action': 'true' },
-    });
+test.describe('action protocol', () => {
+  test('native POST returns 422 HTML on failure and 303 PRG on success', async ({ request }) => {
+    const failure = await postForm(request, '/form', { message: '   ' }, { maxRedirects: 0 });
     expect(failure.status()).toBe(422);
-    expect(await failure.json()).toEqual({
-      type: 'failure',
-      status: 422,
-      data: { error: 'message is required', message: '' },
-    });
+    expect(failure.headers()['cache-control']).toBe('no-store');
+    expect(failure.headers()['content-type']).toContain('text/html');
+    expect(await failure.text()).toContain('message is required');
 
-    const success = await request.post('/form', {
-      form: { message: 'hello' },
-      headers: { 'x-openelement-action': 'true' },
-      maxRedirects: 0,
-    });
-    const body = await success.json();
-    expect(body).toEqual({ type: 'redirect', status: 303, location: '/form?echoed=hello' });
+    const success = await postForm(request, '/form', { message: 'hello' }, { maxRedirects: 0 });
+    expect(success.status()).toBe(303);
+    expect(success.headers()['location']).toBe('/form?echoed=hello');
+    expect(success.headers()['cache-control']).toBe('no-store');
+    expect(await success.text()).toBe('');
   });
 
-  test('full form loop works with JavaScript disabled', async ({ browser }) => {
+  test('ping action covers raw Response, explicit redirect statuses, 422 and throw', async ({
+    request,
+  }) => {
+    const raw = await postForm(request, '/ping', { intent: 'raw' }, { maxRedirects: 0 });
+    expect(raw.status()).toBe(200);
+    expect(raw.headers()['content-type']).toContain('text/html');
+    expect(await raw.text()).toContain('<h1>raw</h1>');
+
+    const moved307 = await postForm(request, '/ping', { intent: 'mv307' }, { maxRedirects: 0 });
+    expect(moved307.status()).toBe(307);
+    expect(moved307.headers()['location']).toBe('/ping?moved=1');
+
+    const missing = await postForm(request, '/ping', {}, { maxRedirects: 0 });
+    expect(missing.status()).toBe(422);
+    expect(await missing.text()).toContain('intent missing');
+
+    const ping = await postForm(request, '/ping', { intent: 'ping' }, { maxRedirects: 0 });
+    expect(ping.status()).toBe(303);
+    expect(ping.headers()['location']).toBe('/ping?moved=ping');
+
+    const boom = await postForm(request, '/ping', { intent: 'boom' }, { maxRedirects: 0 });
+    expect(boom.status()).toBe(500);
+    const boomHtml = await boom.text();
+    expect(boomHtml).toContain('<h1>500</h1>');
+    expect(boomHtml).toContain('Internal Server Error');
+    expect(boomHtml).not.toContain('boom-action');
+  });
+
+  test('error boundaries answer 500 without leaking thrown internals', async ({ request }) => {
+    for (const response of [
+      await request.get('/boom'),
+      await postForm(request, '/boom', {}, { maxRedirects: 0 }),
+    ]) {
+      expect(response.status()).toBe(500);
+      expect(response.headers()['cache-control']).toBe('no-store');
+      const html = await response.text();
+      expect(html).toContain('500 Internal Server Error');
+      expect(html).toContain('boom boundary');
+      expect(html).not.toContain('boom-loader');
+      expect(html).not.toContain('boom-action');
+    }
+  });
+
+  test('loader redirect and Response short-circuit work; styled 404 handles unmatched paths', async ({
+    request,
+  }) => {
+    const redirect = await request.get('/unstable?kind=redirect', { maxRedirects: 0 });
+    expect(redirect.status()).toBe(303);
+    expect(redirect.headers()['location']).toBe('/live?x=from-loader');
+    expect(redirect.headers()['cache-control']).toBe('no-store');
+
+    const missing = await request.get('/unstable?kind=missing');
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()['cache-control']).toBe('no-store');
+    expect(await missing.text()).toContain('loader response short-circuit');
+
+    const ok = await request.get('/unstable');
+    expect(ok.status()).toBe(200);
+    expect(await ok.text()).toContain('<p id="unstable-kind">ok</p>');
+
+    for (const path of ['/does-not-exist', '/404']) {
+      const response = await request.get(path);
+      expect(response.status(), path).toBe(404);
+      expect(response.headers()['cache-control']).toBe('no-store');
+      const html = await response.text();
+      expect(html).toContain('styled not found');
+      expect(html).toContain('id="styled-404"');
+    }
+  });
+
+  test('HTTP method guards and query strings are not named actions', async ({ request }) => {
+    const postLive = await postForm(request, '/live', { x: '1' }, { maxRedirects: 0 });
+    expect(postLive.status()).toBe(405);
+    expect(postLive.headers()['allow']).toBe('GET, HEAD');
+
+    const putForm = await request.put('/form', { headers: { origin: BASE }, data: 'x=1' });
+    expect(putForm.status()).toBe(405);
+    expect(putForm.headers()['allow']).toBe('GET, HEAD, POST');
+
+    const badQuery = await postForm(
+      request,
+      '/form?/constructor',
+      { message: 'x' },
+      { maxRedirects: 0 },
+    );
+    expect(badQuery.status()).toBe(303);
+    expect(badQuery.headers()['location']).toBe('/form?echoed=x');
+
+    const emptyQuery = await postForm(
+      request,
+      '/form?/toString',
+      { message: '' },
+      { maxRedirects: 0 },
+    );
+    expect(emptyQuery.status()).toBe(422);
+    expect(await emptyQuery.text()).toContain('message is required');
+  });
+});
+
+test.describe('forms', () => {
+  test('the full form loop works with JavaScript disabled', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
-    await page.goto('/form');
-    await page.fill('#message', 'no-js-works');
-    await page.click('#submit');
-    await page.waitForURL('**/form?echoed=no-js-works');
-    await expect(page.locator('#echo')).toHaveText('echo=no-js-works');
-
-    await page.goto('/form');
-    await page.click('#submit');
-    await expect(page.locator('#error')).toHaveText('message is required');
-    await context.close();
-  });
-
-  test('enhanced submit morphs the PRG target without a native POST', async ({ page }) => {
-    await page.goto('/form');
-    // Island state is the honest-path guard: a native reload would reset it,
-    // so this test cannot pass through the no-JS path by accident.
-    const button = page.locator('live-counter #increment');
-    const count = page.locator('live-counter #count');
-    await button.click();
-    await expect(count).toHaveText('1');
-    await page.fill('#message', 'enhanced-path');
-    await page.click('#submit');
-    await page.waitForURL('**/form?echoed=enhanced-path');
-    await expect(page.locator('#echo')).toHaveText('echo=enhanced-path');
-    await expect(count).toHaveText('1');
-  });
-});
-
-test.describe('revalidation continuity (0.42.0-alpha.3)', () => {
-  test('idle page claim does not replay a click already handled by its live child', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      const idle: IdleRequestCallback[] = [];
-      window.requestIdleCallback = (callback) => idle.push(callback);
-      document.addEventListener('oe-test-release-page-idle', () => {
-        for (const callback of idle.splice(0)) {
-          callback({ didTimeout: false, timeRemaining: () => 0 });
-        }
-      });
-    });
-    await page.goto('/form');
-    await expect
-      .poll(() => page.evaluate(() => customElements.get('live-counter') !== undefined))
-      .toBe(true);
-    expect(await page.evaluate(() => customElements.get('form-page') === undefined)).toBe(true);
-
-    const count = page.locator('live-counter #count');
-    await page.locator('live-counter #increment').click();
-    await expect(count).toHaveText('1');
-    await page.evaluate(() => document.dispatchEvent(new Event('oe-test-release-page-idle')));
-    await waitForPageClaim(page, 'form-page');
-    const pageButton = page.locator('#page-increment');
-    await pageButton.click();
-    await expect(pageButton).toHaveText('1');
-    await expect(count).toHaveText('1');
-  });
-
-  test('422 morph preserves the interactive page root and nested island', async ({ page }) => {
-    await page.goto('/form');
-    const button = page.locator('live-counter #increment');
-    const count = page.locator('live-counter #count');
-    await button.click();
-    await button.click();
-    await button.click();
-    await expect(count).toHaveText('3');
-
-    const pageButton = page.locator('#page-increment');
-    await pageButton.click();
-    await expect(pageButton).toHaveText('1');
-    const originalFormPage = await page.$('form-page');
-    expect(originalFormPage).not.toBeNull();
-
-    await page.click('#submit');
-    await expect(page.locator('#error')).toHaveText('message is required');
-    expect(
-      await page
-        .locator('form-page')
-        .evaluate((current, original) => current === original, originalFormPage!),
-      'the morph retains the original form-page host',
-    ).toBe(true);
-    await pageButton.click();
-    await expect(pageButton).toHaveText('2');
-    // The island survived the morph: its shadow state was not reset.
-    await expect(count).toHaveText('3');
-  });
-
-  test('PRG morph preserves island state and updates the URL', async ({ page }) => {
-    await page.goto('/form');
-    const button = page.locator('live-counter #increment');
-    const count = page.locator('live-counter #count');
-    await button.click();
-    await button.click();
-    await expect(count).toHaveText('2');
-
-    await page.fill('#message', 'morph-keeps-islands');
-    await page.click('#submit');
-    await page.waitForURL('**/form?echoed=morph-keeps-islands');
-    await expect(page.locator('#echo')).toHaveText('echo=morph-keeps-islands');
-    await expect(count).toHaveText('2');
-  });
-
-  test('mixed static/request-time navigation keeps both modes working', async ({ page }) => {
-    const failures: string[] = [];
-    page.on('pageerror', (error) => failures.push(error.message));
-    page.on('response', (response) => {
-      const type = response.request().resourceType();
-      if ((type === 'script' || type === 'stylesheet') && response.status() >= 400) {
-        failures.push(`${response.status()} ${response.url()}`);
-      }
-    });
-
-    for (const [path, marker, text] of [
-      ['/', '#home-marker', 'request-time fixture home'],
-      ['/live?x=mixed', '#x-value', 'x=mixed'],
-      ['/', '#home-marker', 'request-time fixture home'],
-    ] as const) {
-      const response = await page.goto(path, { waitUntil: 'commit' });
-      expect(response?.status(), `GET ${path}`).toBe(200);
-      await expect(page).toHaveURL(path);
-      await expect(page.locator(marker)).toBeVisible();
-      await expect(page.locator(marker)).toHaveText(text);
-      // Firefox can finish the return document without Playwright seeing load.
-      await page.waitForFunction(() => document.readyState === 'complete');
-      if (path !== '/') {
-        // The static page root renders server-side; its eager child island
-        // defines after document readiness and drives interaction.
-        await expect(page.locator('live-counter:defined')).toHaveCount(1);
-        await page.locator('live-counter:defined #increment').click();
-        await expect(page.locator('live-counter #count')).toHaveText('1');
-      }
-      expect(failures, `browser errors while navigating to ${path}`).toEqual([]);
-    }
-  });
-});
-
-test.describe('validation recipes (0.42.0-alpha.4)', () => {
-  test('zod recipe: 422 with the library message, then PRG success', async ({ request }) => {
-    const failure = await request.post('/register', { form: { email: 'not-an-email' } });
-    expect(failure.status()).toBe(422);
-    expect(await failure.text()).toContain('a valid email is required');
-
-    const success = await request.post('/register', {
-      form: { email: 'ada@example.com' },
-      maxRedirects: 0,
-    });
-    expect(success.status()).toBe(303);
-    expect(success.headers()['location']).toBe('/register?welcome=ada%40example.com');
-  });
-
-  test('valibot recipe: 422 with the library message, then PRG success', async ({ request }) => {
-    const failure = await request.post('/subscribe', { form: { email: 'nope' } });
-    expect(failure.status()).toBe(422);
-    expect(await failure.text()).toContain('a valid email is required');
-
-    const success = await request.post('/subscribe', {
-      form: { email: 'grace@example.com' },
-      maxRedirects: 0,
-    });
-    expect(success.status()).toBe(303);
-    expect(success.headers()['location']).toBe('/subscribe?welcome=grace%40example.com');
-  });
-});
-
-test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
-  test('prototype keys are not actions: ?/constructor is a defined 404 (#542)', async ({
-    request,
-  }) => {
-    const response = await request.post('/form?/constructor', { form: { message: 'x' } });
-    expect(response.status()).toBe(404);
-    const toString = await request.post('/form?/toString', { form: { message: 'x' } });
-    expect(toString.status()).toBe(404);
-  });
-
-  test('fetch callers receive an RFC 9457 problem+json 404 for action-less routes (#549, #863)', async ({
-    request,
-  }) => {
-    const response = await request.post('/live', {
-      form: { x: '1' },
-      headers: { 'x-openelement-action': 'true' },
-    });
-    expect(response.status()).toBe(404);
-    expect(response.headers()['content-type']).toContain('application/problem+json');
-    expect(await response.json()).toEqual({
-      type: 'about:blank',
-      title: 'Not Found',
-      status: 404,
-      detail: 'This route does not accept submissions.',
-    });
-  });
-
-  test('the default PRG strips the action marker and keeps other query params (#548)', async ({
-    request,
-  }) => {
-    const response = await request.post('/ping?/ping&keep=1', {
-      form: { intent: 'ping' },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toBe('/ping?keep=1');
-  });
-
-  test('a 307 redirect from an action is coerced to 303 (#547)', async ({ request }) => {
-    const response = await request.post('/ping?/mv307', {
-      form: {},
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toBe('/ping?moved=1');
-  });
-
-  test('an action returning a Response is a contract violation, never a response (#541)', async ({
-    request,
-  }) => {
-    const response = await request.post('/ping?/raw', { form: {} });
-    expect(response.status()).toBe(500);
-    expect(await response.text()).not.toContain('<h1>raw</h1>');
-
-    const fetchResponse = await request.post('/ping?/raw', {
-      form: {},
-      headers: { 'x-openelement-action': 'true' },
-    });
-    expect(fetchResponse.status()).toBe(500);
-    expect(fetchResponse.headers()['content-type']).toContain('application/problem+json');
-    const body = await fetchResponse.json();
-    expect(body.type).toBe('about:blank');
-    expect(body.status).toBe(500);
-  });
-
-  test('non-GET/POST methods are a defined 405 with Allow (#572)', async ({ request }) => {
-    const response = await request.put('/form', { data: 'x=1' });
-    expect(response.status()).toBe(405);
-    expect(response.headers()['allow']).toBe('GET, HEAD, POST');
-  });
-
-  test('POST takes the same failure channel as GET (#551)', async ({ request }) => {
-    const get = await request.get('/boom');
-    expect(get.status()).toBe(500);
-    expect(await get.text()).toContain('500');
-
-    const post = await request.post('/boom', { form: {} });
-    expect(post.status()).toBe(500);
-    expect(await post.text()).toContain('500');
-  });
-
-  test('the production JSON error channel scrubs internals (#558)', async ({ request }) => {
-    const response = await request.post('/boom?/explode', {
-      form: {},
-      headers: { 'x-openelement-action': 'true' },
-    });
-    // Every assertion carries the serving-state evidence: a recurrence must
-    // name the status, the media type and the body the fixture actually
-    // answered. A `detail` carrying the thrown message means the served server
-    // bundle was not built in production mode (`import.meta.env.PROD` not
-    // inlined true) — a build-artifact property, not a per-request race.
-    const contentType = response.headers()['content-type'] ?? '(absent)';
-    const raw = await response.text();
-    const evidence = `status=${response.status()} content-type=${contentType} body=${raw}`;
-    let body: { type?: unknown; title?: unknown; detail?: unknown };
     try {
-      body = JSON.parse(raw) as typeof body;
-    } catch {
-      body = {};
+      await page.goto('/form');
+      await page.fill('#message', 'no-js-works');
+      await page.click('#submit');
+      await page.waitForURL('**/form?echoed=no-js-works');
+      await expect(page.locator('#echo')).toHaveText('echo=no-js-works');
+
+      await page.goto('/form');
+      await page.click('#submit');
+      await expect(page.locator('#error')).toHaveText('message is required');
+      expect(new URL(page.url()).pathname).toBe('/form');
+    } finally {
+      await context.close();
     }
-    expect(response.status(), evidence).toBe(500);
-    expect(contentType, evidence).toContain('application/problem+json');
-    expect(body.type, evidence).toBe('about:blank');
-    expect(body.title, evidence).toBe('Internal Server Error');
-    // The fixture is a production build: internals never leak.
-    expect(body.detail, evidence).toBe('Internal Server Error');
   });
 
-  test('a thrown action answers the 500 fallback on the HTML channel (#551)', async ({
-    request,
-  }) => {
-    const response = await request.post('/boom?/explode', { form: {} });
-    expect(response.status()).toBe(500);
-    expect(await response.text()).toContain('500');
-  });
-
-  test('the 422 echo escapes markup (#573)', async ({ request }) => {
-    const payload = '"><img src=x onerror=alert(1)>';
-    const response = await request.post('/register', { form: { email: payload } });
-    expect(response.status()).toBe(422);
-    const html = await response.text();
-    expect(html).not.toContain('<img src=x');
-    expect(html).toContain('&lt;img');
-  });
-});
-
-test.describe('morph continuity hardening (ADR-0121, 0.42.0-alpha.5)', () => {
-  test('region-scoped morph updates only the region and keeps outside islands (#553)', async ({
+  test('enhanced form 422 morphs in place, preserves ignored nodes, focus and restores aria-busy', async ({
     page,
   }) => {
-    await page.goto('/regions');
-    const count = page.locator('live-counter #count');
-    await page.locator('live-counter #increment').click();
-    await page.locator('live-counter #increment').click();
-    await expect(count).toHaveText('2');
-
-    await page.click('#submit');
-    await expect(page.locator('#error')).toHaveText('message is required');
-    // The island is outside the morphed region: untouched by construction.
-    await expect(count).toHaveText('2');
-    // The banner region was not targeted and is left alone.
-    await expect(page.locator('#banner')).toHaveText('echo=');
-  });
-
-  test('data-open-preserve exempts a subtree inside the morphed region', async ({ page }) => {
-    await page.goto('/regions');
-    const details = page.locator('#preserved-details');
-    await page.locator('#preserved-details summary').click();
-    await expect(details).toHaveAttribute('open', /.*/);
-
-    await page.click('#submit');
-    await expect(page.locator('#error')).toHaveText('message is required');
-    await expect(details).toHaveAttribute('open', /.*/);
-  });
-
-  test('a missing region target falls back to a full navigation (#553)', async ({ page }) => {
-    await openEnhancedPage(page, '/regions');
-    const [post, document] = await Promise.all([
-      page.waitForResponse((response) => response.request().method() === 'POST'),
-      page.waitForResponse(
-        (response) =>
-          response.request().isNavigationRequest() && response.frame() === page.mainFrame(),
-      ),
-      page.waitForEvent('load'),
-      page.click('#missing'),
-    ]);
-    expect(post.status()).toBe(422);
-    expect(post.request().isNavigationRequest()).toBe(false);
-    expect(document.request().method()).toBe('GET');
-    expect(document.status()).toBe(200);
-    expect(document.url()).toBe(post.url());
-    await expect(page.locator('#banner')).toHaveText('echo=');
-  });
-
-  test('back after an enhanced PRG reloads the restored URL (#545)', async ({ page }) => {
-    await page.goto('/form');
-    await waitForPageClaim(page, 'form-page');
-    await page.fill('#message', 'history-check');
-    await page.click('#submit');
-    await page.waitForURL('**/form?echoed=history-check');
-    await expect(page.locator('#echo')).toHaveText('echo=history-check');
-
-    await page.goBack();
-    await page.waitForURL('**/form');
-    // The popstate handler reloads, so the restored URL shows fresh content.
-    await expect(page.locator('#echo')).toHaveText('echo=');
-  });
-
-  test('open:action-failure is cancelable and skips the default morph (#546)', async ({ page }) => {
+    await page.route('**/form', async (route) => {
+      if (route.request().method() === 'POST') {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      await route.continue();
+    });
     await page.goto('/form');
     await page.evaluate(() => {
-      const form = document.querySelector('form-page')!.shadowRoot!.querySelector('form')!;
-      form.addEventListener('open:action-failure', (event) => {
-        (window as unknown as { __failureStatus: number }).__failureStatus = (
-          event as CustomEvent
-        ).detail.status;
-        event.preventDefault();
-      });
+      (window as unknown as { __alive?: string }).__alive = 'yes';
     });
-    await page.click('#submit');
-    await page.waitForFunction(
-      () => (window as never as { __failureStatus?: number }).__failureStatus === 422,
+    const counter = page.locator('live-counter');
+    await expect(counter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await counter.locator('#increment').click();
+    await expect(counter.locator('#count')).toHaveText('1');
+
+    await page.locator('#preserved-details summary').click();
+    await expect(page.locator('#preserved-details')).toHaveAttribute('open', '');
+    await page.fill('#preserved-input', 'kept-value');
+    await page.evaluate(() => {
+      (window as unknown as { __preserved?: Element }).__preserved =
+        document.querySelector('#preserved-widget')!;
+    });
+    await page.locator('#message').focus();
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/form',
     );
-    // preventDefault skipped the morph: the error paragraph never appeared.
-    await expect(page.locator('#error')).toHaveCount(0);
-  });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('form[aria-busy="true"]')).toBeVisible();
+    const response = await responsePromise;
+    expect(response.status()).toBe(422);
+    expect(response.request().headers()['x-openelement-enhance']).toBe('1');
+    expect(response.request().isNavigationRequest()).toBe(false);
 
-  test('the URL fragment survives a 422 morph (#565)', async ({ page }) => {
-    await page.goto('/form#top');
-    await page.click('#submit');
     await expect(page.locator('#error')).toHaveText('message is required');
-    expect(page.url()).toContain('#top');
+    await expect(page.locator('#error')).toHaveAttribute('role', 'alert');
+    expect(new URL(page.url()).pathname).toBe('/form');
+    expect(await page.evaluate(() => (window as unknown as { __alive?: string }).__alive)).toBe(
+      'yes',
+    );
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('message');
+    await expect(page.locator('form[aria-busy="true"]')).toHaveCount(0);
+
+    const preserved = await page.evaluate(() => {
+      const widget = document.querySelector('#preserved-widget');
+      const details = document.querySelector('#preserved-details') as HTMLDetailsElement | null;
+      const input = document.querySelector('#preserved-input') as HTMLInputElement | null;
+      return {
+        sameNode: widget === (window as unknown as { __preserved?: Element }).__preserved,
+        detailsOpen: details?.open ?? false,
+        inputValue: input?.value ?? null,
+      };
+    });
+    expect(preserved).toEqual({ sameNode: true, detailsOpen: true, inputValue: 'kept-value' });
+
+    const freshCounter = page.locator('live-counter');
+    await expect(freshCounter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await freshCounter.locator('#increment').click();
+    await expect(freshCounter.locator('#count')).toHaveText('1');
+    await page.unroute('**/form');
   });
 
-  test('the enhanced submit includes the submitter name/value in the body (#544)', async ({
+  test('enhanced PRG morph updates the URL, head, announcer, focus and scroll', async ({
     page,
   }) => {
+    await page.goto('/form');
+    await page.evaluate(() => {
+      (window as unknown as { __alive?: string }).__alive = 'yes';
+      document.body.style.minHeight = '3000px';
+      window.scrollTo(0, 500);
+    });
+    await expect(page.locator('live-counter')).toHaveAttribute('data-counter-ready', '1', {
+      timeout: 10_000,
+    });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(400);
+    await page.fill('#message', 'enhanced-path');
+    await page.locator('#message').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/form?echoed=enhanced-path');
+    await expect(page.locator('#echo')).toHaveText('echo=enhanced-path');
+    await expect(page.locator('#error')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __alive?: string }).__alive)).toBe(
+      'yes',
+    );
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toMatch(/^(MAIN|H1)$/);
+    await page.waitForFunction(
+      () => {
+        const announcer = document.getElementById('oe-route-announcer');
+        return (
+          announcer?.getAttribute('role') === 'status' &&
+          announcer?.getAttribute('aria-live') === 'polite' &&
+          (announcer.textContent ?? '').trim().length > 0
+        );
+      },
+      undefined,
+      { timeout: 3000 },
+    );
+  });
+
+  test('fragment survives a same-page 422 morph', async ({ page }) => {
+    await page.goto('/form#top');
+    await page.locator('#message').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#error')).toHaveText('message is required');
+    expect(new URL(page.url()).hash).toBe('#top');
+  });
+
+  test('delayed form submission can be cancelled locally without fetch', async ({ page }) => {
+    await page.goto('/form');
+    await page.locator('live-counter').waitFor({ state: 'attached' });
+    const calls = await page.locator('form').evaluate((node) => {
+      const original = window.fetch;
+      let count = 0;
+      window.fetch = (...args: Parameters<typeof fetch>) => {
+        count += 1;
+        return original(...args);
+      };
+      try {
+        node.addEventListener('submit', (event) => event.preventDefault(), { once: true });
+        (node as HTMLFormElement).requestSubmit();
+        return count;
+      } finally {
+        window.fetch = original;
+      }
+    });
+    expect(calls).toBe(0);
+  });
+
+  test('morph-ignore preserves native state on /regions and fresh islands still hydrate', async ({
+    page,
+  }) => {
+    await page.goto('/regions');
+    await page.evaluate(() => {
+      (window as unknown as { __alive?: string }).__alive = 'yes';
+    });
+    await page.locator('#preserved-details summary').click();
+    await expect(page.locator('#preserved-details')).toHaveAttribute('open', '');
+    const counter = page.locator('live-counter');
+    await expect(counter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await counter.locator('#increment').click();
+    await expect(counter.locator('#count')).toHaveText('1');
+
+    await page.click('#submit');
+    await expect(page.locator('#error')).toHaveText('message is required');
+    await expect(page.locator('#banner')).toHaveText('echo=');
+    await expect(page.locator('#preserved-details')).toHaveAttribute('open', '');
+    expect(await page.locator('#preserved').getAttribute('data-oe-morph-ignore')).toBe('keep');
+    expect(await page.evaluate(() => (window as unknown as { __alive?: string }).__alive)).toBe(
+      'yes',
+    );
+    const freshCounter = page.locator('live-counter');
+    await expect(freshCounter).toHaveAttribute('data-counter-ready', '1', { timeout: 10_000 });
+    await freshCounter.locator('#increment').click();
+    await expect(freshCounter.locator('#count')).toHaveText('1');
+  });
+
+  test('explicit form action and imported enhanced components work', async ({ page }) => {
+    await page.goto('/shared');
+    await page.evaluate(() => {
+      (window as unknown as { __stillHere?: number }).__stillHere = 1;
+    });
+    const post = page.waitForResponse((response) => response.request().method() === 'POST');
+    await page.click('#shared-submit');
+    const response = await post;
+    expect(response.status()).toBe(422);
+    await expect(page.locator('#error')).toHaveText('message is required');
+    expect(new URL(page.url()).pathname).toBe('/form');
+    expect(
+      await page.evaluate(() => (window as unknown as { __stillHere?: number }).__stillHere),
+    ).toBe(1);
+  });
+
+  test('the enhanced submit includes the submitter name/value', async ({ page }) => {
     await page.goto('/ping');
+    await page.evaluate(() => {
+      (window as unknown as { __alive?: string }).__alive = 'yes';
+    });
     const post = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/ping'),
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/ping',
     );
     await page.click('#ping');
     const response = await post;
-    // The named submit button travels in the enhanced body: without it the
-    // action 422s with 'intent missing'; with it the action succeeds (303).
     expect(response.status()).toBe(303);
+    expect(response.request().postData() ?? '').toContain('intent=ping');
+    await page.waitForURL('**/ping?moved=ping');
+    await expect(page.locator('#moved')).toHaveText('moved=ping');
     await expect(page.locator('#intent-error')).toHaveCount(0);
-  });
+    expect(await page.evaluate(() => (window as unknown as { __alive?: string }).__alive)).toBe(
+      'yes',
+    );
 
-  test('island state survives a list prepend (#554; positional morph in v0.44)', async ({
-    page,
-  }) => {
-    await page.goto('/items');
-    // v0.44 grammar note: the compiled each-Region item template carries one
-    // {item.<field>} text slot and no per-item attribute slots, so rows can
-    // no longer emit id attributes (li#row-a). The morph client aligns the
-    // list positionally; the assertions below pin island state SURVIVAL and
-    // fresh-row hydration instead of id-keyed identity.
-    const rowA = page.locator('ul > li', { has: page.getByText('a', { exact: true }) });
-    await rowA.locator('live-counter #increment').click();
-    await rowA.locator('live-counter #increment').click();
-    await expect(rowA.locator('live-counter #count')).toHaveText('2');
-
-    await page.click('#prepend');
-    await page.waitForURL('**/items?items=new*');
-    // The prepend morphs the list in place: all three rows exist, the
-    // pre-existing island subtrees survive (state intact), and the fresh row
-    // hydrates from the server render.
-    await expect(page.locator('ul > li')).toHaveCount(3);
-    await expect(page.locator('ul > li').first().locator('span.row-label')).toHaveText('new');
-    await expect(page.locator('live-counter #count')).toHaveText(['2', '0', '0']);
-  });
-});
-
-test.describe('param routes and the generated matcher (#556)', () => {
-  test('GET /item/42 renders params.id per request', async ({ request }) => {
-    const response = await request.get('/item/42');
-    expect(response.ok()).toBe(true);
-    const html = await response.text();
-    expect(html).toContain('id=42');
-  });
-
-  test('different param values render different pages', async ({ request }) => {
-    const first = await (await request.get('/item/42')).text();
-    const second = await (await request.get('/item/7')).text();
-    expect(first).toContain('id=42');
-    expect(second).toContain('id=7');
-    expect(second).not.toContain('id=42');
-  });
-
-  test('a pathname outside the route table stays on the static/404 path', async ({ request }) => {
-    const response = await request.get('/item');
-    expect(response.status()).toBe(404);
-  });
-
-  test('POST /item/42 with an empty note is a 422 re-render', async ({ request }) => {
-    const response = await request.post('/item/42', { form: { note: '  ' } });
-    expect(response.status()).toBe(422);
-    const html = await response.text();
-    expect(html).toContain('note is required');
-    expect(html).toContain('id=42');
-  });
-
-  test('POST /item/42 with a valid note is a 303 PRG to the same item', async ({ request }) => {
-    const response = await request.post('/item/42', {
-      form: { note: 'hello-item' },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toBe('/item/42?noted=hello-item');
-  });
-});
-
-test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
-  test('an explicit form action wins over the page URL (#576)', async ({ page }) => {
-    await page.goto('/ping');
-    const post = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/form'),
+    const toForm = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/form',
     );
     await page.click('#to-form');
-    const response = await post;
-    expect(response.status()).toBe(422);
-    // The enhanced POST hit /form (its 422 page), not /ping.
+    expect((await toForm).status()).toBe(422);
     await expect(page.locator('#error')).toHaveText('message is required');
+    expect(new URL(page.url()).pathname).toBe('/form');
+    expect(await page.evaluate(() => (window as unknown as { __alive?: string }).__alive)).toBe(
+      'yes',
+    );
   });
 
-  test('back after a reload following an enhanced submit reloads again (#578)', async ({
-    page,
-  }) => {
-    await openEnhancedPage(page, '/form');
-    await expect(page.locator('live-counter:defined')).toHaveCount(1);
-    await page.fill('#message', 'nav-guard');
-    await page.click('#submit');
-    await page.waitForURL('**/form?echoed=nav-guard');
-    await expect(page.locator('#echo')).toHaveText('echo=nav-guard');
-    await page.evaluate(() => {
-      (window as unknown as { __reloadProbe?: boolean }).__reloadProbe = true;
+  test('enhanced list morph reorders rows and hydrates fresh islands', async ({ page }) => {
+    await page.goto('/items');
+    await waitForTagsDefined(page, ['live-counter']);
+    await expect(page.locator('live-counter[data-counter-ready="1"]')).toHaveCount(2, {
+      timeout: 10_000,
     });
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    expect(
-      await page.evaluate(() => (window as unknown as { __reloadProbe?: boolean }).__reloadProbe),
-    ).toBeUndefined();
-    await expect(page).toHaveURL(/\/form\?echoed=nav-guard$/);
-    await expect(page.locator('#echo')).toHaveText('echo=nav-guard');
-    // Firefox may add a history entry for the reload. Walk back to the
-    // pre-submit URL, then verify its server-rendered content.
-    for (let i = 0; i < 3 && !page.url().endsWith('/form'); i++) {
-      await page.goBack({ waitUntil: 'domcontentloaded' });
-    }
-    await expect(page).toHaveURL(/\/form$/);
-    await expect(page.locator('#echo')).toHaveText('echo=');
-  });
+    const rows = page.locator('ul > li');
+    await expect(rows.locator('span.row-label')).toHaveText(['a', 'b']);
+    await rows.nth(0).locator('#increment').click();
+    await expect(rows.nth(0).locator('#count')).toHaveText('1');
+    await expect(rows.nth(1).locator('#count')).toHaveText('0');
 
-  test('a morphed-in island instance shows the server render and hydrates (#579)', async ({
-    page,
-  }) => {
-    await page.goto('/items');
     await page.click('#prepend');
-    await page.waitForURL('**/items?items=new*');
-    // v0.44 positional morph: the prepended row reuses the first row's
-    // position, so the freshly inserted island lives in the LAST row. Its
-    // #count shows the server's render ('0'), not a blank client-initial
-    // span — the island then hydrates and increments.
-    const inserted = page.locator('ul > li').nth(2);
-    const count = inserted.locator('live-counter #count');
-    await expect(count).toHaveText('0');
-    await inserted.locator('live-counter #increment').click();
-    await expect(count).toHaveText('1');
-  });
-
-  test('rows keep order and island state through a reverse (#580; positional morph in v0.44)', async ({
-    page,
-  }) => {
-    await page.goto('/items');
-    const rowA = page.locator('ul > li', { has: page.getByText('a', { exact: true }) });
-    await rowA.locator('live-counter #increment').click();
-    await rowA.locator('live-counter #increment').click();
-    await expect(rowA.locator('live-counter #count')).toHaveText('2');
+    await page.waitForURL(
+      (url) => url.pathname === '/items' && url.searchParams.get('items') === 'new,a,b',
+    );
+    await expect(rows.locator('span.row-label')).toHaveText(['new', 'a', 'b']);
+    await expect(page.locator('live-counter[data-counter-ready="1"]')).toHaveCount(3, {
+      timeout: 10_000,
+    });
+    await rows.nth(0).locator('#increment').click();
+    await expect(rows.nth(0).locator('#count')).toHaveText('1');
 
     await page.click('#reverse');
-    await page.waitForURL('**/items?items=b*');
-    // Order flips and both islands survive with their state intact.
-    await expect(page.locator('ul > li').first().locator('span.row-label')).toHaveText('b');
-    await expect(page.locator('live-counter #count')).toHaveText(['2', '0']);
-  });
-
-  test('an enhanced form inside an imported component enhances (#577)', async ({ page }) => {
-    await page.goto('/shared');
-    await page.evaluate(() => {
-      (window as unknown as { __stillHere: number }).__stillHere = 1;
+    await page.waitForURL(
+      (url) => url.pathname === '/items' && url.searchParams.get('items') === 'b,a,new',
+    );
+    await expect(rows.locator('span.row-label')).toHaveText(['b', 'a', 'new']);
+    await expect(page.locator('live-counter[data-counter-ready="1"]')).toHaveCount(3, {
+      timeout: 10_000,
     });
-    const post = page.waitForResponse((r) => r.request().method() === 'POST');
-    await page.click('#shared-submit');
-    await post;
-    // Enhancement intercepted (fetch + morph): the JS context survives; a
-    // native POST would have wiped it.
-    expect(
-      await page.evaluate(() => (window as never as { __stillHere?: number }).__stillHere),
-    ).toBe(1);
-    await expect(page.locator('#error')).toHaveText('message is required');
+    await rows.nth(2).locator('#increment').click();
+    await expect(rows.nth(2).locator('#count')).toHaveText('1');
   });
 });
 
-test.describe('morph/enhance robustness (0.42.0-alpha.13, #603-#606)', () => {
-  test('a focused input keeps focus across a 422 morph (#603)', async ({ page }) => {
-    await openEnhancedPage(page, '/form');
-    const field = page.locator('input#message');
-    await field.click();
-    await expect(field).toBeFocused();
-    // Enter submits implicitly without moving focus to a button.
-    const post = page.waitForResponse((response) => response.request().method() === 'POST');
-    await page.keyboard.press('Enter');
-    const response = await post;
-    expect(response.status()).toBe(422);
-    expect(response.request().isNavigationRequest()).toBe(false);
-    await expect(page.locator('#error')).toHaveText('message is required');
-    await expect(field).toBeFocused();
-  });
-
-  test('focus is restored by id when the focused control is replaced (#603)', async ({
-    page,
-    request,
-  }) => {
-    const html = await (await request.get('/form')).text();
-    // The server "re-renders" the message field as a textarea (same id): the
-    // morph must replace the input, then refocus the successor by id.
-    const swapped = html.replace(
-      '<input id="message" name="message" type="text" value="">',
-      '<textarea id="message" name="message">draft</textarea>',
+test.describe('validation recipes', () => {
+  test('zod recipe: 422 with escaped echo, then PRG success', async ({ request }) => {
+    const failure = await postForm(
+      request,
+      '/register',
+      { email: 'not-an-email' },
+      { maxRedirects: 0 },
     );
-    expect(swapped).not.toBe(html);
-    await page.route('**/form**', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status: 200, contentType: 'text/html', body: swapped });
-    });
-    await openEnhancedPage(page, '/form');
-    const field = page.locator('input#message');
-    await field.click();
-    await expect(field).toBeFocused();
-    await page.keyboard.type('draft');
-    await page.keyboard.press('Enter');
-    // The morph replaced the input with the textarea (async fetch round trip).
-    const replacement = page.locator('form-page textarea#message');
-    await expect(replacement).toBeAttached();
-    await expect(replacement).toBeFocused();
-    // The text selection (caret at end of 'draft') was restored too.
-    await expect(replacement).toHaveJSProperty('selectionStart', 5);
-  });
+    expect(failure.status()).toBe(422);
+    expect(failure.headers()['cache-control']).toBe('no-store');
+    expect(await failure.text()).toContain('a valid email is required');
 
-  test('user-touched form controls keep their live state across a morph (#603)', async ({
-    page,
-    request,
-  }) => {
-    const html = await (await request.get('/form')).text();
-    // Live page (injected below): checkbox WITHOUT checked, server-set with
-    // value v1. Server response: checkbox WITH checked (it echoed the form
-    // data), server-set bumped to v2, message re-rendered with an echo value.
-    // The compiled serializer emits the boolean-ish marker attribute with its
-    // value folded to "true" (measured on the generated lane's SSR:
-    // `<form method="post" data-open-enhance="true">`; the class lane emitted
-    // the bare `data-open-enhance=""`), so the interception needle carries the
-    // current spelling; the morph behavior under assertion is unchanged.
-    let intercepted = html.replace(
-      '<form method="post" data-open-enhance="true">',
-      '<form method="post" data-open-enhance=""><input type="checkbox" id="agree" name="agree" checked><input id="server-set" name="server-set" type="text" value="from-server-v2">',
+    const xss = await postForm(
+      request,
+      '/register',
+      { email: '"><img src=x onerror=alert(1)>' },
+      { maxRedirects: 0 },
     );
-    expect(intercepted).not.toBe(html);
-    intercepted = intercepted.replace(
-      '<input id="message" name="message" type="text" value="">',
-      '<input id="message" name="message" type="text" value="server-echo">',
+    expect(xss.status()).toBe(422);
+    const xssHtml = await xss.text();
+    expect(xssHtml).not.toContain('<img src=x');
+    expect(xssHtml).toContain('&lt;img');
+
+    const success = await postForm(
+      request,
+      '/register',
+      { email: 'ada@example.com' },
+      { maxRedirects: 0 },
     );
-    await page.route('**/form**', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status: 200, contentType: 'text/html', body: intercepted });
-    });
-    await page.goto('/form');
-    await waitForPageClaim(page, 'form-page');
-    await page.evaluate(() => {
-      const form = document.querySelector('form-page')!.shadowRoot!.querySelector('form')!;
-      form.insertAdjacentHTML(
-        'afterbegin',
-        '<input type="checkbox" id="agree" name="agree"><input id="server-set" name="server-set" type="text" value="from-server-v1">',
-      );
-    });
-    // Touch: check the box, type into #message; leave #server-set untouched.
-    await page.locator('#agree').check();
-    await page.locator('#message').fill('draft');
-    await page.keyboard.press('Enter');
-    // Wait for the morph to land (server-set follows the server: untouched).
-    await expect(page.locator('#server-set')).toHaveValue('from-server-v2');
-    const state = await page.evaluate(() => {
-      const root = document.querySelector('form-page')!.shadowRoot!;
-      const agree = root.querySelector('#agree') as HTMLInputElement;
-      const message = root.querySelector('#message') as HTMLInputElement;
-      const serverSet = root.querySelector('#server-set') as HTMLInputElement;
-      return {
-        agreeChecked: agree.checked,
-        agreeHasAttr: agree.hasAttribute('checked'),
-        messageValue: message.value,
-        messageAttr: message.getAttribute('value'),
-        serverSetAttr: serverSet.getAttribute('value'),
-      };
-    });
-    // Touched controls: live property wins, the attribute is left alone.
-    expect(state.agreeChecked).toBe(true);
-    expect(state.agreeHasAttr).toBe(false);
-    expect(state.messageValue).toBe('draft');
-    expect(state.messageAttr).toBe('');
-    // Untouched control: the server render wins (attribute AND property).
-    expect(state.serverSetAttr).toBe('from-server-v2');
+    expect(success.status()).toBe(303);
+    expect(success.headers()['location']).toBe('/register?welcome=ada%40example.com');
+
+    const welcome = await request.get('/register?welcome=ada%40example.com');
+    expect(await welcome.text()).toContain('welcome=ada@example.com');
   });
 
-  test('window scroll position survives an enhanced morph (#603)', async ({ page, request }) => {
-    // The tall-page style must live on BOTH sides of the morph (the morph
-    // syncs attributes away otherwise), so the response is intercepted and
-    // carries the same <style> the live page gets injected below.
-    const html = await (await request.get('/form')).text();
-    const tallStyle = '<style>main{min-height:5000px}</style>';
-    const intercepted = html.replace('<main>', '<main>' + tallStyle + '<p id="morph-landed">m</p>');
-    expect(intercepted).not.toBe(html);
-    await page.route('**/form**', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status: 200, contentType: 'text/html', body: intercepted });
-    });
-    await page.goto('/form');
-    // Wait for island hydration to settle (a late CSR re-render would drop
-    // the injected style node and clamp the scroll mid-test).
-    await page.locator('live-counter #increment').click();
-    await expect(page.locator('live-counter #count')).toHaveText('1');
-    await page.evaluate(() => {
-      const main = document.querySelector('form-page')!.shadowRoot!.querySelector('main')!;
-      main.insertAdjacentHTML('afterbegin', '<style>main{min-height:5000px}</style>');
-      globalThis.scrollTo(0, 800);
-    });
-    expect(Math.abs((await page.evaluate(() => globalThis.scrollY)) - 800)).toBeLessThan(2);
-    // requestSubmit, not click: any pointer/keyboard interaction auto-scrolls
-    // the submit button (top of the page) into view and ruins the setup.
-    await page.evaluate(() => {
-      const form = document.querySelector('form-page')!.shadowRoot!.querySelector('form')!;
-      form.requestSubmit();
-    });
-    await expect(page.locator('#morph-landed')).toBeAttached();
-    // Firefox reports fractional scroll positions (devicePixelRatio rounding).
-    expect(Math.abs((await page.evaluate(() => globalThis.scrollY)) - 800)).toBeLessThan(2);
-  });
+  test('valibot recipe: 422 with the library message, then PRG success', async ({ request }) => {
+    const failure = await postForm(request, '/subscribe', { email: 'nope' }, { maxRedirects: 0 });
+    expect(failure.status()).toBe(422);
+    expect(failure.headers()['cache-control']).toBe('no-store');
+    expect(await failure.text()).toContain('a valid email is required');
 
-  test('a morph instantiates nested DSD templates recursively (#604)', async ({
-    page,
-    request,
-  }) => {
-    const html = await (await request.get('/form')).text();
-    // Island-in-island: an outer DSD host whose shadow content carries a
-    // live-counter with its own DSD template (the island's real markup, so
-    // post-instantiation hydration aligns). The inner template is invisible
-    // to querySelectorAll; without recursion it stays inert.
-    const islandMatch = html.match(/<live-counter>[\s\S]*?<\/live-counter>/);
-    expect(islandMatch).toBeTruthy();
-    const nested =
-      '<nested-host><template shadowrootmode="open"><p id="outer-marker">outer</p>' +
-      islandMatch![0] +
-      '</template></nested-host>';
-    const intercepted = html.replace('<live-counter>', nested + '<live-counter>');
-    expect(intercepted).not.toBe(html);
-    await page.route('**/form**', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status: 200, contentType: 'text/html', body: intercepted });
-    });
-    await page.goto('/form');
-    await page.click('#submit');
-    await expect(page.locator('#outer-marker')).toHaveText('outer');
-    const innerState = await page.evaluate(() => {
-      const outer = document.querySelector('form-page')!.shadowRoot!.querySelector('nested-host')!;
-      const inner = outer.shadowRoot!.querySelector('live-counter')!;
-      return {
-        outerShadow: !!outer.shadowRoot,
-        innerShadow: !!inner.shadowRoot,
-        inertTemplate: !!inner.querySelector('template[shadowrootmode]'),
-      };
-    });
-    // The inner template was consumed by recursive instantiation (it would
-    // sit inert in the light DOM without #604), and the island hydrated the
-    // server-instantiated shadow root.
-    expect(innerState).toEqual({ outerShadow: true, innerShadow: true, inertTemplate: false });
-    const nestedCounter = page.locator('nested-host live-counter');
-    await nestedCounter.locator('#increment').click();
-    await expect(nestedCounter.locator('#count')).toHaveText('1');
-  });
-
-  test('open:ready fires for the load strategy bucket (#605)', async ({ page }) => {
-    await page.addInitScript(() => {
-      (window as unknown as { __ready: string[] }).__ready = [];
-      document.addEventListener('open:ready', (event) => {
-        (window as unknown as { __ready: string[] }).__ready.push(
-          (event as CustomEvent).detail.strategy,
-        );
-      });
-    });
-    await page.goto('/form');
-    await expect(page.locator('live-counter #increment')).toBeVisible();
-    await expect
-      .poll(() => page.evaluate(() => (window as never as { __ready: string[] }).__ready))
-      .toContain('load');
-  });
-
-  test('client:visible island inside page DSD loads on intersection (#606)', async ({ page }) => {
-    // The REAL scheduler module runs through the fixture's normal module graph:
-    // /visible-probe is a built route whose generated client entry imports the
-    // scheduler (virtual:open-client-runtime/scheduler). Its island sits below a
-    // 5000px spacer inside the page's DSD shadow root, so the island module can
-    // only evaluate after the reader scrolls the host into view.
-    await page.addInitScript(() => {
-      (window as unknown as { __ready: string[] }).__ready = [];
-      document.addEventListener('open:ready', (event) => {
-        (window as unknown as { __ready: string[] }).__ready.push(
-          (event as CustomEvent).detail.strategy,
-        );
-      });
-    });
-    const graph = JSON.parse(
-      await readFile(
-        new URL(`../dist/client/${BROWSER_ENTRY_GRAPH_ARTIFACT_FILE}`, import.meta.url),
-        'utf8',
-      ),
-    ) as BrowserEntryGraphArtifact;
-    const visibleChunk = graph.islands.find(({ tag }) => tag === 'visible-probe');
-    expect(visibleChunk?.strategy).toBe('visible');
-    // Vite can move the scheduler into a shared static import. Check only
-    // what the browser actually receives for the entry, excluding lazy chunks.
-    const manifest = JSON.parse(
-      await readFile(new URL('../dist/client/.vite/manifest.json', import.meta.url), 'utf8'),
+    const success = await postForm(
+      request,
+      '/subscribe',
+      { email: 'grace@example.com' },
+      { maxRedirects: 0 },
     );
-    const startup = payloadClosure(clientImportGraph(manifest), [
-      clientChunkUrl(graph.entry.chunkFile),
-    ]);
-    const sources = Promise.all(
-      [...startup].map(async (path) => {
-        const response = await page.waitForResponse((res) => new URL(res.url()).pathname === path);
-        expect(response.ok()).toBe(true);
-        return response.text();
-      }),
-    );
-    const visibleChunkRequests: string[] = [];
-    page.on('request', (request) => {
-      if (new URL(request.url()).pathname === `/client/${visibleChunk?.chunkFile}`) {
-        visibleChunkRequests.push(request.url());
-      }
-    });
-    await page.goto('/visible-probe');
-    // This host exists only at request time. The app-wide admitted inventory
-    // must retain visible handling even though prerendered HTML has no host.
-    const clientSource = (await sources).join('\n');
-    expect(clientSource).toContain('IntersectionObserver');
-    expect(clientSource).not.toContain('has no supported matchMedia result');
-    const probe = page.locator('visible-probe');
-    await expect(probe).toBeAttached();
-    // The island lives inside the page host's DSD shadow root — a light-DOM
-    // querySelectorAll (the removed defineIsland path) never found it — and it
-    // is not hydrated yet because it has never intersected.
-    const beforeScroll = await page.evaluate(() => {
-      const pageHost = document.querySelector('visible-page');
-      const insideShadow = pageHost?.shadowRoot?.querySelector('visible-probe') ?? null;
-      return {
-        belowFold: !!insideShadow && insideShadow.getBoundingClientRect().top > innerHeight,
-        inPageShadow: insideShadow !== null,
-        inDocument: document.querySelector('visible-probe') !== null,
-        hydrated: insideShadow?.getAttribute('data-hydrated') ?? null,
-        ready: (window as unknown as { __ready: string[] }).__ready.slice(),
-      };
-    });
-    expect(beforeScroll.inPageShadow).toEqual(true);
-    expect(beforeScroll.belowFold).toBe(true);
-    expect(beforeScroll.inDocument).toEqual(false);
-    expect(beforeScroll.hydrated).toBeNull();
-    expect(beforeScroll.ready).not.toContain('visible');
-    expect(visibleChunkRequests).toEqual([]);
+    expect(success.status()).toBe(303);
+    expect(success.headers()['location']).toBe('/subscribe?welcome=grace%40example.com');
 
-    // Scrolling the host into view is what starts the visible-strategy load.
-    await page.evaluate(() => globalThis.scrollTo(0, document.body.scrollHeight));
-    await expect(probe).toHaveAttribute('data-hydrated', '1');
-    expect(visibleChunkRequests).toHaveLength(1);
-    await expect
-      .poll(() => page.evaluate(() => (window as never as { __ready: string[] }).__ready))
-      .toContain('visible');
+    const welcome = await request.get('/subscribe?welcome=grace%40example.com');
+    expect(await welcome.text()).toContain('welcome=grace@example.com');
   });
 });
 
-test('a cancelled submit stays local and a redirected stylesheet loads natively', async ({
-  page,
-}) => {
-  await openEnhancedPage(page, '/form');
-  const form = page.locator('form[data-open-enhance]').first();
-  const calls = await form.evaluate((node) => {
-    const original = window.fetch;
-    let count = 0;
-    window.fetch = (...args) => {
-      count++;
-      return original(...args);
+test.describe('param routes', () => {
+  test('GET /item/:id renders params.id per request', async ({ request }) => {
+    const first = await request.get('/item/42');
+    expect(first.status()).toBe(200);
+    expect(first.headers()['cache-control']).toBe('private, no-cache');
+    expect(await first.text()).toContain('id=42');
+
+    const second = await request.get('/item/7');
+    const secondHtml = await second.text();
+    expect(secondHtml).toContain('id=7');
+    expect(secondHtml).not.toContain('id=42');
+
+    const unmatched = await request.get('/item');
+    expect(unmatched.status()).toBe(404);
+  });
+
+  test('POST /item/:id validates 422 and redirects 303 to the same item', async ({ request }) => {
+    const invalid = await postForm(request, '/item/42', { note: '  ' }, { maxRedirects: 0 });
+    expect(invalid.status()).toBe(422);
+    const invalidHtml = await invalid.text();
+    expect(invalidHtml).toContain('note is required');
+    expect(invalidHtml).toContain('id=42');
+
+    const valid = await postForm(request, '/item/42', { note: 'hello-item' }, { maxRedirects: 0 });
+    expect(valid.status()).toBe(303);
+    expect(valid.headers()['location']).toBe('/item/42?noted=hello-item');
+  });
+});
+
+test.describe('middleware chain', () => {
+  test('outer/inner layers wrap the response and the third-party cookie parser runs', async ({
+    request,
+  }) => {
+    const response = await request.get('/live?x=mw', {
+      headers: { cookie: 'fixture-proof=abc123' },
+    });
+    expect(response.status()).toBe(200);
+    const layers = (response.headers()['x-fixture-middleware'] ?? '')
+      .split(',')
+      .map((s) => s.trim());
+    expect(layers).toEqual(expect.arrayContaining(['outer', 'inner']));
+    expect(response.headers()['x-fixture-cookie-proof']).toBe('abc123');
+    expect(response.headers()['content-security-policy']).toContain("default-src 'self'");
+  });
+
+  test('inner short-circuit bypasses downstream middleware and throwing middleware is contained', async ({
+    request,
+  }) => {
+    const short = await request.get('/live?mw-short');
+    expect(short.status()).toBe(418);
+    expect(await short.text()).toBe('fixture short-circuit');
+    const shortLayers = (short.headers()['x-fixture-middleware'] ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    expect(shortLayers).toEqual(['outer']);
+    expect(short.headers()['content-security-policy']).toBeUndefined();
+
+    const boom = await request.get('/live?mw-boom');
+    expect(boom.status()).toBe(500);
+    const html = await boom.text();
+    expect(html).toContain('Internal Server Error');
+    expect(html).not.toContain('fixture middleware boom');
+  });
+});
+
+test('client:visible island inside a tall page loads only on intersection', async ({ page }) => {
+  const chunkPath = islandClientPath('visible-probe');
+  const chunkRequests: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === chunkPath) chunkRequests.push(request.url());
+  });
+  await page.goto('/visible-probe', { waitUntil: 'load' });
+  const probe = page.locator('visible-probe');
+  await expect(probe).toBeAttached();
+  const before = await page.evaluate(() => {
+    const host = document.querySelector('visible-probe');
+    const rect = host?.getBoundingClientRect();
+    return {
+      top: rect?.top ?? 0,
+      viewportHeight: window.innerHeight,
+      hydrated: host?.getAttribute('data-hydrated') ?? null,
+      defined: customElements.get('visible-probe') !== undefined,
     };
-    try {
-      node.addEventListener('submit', (e) => e.preventDefault(), { once: true });
-      (node as HTMLFormElement).requestSubmit();
-      return count;
-    } finally {
-      window.fetch = original;
-    }
   });
-  expect(calls).toBe(0);
-  const submit = page.locator('#submit');
-  await submit.evaluate((button: HTMLButtonElement) => {
-    button.formAction = '?/styled';
-  });
-  const post = page.waitForResponse(
-    (r) => r.request().method() === 'POST' && r.url().endsWith('/form?/styled'),
-  );
-  await submit.click();
-  const response = await post;
-  expect(response.request().headers()['x-openelement-action']).toBe('enhance');
-  expect(response.status()).toBe(303);
-  expect(response.headers()['location']).toBe('/styled/42');
-  await expect(page.locator('#styled-page-main')).toHaveCSS('color', 'rgb(10, 10, 10)');
+  expect(before.top).toBeGreaterThan(before.viewportHeight);
+  expect(before.hydrated).toBeNull();
+  expect(before.defined).toBe(false);
+  expect(chunkRequests).toEqual([]);
+
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(probe).toHaveAttribute('data-hydrated', '1', { timeout: 10_000 });
+  await expect(probe.locator('#visible-probe-marker')).toHaveText('probe');
+  expect(chunkRequests).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
 });

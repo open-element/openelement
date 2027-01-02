@@ -1,60 +1,57 @@
-/**
- * /set-header — ADR-0129 response-header channel: the loader and the action
- * append to context.responseHeaders and the generated entry merges the
- * channel into every response of the request.
- */
-import {
-  fail,
-  redirect,
-  type OpenElementActionFailure,
-  type PageProps,
-} from '@openelement/router';
+import { fail } from '@openelement/router';
+import type { ActionContext, LoaderContext, PageProps } from '@openelement/router';
 import { parse as parseCookie } from 'hono/utils/cookie';
-import '../components/page-set-header.tsx';
+import SetHeaderPage from '../components/page-set-header.tsx';
 
-interface ChannelActionData {
-  error?: string;
+type Identity = 'bearer' | 'session' | 'anonymous';
+
+interface SetHeaderLoaderData {
+  identity: Identity;
+  done: string;
+}
+
+interface SetHeaderActionData {
+  error: string;
 }
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — set-header' };
 
-export function action(ctx: {
-  formData: FormData;
-  responseHeaders: Headers;
-}): OpenElementActionFailure<ChannelActionData> {
-  const mode = String(ctx.formData.get('mode') ?? '');
-  if (mode === 'fail') {
-    ctx.responseHeaders.append('x-oe-channel', 'action-422');
-    return fail(422, { error: 'channel fail' } satisfies ChannelActionData);
+export function loader(ctx: LoaderContext): SetHeaderLoaderData {
+  const token = ctx.request.headers.get('x-proof-env-token')?.trim() ?? '';
+  let identity: Identity = 'anonymous';
+  if (token.length > 0 && ctx.request.headers.get('authorization') === `Bearer ${token}`) {
+    identity = 'bearer';
+  } else {
+    const session = parseCookie(ctx.request.headers.get('cookie') ?? '').oe_session;
+    if (session === 'stub-ok') identity = 'session';
   }
-  // The login shape: cookie written by the action, then PRG redirect.
-  ctx.responseHeaders.append('set-cookie', 'oe_session=stub-ok; HttpOnly; Path=/; SameSite=Lax');
-  ctx.responseHeaders.append('x-oe-channel', 'action-redirect');
-  throw redirect('/set-header?done=1');
+  return { identity, done: ctx.searchParams.get('done') ?? '' };
 }
 
-export function loader(ctx: {
-  request: Request;
-  env?: { REQUEST_TIME_PROOF_TOKEN?: string };
-  responseHeaders: Headers;
-}) {
-  ctx.responseHeaders.append('x-oe-channel', 'loader-render');
-  // Protocol headers always win: this must NOT override no-store.
-  ctx.responseHeaders.append('cache-control', 'public, max-age=3600');
-  const done = new URL(ctx.request.url).searchParams.get('done') ?? '';
-  const token = ctx.env?.REQUEST_TIME_PROOF_TOKEN;
-  if (token && ctx.request.headers.get('authorization') === `Bearer ${token}`) {
-    return { identity: 'bearer', done };
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  if (String(form.get('mode') ?? '') === 'fail') {
+    return fail(422, { error: 'set-header failed' } satisfies SetHeaderActionData);
   }
-  const session = parseCookie(ctx.request.headers.get('cookie') ?? '').oe_session;
-  return { identity: session === 'stub-ok' ? 'session' : 'anonymous', done };
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: '/set-header?done=1',
+      'set-cookie': 'oe_session=stub-ok; HttpOnly; Path=/; SameSite=Lax',
+    },
+  });
 }
 
-export default function SetHeaderRoute({ data }: PageProps<typeof loader, typeof action>) {
-  const doneText = `done=${data!.done}`;
-  const identity = data!.identity;
+export default function SetHeaderRoute({
+  data,
+  actionData,
+}: PageProps<SetHeaderLoaderData, SetHeaderActionData>) {
   return (
-    <set-header doneText={doneText} identity={identity}></set-header>
+    <SetHeaderPage
+      doneText={`done=${data?.done ?? ''}`}
+      identity={data?.identity ?? 'anonymous'}
+      error={actionData?.error ?? ''}
+    />
   );
 }

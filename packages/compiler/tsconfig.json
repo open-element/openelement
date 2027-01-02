@@ -2,8 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
+    "types": ["node"],
     "declaration": true,
     "isolatedDeclarations": true
   },
-  "include": ["src", "__tests__/semantic-ir/fixtures"]
+  "include": ["src"]
 }

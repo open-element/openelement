@@ -1,6 +1,14 @@
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test';
 import { basename, join } from 'node:path';
 
+// Restricted macOS sandboxes deny Firefox's nested content/utility sandboxes;
+// repeated launches otherwise hang or crash in the config/worker process.
+process.env.MOZ_DISABLE_CONTENT_SANDBOX ??= '1';
+process.env.MOZ_DISABLE_RDD_SANDBOX ??= '1';
+process.env.MOZ_DISABLE_SOCKET_PROCESS_SANDBOX ??= '1';
+process.env.MOZ_DISABLE_UTILITY_SANDBOX ??= '1';
+process.env.MOZ_DISABLE_GMP_SANDBOX ??= '1';
+
 const root = process.cwd();
 const testDir = join(root, 'e2e');
 const fixture = basename(root);

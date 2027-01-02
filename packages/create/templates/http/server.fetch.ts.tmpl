@@ -1,16 +1,17 @@
-import { createRouteMiddleware, type HttpHandler } from "@openelement/router/http";
+import { createRouteMiddleware } from "@openelement/router/http";
 import { hello, pageHandler } from "./page.ts";
 
-// Fetch middleware runs around a matched route. `pageHandler` already marks the
-// page public; add the headers or per-request work your host needs here.
-const publicCache: HttpHandler = async (_request, _context, next) => {
+// Fetch middleware runs around the matched dispatch. `pageHandler` already
+// marks the page public; add the headers or per-request work your host needs
+// here.
+async function publicCache(_request: Request, next: () => Promise<Response>): Promise<Response> {
   const response = await next();
   response.headers.set("cache-control", "public");
   return response;
-};
+}
 
 const routes = createRouteMiddleware([
-  { path: "/", handlers: { GET: [publicCache, pageHandler] } },
+  { path: "/", handlers: { GET: pageHandler } },
   { path: "/api/hello", handlers: { GET: hello } },
 ]);
 
@@ -22,12 +23,14 @@ export default async function fetchHandler(
   _env?: Record<string, unknown>,
   _platform?: unknown,
 ): Promise<Response> {
-  return routes(
-    request,
-    async () =>
-      new Response("Not found", {
-        status: 404,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      }),
+  return publicCache(request, () =>
+    routes(
+      request,
+      async () =>
+        new Response("Not found", {
+          status: 404,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+    ),
   );
 }
