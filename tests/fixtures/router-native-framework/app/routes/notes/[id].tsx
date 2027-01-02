@@ -1,10 +1,10 @@
 /**
  * /notes/:id — DYNAMIC detail page: loader reads the note and the PRG flashes
- * from the request URL; unknown ids throw notFound() from the loader.
+ * from the request URL; an unknown note id returns a clean 404 HTML response.
  */
-import { notFound, type PageProps } from '@openelement/router';
-import '../../components/page-note-detail.tsx';
-import { exposeActionCount, type Note, noteStore } from '../../store.ts';
+import type { LoaderContext, PageProps, RouteHead } from '@openelement/router';
+import { missingNoteResponse } from '../../not-found-response.ts';
+import { type Note, noteStore } from '../../store.ts';
 
 interface DetailData {
   note: Note;
@@ -14,20 +14,14 @@ interface DetailData {
 
 export const render = 'dynamic';
 
-export function loader(ctx: {
-  params: Record<string, string>;
-  request: Request;
-  responseHeaders: Headers;
-}): DetailData {
-  exposeActionCount(ctx.responseHeaders);
-  const note = noteStore.get(ctx.params.id ?? '');
-  if (!note) notFound(`note not found: ${ctx.params.id ?? ''}`);
-  ctx.responseHeaders.set('x-note-count', String(noteStore.count()));
-  const url = new URL(ctx.request.url);
+export function loader(ctx: LoaderContext): DetailData | Response {
+  const id = ctx.params.id ?? '';
+  const note = noteStore.get(id);
+  if (!note) return missingNoteResponse(`note not found: ${id}`);
   return {
     note,
-    created: url.searchParams.get('created') ?? '',
-    updated: url.searchParams.get('updated') ?? '',
+    created: ctx.searchParams.get('created') ?? '',
+    updated: ctx.searchParams.get('updated') ?? '',
   };
 }
 
@@ -36,42 +30,35 @@ export function head({
   params,
 }: {
   data?: DetailData;
-  params: Record<string, string>;
-}) {
+  params: Readonly<Record<string, string>>;
+}): RouteHead {
+  const id = params.id ?? '';
   return {
     title: `app-flow-native fixture — ${data?.note.title ?? 'note'}`,
-    canonical: `https://fixture.example.test/notes/${params.id ?? ''}`,
+    canonical: `https://fixture.example.test/notes/${id}`,
     alternates: [
-      {
-        href: `https://fixture.example.test/notes/${params.id ?? ''}`,
-        hreflang: 'en',
-      },
-      {
-        href: `https://fixture.example.test/zh/notes/${params.id ?? ''}`,
-        hreflang: 'zh',
-      },
+      { href: `https://fixture.example.test/notes/${id}`, hreflang: 'en' },
+      { href: `https://fixture.example.test/zh/notes/${id}`, hreflang: 'zh' },
     ],
   };
 }
 
-export default function NoteDetailRoute({ data }: PageProps<typeof loader>) {
+export default function NoteDetailRoute({ data }: PageProps<DetailData>) {
   const note = data!.note;
-  const idText = `id=${note.id}`;
-  const titleText = note.title;
-  const bodyText = note.body;
-  const editHref = `/notes/${note.id}/edit`;
-  const createdText = `created=${data!.created}`;
-  const updatedText = `updated=${data!.updated}`;
-  const intentText = `intent=${noteStore.lastIntent()}`;
   return (
-    <notes-id
-      idText={idText}
-      titleText={titleText}
-      bodyText={bodyText}
-      editHref={editHref}
-      createdText={createdText}
-      updatedText={updatedText}
-      intentText={intentText}
-    ></notes-id>
+    <main>
+      <h1 id='note-title'>{note.title}</h1>
+      <p id='note-id'>{`id=${note.id}`}</p>
+      <p id='note-body'>{note.body}</p>
+      <a id='edit-link' href={`/notes/${note.id}/edit`}>
+        Edit
+      </a>
+      <a id='back-to-notes' href='/notes'>
+        All notes
+      </a>
+      <p id='flash-created'>{`created=${data!.created}`}</p>
+      <p id='flash-updated'>{`updated=${data!.updated}`}</p>
+      <p id='last-intent'>{`intent=${noteStore.lastIntent()}`}</p>
+    </main>
   );
 }

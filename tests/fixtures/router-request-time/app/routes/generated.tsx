@@ -1,13 +1,16 @@
-/**
- * M11-2 static generated page (SSG): a direct page renders the generated
- * function island host; the default render mode is `static`.
- */
 import type { PageProps } from '@openelement/router';
-import '../components/generated-page-card.tsx';
+import GeneratedPageCard from '../components/generated-page-card.tsx';
+
+interface GeneratedLoaderData {
+  title: string;
+  dataNote: string;
+  count: number;
+  enabled: boolean;
+}
 
 export const head = { title: 'request-time fixture — generated page' };
 
-export function loader() {
+export function loader(): GeneratedLoaderData {
   return {
     title: 'Generated page — SSG',
     dataNote: 'prerendered note',
@@ -16,18 +19,14 @@ export function loader() {
   };
 }
 
-export default function GeneratedRoute({ data }: PageProps<typeof loader>) {
-  const pageData = data!;
-  const title = pageData.title ?? '';
-  const dataNote = pageData.dataNote ?? '';
-  const count = pageData.count ?? 0;
-  const enabled = pageData.enabled ?? false;
+export default function GeneratedRoute({ data }: PageProps<GeneratedLoaderData>) {
+  const page = data ?? { title: '', dataNote: '', count: 0, enabled: false };
   return (
-    <generated-page-card
-      title={title}
-      dataNote={dataNote}
-      count={count}
-      enabled={enabled}
-    ></generated-page-card>
+    <GeneratedPageCard
+      title={page.title}
+      dataNote={page.dataNote}
+      count={page.count}
+      enabled={page.enabled}
+    />
   );
 }

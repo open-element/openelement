@@ -1,0 +1,9 @@
+/* Document sheet for the base-path home page, delivered through the route's
+   head.stylesheets as a base-prefixed public asset. */
+.subpage-shell {
+  display: block;
+}
+
+.subpage-document {
+  color: rgb(20, 40, 60);
+}

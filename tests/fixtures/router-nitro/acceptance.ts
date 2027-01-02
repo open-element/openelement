@@ -18,14 +18,44 @@ export async function assertIdentity(
   assert.equal(response.headers.get('cache-control'), 'private, no-cache');
   assert.equal(response.headers.get('set-cookie'), null);
   const html = await response.text();
-  const rendered = html.replaceAll(/<!--oe:\/?t:\d+-->/g, '');
-  assert.ok(rendered.includes(`<p id="identity">${identity}</p>`), `Expected identity ${identity}`);
+  assert.ok(html.includes(`<p id="identity">${identity}</p>`), `Expected identity ${identity}`);
   assert.ok(!html.includes(token), 'Runtime proof token was serialized');
 }
 
 interface StaticArtifact {
   path: string;
   html?: string;
+}
+
+function decodeHtmlAttribute(value: string): string {
+  return value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+}
+
+interface IslandLoaderEvidence {
+  readonly loaderPath: string;
+  readonly registry: Readonly<Record<string, string>>;
+}
+
+function parseIslandLoader(html: string): IslandLoaderEvidence {
+  const match =
+    /<script[^>]*\bsrc="([^"]*\/client\/assets\/oe-island-loader-[^"]+\.js)"[^>]*\bdata-oe-islands="([^"]*)"[^>]*><\/script>/.exec(
+      html,
+    );
+  assert.ok(match, 'Expected the clean island loader script with its registry');
+  const loaderPath = decodeHtmlAttribute(match[1]!);
+  const registry = JSON.parse(decodeHtmlAttribute(match[2]!)) as Record<string, unknown>;
+  assert.ok(registry && typeof registry === 'object' && !Array.isArray(registry));
+  const out: Record<string, string> = {};
+  for (const [tag, value] of Object.entries(registry)) {
+    assert.equal(typeof value, 'string', `Island registry entry ${tag} must be a URL`);
+    out[tag] = value as string;
+  }
+  return { loaderPath, registry: out };
 }
 
 export async function assertRuntime(
@@ -39,7 +69,10 @@ export async function assertRuntime(
   const post = (path: string, form: Record<string, string>, enhanced = false) =>
     get(path, {
       method: 'POST',
-      headers: { origin, ...(enhanced ? { 'x-openelement-action': 'true' } : {}) },
+      headers: {
+        origin,
+        ...(enhanced ? { 'x-openelement-enhance': '1' } : {}),
+      },
       body: new URLSearchParams(form),
     });
 
@@ -65,18 +98,27 @@ export async function assertRuntime(
   const [firstHtml, secondHtml] = await Promise.all([first.text(), second.text()]);
   assert.equal(first.status, 200);
   assert.equal(second.status, 200);
+  assert.equal(first.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.equal(first.headers.get('cache-control'), 'private, no-cache');
   assert.match(firstHtml, /x=nitro-first/);
   assert.match(secondHtml, /x=nitro-second/);
   assert.doesNotMatch(secondHtml, /x=nitro-first/);
-  const entry = /src="(\/client\/islands\/client-[\w-]{8}\.js)"/.exec(firstHtml)?.[1];
-  assert.ok(entry);
-  assert.ok(secondHtml.includes(`src="${entry}"`));
-  assert.match(firstHtml, /<live-counter>/);
+  assert.match(firstHtml, /<live-counter\b/);
+
+  const loader = parseIslandLoader(firstHtml);
+  assert.match(loader.loaderPath, /^\/client\/assets\/oe-island-loader-[\w-]+\.js$/);
+  const entry = loader.registry['live-counter'];
+  assert.ok(entry, 'Expected live-counter in the island registry');
+  assert.match(entry, /^\/client\/assets\/live-counter-[\w-]+\.js$/);
+  assert.match(
+    secondHtml,
+    new RegExp(`src="${loader.loaderPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`),
+  );
 
   // A deployed origin need not expose its build manifest. Follow static ESM
-  // edges from the served entry, leaving lazy islands unloaded.
-  const chunks = new Set([entry]);
+  // edges from the loader and the page's island chunk, leaving lazy island
+  // chunks unloaded until their hosts activate.
+  const chunks = new Set([loader.loaderPath, entry]);
   const sources: string[] = [];
   for (const path of chunks) {
     const client = await get(path);
@@ -93,7 +135,9 @@ export async function assertRuntime(
       chunks.add(target.pathname + target.search);
     }
   }
-  assert.match(sources.join('\n'), /open:ready/);
+  const allSources = sources.join('\n');
+  assert.match(allSources, /live-counter/);
+  assert.match(allSources, /data-oe-activate/);
   const marker = await get('/publish-proof.txt');
   assert.equal(marker.status, 200);
   assert.match(await marker.text(), /request-time fixture public marker/);
@@ -101,6 +145,7 @@ export async function assertRuntime(
   const failed = await post('/guestbook', { note: '' });
   assert.equal(failed.status, 422);
   assert.equal(failed.headers.get('cache-control'), 'no-store');
+  assert.equal(failed.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.match(await failed.text(), /note is required/);
   const valid = await post('/guestbook', { note: 'nitro' });
   assert.equal(valid.status, 303);
@@ -109,22 +154,24 @@ export async function assertRuntime(
   await valid.body?.cancel();
   await checkStatic({ ...guestbook, path: `${guestbook.path}?posted=nitro` }, 'hybrid guestbook');
 
+  const enhancedForm = await get('/form');
+  assert.equal(enhancedForm.status, 200);
+  assert.match(await enhancedForm.text(), /data-oe-enhance/);
   const enhanced = await post('/form', { message: '' }, true);
   assert.equal(enhanced.status, 422);
-  assert.match(enhanced.headers.get('vary') ?? '', /x-openelement-action/i);
-  assert.deepEqual(await enhanced.json(), {
-    type: 'failure',
-    status: 422,
-    data: { error: 'message is required', message: '' },
-  });
+  assert.equal(enhanced.headers.get('cache-control'), 'no-store');
+  assert.equal(enhanced.headers.get('content-type'), 'text/html; charset=utf-8');
+  const enhancedHtml = await enhanced.text();
+  assert.match(enhancedHtml, /<form\b/);
+  assert.match(enhancedHtml, /message is required/);
   const enhancedSuccess = await post('/form', { message: 'nitro' }, true);
-  assert.equal(enhancedSuccess.status, 200);
+  assert.equal(enhancedSuccess.status, 303);
+  assert.equal(enhancedSuccess.headers.get('location'), '/form?echoed=nitro');
   assert.equal(enhancedSuccess.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await enhancedSuccess.json(), {
-    type: 'redirect',
-    status: 303,
-    location: '/form?echoed=nitro',
-  });
+  await enhancedSuccess.body?.cancel();
+  const echoed = await get('/form?echoed=nitro');
+  assert.equal(echoed.status, 200);
+  assert.match(await echoed.text(), /echo=nitro/);
 
   const cookie = await post('/set-header', { mode: 'go' });
   assert.equal(cookie.status, 303);
@@ -143,6 +190,12 @@ export async function assertRuntime(
   await assertIdentity(session, 'session', token);
   await assertIdentity(guest, 'anonymous', token);
   await assertIdentity(bearer, 'bearer', token);
+  // A bearer value that is not this request's env token must not authenticate.
+  await assertIdentity(
+    await get(samePath, { headers: { authorization: 'Bearer fixture-other-worker-token' } }),
+    'anonymous',
+    'fixture-other-worker-token',
+  );
 
   const awaited = await get('/awaited');
   assert.equal(awaited.status, 200);

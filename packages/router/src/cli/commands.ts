@@ -1,8 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { extractCem } from '@openelement/compiler';
 import { formatError, type CompilerDiagnostic } from '@openelement/protocol/errors';
-import { discoverProject, type DiscoveredProject } from '../route-discovery.ts';
+import type { DiscoveredProject } from '../route-discovery.ts';
 import { startStaticServer } from './static-serve.ts';
 
 /** I/O overrides used by tests and embedders. */
@@ -215,6 +214,7 @@ async function runExplain(
       filter = positional;
     }
   }
+  const { discoverProject } = await import('../route-discovery.ts');
   const project = await discoverProject({ root, mode: 'analyze' });
   let payload = explainPayload(project);
   if (filter) payload = filterExplain(payload, filter);
@@ -265,6 +265,7 @@ async function runDoctor(
       fix: 'Add a vite.config.ts using openElement().',
     });
   }
+  const { discoverProject } = await import('../route-discovery.ts');
   const project = await discoverProject({ root, mode: 'analyze' });
   for (const diagnostic of project.diagnostics) issues.push(diagToIssue(diagnostic));
   const errors = issues.filter((issue) => issue.severity === 'error');
@@ -298,6 +299,10 @@ async function runCem(
   const root = path.resolve(io.cwd);
   const outFlag = stringFlag(parsed, 'out');
   const outFile = path.resolve(root, outFlag ?? 'custom-elements.json');
+  const [{ discoverProject }, { extractCem }] = await Promise.all([
+    import('../route-discovery.ts'),
+    import('@openelement/compiler'),
+  ]);
   const project = await discoverProject({ root, mode: 'analyze' });
   const live = project.components.filter((component) => component.liveness === 'live');
   const manifest = extractCem(

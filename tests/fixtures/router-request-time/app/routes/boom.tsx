@@ -1,9 +1,5 @@
-/**
- * /boom — error-channel parity fixture: the loader always throws, so GET and
- * POST both answer status 500 through the generated entry's failure channel.
- */
-import { fail, type OpenElementActionFailure } from '@openelement/router';
-import '../components/page-boom.tsx';
+import type { ActionContext, ErrorBoundaryProps } from '@openelement/router';
+import BoomPage from '../components/page-boom.tsx';
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — boom' };
@@ -12,19 +8,20 @@ export function loader(): never {
   throw new Error('boom-loader');
 }
 
-// Beta 3: a page exports `action` OR `actions` (OE-ROUTE-002); the bare
-// POST handler is `actions.default`, named actions keep their `?/name`.
-export const actions = {
-  default(): OpenElementActionFailure<{ note: string }> {
-    return fail(422, { note: 'validated' });
-  },
-  explode(): never {
-    throw new Error('boom-action');
-  },
-};
+export async function action(ctx: ActionContext): Promise<never> {
+  await ctx.formData();
+  throw new Error('boom-action');
+}
+
+export function ErrorBoundary(_props: ErrorBoundaryProps) {
+  return (
+    <main id="boom-boundary">
+      <h1>500 Internal Server Error</h1>
+      <p>boom boundary</p>
+    </main>
+  );
+}
 
 export default function BoomRoute() {
-  return (
-    <boom-page boomNormal={1} boomLoader={0} boomAction={0}></boom-page>
-  );
+  return <BoomPage />;
 }

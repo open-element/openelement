@@ -1,46 +1,30 @@
+import { ref } from '@openelement/element';
+import './probe-shadow-card.css';
+
 /**
- * Shadow-root half of the resource-resolution probe (alpha15 S lane, S-C1.3
- * follow-up).
+ * Shadow-root half of the CSS delivery probe.
  *
- * The sheet is delivered to the shadow root as an ADOPTED `CSSStyleSheet` whose
- * text is the emitted asset — so every resource reference in it must already be
- * resolved (an `@import` chain inlined, `url()` rewritten by the build's own
- * asset handling). The imported token proves the import was inlined; the image
- * proves the relative asset URL still names a served file.
+ * The component returns a native `<template shadowrootmode="open">` root, so
+ * the build emits a Declarative Shadow DOM template and copies the authored
+ * stylesheet verbatim to `client/assets/oe-probe-shadow-card.css`, declaring
+ * it as a marked `<link data-oe-static-styles>` INSIDE the template. The sheet
+ * is self-contained (its token custom property is declared in the same file)
+ * because clean-slate shadow CSS is copied without an `@import` bundling pass.
+ * Its background image names a base-prefixed public asset.
  *
- * GENERATED lane (F16: class → function). `root: 'shadow'` is the class lane's
- * `shadow-open`. This root is the fixture's load-bearing half, not a default:
- * both specs read this component's content out of `host.shadowRoot`
- * (`.shadow-card`, `.probe-shadow-imported`, the marked link inside the
- * template), and the nested light card only has a tree to be delivered into
- * because this component HAS a shadow boundary. A light root would move the
- * card into the document, where the audit-C assertion is not measuring
- * anything.
- *
- * `styles` replaces the class lane's `static styles = [shadowStyles]`. The
- * sidecar form is what admits the sheet for a property-less shadow element:
- * the compiler emits the content-only producer, the build emits the asset, and
- * the generated server entry declares the canonical marked `<link>` INSIDE the
- * shadow template — which is the delivery the specs measure.
+ * The nested `<light-probe-card>` is a raw custom-element tag inside a live
+ * island (component call sites are not allowed in live client code); the
+ * sibling island upgrades the element inside this shadow tree, where the
+ * document-head light sheet does not reach it.
  */
-
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: true,
-  root: 'shadow',
-  styles: ['./probe-shadow-card.css'],
-});
-
 export default function ProbeShadowCard() {
+  const root = ref<HTMLElement>();
   return (
-    <article class='shadow-card'>
-      <span class='probe-shadow-imported'>shadow</span>
-      {/* A LIGHT-root component INSIDE this component's shadow tree: its
-          content lands in the shadow tree, so its scoped sheets must be
-          declared in THIS template — a document-head link cannot match
-          content inside a shadow root (audit C). */}
-      <light-probe-card class='nested-light-card' count='3'></light-probe-card>
-    </article>
+    <template shadowrootmode="open">
+      <article ref={root} class="shadow-card">
+        <span class="probe-shadow-imported">shadow</span>
+        <light-probe-card class="nested-light-card" count="3"></light-probe-card>
+      </article>
+    </template>
   );
 }

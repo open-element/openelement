@@ -1,25 +1,24 @@
-/**
- * /combobox — request-time page hosting the shadow/DSD `zag-combobox` islands.
- * The action PRG-redirects with the submitted value so the e2e spec can assert
- * `selected=<fruit>` after a native (unenhanced) POST.
- */
 import { redirect } from '@openelement/router';
-import type { PageProps } from '@openelement/router';
-import '../components/page-combobox.tsx';
+import type { ActionContext, LoaderContext, PageProps } from '@openelement/router';
+import ComboboxPage from '../components/page-combobox.tsx';
+
+interface ComboboxData {
+  selected: string;
+}
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — zag combobox' };
 
-export function loader(ctx: { request: Request }) {
-  return { selected: new URL(ctx.request.url).searchParams.get('selected') ?? '' };
+export function loader(ctx: LoaderContext): ComboboxData {
+  return { selected: ctx.searchParams.get('selected') ?? '' };
 }
 
-export function action(ctx: { formData: FormData }): never {
-  const fruit = String(ctx.formData.get('fruit') ?? '').trim();
-  throw redirect(`/combobox?selected=${encodeURIComponent(fruit)}`);
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  const fruit = String(form.get('fruit') ?? '').trim();
+  return redirect(`/combobox?selected=${encodeURIComponent(fruit)}`);
 }
 
-export default function ComboboxRoute({ data }: PageProps<typeof loader>) {
-  const selectedEcho = `selected=${data!.selected}`;
-  return <combobox-page selectedEcho={selectedEcho}></combobox-page>;
+export default function ComboboxRoute({ data }: PageProps<ComboboxData>) {
+  return <ComboboxPage selectedEcho={`selected=${data?.selected ?? ''}`} />;
 }

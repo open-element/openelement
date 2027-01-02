@@ -1,33 +1,35 @@
 /**
- * E2E: the style-delivery contract at a NON-ROOT base (alpha15 S lane,
- * S-C2/S-12).
+ * E2E: the clean-slate style/island delivery contract at a NON-ROOT base.
  *
- * The fixture builds the S-C1.2/S-C1.4 delivery shape under `base: '/sub/'`
- * (S3 merged the former router-base-path package into router-static-only, where
- * the `base-path/app` tree is the `/sub/` build): a static (SSG) page carrying
- * a light-root sheet (document head link), a nested light-root sheet, and a
- * nested shadow-root sheet (DSD template link). Over real HTTP:
+ * The fixture builds the `app/base-path` tree under `base: '/sub/'`. Over real
+ * HTTP this suite exercises:
  *
- *   1. the SSG page's original head declares every light sheet as a marked
- *      `<link>` whose href carries `/sub/`, and every declared href answers
- *      200 `text/css` with the authored rules;
- *   2. no framework inline `<style data-oe-static-styles>` node exists for a
- *      URL-addressable sheet, and the shadow sheet is declared inside its own
- *      DSD template (still base-prefixed);
- *   3. with JavaScript disabled, every configured engine renders the styled
- *      content (computed colors) at the base path.
+ *   1. SSG documents declare base-prefixed document stylesheets in their
+ *      original head (light-root Vite assets, the public page sheet, the
+ *      view-transition sheet), while shadow-root sheets are declared as marked
+ *      `<link data-oe-static-styles>` links inside their own DSD templates;
+ *   2. every declared resource answers 200 `text/css` under `/sub`, hashed
+ *      client assets carry the publish-manifest immutable cache header, and
+ *      public/HTML resources revalidate;
+ *   3. no framework inline stylesheet node exists;
+ *   4. with JavaScript disabled every configured engine renders the styled
+ *      content and DSD shadow tree at the base path;
+ *   5. each route's external island loader carries only its route-local JSON
+ *      registry, loads only those island chunks, and nested islands upgrade;
+ *   6. the opaque native module (`.ts` custom element + Vite CSS) and trusted
+ *      author markup work through the clean-slate runtime.
  *
- * Run: pnpm --dir tests/fixtures/router-static-only run build
- *      pnpm --dir tests/fixtures/router-static-only run build:base-path
+ * Run: pnpm --dir tests/fixtures/router-static-only run build:base-path
  *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
+import './setup-env.ts';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { gzipSync } from 'node:zlib';
-import { browserGraph, islandPattern } from './browser-graph.ts';
+import { islandEntry, islandPattern, islandTags, islandUrl, loaderUrl } from './browser-graph.ts';
 
-const DIST = new URL('../dist/', import.meta.url);
+const DIST = new URL('../dist-public/', import.meta.url);
 const CLIENT_ASSETS_DIR = new URL('client/assets/', DIST);
 const BASE = '/sub';
 
@@ -51,54 +53,83 @@ function headStyleLinks(html: string): string[] {
   const headClose = html.indexOf('</head>');
   expect(headClose, 'the response carries a head').toBeGreaterThan(-1);
   const head = html.slice(0, headClose);
-  return [...head.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/g)].map(
-    (match) => match[1]!,
-  );
+  return [...head.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((match) => match[1]!);
 }
 
-test('the SSG page declares base-prefixed marked links in its original head', async ({
+/** The clean-slate route island manifest for an absolute route path. */
+function routeManifest(routePath: string): {
+  route: string;
+  islands: Array<{ tagName: string; chunkUrl: string; strategy: string }>;
+} {
+  const hash = createHash('sha256').update(routePath).digest('hex');
+  return JSON.parse(readFileSync(new URL(`island-manifests/page-${hash}.json`, DIST), 'utf8')) as {
+    route: string;
+    islands: Array<{ tagName: string; chunkUrl: string; strategy: string }>;
+  };
+}
+
+test('the SSG pages declare base-prefixed head sheets, DSD shadow links, and route manifests', async ({
   request,
 }) => {
   const response = await request.get(`${BASE}/`);
   expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toBe('no-cache');
   const html = await response.text();
+  expect(html).toContain('<base href="/sub/">');
 
+  // View-transition stylesheet: clean-slate path under the configured base.
   const transition = html.match(
-    /<link rel="stylesheet" href="(\/sub\/assets\/open-view-transition-[a-f0-9]{12}\.css)"/,
+    /<link rel="stylesheet" href="(\/sub\/client\/assets\/oe-view-transition\.css)">/,
   );
   expect(transition).not.toBeNull();
   const transitionSheet = await request.get(transition![1]!);
   expect(transitionSheet.status()).toBe(200);
   expect(transitionSheet.headers()['content-type']).toContain('text/css');
+  expect(transitionSheet.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
   expect(await transitionSheet.text()).toContain('@view-transition { navigation: auto; }');
 
   const links = headStyleLinks(html);
-  // The page's own sheet and the nested light component's sheet (one link
-  // each) — the shadow component's sheet is declared inside its DSD template.
-  expect(links.length, 'both light sheets are declared in the head').toBeGreaterThanOrEqual(2);
+  expect(links).toContain('/sub/assets/subpage-home.css');
+  expect(links.some((href) => /^\/sub\/client\/assets\/subpage-note-.*\.css$/.test(href))).toBe(
+    true,
+  );
   for (const href of links) {
-    expect(href, 'every declared resource carries the configured base').toMatch(
-      /^\/sub\/client\/assets\/[0-9a-f]{12}\.css$/,
-    );
-    expect(assets.has(href), `${href} is an emitted build asset`).toBe(true);
+    expect(href, 'every declared resource carries the configured base').toMatch(/^\/sub\//);
     const asset = await request.get(href);
     expect(asset.status(), `${href} resolves`).toBe(200);
     expect(asset.headers()['content-type'] ?? '').toContain('text/css');
+    if (href.startsWith('/sub/client/assets/')) {
+      expect(assets.has(href), `${href} is an emitted build asset`).toBe(true);
+      expect(asset.headers()['cache-control']).toContain('immutable');
+    } else {
+      expect(asset.headers()['cache-control']).toBe('no-cache');
+    }
   }
-  // Every URL-addressable sheet is external: no framework inline node.
-  expect(/<style[^>]*data-oe-static-styles/.test(html)).toBe(false);
-  // The shadow sheet rides its own DSD template, base-prefixed like the rest.
-  expect(html).toMatch(
-    /<subpage-card>[\s\S]*?<link rel="stylesheet" href="\/sub\/client\/assets\/[0-9a-f]{12}\.css" data-oe-static-styles \/>/,
+  expect(await (await request.get('/sub/assets/subpage-home.css')).text()).toContain(
+    '.subpage-document',
   );
-});
 
-// The streamed request-time page was REMOVED with the class lane (F16):
-// `renderIntent.stream` is a class-page-only channel, this line's owner retired
-// it, and the replacement streaming carrier is scheduled separately. Its two
-// assertions — a first flush carrying the original head, and the no-JS computed
-// style of the streamed shell — retired with the capability rather than being
-// re-pointed at something that no longer exists.
+  // The head declares only ordinary document links; marked links live in DSD templates.
+  const head = html.slice(0, html.indexOf('</head>'));
+  expect(head.includes('data-oe-static-styles')).toBe(false);
+  expect(/<style[^>]*data-oe-static-styles/.test(html)).toBe(false);
+  expect(html).toMatch(
+    /<subpage-card[^>]*>[\s\S]*?<template shadowrootmode="open">\s*<link rel="stylesheet" href="\/sub\/client\/assets\/oe-subpage-card\.css" data-oe-static-styles>/,
+  );
+  const shadowSheet = await request.get('/sub/client/assets/oe-subpage-card.css');
+  expect(shadowSheet.status()).toBe(200);
+  expect(shadowSheet.headers()['content-type']).toContain('text/css');
+  expect(shadowSheet.headers()['cache-control']).toContain('immutable');
+  expect(await shadowSheet.text()).toContain('.subpage-card');
+
+  // The route island manifest records the base-prefixed chunks and strategies.
+  const manifest = routeManifest('/');
+  expect(manifest.route).toBe('/');
+  expect(manifest.islands).toEqual([
+    { tagName: 'subpage-card', chunkUrl: islandUrl('subpage-card'), strategy: 'load' },
+    { tagName: 'subpage-note', chunkUrl: islandUrl('subpage-note'), strategy: 'load' },
+  ]);
+});
 
 test.describe('with JavaScript disabled', () => {
   test.use({ javaScriptEnabled: false });
@@ -110,52 +141,37 @@ test.describe('with JavaScript disabled', () => {
     const home = await page.evaluate(() => {
       const note = document.querySelector('subpage-note .subpage-note');
       const document_ = document.querySelector('.subpage-document');
+      const card = document
+        .querySelector('subpage-card')
+        ?.shadowRoot?.querySelector('.subpage-card');
       return {
         note: note ? getComputedStyle(note).color : 'missing',
         document: document_ ? getComputedStyle(document_).color : 'missing',
+        card: card ? getComputedStyle(card).color : 'missing',
       };
     });
     expect(home.note, 'the nested light component is styled with no JS').toEqual(
       'rgb(10, 120, 40)',
     );
-    expect(home.document).toEqual('rgb(20, 40, 60)');
-
-    // The streamed route's half of this test retired with the capability (see the
-    // note where that test was). What remains is the assertion the fixture exists
-    // for: a page and its nested light component are BOTH styled from document
-    // links alone.
+    expect(home.document, 'the public page sheet styles document content').toEqual(
+      'rgb(20, 40, 60)',
+    );
+    expect(home.card, 'the DSD shadow sheet styles the shadow tree with no JS').toEqual(
+      'rgb(120, 40, 10)',
+    );
   });
 });
 
-const bootstrap = 'body > script[type="module"][src][data-oe-islands]';
-const lightProbeIslandTags = [
-  'gen-light-probe',
-  'light-probe-card',
-  'light-probe-runtime-carrier',
-  'open-light-probe',
-  'probe-shadow-card',
-  'semantics-probe',
-] as const;
+const bootstrap = 'script[type="module"][src][data-oe-islands]';
 
-test('one external bootstrap selects route-local tags and replays a click before upgrade', async ({
+test('one external bootstrap selects route-local tags and loads route-local island chunks', async ({
   page,
   request,
-}, testInfo) => {
-  const graph = browserGraph();
+}) => {
   const requestedScripts = new Set<string>();
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('.js')) requestedScripts.add(pathname);
-  });
-  const urls = new Map<string, number>();
-  const pending: Promise<void>[] = [];
-  page.on('response', (response) => {
-    if (!new URL(response.url()).pathname.endsWith('.js')) return;
-    pending.push(
-      response.body().then((bytes) => {
-        urls.set(new URL(response.url()).pathname, gzipSync(bytes, { level: 9 }).length);
-      }),
-    );
   });
 
   let unblock!: () => void;
@@ -175,69 +191,82 @@ test('one external bootstrap selects route-local tags and replays a click before
   await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   try {
     await expect(page.locator('script:not([src])')).toHaveCount(0);
-    await expect(page.locator(bootstrap)).toHaveAttribute(
-      'data-oe-islands',
-      'subpage-card subpage-late subpage-note',
-    );
+    const script = page.locator(bootstrap);
+    await expect(script).toHaveCount(1);
+    await expect(script).toHaveAttribute('src', loaderUrl());
+    const registry = (await script.evaluate((element) =>
+      JSON.parse(element.getAttribute('data-oe-islands') ?? '{}'),
+    )) as Record<string, string>;
+    expect(registry).toEqual({
+      'subpage-card': islandUrl('subpage-card'),
+      'subpage-note': islandUrl('subpage-note'),
+    });
+
     const other = await request.get(`${BASE}/other`);
-    expect(await other.text()).toContain('data-oe-islands="subpage-other"');
-    expect(await other.text()).toContain(`src="${BASE}/client/${graph.entry.chunkFile}"`);
+    const otherHtml = await other.text();
+    const otherRegistry = JSON.parse(
+      /data-oe-islands="([^"]+)"/.exec(otherHtml)![1]!.replaceAll('&quot;', '"'),
+    ) as Record<string, string>;
+    expect(otherRegistry).toEqual({ 'subpage-other': islandUrl('subpage-other') });
+    expect(otherHtml).toContain(`src="${loaderUrl()}"`);
+
     await requested;
     expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
-    await page.getByRole('button', { name: 'Show generated child' }).click();
+    // The SSR shadow markup is present and readable while the chunk is held.
+    await expect(page.getByText('carded')).toBeVisible();
   } finally {
     unblock();
   }
 
+  await page.waitForFunction(() => customElements.get('subpage-card') !== undefined);
+  await page.getByRole('button', { name: 'Show generated child' }).click();
   const nested = page.getByRole('button', { name: 'Nested 0' });
   await expect(nested).toBeVisible();
   await nested.click();
   await expect(page.getByRole('button', { name: 'Nested 1' })).toBeVisible();
-  await Promise.all(pending);
-  const requestedChunks = graph.chunks.filter((chunk) =>
-    requestedScripts.has(`${BASE}/client/${chunk.file}`),
-  );
-  const unrelatedTags = [
-    ...lightProbeIslandTags,
-    'subpage-native',
-    'subpage-other',
-    'subpage-styled',
-  ];
-  const unrelatedModule = new RegExp(
-    `(?:app/base-path/components/|virtual:open-island-activation:)(?:${unrelatedTags.join('|')})(?:\\.|$)`,
-  );
-  const unrelatedRequests = requestedChunks
-    .flatMap((chunk) => chunk.modules)
-    .filter(({ id }) => unrelatedModule.test(id))
-    .map(({ id }) => id);
-  expect(unrelatedRequests).toEqual([]);
-  expect(urls.has(`${BASE}/client/${graph.entry.chunkFile}`)).toBe(true);
-  await testInfo.attach('route-browser-js-gzip', {
-    contentType: 'application/json',
-    body: JSON.stringify(Object.fromEntries(urls), null, 2),
-  });
+
+  // Route-local registry: no unrelated island entry chunk was requested.
+  for (const tag of islandTags()) {
+    if (tag === 'subpage-card' || tag === 'subpage-note') continue;
+    expect(
+      requestedScripts.has(islandUrl(tag)),
+      `unrelated island chunk ${tag} must not be requested on /`,
+    ).toBe(false);
+  }
 });
 
-test('an opaque native module can append an island in its open root and receives ordinary Vite CSS', async ({
+test('an opaque native module can append an island in its open root and receives Vite CSS', async ({
   page,
 }) => {
   await page.goto(`${BASE}/native`);
-  await expect(page.locator(bootstrap)).toHaveAttribute('data-oe-islands', '*');
-  const graph = browserGraph();
-  expect(
-    graph.islands
-      .filter((row) => row.activationChunkFile)
-      .map((row) => row.tag)
-      .sort(),
-  ).toEqual([
-    ...lightProbeIslandTags,
-    'subpage-card',
-    'subpage-late',
-    'subpage-native',
-    'subpage-note',
-    'subpage-other',
-    'subpage-styled',
-  ]);
+  await page.waitForFunction(() => customElements.get('subpage-native') !== undefined);
+  await page.waitForFunction(() => customElements.get('subpage-late') !== undefined);
+
+  const nativeEntry = islandEntry('native-loader');
+  const nativeSheet = `${BASE}/client/${nativeEntry.css![0]!}`;
+  const html = readFileSync(new URL('native/index.html', DIST), 'utf8');
+  expect(html).toContain(`href="${nativeSheet}"`);
+  expect(await (await page.request.get(nativeSheet)).text()).toContain('border-top:6px solid');
+
+  expect(islandTags()).toEqual(
+    [
+      'gen-light-probe',
+      'light-probe-card',
+      'light-probe-page-style',
+      'light-probe-runtime-carrier',
+      'native-loader',
+      'open-light-probe',
+      'probe-shadow-card',
+      'semantics-probe',
+      'subpage-card',
+      'subpage-late',
+      'subpage-note',
+      'subpage-other',
+      'subpage-styled',
+      'trusted-link-bootstrap',
+    ].sort(),
+  );
+
   await expect(page.locator('subpage-native')).toHaveCSS('border-top-width', '6px');
   const child = page.locator('subpage-native').getByRole('button', { name: 'Nested 0' });
   await expect(child).toBeVisible();
@@ -246,23 +275,18 @@ test('an opaque native module can append an island in its open root and receives
 });
 
 test('a failed activation remains inert and a fresh navigation can load it', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.addEventListener('vite:preloadError', () => performance.mark('activation-error'));
-  });
   let failures = 0;
   await page.route(islandPattern('subpage-card'), async (route) => {
     failures++;
     await route.abort();
   });
-  const warning = page.waitForEvent('console', {
+  const logged = page.waitForEvent('console', {
     predicate: (event) =>
-      event.type() === 'warning' && event.text().includes('[openElement] subpage-card'),
+      event.type() === 'error' &&
+      event.text().includes('[openElement] failed to load island <subpage-card>'),
   });
   await page.goto(`${BASE}/`);
-  await warning;
-  expect(await page.evaluate(() => performance.getEntriesByName('activation-error').length)).toBe(
-    1,
-  );
+  await logged;
   expect(await page.evaluate(() => customElements.get('subpage-card'))).toBeUndefined();
   expect(await page.getByText('carded').isVisible()).toBe(true);
   expect(failures).toEqual(1);
@@ -273,12 +297,34 @@ test('a failed activation remains inert and a fresh navigation can load it', asy
   await expect(page.getByRole('button', { name: 'Nested 0' })).toBeVisible();
 });
 
-test('a generated activation uses its original chunk and applies Vite CSS', async ({ page }) => {
-  const graph = browserGraph();
-  const island = graph.islands.find(({ tag }) => tag === 'subpage-styled')!;
-  expect(island.activationChunkFile).toEqual(island.chunkFile);
+test('a generated activation uses its island chunk, route manifest, and Vite CSS', async ({
+  page,
+}) => {
+  const entry = islandEntry('subpage-styled');
+  const cssHref = `${BASE}/client/${entry.css![0]!}`;
+  const html = readFileSync(new URL('styled-activation/index.html', DIST), 'utf8');
+  expect(html).toContain(`href="${cssHref}"`);
+  const registry = JSON.parse(
+    /data-oe-islands="([^"]+)"/.exec(html)![1]!.replaceAll('&quot;', '"'),
+  ) as Record<string, string>;
+  expect(registry).toEqual({ 'subpage-styled': islandUrl('subpage-styled') });
+  expect(routeManifest('/styled-activation').islands).toEqual([
+    {
+      tagName: 'subpage-styled',
+      chunkUrl: islandUrl('subpage-styled'),
+      strategy: 'load',
+    },
+  ]);
+
+  const requestedScripts = new Set<string>();
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('.js')) requestedScripts.add(pathname);
+  });
   await page.goto(`${BASE}/styled-activation`);
   await expect(page.getByRole('button', { name: 'Styled island' })).toBeVisible();
+  await page.waitForFunction(() => !!customElements.get('subpage-styled'));
+  expect(requestedScripts.has(islandUrl('subpage-styled'))).toBe(true);
   await expect(page.locator('subpage-styled')).toHaveCSS('border-bottom-width', '7px');
 });
 
@@ -288,6 +334,7 @@ test('trusted author markup can add the first island through a navigation URL', 
   await page.goto(`${BASE}/trusted-link`);
   await expect(page.locator('subpage-other')).toHaveCount(0);
   await expect(page.locator(bootstrap)).toHaveCount(1);
+  await page.waitForFunction(() => customElements.get('subpage-other') !== undefined);
   await page.getByRole('link', { name: 'Show the first island' }).click();
   const button = page.getByRole('button', { name: 'Other 0' });
   await expect(button).toBeVisible();

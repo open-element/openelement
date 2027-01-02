@@ -9,7 +9,6 @@ import { launchQualifyBrowser } from '../../lib/qualify-harness/drive-chromium.t
 import { probeScopedRegistry } from './scoped-registry.ts';
 import { installGeneratedHostCapture } from './browser-host-capture.ts';
 import { runBrowserProbeScript } from './browser-probe-script.ts';
-import { GENERATED_HOST_CLIENT_ONLY_REASON } from './corpus-schema.ts';
 import type { BrowserEvidence, BrowserName, InteropCorpus } from './corpus-schema.ts';
 
 export async function verifyBrowser(
@@ -23,10 +22,10 @@ export async function verifyBrowser(
     session.watchPageErrors(page);
     const pageErrors = session.pageErrors;
     const scopedRegistry = await probeScopedRegistry(page, corpus.application.scopedTag);
-    // M11 new-host claim: snapshot the parser-adopted DSD shadow root BEFORE the
+    // New-host DSD claim: snapshot the parser-adopted shadow root BEFORE the
     // generated island client entry defines/upgrades the host. This is the one
     // pre-definition window the claim assertion can compare against.
-    // The host lives inside the class page's own DSD shadow tree, so the
+    // The host can live inside a nested page tree, so the
     // snapshot walk must cross shadow boundaries: a document-only observer
     // never sees the nested insertion. Every discovered shadow root joins the
     // observation set, and the walk runs from the document and every known
@@ -63,7 +62,7 @@ export async function verifyBrowser(
     // client entry; its shadow root is mounted by the shell on upgrade. Wait
     // for both facts with a bounded, fail-closed timeout: a missing define or
     // shadow root must report the generated host boundary, never silently skip
-    // the M09-3 probes.
+    // the generated host probes.
     const { components, generatedHost, generatedSsrHost } = corpus;
     try {
       await page.waitForFunction(
@@ -87,13 +86,12 @@ export async function verifyBrowser(
         { timeout: 20_000 },
       );
     } catch (error) {
-      // Fail closed with the tag and the recorded admission boundary instead
-      // of a bare timeout: a generated island that never defines, or defines
-      // without a mounted shadow root, must be named here.
+      // Fail closed with the tag instead of a bare timeout: a generated island
+      // that never defines, or defines without a mounted shadow root, must be
+      // named here.
       throw new Error(
         `${browserName}: generated host <${generatedHost.tag}> did not define a mounted ` +
-          `shadow root within the bounded wait (client-only island, admission reason ` +
-          `${JSON.stringify(GENERATED_HOST_CLIENT_ONLY_REASON)}; entry-level DSD SSR is M11 wiring): ` +
+          'shadow root within the bounded wait (live island with DSD SSR): ' +
           (error instanceof Error ? error.message : String(error)),
       );
     }
@@ -107,7 +105,7 @@ export async function verifyBrowser(
     if (pageErrors.length > 0) {
       throw new Error(`${browserName}: browser errors: ${pageErrors.join(' | ')}`);
     }
-    // M11 new-host claim assertions: the SSR DSD must be captured BEFORE the
+    // New-host DSD claim assertions: the SSR DSD must be captured BEFORE the
     // class definition, upgraded in place on the SAME nodes, and its SSR
     // content must equal the client props/content after claim.
     const ssrHostClaim = observed.generatedSsrHost;
@@ -181,9 +179,7 @@ export async function verifyBrowser(
     if (!ssrHostClaim.lightChildProjected) {
       ssrHostFailures.push('the page light child is not projected by the host slot after upgrade');
     }
-    const expectedStyleLinks =
-      corpus.generatedSsrHost.styleDelivery.authored +
-      corpus.generatedSsrHost.styleDelivery.sharedComponentSheets;
+    const expectedStyleLinks = corpus.generatedSsrHost.styleDelivery.authored;
     if (ssrHostClaim.styleLinkExpected !== expectedStyleLinks) {
       ssrHostFailures.push(
         `the probe expected ${ssrHostClaim.styleLinkExpected} DSD stylesheet link(s), the corpus ` +
@@ -194,7 +190,7 @@ export async function verifyBrowser(
       ssrHostFailures.push(
         `the DSD shadow root declares ${ssrHostClaim.styleLinkCount} marked stylesheet link(s) ` +
           `${JSON.stringify(ssrHostClaim.styleLinkHrefs)}; the authored delivery is ` +
-          `${expectedStyleLinks} (authored + shared component sheet)`,
+          `${expectedStyleLinks} authored sheet(s)`,
       );
     }
     if (new Set(ssrHostClaim.styleLinkHrefs).size !== ssrHostClaim.styleLinkHrefs.length) {

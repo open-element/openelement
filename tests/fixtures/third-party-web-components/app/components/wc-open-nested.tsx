@@ -1,25 +1,17 @@
 /**
- * wc-open-nested — openElement child created inside a NESTED open shadow root
- * (C1 of the late-host corpus).
+ * wc-open-nested.tsx — OpenElement child created inside nested third-party shadow roots.
  *
- * Two foreign shadow roots deep by the time it appears: the walk that finds a
- * late host must not stop at the first boundary, so depth, not just presence,
- * is part of the contract.
- *
- * GENERATED lane (F16: class → function). `root: 'shadow'` reproduces the class
- * lane's `shadow-open`: the qualifier descends `wc-nested-outer` →
- * `wc-lit-nested-host` → this element and reads the marker from THIS element's
- * shadow root. A light root would leave the marker in the Lit host's light DOM,
- * so the depth probe would report a false gap.
+ * Live client island with an open shadow root; the seed hosts on the page
+ * register it before third-party hosts create instances inside their shadow
+ * trees or light DOM. `onConnect` keeps it in the live client delivery graph.
  */
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: false,
-  dsd: false,
-  root: 'shadow',
-});
+import { onConnect } from '@openelement/element';
 
 export default function WcOpenNested() {
-  return <span id='open-nested-ready'>openElement child inside nested shadow roots</span>;
+  onConnect(() => {});
+  return (
+    <template shadowrootmode="open">
+      <span id="open-nested-ready">openElement child inside nested shadow roots</span>
+    </template>
+  );
 }

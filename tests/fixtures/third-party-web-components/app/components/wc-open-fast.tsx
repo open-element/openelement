@@ -1,24 +1,17 @@
 /**
- * wc-open-fast — openElement child created inside a FAST component's own open
- * shadow root, after activation (A2 of the late-host corpus).
+ * wc-open-fast.tsx — OpenElement child created inside a FAST component shadow root.
  *
- * Same late-host shape as wc-open-child, carried by a different template
- * engine: the point of the corpus is that the product mechanism must not care
- * which library created the host, so the fixture must not either.
- *
- * GENERATED lane (F16: class → function). `root: 'shadow'` reproduces the class
- * lane's `shadow-open`: the qualifier pierces `wc-fast-host`'s shadow root, then
- * this element's, and reads the marker there — a light root would put it in the
- * FAST host's light DOM, which that walk never inspects.
+ * Live client island with an open shadow root; the seed hosts on the page
+ * register it before third-party hosts create instances inside their shadow
+ * trees or light DOM. `onConnect` keeps it in the live client delivery graph.
  */
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: false,
-  dsd: false,
-  root: 'shadow',
-});
+import { onConnect } from '@openelement/element';
 
 export default function WcOpenFast() {
-  return <span id='open-fast-ready'>openElement child inside FAST</span>;
+  onConnect(() => {});
+  return (
+    <template shadowrootmode="open">
+      <span id="open-fast-ready">openElement child inside FAST</span>
+    </template>
+  );
 }

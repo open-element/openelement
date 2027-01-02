@@ -1,71 +1,71 @@
 /**
- * Deterministic self-checks for the OE microbenchmark suite (issue #1219).
- * These assert DOM-op counts and structural invariants — never durations.
- * Measured timings are evidence only (benchmarks/micro/micro-evidence.json).
+ * Clean-slate microbenchmark self-checks.
+ *
+ * These assert deterministic compiler and signal invariants — never durations —
+ * for the Clean-Slate compiler/runtime pipeline that ships. The retired class-lane
+ * and generated-element benchmark fixtures referenced internal modules that no
+ * longer exist in Beta 4.
  */
 import { expect, test } from 'vitest';
-import { runMicroSuite } from './micro.ts';
+import { analyzeModule, compileComponent } from '@openelement/compiler';
+import { batch, computed, effect, signal, untrack } from '@openelement/element';
 
-test('micro suite: partial update and single-part paths are surgical', () => {
-  const { facts } = runMicroSuite({
-    partWriteReps: 200,
-    churnCycles: 3,
-    compilerSamples: 3,
-    openElementSha: 'test',
-  });
+const KEYED_TABLE = `
+import { signal } from '@openelement/element';
 
-  // Signal -> single Part: one signal write produces exactly one DOM write.
-  expect(facts.textPartWrites).toEqual(200);
-  expect(facts.attrPartWrites).toEqual(200);
-  // The property Part equality guard skips a write identical to the current
-  // value (loop starts at 0 == initial), so 199 or 200 writes are both exact.
-  expect(
-    facts.propPartWrites === 199 || facts.propPartWrites === 200,
-    `prop part writes must match the write count modulo the equality guard, got ${facts.propPartWrites}`,
-  ).toBeTruthy();
+export default function KeyedTable(props: { rows: { id: number; label: string }[] }) {
+  const rows = signal(props.rows);
+  return (
+    <table>
+      <tbody>
+        {rows.value.map((row) => (
+          <tr key={row.id} data-id={row.id}>
+            <td class="col-md-1">{row.id}</td>
+            <td class="col-md-4">{row.label}</td>
+            <td><button type="button" onClick={() => rows.value = rows.value.filter((item) => item.id !== row.id)}>Remove</button></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+`;
 
-  // Every tenth label changes. The other text slots keep their live DOM values.
-  expect(facts.update10thTextWrites).toEqual(100);
+test('compiler micro pipeline: keyed table compiles to a live client module and SSR producer', () => {
+  const analysis = analyzeModule(KEYED_TABLE, '/bench/keyed-table.tsx');
+  expect(analysis.diagnostics).toEqual([]);
+  expect(analysis.tag).toBe('keyed-table');
+  expect(analysis.defaultComponent?.liveness).toBe('live');
+  expect(analysis.defaultComponent?.rootMode).toBe('light');
+  expect(analysis.defaultComponent?.props.map((prop) => prop.name)).toEqual(['rows']);
 
-  // Claim allocates zero DOM nodes.
-  expect(facts.claimAllocations).toEqual(0);
-
-  // Remove disposes exactly one row; swap preserves keyed order. The generated
-  // lane disposes 2 nodes per removed row — the key comment and the element — where
-  // the class lane disposed 1: same row removed, one more owned node per row.
-  expect(facts.removeRemovals).toEqual(2);
-  expect(facts.swapOrderProbe[0] !== facts.swapOrderProbe[1]).toBeTruthy();
-  expect(facts.swapOrderProbe.every((id) => id.length > 0)).toBeTruthy();
-
-  // Churn leaves no retained subscriptions or listeners.
-  expect(facts.retainedSubscriptions).toEqual(0);
-  expect(facts.retainedListeners).toEqual(0);
+  const compiled = compileComponent(KEYED_TABLE, { filePath: '/bench/keyed-table.tsx' });
+  expect(compiled.tag).toBe('keyed-table');
+  expect(compiled.clientCode).toContain('defineIsland("keyed-table"');
+  expect(compiled.clientCode).toContain('each(');
+  expect(compiled.clientCode).toContain('on(');
+  expect(compiled.ssrCode).toContain('function KeyedTable__ssr');
+  expect(compiled.ssrCode).toContain('.map(');
+  expect(compiled.clientCode.length).toBeGreaterThan(0);
+  expect(compiled.ssrCode.length).toBeGreaterThan(0);
 });
 
-test('micro suite: report schema carries evidence fields', () => {
-  const { report } = runMicroSuite({
-    partWriteReps: 10,
-    churnCycles: 1,
-    compilerSamples: 1,
-    openElementSha: 'test',
+test('signal micro pipeline: one write updates dependent computed and effect exactly once', () => {
+  const count = signal(0);
+  const doubled = computed(() => count.value * 2);
+  const observed: number[] = [];
+  const dispose = effect(() => {
+    observed.push(doubled.value);
   });
-  expect(report.kind).toEqual('micro-baseline');
-  expect(report.issue).toEqual(1219);
-  expect(report.table1k.serialize.htmlBytes > 0).toBeTruthy();
-  expect(report.table1k.claim.claimToFreshRatio > 0).toBeTruthy();
-  expect(Number.isFinite(report.compiler.medianMs)).toBeTruthy();
-  for (const op of [
-    report.granularity.textPart,
-    report.granularity.attrPart,
-    report.granularity.propPart,
-    report.table1k.fresh,
-    report.table1k.claim,
-    report.table1k.replace1k,
-    report.table1k.swap1k,
-  ]) {
-    expect(
-      Number.isFinite(op.totalMs) && op.totalMs >= 0,
-      `${op.id} totalMs must be finite`,
-    ).toBeTruthy();
-  }
+  expect(observed).toEqual([0]);
+  batch(() => {
+    count.value = 1;
+    count.value = 2;
+    count.value = 3;
+  });
+  expect(observed).toEqual([0, 6]);
+  expect(untrack(() => doubled.value)).toBe(6);
+  dispose();
+  count.value = 4;
+  expect(observed).toEqual([0, 6]);
 });

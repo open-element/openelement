@@ -187,7 +187,10 @@ async function submitEnhanced(
     } else {
       const params = new URLSearchParams();
       for (const [key, value] of data.entries()) {
-        params.append(key, typeof value === 'string' ? value : value.name);
+        // The browser's native urlencoded serializer normalizes every newline
+        // sequence to CRLF; do the same so enhanced and native bodies match.
+        const text = typeof value === 'string' ? value : value.name;
+        params.append(key, text.replace(/\r\n|\r|\n/g, '\r\n'));
       }
       headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
       body = params.toString();
@@ -202,9 +205,10 @@ async function submitEnhanced(
         redirect: 'follow',
       });
     } catch {
-      nativeSubmit(form);
+      if (form.isConnected) nativeSubmit(form);
       return;
     }
+    if (!form.isConnected) return;
     const contentType = response.headers.get('content-type') ?? '';
     if (!contentType.toLowerCase().includes('text/html')) {
       nativeSubmit(form);
@@ -214,9 +218,10 @@ async function submitEnhanced(
     try {
       html = await response.text();
     } catch {
-      nativeSubmit(form);
+      if (form.isConnected) nativeSubmit(form);
       return;
     }
+    if (!form.isConnected) return;
     const nextDoc = new DOMParser().parseFromString(html, 'text/html');
     if (!nextDoc.body) {
       nativeSubmit(form);
@@ -229,6 +234,7 @@ async function submitEnhanced(
       nativeSubmit(form);
       return;
     }
+    if (!form.isConnected) return;
     if (finalUrl.origin !== location.origin) {
       location.assign(finalUrl.href);
       return;
@@ -254,7 +260,12 @@ function submitHandler(event: Event): void {
     'submitter' in event && event.submitter instanceof HTMLElement ? event.submitter : null;
   const method = formMethod(form, submitter);
   if (method !== 'post') return;
-  const target = submitter?.getAttribute('formtarget') ?? form.getAttribute('target') ?? '';
+  const explicitTarget = submitter?.getAttribute('formtarget') ?? form.getAttribute('target');
+  const baseTarget =
+    explicitTarget === null
+      ? form.ownerDocument.querySelector('base[target]')?.getAttribute('target')
+      : null;
+  const target = explicitTarget ?? baseTarget ?? '';
   if (target && target.toLowerCase() !== '_self') return;
   const actionUrl = formAction(form, submitter);
   if (!actionUrl) return;

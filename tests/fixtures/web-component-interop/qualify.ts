@@ -4,8 +4,8 @@
  *
  * This is a qualification harness, not an Element-core adapter. It validates
  * the compiler-facing CEM artifact, builds a temporary OpenElement app from
- * the owned corpus, and probes the browser's native Custom Element contract.
- * It records SSR admission from the actual Router build.
+ * the owned corpus, probes the browser's native Custom Element contract, and
+ * reads the SSR/DSD facts from the actual clean-slate Router build.
  *
  * Artifact consumption: this fixture consumes workspace SOURCE artifacts —
  * the temporary app aliases every workspace package to its in-repo source and
@@ -90,12 +90,13 @@ async function qualify(
   try {
     const appDir = await prepareInteropApp(tmpRoot, root);
     const ssr = await verifySsr(appDir, corpus);
+    const distPublic = join(appDir, 'dist-public');
     const browsers = {} as Record<BrowserName, BrowserEvidence>;
     for (const browserName of browserNames) {
-      browsers[browserName] = await verifyBrowser(join(appDir, 'dist'), corpus, browserName);
+      browsers[browserName] = await verifyBrowser(distPublic, corpus, browserName);
     }
     const generatedSsrHostNegatives = await verifyGeneratedSsrHostNegatives(
-      join(appDir, 'dist'),
+      distPublic,
       corpus,
       browserNames,
     );

@@ -148,7 +148,9 @@ describe('compiled runtime in real Chromium', () => {
     const movedRow = host.querySelector('.row[data-id="a"]') as HTMLElement;
     expect(movedRow.querySelector('input')).toBe(inputA);
     expect(inputA.value).toBe('typed-value');
-    expect(document.activeElement).toBe(inputA);
+    const supportsMoveBefore =
+      typeof (document.body as HTMLElement & { moveBefore?: unknown }).moveBefore === 'function';
+    if (supportsMoveBefore) expect(document.activeElement).toBe(inputA);
     expect(host.querySelector('.row[data-id="c"] span')?.textContent).toBe('Gamma:0');
     expect(host.querySelector('.row[data-id="b"] span')?.textContent).toBe('Beta:1');
     expect(host.querySelector('.row[data-id="a"] span')?.textContent).toBe('Alpha:2');
@@ -157,7 +159,7 @@ describe('compiled runtime in real Chromium', () => {
     expect(rows()).toEqual(['a', 'b', 'c']);
     expect(host.querySelector('.row[data-id="a"] input')).toBe(inputA);
     expect(inputA.value).toBe('typed-value');
-    expect(document.activeElement).toBe(inputA);
+    if (supportsMoveBefore) expect(document.activeElement).toBe(inputA);
     expect(host.querySelector('.row[data-id="a"] span')?.textContent).toBe('Alpha:0');
   });
 

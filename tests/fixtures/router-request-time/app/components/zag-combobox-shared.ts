@@ -1,39 +1,17 @@
 /**
  * zag-combobox-shared — imperative Zag Vanilla wiring shared by the
- * shadow/DSD (`zag-combobox`) and light-mode (`zag-combobox-light`) spike
- * islands built for issue #1149.
+ * shadow/DSD (`zag-combobox`) and light-mode (`zag-combobox-light`) islands.
  *
- * GENERATED lane (F16: class → function). v0.44 composition contract under
- * test (ADR-0143):
- * - The COMPILED component owns the structure: the generated leaf lowers the
- *   static combobox markup (data-part nodes, items list) to a program that the
- *   server serializer and the client claim/creation runtimes execute; the
- *   kernel owns the root.
- * - Zag owns state, keyboard, focus, ARIA, and collection behavior. This module
- *   helper (the `copy-feedback.ts` / `dialog-machine.ts` shape) owns the
- *   machine and takes the host explicitly; the islands drive it from the
- *   generated lane's lifecycle intrinsics. The machine starts one macrotask
- *   after `onConnect` — the replay runs in the mount/claim PROLOGUE, before the
- *   claimed/created region exists (the static-attribute claim contract) and before the
- *   strict claim has validated the static attribute set, so starting earlier
- *   would both query an empty tree and make Zag's attribute writes a claim
- *   mismatch. It stops from the `onConnect` cleanup, which runs at that
- *   disconnection. Updates reach the DOM through in-place spreadProps()
- *   diffing against the surviving nodes — never through a root replacement.
- * - Machine state lives HERE, not on the element: the generated lane has no
- *   authored-field capability, so the host surface is the sidecar's DECLARED
- *   property rows (see `ZagComboboxHost`). The two e2e hooks the class spelled
- *   as instance methods (`demoSetControlledValue` / `demoSnapshot`) are those
- *   rows: `controlledValue` is written by the spec and drives
- *   `machine.updateProps`, `machineSnapshot` is written back by the machine on
- *   every publish so the spec can read the state it used to return.
- * - Visuals consume Open Props scale values through --oe-* semantic tokens
- *   (mirroring semantic-token conventions), declared
- *   through the islands' sidecar `styles` list.
- *
- * Zag dependencies resolve from this fixture's own package.json (`@zag-js/*`
- * pins) through the workspace node_modules; no published openElement package
- * manifest references them.
+ * - The compiled component owns the static combobox markup (`data-part` nodes
+ *   and items); the runtime owns the host root and hydration.
+ * - Zag owns state, keyboard, focus, ARIA, and collection behavior. The
+ *   islands start the machine one macrotask after `onConnect` and stop it in
+ *   the `onConnect` cleanup. Updates reach the DOM through in-place
+ *   spreadProps() diffing against the surviving nodes, never root replacement.
+ * - Machine state lives here: `controlledValue` is a host property that drives
+ *   `machine.updateProps`, and `machineSnapshot` is written back on every
+ *   publish so tests can read the current state.
+ * - Visuals consume Open Props scale values through --oe-* semantic tokens.
  */
 
 import * as combobox from '@zag-js/combobox';
@@ -63,13 +41,9 @@ interface ZagComboboxSnapshot {
   collectionValues: string[];
 }
 
-/**
- * The host surface these helpers drive: the islands' sidecar `properties` rows,
- * which are the generated element's whole authored host API (no authored
- * methods exist in this lane).
- */
+/** The host surface these helpers drive. */
 export interface ZagComboboxHost extends HTMLElement {
-  /** The class's `@property({ reflect: false }) machineId` — attribute-backed. */
+  /** Attribute-backed machine id (`machine-id`). */
   machineId: string;
   /** Write-to-drive channel for the controlled-prop evidence path. */
   controlledValue: string;
@@ -78,9 +52,9 @@ export interface ZagComboboxHost extends HTMLElement {
 }
 
 /**
- * Which root the island declared in its sidecar. The shadow variant queries its
- * own ShadowRoot; the light variant queries the host itself and scopes Zag by
- * `host.getRootNode()`. The caller passes the same fact its sidecar declares.
+ * Which root the island rendered. The shadow variant queries its own
+ * ShadowRoot; the light variant queries the host itself and scopes Zag by
+ * `host.getRootNode()`.
  */
 export type ZagComboboxRoot = 'shadow' | 'light';
 
@@ -118,17 +92,13 @@ export interface StartZagComboboxOptions {
 /** One machine binding per host element; the islands' connect cleanup owns the lifecycle calls. */
 const bindings = new WeakMap<HTMLElement, ZagComboboxBinding>();
 
-/** Start the machine against the host's (claimed or freshly created) DOM. Idempotent. */
+/** Start the machine against the host's hydrated or freshly created DOM. Idempotent. */
 export function startZagCombobox(host: ZagComboboxHost, options: StartZagComboboxOptions): void {
   if (bindings.has(host)) return;
   const items = options.items ?? COMBOBOX_ITEMS;
   const { partsRoot } = options;
-  // Capture the pristine structure BEFORE the machine writes anything. This is
-  // the exact tree the generated claim just validated (or the mount just
-  // inserted): the generated leaf's claim compares each element's attribute
-  // seed as an ORDERED list (claim-invariants.ts `staticAttributeSeedMismatch`
-  // reports "out of order"), so a reconnect needs this order back — a hardcoded
-  // attribute table would have to mirror the authored spelling forever.
+  // Capture the pristine structure BEFORE the machine writes anything so a
+  // reconnect restores the authored attribute order and markup.
   const pristine = capturePartsStructure(partsRoot);
 
   // ADR-0142 composition: in-place activation preserves pre-upgrade input
@@ -182,12 +152,7 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
     };
   };
 
-  /**
-   * Publish the machine state onto the host's declared `machineSnapshot` row —
-   * the read half of the class lane's authored `demoSnapshot()` method. The row
-   * is property-only (`attribute: false` in the sidecar), so this is a state
-   * channel, not a new attribute wire.
-   */
+  /** Publish the machine state onto the host `machineSnapshot` property. */
   const publishSnapshot = (): void => {
     host.machineSnapshot = JSON.stringify(readSnapshot());
   };
@@ -248,9 +213,8 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
     setControlledValue(value: string): void {
       const item = items.find((candidate) => candidate.value === value);
       machine.updateProps({ value: [value], inputValue: item?.label ?? value });
-      // Publish eagerly: the class lane read the machine live, and the spec
-      // reads the row synchronously after writing `controlledValue`, so the
-      // row must not depend on the subscription's own repaint timing.
+      // Publish eagerly so the spec can read the snapshot synchronously after
+      // writing `controlledValue`.
       publishSnapshot();
     },
     stop(): void {
@@ -259,9 +223,7 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
       cleanups.clear();
       machine.stop();
       // Restore AFTER the machine stopped, so nothing can write over the
-      // pristine attribute order on its way out. the static-attribute claim contract: the
-      // reconnect's claim is strict, and Zag's mutations are not part of the
-      // compiled program.
+      // pristine attribute order on its way out.
       restorePartsStructure(pristine);
     },
   });
@@ -280,30 +242,29 @@ export function zagComboboxSetControlledValue(host: HTMLElement, value: string):
   bindings.get(host)?.setControlledValue(value);
 }
 
-// ─── Generated-lane lifecycle entry points ─────────────────────────────────
+// ─── Lifecycle entry points ────────────────────────────────────────────────
+
+function readMachineId(host: ZagComboboxHost, fallback: string): string {
+  return host.getAttribute('machine-id') || host.machineId || fallback;
+}
 
 /**
- * Start the island's machine against the DOM its claim/mount just produced.
- *
- * Called from the island's `onConnect` replay, one macrotask later: the replay
- * runs in the mount/claim PROLOGUE, before the region is the rendered tree and
- * before the strict claim has run, so this function is only ever safe once the
- * connect pass finished — exactly the moment the class lane's
- * `onDsdHydrated` / `onCsrRendered` hooks ran.
+ * Start the island's machine against the rendered DOM. Called from the island
+ * `onConnect` hook one macrotask later, once the tree exists.
  */
 export function startZagComboboxForRoot(host: ZagComboboxHost, root: ZagComboboxRoot): void {
   if (root === 'shadow') {
     const shadowRoot = host.shadowRoot;
     if (!shadowRoot) return;
     startZagCombobox(host, {
-      id: host.machineId || 'zag-combobox',
+      id: readMachineId(host, 'zag-combobox'),
       partsRoot: shadowRoot,
       getRootNode: () => shadowRoot,
     });
     return;
   }
   startZagCombobox(host, {
-    id: host.machineId || 'zag-combobox-light',
+    id: readMachineId(host, 'zag-combobox-light'),
     name: 'fruit',
     partsRoot: host,
     // Light mode: the part ids live in the host's root node — a ShadowRoot
@@ -313,9 +274,7 @@ export function startZagComboboxForRoot(host: ZagComboboxHost, root: ZagCombobox
 }
 
 /**
- * Hand the structure back pristine and stop the machine — the class lane's
- * `disconnectedCallback` body, run from the `onConnect` cleanup at that
- * disconnection.
+ * Hand the structure back pristine and stop the machine from the `onConnect` cleanup.
  */
 export function resetAndStopZagCombobox(host: ZagComboboxHost): void {
   // The binding captured the pristine structure at start and `stopZagCombobox`
@@ -324,23 +283,12 @@ export function resetAndStopZagCombobox(host: ZagComboboxHost): void {
   stopZagCombobox(host);
 }
 
-// ─── Compiled-kernel ownership: hand the structure back pristine ───────────
+// ─── Host DOM ownership: hand the structure back pristine ─────────────────
 
 /**
- * The compiled claim is strict (fail-closed): on reconnect it validates the
- * generated program's static structure, and each element's static attribute
- * seed is compared as an ORDERED list (`claim-invariants.ts`
- * `staticAttributeSeedMismatch`, which reports "static attribute <name> is out
- * of order"). Zag's spreadProps() mutations (role, ARIA attributes, id,
- * data-state, and the reflected `hidden` on filtered items) are therefore
- * reverted on disconnect so a moved or reconnected island re-claims cleanly and
- * the machine restarts on the pristine compiled DOM.
- *
- * The pristine record is CAPTURED at machine start, not mirrored from the
- * islands' authored markup: at start the claim has just validated this exact
- * tree (or the mount just inserted it), so the capture is the declared ordering
- * by construction, and a later edit to the island's markup cannot drift from a
- * second hand-maintained attribute table.
+ * Zag spreadProps() mutations (role, ARIA attributes, id, data-state and the
+ * reflected `hidden` on filtered items) are reverted on disconnect so a moved
+ * or reconnected island restarts from the authored static DOM.
  */
 interface PristinePart {
   readonly element: Element;

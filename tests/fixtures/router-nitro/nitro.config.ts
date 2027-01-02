@@ -1,8 +1,8 @@
 import { NITRO_COMPATIBILITY_DATE } from '../../../tools/release/nitro-compatibility.ts';
-import { checkPublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
+import { verifyPublishOutput } from './publish-output.ts';
 import { fileURLToPath } from 'node:url';
 
-const { root: publicDir } = checkPublishOutput(
+const { publicDir } = verifyPublishOutput(
   fileURLToPath(new URL('../router-request-time/dist', import.meta.url)),
 );
 

@@ -1,25 +1,19 @@
-/* The page's own rules: a SERVER FUNCTION PAGE owns no host element (F16), so
-   there is no `:host` to style — the page's sheet is a plain document sheet in
-   the same document head (S-C1.2). `main.light-probe-page` carries the block
-   display the class form got from `:host`. */
+/* Page-level document rules for the light-probe route. The route imports the
+   style carrier component below, whose side-effect CSS import Vite emits as a
+   content-addressed document stylesheet declared in the document head. */
 .light-probe-page{display:block;font-family:system-ui,sans-serif}
 
-.document-probe{color:rgb(64,64,64)}
+.light-probe-page .document-probe{color:rgb(64,64,64)}
 
-/* S-C2/S-11: a registered custom property, asserted on the DOCUMENT-scope
-   delivery — the light root's sheet becomes a document `<link>`, and every
-   engine registers `@property` rules from document sheets only (including from
-   inside the generated `@scope (light-probe-page)` wrapper; a shadow-tree sheet
-   does not register, which `css-semantics.spec.ts` pins separately). */
+/* A registered custom property measured in the document scope: a document
+   stylesheet registers @property in every engine, so an unset element and an
+   element carrying a syntax-rejected value both compute the initial value. */
 @property --probe-doc-ratio {
   syntax: '<number>';
   inherits: false;
   initial-value: 0.5;
 }
 
-/* The registration probes: one element sets nothing (`inherits: false` → the
-   registered initial value), one sets a value the registered syntax rejects
-   (→ the initial value again). */
 .doc-ratio-default,
 .doc-ratio-invalid {
   color: rgb(64, 64, 64);

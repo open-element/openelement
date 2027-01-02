@@ -25,7 +25,9 @@
   },
   "type": "module",
   "sideEffects": [
-    "./src/client/*.ts"
+    "./src/client/*.ts",
+    "**/client/island-loader.*",
+    "**/client/form-enhance.*"
   ],
   "exports": {
     ".": "./src/index.ts",

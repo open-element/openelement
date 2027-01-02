@@ -1,82 +1,79 @@
 /**
- * /notes/new — DYNAMIC create form exercising the ADR-0120 action protocol:
+ * /notes/new — DYNAMIC create form exercising the clean-slate action protocol:
  * - native `required` blocks empty submissions before any action invocation;
  * - title trimmed shorter than 3 chars -> fail(422) re-render with the error
- *   visible and the submitted title echoed back into the field;
+ *   visible and the submitted title/body echoed back into the fields;
  * - valid submission -> store.add -> redirect('/notes/<id>?created=1') (PRG).
  */
 import {
+  Form,
   fail,
   redirect,
-  type OpenElementActionFailure,
+  type ActionContext,
   type PageProps,
 } from '@openelement/router';
-import '../../components/page-note-new.tsx';
-import { exposeActionCount, noteStore } from '../../store.ts';
-
-export const MIN_TITLE_LENGTH = 3;
+import { MIN_TITLE_LENGTH, noteStore } from '../../store.ts';
 
 interface NewActionData {
   error?: string;
   title?: string;
+  body?: string;
 }
 
 export const render = 'dynamic';
 export const head = { title: 'app-flow-native fixture — new note' };
 
-export const actions = {
-  default(ctx: {
-    formData: FormData;
-    responseHeaders: Headers;
-  }): OpenElementActionFailure<NewActionData> {
-    const intent = String(ctx.formData.get('intent') ?? '');
-    noteStore.recordAction(intent);
-    const title = String(ctx.formData.get('title') ?? '').trim();
-    const body = String(ctx.formData.get('body') ?? '').trim();
-    if (title.length < MIN_TITLE_LENGTH) {
-      return fail(
-        422,
-        {
-          error: `title must be at least ${MIN_TITLE_LENGTH} characters`,
-          title,
-        } satisfies NewActionData,
-      );
-    }
-    // The redirect exit never re-runs the loader: the action itself exposes the
-    // incremented counter on the 303 response.
-    exposeActionCount(ctx.responseHeaders);
-    const note = noteStore.add(title, body);
-    throw redirect(`/notes/${note.id}?created=1`);
-  },
-
-  /**
-   * Named action reached through the submitter's formaction='?/feature'
-   * override (#1339): the enhanced client resolves the submitter's formAction
-   * IDL and posts there; the native path posts to the formaction URL directly.
-   */
-  feature(ctx: { formData: FormData; responseHeaders: Headers }): never {
-    const intent = String(ctx.formData.get('intent') ?? '');
-    noteStore.recordAction(intent);
-    const title = String(ctx.formData.get('title') ?? '').trim();
-    const body = String(ctx.formData.get('body') ?? '').trim();
-    exposeActionCount(ctx.responseHeaders);
-    const note = noteStore.add(title || 'untitled', body);
-    throw redirect(`/notes/${note.id}?created=1&via=feature`);
-  },
-};
-
-export function loader(ctx: { responseHeaders: Headers }): void {
-  exposeActionCount(ctx.responseHeaders);
+export async function action(ctx: ActionContext) {
+  const formData = await ctx.formData();
+  const intent = String(formData.get('intent') ?? '');
+  noteStore.recordAction(intent);
+  const title = String(formData.get('title') ?? '').trim();
+  const body = String(formData.get('body') ?? '').trim();
+  if (title.length < MIN_TITLE_LENGTH) {
+    return fail(422, {
+      error: `title must be at least ${MIN_TITLE_LENGTH} characters`,
+      title,
+      body,
+    } satisfies NewActionData);
+  }
+  const note = noteStore.add(title, body);
+  return redirect(`/notes/${note.id}?created=1`);
 }
 
-export default function NewNoteRoute({
-  actionData,
-}: PageProps<typeof loader, typeof actions>) {
-  const action = actionData as NewActionData | undefined;
-  const titleText = action?.title ?? '';
-  const hasError = action?.error ? 1 : 0;
-  const intentText = `intent=${noteStore.lastIntent()}`;
+export default function NewNoteRoute({ actionData }: PageProps<unknown, NewActionData>) {
+  const titleText = actionData?.title ?? '';
+  const bodyText = actionData?.body ?? '';
+  const hasError = actionData?.error ? 1 : 0;
   return (
-    <notes-new titleText={titleText} hasError={hasError} intentText={intentText}></notes-new>
+    <main>
+      <h1>new note</h1>
+      <Form enhance id='note-form' action='/notes/new' method='post'>
+        <input id='title' name='title' type='text' required value={titleText} />
+        <textarea id='body' name='body'>{bodyText}</textarea>
+        <button id='submit' type='submit' name='intent' value='create'>
+          Create
+        </button>
+        <button
+          id='feature'
+          type='submit'
+          name='intent'
+          value='feature'
+          formaction='/notes/feature'
+        >
+          Feature
+        </button>
+      </Form>
+      {hasError > 0 ? (
+        <p id='error' role='alert'>
+          title must be at least 3 characters
+        </p>
+      ) : (
+        <span data-error='none'></span>
+      )}
+      <p id='last-intent'>{`intent=${noteStore.lastIntent()}`}</p>
+      <div id='draft-widget' data-oe-morph-ignore='note-draft'>
+        <span id='draft-label'>draft widget</span>
+      </div>
+    </main>
   );
 }

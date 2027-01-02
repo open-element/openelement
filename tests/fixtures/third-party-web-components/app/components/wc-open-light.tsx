@@ -1,28 +1,17 @@
 /**
- * wc-open-light — openElement child appended to a third-party component's
- * LIGHT DOM after that component upgraded (B1–B3 of the late-host corpus).
+ * wc-open-light.tsx — OpenElement child appended to a third-party component light DOM.
  *
- * The other half of the late-host contract: Shoelace, Material Web and Ionic
- * expose components but no way to author their shadow content, so the honest
- * late-host case for them is a host appended into their light DOM (and
- * projected through a slot). The scheduler must find that too — a document
- * query does, and the fixture pins that it actually happens.
- *
- * GENERATED lane (F16: class → function). It keeps `root: 'shadow'`
- * (`shadow-open` in the class lane) even though the HOST is light: this element
- * is appended as a light child, and the qualifier then reads the marker from the
- * ISLAND's own shadow root (`upgraded(root.querySelector('wc-open-light'))`). A
- * light root here would put the marker in the Shoelace/Material/Ionic light DOM
- * — the same place the host was appended — and that probe reads the wrong node.
+ * Live client island with an open shadow root; the seed hosts on the page
+ * register it before third-party hosts create instances inside their shadow
+ * trees or light DOM. `onConnect` keeps it in the live client delivery graph.
  */
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: false,
-  dsd: false,
-  root: 'shadow',
-});
+import { onConnect } from '@openelement/element';
 
 export default function WcOpenLight() {
-  return <span id='open-light-ready'>openElement child appended late</span>;
+  onConnect(() => {});
+  return (
+    <template shadowrootmode="open">
+      <span id="open-light-ready">openElement child appended late</span>
+    </template>
+  );
 }

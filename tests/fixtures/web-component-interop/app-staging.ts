@@ -37,11 +37,11 @@ const FIXTURE_SOURCE_FILES = [
   'app/components/page-interop-home.tsx',
   'app/components/interop-fixture.tsx',
   'app/components/interop-generated-host.tsx',
-  // M11 complete vertical: the real ssr:true generated shadow host island the
-  // class page nests. The qualification build must carry the authored file so
-  // the generated entry's static host import resolves in the REAL build.
+  // The live generated shadow host island the static page nests. The
+  // qualification build must carry the authored file so the page's component
+  // import resolves in the REAL build.
   'app/components/interop-generated-ssr-card.tsx',
-  // M09-2e / #1803: the declared sheet the shadow host's DSD template links.
+  // The side-effect authored sheet the shadow host's DSD template links.
   'app/components/interop-generated-ssr-card.css',
   'app/client/interop-client.ts',
 ] as const;

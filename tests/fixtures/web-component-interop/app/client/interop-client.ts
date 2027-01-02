@@ -14,7 +14,7 @@ interface InteropState {
   existingIdentity: Record<string, boolean>;
   existingLiveState: Record<string, boolean>;
   ready: boolean;
-  /** Hits counted by the generated host's authored `onClick` handler (M09-2c channel). */
+  /** Hits counted by the generated host's authored `onClick` handler. */
   generatedHostHits: number;
   /** Pre-upgrade identity/live-state of the foreign children under the generated host. */
   generatedExistingIdentity: Record<string, boolean>;

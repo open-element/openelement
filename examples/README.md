@@ -38,17 +38,17 @@ source checkout; after publication `npm install` resolves the pinned version.
 
 ## Package versions and checks
 
-Standalone Vite pins the current candidate `@openelement/element` version in its package.json and imports the public `@openelement/element/vite` entry; the compiler capability ships inside Element. Its gate (`packages/compiler/__tests__/standalone-vite-example.test.ts`) copies the example into a scratch project, links the workspace packages in their place, runs its real Vite production build and asserts the emitted HTML and bundle; a browser click against the packed candidate archives remains a manual acceptance step. Order editor and Quote use the [three local candidate packages](./quote/README.md); the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
+Standalone Vite pins the current candidate `@openelement/element` version in its package.json and imports the public `@openelement/element/vite` entry; the compiler capability ships inside Element. The packed candidate verifier (`tools/release/verify-beta3-candidate.mjs`) copies the example into a scratch project, links the packed Element tarball, runs its real Vite production build and checks that no compiler or TypeScript code enters the browser bundle; the browser click walkthrough remains manual. Quote and the other walkthroughs install the subset they need from the same pack run. Install the tarballs together so the app resolves one version throughout.
 
 | Example | Release gate | Evidence |
 | --- | --- | --- |
-| `standalone-vite` | gated | `packages/compiler/__tests__/standalone-vite-example.test.ts` copies the example to a scratch project with the workspace Element package and its compiler dependency, runs its real Vite production build, and asserts the emitted HTML and bundle. |
+| `standalone-vite` | gated | `tools/release/verify-beta3-candidate.mjs` copies the example outside the workspace against the packed Element tarball, runs its real Vite production build, and rejects compiler or TypeScript code in the browser graph. |
 | `mixed-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `lit-quote` | manual | Run the local build and browser walkthrough against the packed candidate archives. |
 | `cloudbase-orders` | manual | Test the built Node handler, container inputs and account boundaries. |
 | `worker-orders` | manual | Test PostgreSQL policies and run two accounts through the local Worker. |
 | `order-editor` | manual | Run the type check, production build and browser tests against the packed candidate. |
-| `quote` | gated | `packages/router/__tests__/quote-example.test.ts` copies the example to a scratch project with workspace packages, runs its real production build, and verifies the script-free `/` HTML, `/edit` DSD island HTML, and 303 PRG form actions. |
+| `quote` | manual | Run the local build, type check and browser walkthrough against the packed candidate archives. |
 
 [Quote](./quote/README.md) reads the [source version](../docs/release/release-state.json) at install time. Keep the resulting archives together until installation finishes. Run `node tools/repo/check-examples.ts` at the repository root to verify the table and filenames.
 

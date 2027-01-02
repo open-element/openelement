@@ -11,16 +11,14 @@
  * - authored light-DOM children surviving verbatim for the slot-first
  *   probes; other client-only labels are stamped at island activation,
  * - presence/absence of a DSD `<template shadowrootmode>` per component kind,
- * - the data-eid event-binding attribute (v0.44: never — the legacy
- *   marker-based event binding was replaced by compiled event Parts claimed
- *   in place, and foreign hosts are opaque to the compiler),
- * - the admission decision the build's ssrAdmissionPlan assigned
- *   ('unscanned' when the tag never enters the scan; #979/0.43.0-alpha.2
- *   records consumed foreign tags as explicit source:'foreign' client-only
- *   decisions, so corpus tags now classify as 'client-only'),
+ * - absence of the legacy data-eid event-binding attribute,
+ * - the observed render path derived from the built HTML and island registry:
+ *   the openElement control island is `ssr+client` (DSD template plus client
+ *   entry) while foreign tags stay `client-only` opaque SSR hosts,
  * - browser-level capability evidence (registration, upgrade, shadow root,
  *   slot projection, attribute/property reflection, composed events,
- *   hydration safety) including interaction event propagation,
+ *   hydration safety) including interaction event propagation and the
+ *   negative control for an island the page never hosts,
  * - metadata availability per library (CEM / Stencil collection manifest).
  *
  * The point is pinning each library's observed behavior as a known form, not
@@ -33,9 +31,6 @@
 import { mkdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { formatJson } from '@openelement/element/internal/build-utils';
-import { checkPublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
-import { extractSsrAdmissionPlan } from '../../lib/qualify-harness/admission-plan.ts';
 import type { QualifyBrowserName } from '../../lib/qualify-harness/drive-chromium.ts';
 import process from 'node:process';
 import {
@@ -51,6 +46,7 @@ import { measureDelivery } from './qualify-delivery.ts';
 import { verifyBrowser } from './qualify-browser.ts';
 import { prepareFixtureApp, verifySsrHtml } from './qualify-ssr.ts';
 import { isMainModule } from '../../../tools/lib/is-main-module.ts';
+import { verifyPublishOutput } from './manifest.ts';
 
 async function main(): Promise<void> {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'openelement-third-party-wc-'));
@@ -59,11 +55,10 @@ async function main(): Promise<void> {
     const appDir = await prepareFixtureApp(tmpRoot);
     await verifySsrHtml(appDir);
     const distDir = join(appDir, 'dist');
-    const { root: publicDir, files } = checkPublishOutput(distDir);
+    const { publicDir, manifest: publishManifest } = await verifyPublishOutput(distDir);
+    const files = publishManifest.files;
     const html = await readFile(join(publicDir, 'third-party-wc', 'index.html'), 'utf8');
     const entryJs = await readFile(join(distDir, 'server', 'entry.js'), 'utf8');
-    const plan = extractSsrAdmissionPlan(entryJs);
-    const decisionByTag = new Map(plan.decisions.map((d) => [d.tagName, d]));
     // Build once, then run the same probes on every contract engine. The
     // harness throws inside verifyBrowser when a contract assertion fails, so
     // a gap on ANY engine fails the run; what the record adds is the per-engine
@@ -79,7 +74,7 @@ async function main(): Promise<void> {
     // Contract checks and tier decisions below use every selected engine.
     const referenceName = perEngine.chromium ? 'chromium' : engines[0]!;
     const reference = perEngine[referenceName]!;
-    const { capabilities: browser, slotFirst, lateHosts } = reference;
+    const { capabilities: browser, slotFirst, hostedIslands } = reference;
     const metadataProbes = await Promise.all(
       METADATA_PROBES.map(async (probe) => ({
         library: probe.library,
@@ -100,10 +95,17 @@ async function main(): Promise<void> {
     }
     const entries = CORPUS.map((entry) => {
       const form = observeSsrForm(html, entry);
-      const decision = decisionByTag.get(entry.tag);
-      const admission = decision
-        ? { renderPath: decision.renderPath, reason: decision.reason }
-        : { renderPath: 'unscanned', reason: 'tag never enters the island scan' };
+      const admission = !form.tagPresent
+        ? { renderPath: 'unscanned', reason: 'tag missing from SSR HTML' }
+        : entry.tag === 'wc-fixture' && form.dsdTemplate
+          ? {
+              renderPath: 'ssr+client',
+              reason: 'DSD shadow template plus client island registry entry',
+            }
+          : {
+              renderPath: 'client-only',
+              reason: 'foreign tag preserved as an opaque SSR host and registered on the client',
+            };
 
       const e = entry.expect;
       if (!form.tagPresent) failures.push(`${entry.tag}: tag missing from SSR HTML`);
@@ -264,11 +266,9 @@ async function main(): Promise<void> {
       metadataProbes,
       entries,
       slotFirst,
-      // The late-host contract, as durable evidence: which creators' islands
-      // upgraded after page ready, what the closed-root gap looks like from the
-      // outside, that an unhosted island cost zero fetches while island chunks
-      // did load, and exactly what the runtime said it gave up on.
-      lateHosts,
+      // Third-party hosts that carry OpenElement child islands in their own
+      // shadow roots or light DOM, plus the unhosted-island zero-fetch control.
+      hostedIslands,
       // Which engines actually ran, and the contract-level result on each. The
       // full per-engine probe detail sits in `engines` so a capability that one
       // engine lacks is recorded rather than promoted or hidden.
@@ -280,7 +280,7 @@ async function main(): Promise<void> {
             engine,
             {
               browserVersion: evidence.browserVersion,
-              lateHost: evidence.lateHosts,
+              hostedIslands: evidence.hostedIslands,
               capabilities: evidence.capabilities,
               slotFirst: evidence.slotFirst,
             },
@@ -292,7 +292,7 @@ async function main(): Promise<void> {
     const reportPath = process.env.OPEN_ELEMENT_TIER_REPORT;
     if (reportPath) {
       await mkdir(dirname(reportPath), { recursive: true });
-      await writeFile(reportPath, formatJson(tierReport));
+      await writeFile(reportPath, JSON.stringify(tierReport, null, 2) + '\n');
     }
     console.log(JSON.stringify(record, null, 2));
     const t0Proved = tierReport.entries.filter((entry) => entry.highestPassedTier === 'T0').length;

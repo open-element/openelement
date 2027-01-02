@@ -1,9 +1,22 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
 import type { OpenElementTailwindOptions } from '../types.ts';
+
+type TailwindViteFactory = () => Plugin[];
+
+let tailwindVite: TailwindViteFactory | null = null;
+try {
+  const loaded: unknown = await import('@tailwindcss/vite');
+  const candidate =
+    loaded && typeof loaded === 'object' && 'default' in loaded
+      ? (loaded as { default?: unknown }).default
+      : loaded;
+  if (typeof candidate === 'function') tailwindVite = candidate as TailwindViteFactory;
+} catch {
+  // @tailwindcss/vite is an optional peer; missing until tailwind is enabled.
+}
 
 /** Project-relative path of the generated Tailwind entry stylesheet. */
 export const TAILWIND_ENTRY_PATH: string = '.openElement/tailwind.css';
@@ -78,11 +91,16 @@ function ensureTailwindEntry(root: string, option: boolean | OpenElementTailwind
  * keeps a generated virtual theme entry under `<root>/.openElement/tailwind.css`.
  */
 export function tailwindPlugins(option: boolean | OpenElementTailwindOptions): Plugin[] {
+  if (!tailwindVite) {
+    throw new Error(
+      '[openElement] Tailwind integration requires the optional peer dependency @tailwindcss/vite.',
+    );
+  }
   const entry: Plugin = {
     name: 'openelement:tailwind-entry',
     configResolved(config): void {
       ensureTailwindEntry(config.root, option);
     },
   };
-  return [...tailwindcss(), entry];
+  return [...tailwindVite(), entry];
 }

@@ -7,16 +7,13 @@ import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import {
-  checkPackagedPublicFiles,
-  checkPublishOutput,
-} from '../../../packages/router/src/vite/internal/publish-manifest.ts';
 import { runCaptured } from '../../../tools/lib/node-command.ts';
 import {
   assertCompatibilityDate,
   NITRO_COMPATIBILITY_DATE,
   NITRO_VERSION,
 } from '../../../tools/release/nitro-compatibility.ts';
+import { verifyPackagedPublicFiles, verifyPublishOutput } from './publish-output.ts';
 import {
   asRequest,
   assertIdentity,
@@ -107,14 +104,14 @@ async function build(): Promise<NitroManifest> {
 }
 
 async function verifyArtifacts(manifest: NitroManifest): Promise<URL> {
-  const { files } = checkPublishOutput(
+  const { manifest: publishManifest } = verifyPublishOutput(
     fileURLToPath(new URL('../router-request-time/dist', fixture)),
   );
   const publicDir = new URL(`${manifest.publicDir}/`, output);
-  checkPackagedPublicFiles(
+  verifyPackagedPublicFiles(
     fileURLToPath(publicDir),
-    files,
-    preset === 'workers' ? '_headers' : undefined,
+    publishManifest.files,
+    preset === 'workers' ? ['_headers'] : [],
   );
   if (preset === 'workers') {
     assert.equal(manifest.config?.cloudflare?.nodeCompat, true);
@@ -192,13 +189,28 @@ async function checkWorkers(serverEntry: URL, publicDir: URL): Promise<void> {
   const assets = { fetch: (request: Request) => fetchAsset(publicDir, request) };
   const context = { waitUntil: () => {}, passThroughOnException: () => {} };
   const origin = 'https://fixture.example';
-  await checkApp(
-    (request) =>
-      workerFetch(request, { ASSETS: assets, REQUEST_TIME_PROOF_TOKEN: WORKER_TOKEN }, context),
-    origin,
-    publicDir,
-    true,
-  );
+  // Cloudflare's static asset router answers matching GET/HEAD requests before
+  // the Worker (except `run_worker_first` paths such as /guestbook). The local
+  // proof composes the same asset-first dispatch around the emitted Worker.
+  const runtimeFetch: FetchLike = async (request) => {
+    const { pathname } = new URL(request.url);
+    const method = request.method.toUpperCase();
+    if (
+      (method === 'GET' || method === 'HEAD') &&
+      pathname !== '/guestbook' &&
+      pathname !== '/stream' &&
+      pathname !== '/cached'
+    ) {
+      const asset = await assets.fetch(request);
+      if (asset.status !== 404) return asset;
+    }
+    return workerFetch(
+      request,
+      { ASSETS: assets, REQUEST_TIME_PROOF_TOKEN: WORKER_TOKEN },
+      context,
+    );
+  };
+  await checkApp(runtimeFetch, origin, publicDir, true);
 
   const checkBinding = async (token: string, binding: string | undefined, valid: boolean) => {
     const request = asRequest(origin, '/set-header', {
@@ -222,7 +234,7 @@ async function checkWorkers(serverEntry: URL, publicDir: URL): Promise<void> {
 
 async function checkApp(fetchRuntime: FetchLike, origin: string, publicDir: URL, worker: boolean) {
   const home = {
-    path: worker ? '/index.html' : '/',
+    path: '/',
     html: await readFile(new URL('index.html', publicDir), 'utf8'),
   };
   const guestbook = {
@@ -235,7 +247,14 @@ async function checkApp(fetchRuntime: FetchLike, origin: string, publicDir: URL,
 
 async function fetchAsset(publicDir: URL, request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
-  const asset = pathname === '/guestbook' ? '/guestbook/index.html' : pathname;
+  const asset =
+    pathname === '/'
+      ? '/index.html'
+      : pathname === '/guestbook'
+        ? '/guestbook/index.html'
+        : pathname.endsWith('/')
+          ? `${pathname}index.html`
+          : pathname;
   const file = new URL(`.${asset}`, publicDir);
   if (!file.href.startsWith(publicDir.href)) return new Response(null, { status: 404 });
   try {

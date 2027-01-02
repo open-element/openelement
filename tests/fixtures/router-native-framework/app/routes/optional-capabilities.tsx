@@ -1,10 +1,13 @@
-export default function OptionalCapabilities() {
+import CapabilityProvider from '../components/capability-provider';
+import CapabilityReader from '../components/capability-reader';
+
+export default function OptionalCapabilitiesRoute() {
   return (
     <main>
       <h1>Optional component capabilities</h1>
-      <capability-provider>
-        <capability-reader></capability-reader>
-      </capability-provider>
+      <CapabilityProvider>
+        <CapabilityReader />
+      </CapabilityProvider>
     </main>
   );
 }

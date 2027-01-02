@@ -31,15 +31,15 @@ Element 轨道（`<oe-quote-lane>`）是编译出的 Light DOM 组件，包含�
 | 报价上下文作用域（`oe-quote-scope`，共享 signal 提供方） | **7,394 B**（7.4 kB） | **3,425 B**（3.4 kB） |
 | 纯 HTML/CSS X-Ray 检查器（原生单选 + 复选框，无交互岛） | **0 B** | **0 B** |
 | Lit 轨道（`oe-lit-quote`，相同控件，`visible`） | **28,852 B**（28.9 kB） | **11,038 B**（11.0 kB） |
-| 首页初始模块图（`homepage`，脚本 + modulepreload + 静态 import） | **11,897 B**（11.9 kB） | **5,070 B**（5.1 kB） |
-| 首页加载时 JS（`homepageJs`，初始图 + 急加载 `load` 岛） | **17,492 B**（17.5 kB） | **7,705 B**（7.7 kB） |
+| 首页初始模块图（`homepage`，脚本 + modulepreload + 静态 import） | **11,901 B**（11.9 kB） | **5,075 B**（5.1 kB） |
+| 首页加载时 JS（`homepageJs`，初始图 + 急加载 `load` 岛） | **17,496 B**（17.5 kB） | **7,710 B**（7.7 kB） |
 | 站内搜索触发器（属初始图；对话框与 Pagefind 在打开时加载） | **1,029 B** | **643 B** |
 | 懒加载搜索对话框模块（首次打开时加载） | 5,651 B（5.7 kB） | 2,351 B（2.4 kB） |
 | 首绘前主题脚本（站点自身，不属于框架运行时） | 434 B | 270 B |
 
 禁用 JavaScript 时，页面仍以 0 B 框架 JavaScript 完整呈现 HTML 与声明式 Shadow DOM。434 B 的主题脚本是站点自己的首绘偏好引导，不是框架依赖。生产环境 `oe start` 提供构建产物时不需要任何 Vite 运行时依赖。
 
-首页的两个总量分开计算，不应混用。`homepage`（**11,897 B raw / 5,070 B gzip -9**）是脚本、modulepreload 及其静态 import 组成的初始模块图，其中包含站点自身的 1,029 B（643 B gzip -9）搜索触发器（5,651 B / 2,351 B gzip -9 对话框在打开时加载） 与 434 B（270 B gzip -9）首绘前主题脚本，两者都不是框架运行时。`homepageJs`（**17,492 B raw / 7,705 B gzip -9**）是首页加载时实际下载的 JavaScript：初始模块图加上按 `load` 策略急加载的交互岛 chunk（`oe-hero-island` 4,894 B raw / 2,197 B gzip -9 与 `oe-quote-scope` 上下文提供方 chunk 701 B raw / 438 B gzip -9，合计 5,595 B raw / 2,635 B gzip -9），也就是首页证据条展示的数字。X-Ray 检查器由原生 HTML/CSS 实现，不产生交互岛 chunk；两条 `visible` 策略轨道位于首屏之下，不计入这两个总量。
+首页的两个总量分开计算，不应混用。`homepage`（**11,901 B raw / 5,075 B gzip -9**）是脚本、modulepreload 及其静态 import 组成的初始模块图，其中包含站点自身的 1,029 B（643 B gzip -9）搜索触发器（5,651 B / 2,351 B gzip -9 对话框在打开时加载） 与 434 B（270 B gzip -9）首绘前主题脚本，两者都不是框架运行时。`homepageJs`（**17,496 B raw / 7,710 B gzip -9**）是首页加载时实际下载的 JavaScript：初始模块图加上按 `load` 策略急加载的交互岛 chunk（`oe-hero-island` 4,894 B raw / 2,197 B gzip -9 与 `oe-quote-scope` 上下文提供方 chunk 701 B raw / 438 B gzip -9，合计 5,595 B raw / 2,635 B gzip -9），也就是首页证据条展示的数字。X-Ray 检查器由原生 HTML/CSS 实现，不产生交互岛 chunk；两条 `visible` 策略轨道位于首屏之下，不计入这两个总量。
 
 对比的优势来自 **SSR/DSD 水合交互岛**。openElement 的编译器生成 `claim` 直接把事件和绑定挂到已有 DOM 上，因此 Element 闭包不需要水合框架。Lit 轨道则必须在 `lit` 运行时（13,807 B raw / 4,935 B gzip -9）之外再加载 `@lit-labs/ssr-client`、`lit-html` 与极薄 `LitContextController` 适配器的 14,985 B raw / 6,012 B gzip -9 水合块（15.0 kB / 6.0 kB），而且 Lit 会把 `static styles` CSS 内嵌在客户端 JS chunk 里。openElement 的 Shadow CSS 通过 DSD `<template>` 中的外部链接加载，不进入交互岛 JS chunk。对 Lit 公平地说：不进行 SSR 水合的纯客户端 Lit 岛不需要这层 `@lit-labs/ssr-client` 水合运行时，体积可能更小；openElement 在这里的胜出范围是 SSR/DSD 水合岛。
 

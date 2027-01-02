@@ -1,45 +1,41 @@
-/**
- * /regions — data-open-region / data-open-preserve morph semantics (ADR-0121 §8).
- */
-import {
-  fail,
-  redirect,
-  type OpenElementActionFailure,
-  type PageProps,
-} from '@openelement/router';
-import '../components/page-regions.tsx';
+import { fail, redirect } from '@openelement/router';
+import type { ActionContext, LoaderContext, PageProps } from '@openelement/router';
+import RegionsPage from '../components/page-regions.tsx';
 
-interface RegionActionData {
-  error?: string;
-  message?: string;
+interface RegionsLoaderData {
+  echoed: string | null;
+}
+
+interface RegionsActionData {
+  error: string;
+  message: string;
 }
 
 export const render = 'dynamic';
-export const head = { title: 'request-time fixture — regions' };
+export const head = { title: 'request-time fixture — morph preservation' };
 
-export function loader(ctx: { request: Request }) {
-  return { echoed: new URL(ctx.request.url).searchParams.get('echoed') ?? '' };
+export function loader(ctx: LoaderContext): RegionsLoaderData {
+  return { echoed: ctx.searchParams.get('echoed') };
 }
 
-export function action(
-  ctx: { formData: FormData },
-): OpenElementActionFailure<RegionActionData> {
-  const message = String(ctx.formData.get('message') ?? '').trim();
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  const message = String(form.get('message') ?? '').trim();
   if (!message) {
-    return fail(422, { error: 'message is required', message } satisfies RegionActionData);
+    return fail(422, { error: 'message is required', message } satisfies RegionsActionData);
   }
-  throw redirect(`/regions?echoed=${encodeURIComponent(message)}`);
+  return redirect(`/regions?echoed=${encodeURIComponent(message)}`);
 }
 
 export default function RegionsRoute({
   data,
   actionData,
-}: PageProps<typeof loader, typeof action>) {
-  const action = actionData as RegionActionData | undefined;
-  const bannerText = `echo=${data!.echoed}`;
-  const message = action?.message ?? '';
-  const hasError = action?.error ? 1 : 0;
+}: PageProps<RegionsLoaderData, RegionsActionData>) {
   return (
-    <regions-page bannerText={bannerText} message={message} hasError={hasError}></regions-page>
+    <RegionsPage
+      bannerText={`echo=${data?.echoed ?? ''}`}
+      message={actionData?.message ?? ''}
+      error={actionData?.error ?? ''}
+    />
   );
 }

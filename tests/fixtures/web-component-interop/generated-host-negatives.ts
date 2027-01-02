@@ -18,16 +18,16 @@ import type {
 } from './corpus-schema.ts';
 
 /**
- * M11 new-host claim NEGATIVE controls (all requested engines).
+ * New-host DSD claim NEGATIVE controls (all requested engines).
  *
  * Both mutations target ONLY the built artifacts of the temporary app:
  * - `wrong-props`: rewrite the SSR host's literal `title` attribute in
- *   `dist/index.html`. The parent generated page's claim adopts the SSR tree
- *   and its static-attribute seed rejects the mutated value before adoption
- *   (the probe's client-props parity is the second line of the same drift), so
- *   the mutation must surface as a claim failure on every engine.
+ *   `dist-public/index.html`. Hydration claims the DSD shadow tree in place and
+ *   seeds reactive text from the host attribute, so the mutated attribute
+ *   disagrees with the SSR text: the claim mutates the shadow tree and the
+ *   content-stability parity probe must fail on every engine.
  * - `no-client-registration`: neutralize the generated island's ACTIVATION
- *   chunk identified by the home route's external island manifest.
+ *   chunk identified by the home route's island manifest.
  *   The host must remain unregistered and fail the in-place upgrade probe.
  *
  * The files are restored after each mode; nothing outside the temp app changes.
@@ -38,14 +38,14 @@ export async function verifyGeneratedSsrHostNegatives(
   browsers: readonly BrowserName[],
 ): Promise<GeneratedSsrHostNegativeEvidence[]> {
   const pagePath = join(distDir, 'index.html');
-  // The exact fail-closed identity each mutation must produce. `wrong-props` is
-  // caught by the parent generated-page claim's static-attribute seed (the SSR
-  // byte no longer matches the declared authored value); `no-client-registration`
-  // is caught by the missing in-place upgrade.
+  // The exact fail-closed identity each mutation must produce. `wrong-props`
+  // is caught by clean-slate hydration content parity (the mutated attribute
+  // no longer matches the DSD shadow text); `no-client-registration` is caught
+  // by the missing in-place upgrade.
   const modes = [
     {
       mode: 'wrong-props' as const,
-      expected: 'static attribute title has value "negative-wrong-props"',
+      expected: 'the live shadow content differs from the SSR content',
     },
     { mode: 'no-client-registration' as const, expected: 'did not upgrade the SSR host in place' },
   ];

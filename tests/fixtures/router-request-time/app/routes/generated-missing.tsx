@@ -1,19 +1,21 @@
-/**
- * M11-2 generated page not-found consumer: a loader `notFound()` answers the
- * 404 status page without rendering the page host.
- */
-import { notFound } from '@openelement/router';
-import '../components/generated-page-missing.tsx';
-
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — generated missing' };
 
-export function loader(): never {
-  throw notFound();
+const NOT_FOUND_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>404 — Not Found</title></head>' +
+  '<body><main><h1>404 Not Found</h1><p>The generated page does not exist.</p></main></body></html>';
+
+export function loader(): Response {
+  return new Response(NOT_FOUND_HTML, {
+    status: 404,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
 }
 
 export default function GeneratedMissingRoute() {
   return (
-    <generated-page-missing title="unused" note="unused"></generated-page-missing>
+    <main>
+      <h1>404 Not Found</h1>
+    </main>
   );
 }

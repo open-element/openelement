@@ -47,15 +47,11 @@ export interface SlotFirstEvidence {
   identityPreserved: boolean;
 }
 
-export interface LateHostEvidence {
+export interface HostedIslandEvidence {
   /** Per-creator: the island tag was found AND had upgraded in place. */
   upgraded: Record<string, boolean>;
-  /** The closed-root gap, recorded as an observation (never a pass). */
-  closedRoot: { hostPresent: boolean; notRegistered: boolean; notUpgraded: boolean };
   /** A declared island this page never hosts: registered, and fetched how often. */
   unused: { registered: boolean; chunkRequests: number };
-  /** What the runtime said it gave up on, and under which budget. */
-  hostTimeouts: { pending: string[]; attempts: number; elapsedMs: number }[];
   /** Island chunks this page actually requested — the 0-fetch control's floor. */
   islandChunkRequests: number;
 }
@@ -67,7 +63,10 @@ export interface CorpusExpectation {
   dsdTemplate: boolean;
   /** Whether the tag carries a data-eid event-binding attribute (never). */
   dataEid: boolean;
-  /** Expected admission renderPath, or 'unscanned' when not in the plan. */
+  /**
+   * Expected observed render path: 'ssr+client' for the openElement control
+   * island, 'client-only' for foreign opaque hosts, or 'unscanned' when absent.
+   */
   admission: string;
 }
 
@@ -79,8 +78,8 @@ export interface CorpusEntry {
 }
 
 export const CORPUS: CorpusEntry[] = [
-  // openElement control: a local island with ssr+dsd — the only fixture tag
-  // the admission plan should classify at all.
+  // openElement control: a local shadow island with SSR DSD and a client entry
+  // — the only fixture tag emitted as an active island host.
   {
     tag: 'wc-fixture',
     library: '@openelement/router',

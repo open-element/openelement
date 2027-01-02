@@ -1,51 +1,40 @@
-/**
- * /guestbook — HYBRID page (ADR-0120 amendment): no render export, so the GET
- * is prerendered at build time while the action POST is dispatched at request
- * time. - empty submission -> fail(422) re-render; valid -> PRG redirect;
- * named action 'ghost' -> notFound from an action.
- */
-import {
-  fail,
-  notFound,
-  redirect,
-  type OpenElementActionFailure,
-  type PageProps,
-} from '@openelement/router';
-import '../components/page-guestbook.tsx';
+import { fail, redirect } from '@openelement/router';
+import type { ActionContext, LoaderContext, PageProps } from '@openelement/router';
+import GuestbookPage from '../components/page-guestbook.tsx';
+
+interface GuestbookLoaderData {
+  posted: string | null;
+}
 
 interface GuestbookActionData {
-  error?: string;
-  note?: string;
+  error: string;
+  note: string;
 }
 
 export const head = { title: 'request-time fixture — guestbook (hybrid)' };
 
-export function loader(ctx: { request: Request }) {
-  return { posted: new URL(ctx.request.url).searchParams.get('posted') ?? '' };
+export function loader(ctx: LoaderContext): GuestbookLoaderData {
+  return { posted: ctx.searchParams.get('posted') };
 }
 
-export const actions = {
-  default(ctx: { formData: FormData }): OpenElementActionFailure<GuestbookActionData> {
-    const note = String(ctx.formData.get('note') ?? '').trim();
-    if (!note) {
-      return fail(422, { error: 'note is required', note } satisfies GuestbookActionData);
-    }
-    throw redirect(`/guestbook?posted=${encodeURIComponent(note)}`);
-  },
-  ghost(): never {
-    notFound('this guest is gone');
-  },
-};
+export async function action(ctx: ActionContext) {
+  const form = await ctx.formData();
+  const note = String(form.get('note') ?? '').trim();
+  if (!note) {
+    return fail(422, { error: 'note is required', note } satisfies GuestbookActionData);
+  }
+  return redirect(`/guestbook?posted=${encodeURIComponent(note)}`);
+}
 
 export default function GuestbookRoute({
   data,
   actionData,
-}: PageProps<typeof loader, typeof actions>) {
-  const action = actionData as GuestbookActionData | undefined;
-  const noteText = action?.note ?? '';
-  const echoText = `echo=${data!.posted}`;
-  const hasError = action?.error ? 1 : 0;
+}: PageProps<GuestbookLoaderData, GuestbookActionData>) {
   return (
-    <guestbook-page noteText={noteText} echoText={echoText} hasError={hasError}></guestbook-page>
+    <GuestbookPage
+      noteText={actionData?.note ?? ''}
+      echoText={`echo=${data?.posted ?? ''}`}
+      error={actionData?.error ?? ''}
+    />
   );
 }

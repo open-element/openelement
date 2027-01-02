@@ -196,7 +196,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       );
     });
 
-  // ---- M09-3 generated host block -----------------------------------
+  // ---- generated host block -----------------------------------------
   // The real generated Native CE hosts the four foreign probes as light
   // children. The host's authored shadow projects them through native
   // slots; everything below is a platform fact, not a host-dispatched
@@ -311,7 +311,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
     }
   }
 
-  // M11 new-host claim: compare the pre-definition DSD snapshot with the
+  // New-host DSD claim: compare the pre-definition DSD snapshot with the
   // post-upgrade live state. Identity comparisons use the captured node
   // references, so a re-mount/attachShadow path cannot pass by coincidence.
   const capture = (
@@ -408,11 +408,9 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
             (link) => link.getAttribute('href') ?? '',
           );
     const styleLinkCountNow = styleLinkHrefsNow.length;
-    // The build's intended delivery, declared by the fixture corpus: the
-    // authored sidecar sheet(s) plus the app-wide shared component sheet.
-    const styleLinkExpected =
-      generatedSsrHostInput.styleDelivery.authored +
-      generatedSsrHostInput.styleDelivery.sharedComponentSheets;
+    // The build's intended delivery, declared by the fixture corpus: one marked
+    // link per authored ESM CSS import of the shadow component.
+    const styleLinkExpected = generatedSsrHostInput.styleDelivery.authored;
     const styleLinkHrefsDistinct = new Set(styleLinkHrefsNow).size === styleLinkCountNow;
     const styledNow =
       shadow === null
@@ -463,7 +461,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       // page is quiet, not in the pre-definition microtask (a network fetch
       // is not guaranteed to have completed there in every engine).
       styleApplied: styleColorNow === generatedSsrHostInput.styleColor,
-      // One link per delivered sheet, identical before and after the claim, no
+      // One link per authored sheet, identical before and after the claim, no
       // duplicates: the claim must neither append nor delete a DSD link.
       styleSurvivedClaim:
         capture.styleLinkCount === styleLinkCountNow &&

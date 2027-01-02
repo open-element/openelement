@@ -1,17 +1,18 @@
 /**
- * /404 — styled not-found page (#923): request-time unmatched paths render
- * this page with a 404 status on both dev (Hono) and build (Nitro) runtimes.
+ * /404 — styled not-found page: unmatched paths render this route with a 404
+ * status; the page carries no canonical link.
  */
-import '../components/page-404.tsx';
-import { exposeActionCount } from '../store.ts';
-
 export const render = 'dynamic';
 export const head = { title: 'app-flow-native fixture — not found' };
 
-export function loader(ctx: { responseHeaders: Headers }): void {
-  exposeActionCount(ctx.responseHeaders);
-}
-
 export default function NotFoundRoute() {
-  return <el-404></el-404>;
+  return (
+    <main>
+      <h1 id='styled-404'>app-flow-native styled not found</h1>
+      <p>The requested note or page does not exist.</p>
+      <a id='back-home' href='/'>
+        Home
+      </a>
+    </main>
+  );
 }

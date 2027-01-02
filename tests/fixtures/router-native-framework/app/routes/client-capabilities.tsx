@@ -1,30 +1,59 @@
-import { fail, type PageProps } from '@openelement/router';
+/**
+ * /client-capabilities — DYNAMIC capability-scoping page:
+ * - default: no islands and no enhanced form -> zero JavaScript;
+ * - mode=island: an interactive counter island only (no form enhancement);
+ * - mode=late-form: a client-only island reveals a plain native form;
+ * - mode=form: a server-rendered `<Form enhance>` with a 422 action.
+ */
+import {
+  Form,
+  fail,
+  type ActionContext,
+  type LoaderContext,
+  type PageProps,
+} from '@openelement/router';
+import LateForm from '../components/late-form';
+import NoteCounter from '../components/note-counter';
+import { noteStore } from '../store.ts';
+
+interface CapabilityActionData {
+  message: string;
+}
 
 export const render = 'dynamic';
+export const head = { title: 'app-flow-native fixture — client capabilities' };
 
-export function loader({ request }: { request: Request }) {
-  return new URL(request.url).searchParams.get('mode');
+export function loader(ctx: LoaderContext): string | null {
+  return ctx.searchParams.get('mode');
 }
 
-export function action() {
-  return fail(422, { message: 'Submitted through enhancement' });
+export async function action(ctx: ActionContext) {
+  const formData = await ctx.formData();
+  noteStore.recordAction(String(formData.get('intent') ?? 'form'));
+  return fail(422, {
+    message: 'Submitted through enhancement',
+  } satisfies CapabilityActionData);
 }
 
-export default function ClientCapabilities(props: PageProps<typeof loader, typeof action>) {
+export default function ClientCapabilitiesRoute({
+  data,
+  actionData,
+}: PageProps<string | null, CapabilityActionData>) {
+  const mode = data ?? '';
   return (
     <main>
       <h1>Client capabilities</h1>
-      {props.data === 'island' ? <note-counter></note-counter> : <span hidden></span>}
-      {props.data === 'late-form' ? <late-form></late-form> : <span hidden></span>}
-      {props.data === 'form' ? (
-        <form method="post" data-open-enhance>
-          <button type="submit">Submit</button>
-        </form>
-      ) : (
-        <span hidden></span>
-      )}
-      <p role="status">
-        {props.actionData ? 'Submitted through enhancement' : ''}
+      {mode === 'island' ? <NoteCounter /> : null}
+      {mode === 'late-form' ? <LateForm /> : null}
+      {mode === 'form' ? (
+        <Form enhance id='capability-form' method='post'>
+          <button id='submit' type='submit'>
+            Submit
+          </button>
+        </Form>
+      ) : null}
+      <p id='capability-status' role='status'>
+        {actionData?.message ?? ''}
       </p>
     </main>
   );

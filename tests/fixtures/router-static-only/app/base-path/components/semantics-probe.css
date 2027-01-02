@@ -1,18 +1,19 @@
-/* CSS-semantics probe sheet (alpha15 S lane, S-C2/S-11).
+/* CSS-semantics probe sheet for the clean-slate shadow component.
 
-   One shadow component's authored sheet carrying the constructs a component
-   stylesheet must survive the build's processing with:
+   Clean-slate builds copy a shadow component's authored stylesheet verbatim
+   to `client/assets/oe-semantics-probe.css` and link it from the DSD
+   template, so this sheet carries the constructs the browser must parse:
 
      - CSS nesting (`& .nested-target` inside `.nested-owner`);
      - a `@keyframes` animation applied on the host;
      - a registered custom property (`@property --probe-ratio`) with a typed
-       syntax and an initial value, plus an invalid-value sibling that must fall
-       back to that initial value;
+       syntax and an initial value, plus an invalid-value sibling;
      - `:host` and `:host ::slotted(...)` rules.
 
-   A shadow tree IS the boundary, so this sheet is emitted WITHOUT a scope
-   wrapper — asserted by `css-semantics.spec.ts`, which measures the COMPUTED
-   result in every configured engine. */
+   A shadow tree IS the boundary, so the sheet is never scope-wrapped;
+   `css-semantics.spec.ts` measures the computed result in every configured
+   engine (including the platform boundary that shadow sheets do not register
+   `@property`). */
 
 @property --probe-ratio {
   syntax: '<number>';

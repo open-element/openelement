@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
-import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveModuleURL } from 'exsolve';
-import { serveFetch } from '../../../packages/router/src/internal/node-http.ts';
+import { startStaticServer } from '../../../packages/router/src/cli/static-serve.ts';
 import { CONTRACT_ENGINES } from './qualify-corpus.ts';
 import type { QualifyBrowserName } from '../../lib/qualify-harness/drive-chromium.ts';
 
@@ -154,10 +153,11 @@ export async function verifyAdapter(appDir: string, engines: readonly QualifyBro
     const gate = Promise.withResolvers<void>();
     const registration = Promise.withResolvers<void>();
     const submissions: string[] = [];
-    const server = serveFetch({
-      hostname: '127.0.0.1',
+    const server = await startStaticServer({
+      root: appDir,
+      distPublic: join(appDir, 'dist-public'),
       port: 0,
-      async handler(req) {
+      async fetchHandler(req) {
         const path = new URL(req.url).pathname;
         if (path === '/material.js') {
           await registration.promise;
@@ -170,10 +170,7 @@ export async function verifyAdapter(appDir: string, engines: readonly QualifyBro
       },
     });
     try {
-      await once(server, 'listening');
-      const address = server.address();
-      assert(address && typeof address !== 'string');
-      const origin = 'http://127.0.0.1:' + address.port;
+      const origin = server.url;
       const page = await browser.newPage();
       page.setDefaultTimeout(8000);
       const errors: string[] = [];
@@ -331,8 +328,8 @@ export async function verifyAdapter(appDir: string, engines: readonly QualifyBro
     } finally {
       registration.resolve();
       gate.resolve();
-      server.closeAllConnections();
-      server.close();
+      server.server.closeAllConnections();
+      await server.close();
       await browser.close();
     }
   }

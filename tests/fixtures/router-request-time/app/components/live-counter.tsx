@@ -1,28 +1,20 @@
-/**
- * live-counter — minimal counter island.
- *
- * GENERATED lane (2026-11-21 Alpha16 closeout). Hydrates on load; clicking the
- * button increments a signal. `root: 'shadow'` matches the class lane's
- * `shadow-open`: the island's content lives in the shadow tree, which is also
- * what makes the morph client's light-DOM comparison see it as intact.
- */
-import { signal } from '@openelement/element';
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: true,
-  dsd: true,
-  root: 'shadow',
-});
+import { onConnect, signal } from '@openelement/element';
 
 export default function LiveCounter() {
   const count = signal(0);
+  onConnect(({ host }) => {
+    host.setAttribute('data-counter-ready', '1');
+  });
   return (
-    <div class="counter-row">
-      <button id="increment" type="button" onClick={() => (count.value = count.value + 1)}>
-        +
-      </button>
-      <span id="count">{count.value}</span>
-    </div>
+    <template shadowrootmode="open">
+      <div class="counter-row">
+        <button id="increment" type="button" aria-label="Increment count" onClick={() => (count.value = count.value + 1)}>
+          +
+        </button>
+        <span id="count" aria-live="polite">
+          {count.value}
+        </span>
+      </div>
+    </template>
   );
 }

@@ -3,6 +3,7 @@
  * Package scripts select individual projects; browser projects use Chromium
  * through @vitest/browser-playwright.
  */
+import { fileURLToPath } from 'node:url';
 import { element } from './packages/compiler/src/vite.ts';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
@@ -10,6 +11,11 @@ import { defineConfig } from 'vitest/config';
 // Restricted macOS runners can deny Firefox's nested content sandbox; the
 // browser process still runs with its remaining isolation for the tests.
 process.env.MOZ_DISABLE_CONTENT_SANDBOX ??= '1';
+
+const browserInstances =
+  process.env.OE_BROWSER_MATRIX === 'full'
+    ? [{ browser: 'chromium' }, { browser: 'firefox' }, { browser: 'webkit' }]
+    : [{ browser: 'chromium' }];
 
 const virtualSsrId = 'virtual:oe-test-ssr';
 const resolvedVirtualSsrId = `\0${virtualSsrId}`;
@@ -65,7 +71,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: 'chromium' }],
+            instances: browserInstances,
           },
         },
       },
@@ -78,15 +84,16 @@ export default defineConfig({
         },
       },
       {
+        root: fileURLToPath(new URL('./packages/compiler/', import.meta.url)),
         test: {
           name: 'compiler-browser',
-          include: ['packages/compiler/__tests__/**/*.browser.test.ts'],
+          include: ['__tests__/**/*.browser.test.ts'],
           testTimeout: 30_000,
           browser: {
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: 'chromium' }],
+            instances: browserInstances,
           },
         },
       },
@@ -117,6 +124,13 @@ export default defineConfig({
       },
       {
         test: { name: 'www', include: ['www/tests/**/*.test.ts'] },
+      },
+      {
+        test: {
+          name: 'benchmarks',
+          include: ['benchmarks/**/*.test.ts'],
+          testTimeout: 60_000,
+        },
       },
       {
         test: {

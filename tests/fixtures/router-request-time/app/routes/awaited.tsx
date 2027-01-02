@@ -1,21 +1,32 @@
-/**
- * /awaited — M14-3 fixture: a server function page that awaits a
- * deterministic promise in a text child and in a nested server component prop.
- */
+import type { LoaderContext, PageProps } from '@openelement/router';
 import { AwaitedValue } from '../components/awaited-value.tsx';
 
-function settled(value: string) {
-  return Promise.resolve(value);
+interface AwaitedData {
+  value: string;
+  propValue: string;
+}
+
+async function settled(value: string): Promise<string> {
+  await Promise.resolve();
+  return value;
 }
 
 export const render = 'dynamic';
 export const head = { title: 'request-time fixture — awaited' };
 
-export default async function AwaitedPage() {
+export async function loader(_ctx: LoaderContext): Promise<AwaitedData> {
+  const [value, propValue] = await Promise.all([
+    settled('awaited-settled-value'),
+    settled('awaited-prop-settled-value'),
+  ]);
+  return { value, propValue };
+}
+
+export default function AwaitedPage({ data }: PageProps<AwaitedData>) {
   return (
     <main>
-      <p id="awaited-marker">{await settled('awaited-settled-value')}</p>
-      <AwaitedValue value={await settled('awaited-prop-settled-value')} />
+      <p id="awaited-marker">{data?.value}</p>
+      <AwaitedValue value={data?.propValue ?? ''} />
     </main>
   );
 }

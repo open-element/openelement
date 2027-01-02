@@ -1,23 +1,15 @@
-/**
- * probe-panel — control experiment: the IDENTICAL component rendered from a
- * prerendered static route and from an ordinary request-time dynamic route.
- */
-
-export const openElement = ({
-  hydrate: 'load',
-  ssr: true,
-  dsd: true,
-  // The class lane declared `shadow-open`; a generated element omitting `root`
-  // falls back to a LIGHT root, which would serialise the marker into the page's
-  // own tree instead of a DSD template and lose the sheet assertion.
-  root: 'shadow',
-  styles: ['./probe-panel.css'],
-});
+import { onConnect } from '@openelement/element';
+import './probe-panel.css';
 
 export default function ProbePanel() {
+  onConnect(({ host }) => {
+    host.setAttribute('data-panel-ready', '1');
+  });
   return (
-    <section class='probe-panel-body'>
-      <span id='probe-panel-marker'>probe panel marker</span>
-    </section>
+    <template shadowrootmode="open">
+      <section class="probe-panel-body">
+        <span id="probe-panel-marker">probe panel marker</span>
+      </section>
+    </template>
   );
 }

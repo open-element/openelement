@@ -37,10 +37,11 @@ dependencies (Lit, FAST, Ionic) are consumed as pinned npm packages.
   upstream CEM schema package (`npm:custom-elements-manifest@2.1.0`), the
   generic metadata authority; runtime schema validation and analyzer-based
   generation stay deferred (`docs/architecture/compiler-and-element-runtime.md`);
-- SSR form: foreign probe tags present with authored light-DOM children, no
-  DSD template, and explicit `client-only` admission in the Router's build
-  output. The OpenElement fixture island renders with DSD. The evidence
-  document records the observed decisions under `ssr`;
+- SSR form: foreign probe tags present with authored light-DOM children and no
+  DSD template (they are plain markup, not island entries), while both the
+  OpenElement fixture island and the live generated shadow hosts render with
+  DSD. The evidence document records the build facts under `ssr` (root page,
+  server entry, publish manifest, and route island manifest);
 - the browser-native CE contract in **chromium, firefox, and webkit**:
   property/attribute reflection, composed events, slot projection, css-part
   presence, shadow root, upgrade order (constructor before connected),
@@ -71,21 +72,19 @@ exercise application activation separately.
 
 Besides the two canonical placements, the corpus is hosted a third time by a
 **real generated Native Custom Element**: `app/components/interop-generated-host.tsx`
-is a function-component island (`export const openElement = { hydrate: 'load',
-ssr: false, root: 'shadow' }`) that the build's generated-element lane
-compiles — the fixture never hand-writes generated Custom Element code. The
-page authors the four canonical foreign probe tags as that host's **light
-children**, so the host's authored `<slot>` / `part` / `onClick` surfaces
-project and control the same four origins.
+is a plain Beta 4 function component whose root is
+`<template shadowrootmode="open">`; the compiler infers liveness from its
+`onClick` handler and emits the live island — the fixture never hand-writes
+generated Custom Element code. The page authors the four canonical foreign
+probe tags as that host's **light children**, so the host's authored `<slot>` /
+`part` / `onClick` surfaces project and control the same four origins.
 
 What the generated-host block asserts (same 7 probes as the canonical
 placements, plus host-level facts):
 
-- the host is a plain tag with authored light children in SSR, **no DSD
-  template**, and the admission plan classifies it `client-only` with the
-  `openElement.ssr is false` island reason — entry-level DSD SSR for generated
-  islands has no production caller yet (M11 wiring), so this fixture records
-  the boundary instead of faking SSR capability;
+- the host is a live shadow island rendered with DSD SSR by default and
+  carrying the authored light children after `</template>`, with a route island
+  manifest entry pointing at its emitted client chunk;
 - the host is defined by its island client entry, upgrades in place, and
   mounts its authored shadow root; native slots project the named caption and
   the four foreign children; the authored `part` token is present; the authored
@@ -97,9 +96,9 @@ placements, plus host-level facts):
 - the foreign probe tags are **not** registered before the fixture client runs
   (the fixture client stays the only definer — no auto-registration).
 
-A separate `ssr: true` generated shadow host exercises DSD stylesheet
-delivery and in-place browser claim. The `qualify` run records local,
-per-engine evidence.
+A separate live shadow host exercises authored ESM CSS DSD stylesheet delivery
+and in-place browser claim. The `qualify` run records local, per-engine
+evidence.
 
 ## Boundary with `fixtures/third-party-web-components/`
 

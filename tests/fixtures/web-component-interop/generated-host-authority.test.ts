@@ -1,84 +1,98 @@
 /**
- * M09-3 generated-host AUTHORITY test — Node only, no browser, no build.
+ * Generated-host AUTHORITY test — Node only, no browser, no build.
  *
  * The generated host must be a real product-lane artifact, not fixture
  * hand-writing. This test therefore:
  *
  * - reads the REAL authored island (`app/components/interop-generated-host.tsx`);
- * - derives the delivered tag with `transformIslandSource`, the same island
- *   path admission and `pathToTagName` the router's generated-element site
- *   resolver calls (one tag authority, not a basename guess);
- * - runs the REAL `compileGeneratedElementIfAdmitted` lane entry over that
- *   source and asserts facts on the compiled module text (descriptor root,
- *   default-export constructor, the producerless client-only boundary, no
- *   registration, the authored slot/part/event channels lowered by the leaf),
- *   not a regex over the built HTML;
- * - checks the fixture wiring (page/client/id/counter references) still mirrors
- *   the canonical corpus block.
+ * - runs the clean-slate compiler's `analyzeModule` and `compileComponent` over
+ *   that source (the same tag derivation and liveness/root analysis the Router
+ *   build uses);
+ * - asserts compiler facts on the emitted client/SSR modules (live island,
+ *   shadow root mode, template slots/part/event lowering, no registration, no
+ *   legacy sidecar), not a regex over built HTML;
+ * - checks the fixture page/client/route wiring still mirrors the canonical
+ *   corpus block.
  */
 
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { transformIslandSource } from '@openelement/element/internal/build-utils';
-import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
+import { analyzeModule, compileComponent } from '@openelement/compiler';
 import { loadInteropCorpus } from './qualify.ts';
 
 const fixtureRoot = new URL('./', import.meta.url);
-
-/** The build's default islands directory (`packages/router/src/vite/internal/paths.ts`). */
-const islandsDir = 'app/components';
 const islandFile = 'app/components/interop-generated-host.tsx';
 
 function readFixtureFile(relativePath: string): Promise<string> {
   return readFile(fileURLToPath(new URL(relativePath, fixtureRoot)), 'utf8');
 }
 
-test('the real generated-host island is admitted by the generated-element lane', async () => {
+test('the real generated-host island compiles to a live shadow island with the corpus tag', async () => {
   const corpus = await loadInteropCorpus(fixtureRoot);
   const source = await readFixtureFile(islandFile);
 
-  // Tag authority: identical call shape to the router site resolver (empty
-  // source keeps the derivation, the returned code is intentionally ignored).
-  const { islands } = transformIslandSource('', { islandsDir, filePath: islandFile });
-  expect(islands.map((island) => island.tagName)).toEqual([corpus.generatedHost.tag]);
+  // Tag authority: the clean-slate compiler derives the tag from the island
+  // module path, the same authority the Router build uses.
+  const analysis = analyzeModule(source, islandFile);
+  expect(analysis.diagnostics).toEqual([]);
+  expect(analysis.tag).toBe(corpus.generatedHost.tag);
+  expect(analysis.components).toHaveLength(1);
+  const component = analysis.components[0]!;
+  expect(component.name).toBe('InteropGeneratedHost');
+  expect(component.tag).toBe(corpus.generatedHost.tag);
+  expect(component.liveness).toBe('live');
+  expect(component.liveReasons).toContain('onClick event handler');
+  expect(component.rootMode).toBe('shadow');
+  expect(component.shadowDelegatesFocus).toBe(false);
+  // Props and slots are inferred from the authored function without a sidecar.
+  expect(component.props).toEqual([
+    { name: 'id', type: 'string', optional: true, defaultValueCode: undefined },
+  ]);
+  expect(component.slots).toEqual([corpus.generatedHost.captionSlotName, 'default']);
+  expect(component.cssImports).toEqual([]);
 
-  const compiled = compileGeneratedElementIfAdmitted(source, islandFile, {
-    site: { tag: corpus.generatedHost.tag },
-  });
-  expect(compiled).not.toBeNull();
-  expect(compiled?.tag).toEqual(corpus.generatedHost.tag);
-  expect(compiled?.component).toEqual('InteropGeneratedHost');
+  const compiled = compileComponent(source, { filePath: islandFile });
+  expect(compiled.tag).toBe(corpus.generatedHost.tag);
+  expect(compiled.componentName).toBe('InteropGeneratedHost');
+  expect(compiled.liveness).toBe('live');
+  expect(compiled.rootMode).toBe('shadow');
+  expect(compiled.props).toEqual(component.props);
+  expect(compiled.cssImports).toEqual([]);
+  expect(compiled.diagnostics).toEqual([]);
 
-  const code = compiled!.code;
-  // The real emitter product: the default export IS the constructor the island
-  // client entry registers, and the descriptor carries the sidecar's shadow root.
-  expect(code).toContain('createGeneratedElementClass');
-  expect(code).toContain('export default');
-  expect(code).toContain(`root: "shadow-open"`);
-  expect(code).toContain(
-    `export const __oeElementTag = ${JSON.stringify(corpus.generatedHost.tag)}`,
-  );
-  // Zero declared primitive properties: the slice invented no property table.
-  expect(code).toContain('properties: []');
-  // A styleless client-only island is PRODUCERLESS: the emitter appends no
-  // `<Name>__ssrHost` wrapper for it (emit.ts `producerlessClientOnly`), so the
-  // admission decision is visible as the absent host export, not as a DSD
-  // producer the client entry never pairs. Registration stays the entry's job.
-  expect(compiled?.ssrHostExport).toBeNull();
-  expect(code).not.toContain('__ssrHost');
+  const code = compiled.clientCode;
+  expect(code).toContain(`defineIsland(${JSON.stringify(corpus.generatedHost.tag)}, {`);
+  expect(code).toContain('root: "shadow",');
+  expect(code).toContain('observedAttributes: ["id"],');
+  expect(code).toContain('mount(ctx)');
+  // The authored onClick handler is lowered to a runtime listener binding on
+  // the shadow button: no DOM event attribute, no host dispatch API.
+  expect(code).toContain('on(walk(root, [0, 1]), "click", noteAuthoredHit);');
   expect(code).not.toContain('customElements.define');
-  // The authored shadow channels were really lowered by the leaf: native slots,
-  // the static part attribute, and the M09-2c intrinsic event channel (listener
-  // installed and scope-owned; no DOM event attribute, no host dispatch API).
-  expect(code).toContain('document.createElement("slot")');
-  expect(code).toContain('setAttribute("part", "control")');
-  expect(code).toContain('addEventListener("click"');
-  expect(code).toContain('removeEventListener("click"');
   expect(code).not.toContain('setAttribute("onClick"');
-  // Client-only boundary of this slice: the sidecar is authored with ssr:false
-  // (entry-level DSD SSR for generated islands is M11 wiring).
-  expect(source).toContain('ssr: false');
+  // The authored shadow channels (slots, part, control id) survive lowering.
+  expect(code).toContain('<section id=generated-panel>');
+  expect(code).toContain(`<slot name=${corpus.generatedHost.captionSlotName}></slot>`);
+  expect(code).toContain(
+    `<button id=${corpus.generatedHost.controlId} part=${corpus.generatedHost.controlPart} type=button>generated host</button>`,
+  );
+  expect(code).toContain('<slot></slot>');
+
+  // SSR output renders the same authored shadow content inside the island host.
+  const ssrCode = compiled.ssrCode;
+  expect(ssrCode).toContain(
+    `renderIslandHost({ tag: ${JSON.stringify(corpus.generatedHost.tag)}, root: "shadow"`,
+  );
+  expect(ssrCode).toContain('__h("section", { "id": "generated-panel" }');
+  expect(ssrCode).toContain(`"part": ${JSON.stringify(corpus.generatedHost.controlPart)}`);
+  expect(ssrCode).toContain(
+    `__h("slot", { "name": ${JSON.stringify(corpus.generatedHost.captionSlotName)} })`,
+  );
+  expect(ssrCode).toContain('__h("slot", null)');
+
+  // Zero legacy baggage: no sidecar and no OEC9051 diagnostic.
+  expect(source).not.toContain('export const openElement');
   // The authored handler writes the corpus-declared counter key.
   expect(source).toContain(corpus.generatedHost.hitsStateKey);
 });
@@ -88,13 +102,21 @@ test('the fixture page/client wiring mirrors the corpus generated-host block', a
   const generatedHost = corpus.generatedHost;
   const page = await readFixtureFile('app/components/page-interop-home.tsx');
   const client = await readFixtureFile('app/client/interop-client.ts');
+  const route = await readFixtureFile('app/routes/index.tsx');
 
-  expect(page).toContain(`<${generatedHost.tag} id='${generatedHost.id}'`);
+  // Clean JSX wiring: the page imports the generated-host component module (the
+  // path derives the corpus tag) and renders it with the corpus host id.
+  expect(page).toContain(`import InteropGeneratedHost from './${generatedHost.tag}.tsx'`);
+  expect(page).toContain(`<InteropGeneratedHost id='${generatedHost.id}'>`);
   expect(page).toContain(`id='${generatedHost.lightCaptionId}'`);
   expect(page).toContain(`slot='${generatedHost.captionSlotName}'`);
   for (const id of Object.values(generatedHost.ids)) {
     expect(page).toContain(`id='${id}'`);
   }
+
+  // The route mounts the static page component instead of a hand-written tag.
+  expect(route).toContain("import InteropHomePage from '../components/page-interop-home.tsx';");
+  expect(route).toContain('<InteropHomePage />');
 
   // The fixture client is the one foreign-tag definer and pre-upgrade capturer:
   // its declared host tag, placement ids and counter key are corpus data.
@@ -104,8 +126,10 @@ test('the fixture page/client wiring mirrors the corpus generated-host block', a
   }
   expect(client).toContain(generatedHost.hitsStateKey);
 
-  // The authored host control id/part are corpus facts the browser probe uses.
+  // The authored host control id/part and shadow root are canonical clean JSX.
   const island = await readFixtureFile(islandFile);
   expect(island).toContain(`id='${generatedHost.controlId}'`);
   expect(island).toContain(`part='${generatedHost.controlPart}'`);
+  expect(island).toContain("<template shadowrootmode='open'>");
+  expect(island).not.toContain('export const openElement');
 });

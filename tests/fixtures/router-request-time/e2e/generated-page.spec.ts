@@ -1,100 +1,106 @@
 /**
- * M11-2 fixture E2E — a generated element page as a REAL consumer.
- *
- * The route modules (`app/routes/generated*.tsx`) import a generated function
- * island by tag inside the direct page. The
- * generated island's class has no `__partProgram`; its server artifact is the
- * compiler-emitted `<Name>__ssrHost`, paired with the class by the generated
- * entry's registry guard and rendered through the element runtime's ONE
- * generated-host pair channel (root page render, same channel as nested).
- *
- * Covered consumers:
- * - SSG: `/generated` is prerendered (host tag + DSD inside the template, the
- *   loader-projected declared props both in content and as host attributes —
- *   the client claim's seed wire);
- * - request-time: `/generated-live` is served by dist/server;
- * - error: `/generated-boom` still renders the page's `error` projector at 500;
- * - not-found: a loader `notFound()` answers the 404 status page;
- * - action: a native POST re-renders the generated page with action data (422);
- * - browser claim: the SSR shadow tree is claimed without node replacement and
- *   the declared primitive props survive SSR→claim (attribute seeding), with a
- *   zero claim-period mutation count (no fake "extra write" acceptance).
+ * Clean-slate component pages: static SSG component page, request-time dynamic
+ * component page, error/404 consumers, action re-render, shadow CSS delivery,
+ * and SSR -> client prop/hydration parity.
  */
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { postForm, publicFileExists, readPublic } from './fixture-helpers.ts';
 
-const distDir = fileURLToPath(new URL('../dist', import.meta.url));
+const CARD_SHADOW_CSS = 'client/assets/oe-generated-page-card.css';
+const LIVE_SHADOW_CSS = 'client/assets/oe-generated-page-live.css';
 
-test.describe('generated element page consumers (M11-2)', () => {
-  test('SSG: prerendered host + DSD + loader-projected props as attributes', async ({
+test.describe('clean-slate component pages', () => {
+  test('SSG: prerendered component host + DSD shadow + props as attributes', async ({
     request,
   }) => {
-    expect(existsSync(`${distDir}/generated/index.html`)).toBe(true);
+    expect(publicFileExists('generated/index.html')).toBe(true);
     const response = await request.get('/generated');
     expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
     const html = await response.text();
+    expect(html).toBe(readPublic('generated/index.html'));
     expect(html).toMatch(/<generated-page-card\b/);
     expect(html).toContain('<template shadowrootmode="open">');
-    // Authored content comes from the loader + descriptor props projector.
     expect(html).toContain('Generated page — SSG');
     expect(html).toContain('prerendered note');
-    // Declared attribute-backed props travel on the host tag too: that is the
-    // ONE server→client seed wire the client claim re-reads. Explicit rename,
-    // number coercion and boolean presence are canonical (descriptor rows).
     expect(html).toContain('title="Generated page — SSG"');
     expect(html).toContain('data-note="prerendered note"');
     expect(html).toContain('count="2"');
     expect(html).toContain('enabled=""');
-    // The declared page stylesheet is delivered INSIDE the page host template.
-    expect(html).toContain('data-oe-static-styles');
+    expect(html).toContain(
+      '<link rel="stylesheet" href="/client/assets/oe-generated-page-card.css" data-oe-static-styles>',
+    );
+    expect(html).not.toContain('<style data-oe-static-styles');
+    expect(publicFileExists(CARD_SHADOW_CSS)).toBe(true);
+    expect(readPublic(CARD_SHADOW_CSS)).toContain('.generated-page-title');
   });
 
-  test('request-time: the dynamic generated page is served by dist/server', async ({ request }) => {
-    expect(existsSync(`${distDir}/generated-live/index.html`)).toBe(false);
+  test('request-time: the dynamic component page is served per request', async ({ request }) => {
+    expect(publicFileExists('generated-live/index.html')).toBe(false);
     const response = await request.get('/generated-live');
     expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('private, no-cache');
+    expect(response.headers()['content-security-policy']).toContain("default-src 'self'");
     const html = await response.text();
     expect(html).toMatch(/<generated-page-live\b/);
     expect(html).toContain('Generated page — request time');
     expect(html).toContain('served from dist/server');
+    expect(html).toContain('count="3"');
+    expect(html).toContain('enabled=""');
+    expect(html).toContain(
+      '<link rel="stylesheet" href="/client/assets/oe-generated-page-live.css" data-oe-static-styles>',
+    );
+    expect(publicFileExists(LIVE_SHADOW_CSS)).toBe(true);
+    expect(readPublic(LIVE_SHADOW_CSS)).toContain('.generated-page-live-title');
   });
 
-  test('error consumer: a throwing loader answers the 500 fallback channel', async ({
+  test('error consumer: a throwing loader answers the 500 boundary channel', async ({
     request,
   }) => {
     const response = await request.get('/generated-boom');
     expect(response.status()).toBe(500);
+    expect(response.headers()['cache-control']).toBe('no-store');
     const html = await response.text();
     expect(html).toContain('500 Internal Server Error');
     expect(html).not.toContain('error projector rendered');
+    expect(html).not.toContain('generated normal');
   });
 
-  test('not-found consumer: a generated page loader 404 answers the status page', async ({
-    request,
-  }) => {
+  test('not-found consumer: a loader Response 404 short-circuits the page', async ({ request }) => {
     const response = await request.get('/generated-missing');
     expect(response.status()).toBe(404);
+    expect(response.headers()['cache-control']).toBe('no-store');
     const html = await response.text();
     expect(html).toContain('404 Not Found');
     expect(html).not.toContain('<generated-page-card');
   });
 
-  test('action consumer: native POST re-renders the generated page (422)', async ({ request }) => {
-    const empty = await request.post('/generated-live', { form: { value: '' } });
+  test('action consumer: native POST re-renders the component page with 422 data', async ({
+    request,
+  }) => {
+    const empty = await postForm(request, '/generated-live', { value: '' }, { maxRedirects: 0 });
     expect(empty.status()).toBe(422);
+    expect(empty.headers()['cache-control']).toBe('no-store');
     const emptyHtml = await empty.text();
     expect(emptyHtml).toMatch(/<generated-page-live\b/);
     expect(emptyHtml).toContain('generated action: value required');
 
-    const filled = await request.post('/generated-live', { form: { value: 'ok' } });
+    const filled = await postForm(request, '/generated-live', { value: 'ok' }, { maxRedirects: 0 });
     expect(filled.status()).toBe(422);
-    expect(await filled.text()).toContain('generated action: ok');
+    const filledHtml = await filled.text();
+    expect(filledHtml).toContain('generated action: ok');
+    expect(filledHtml).toMatch(/<generated-page-live\b/);
   });
 
-  test('page-root stylesheet applies without JS (declarative DSD link)', async ({ browser }) => {
+  test('page-root shadow stylesheet applies without JS (declarative DSD link)', async ({
+    browser,
+  }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
+    const failures: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
+    });
     try {
       await page.goto('/generated', { waitUntil: 'load' });
       const evidence = await page.evaluate(() => {
@@ -109,29 +115,25 @@ test.describe('generated element page consumers (M11-2)', () => {
       });
       expect(evidence.hostFound).toBe(true);
       expect(evidence.linkCount).toBe(1);
-      // No JavaScript ran: the color is the DSD <link>'s declarative delivery.
       expect(evidence.color).toBe('rgb(12, 34, 56)');
+      expect(failures).toEqual([]);
     } finally {
       await context.close();
     }
   });
 
-  test('browser claim: SSR→claim props parity, no re-mount, zero claim mutations', async ({
+  test('browser hydration: SSR props, nodes and shadow markup survive activation', async ({
     page,
   }) => {
     await page.addInitScript(() => {
       const TAG = 'generated-page-live';
-      const capture: {
-        seen: boolean;
-        innerHTML: string;
-        textContent: string;
-        hostAttributes: Record<string, string | null> | null;
-        mutations: number;
-      } = {
+      const capture = {
         seen: false,
         innerHTML: '',
         textContent: '',
-        hostAttributes: null,
+        hostAttributes: null as Record<string, string | null> | null,
+        propsSeed: null as string | null,
+        titleNode: null as Element | null,
         mutations: 0,
       };
       (globalThis as unknown as { __oePageCapture: typeof capture }).__oePageCapture = capture;
@@ -144,12 +146,14 @@ test.describe('generated element page consumers (M11-2)', () => {
             capture.seen = true;
             capture.innerHTML = shadow.innerHTML;
             capture.textContent = shadow.textContent ?? '';
+            capture.propsSeed = host.getAttribute('data-oe-props');
             capture.hostAttributes = {
               title: host.getAttribute('title'),
               dataNote: host.getAttribute('data-note'),
               count: host.getAttribute('count'),
               enabled: host.getAttribute('enabled'),
             };
+            capture.titleNode = shadow.querySelector('#generated-page-live-title');
             const observer = new MutationObserver((records) => {
               capture.mutations += records.length;
             });
@@ -165,16 +169,10 @@ test.describe('generated element page consumers (M11-2)', () => {
       };
     });
 
-    // The dynamic route is served with a real per-request CSP nonce, so the
-    // generated island client entry executes and the host upgrades.
-    await page.goto('/generated-live', { waitUntil: 'networkidle' });
-    // The title exists in the declarative shadow tree before upgrade.
-    // Require both the upgraded host and its shadow content.
-    await page.locator('generated-page-live:defined #generated-page-live-title').waitFor({
-      state: 'attached',
-      timeout: 20_000,
-    });
-    await page.waitForTimeout(150);
+    await page.goto('/generated-live', { waitUntil: 'domcontentloaded' });
+    const host = page.locator('generated-page-live');
+    await expect(host).toHaveAttribute('data-card-ready', '1', { timeout: 15_000 });
+    await page.waitForTimeout(100);
 
     const result = await page.evaluate(() => {
       const capture = (
@@ -184,29 +182,42 @@ test.describe('generated element page consumers (M11-2)', () => {
             innerHTML: string;
             textContent: string;
             hostAttributes: Record<string, string | null> | null;
+            propsSeed: string | null;
+            titleNode: Element | null;
             mutations: number;
           };
         }
       ).__oePageCapture;
-      const host = document.querySelector('generated-page-live') as
-        | (HTMLElement & { title?: unknown; note?: unknown })
-        | null;
-      const shadow = host?.shadowRoot ?? null;
+      const hostEl = document.querySelector('generated-page-live') as HTMLElement | null;
+      const shadow = hostEl?.shadowRoot ?? null;
       return {
-        capture,
-        upgraded: host !== null && host.constructor !== HTMLElement,
-        hostAttributesAfter: host
+        capture: {
+          seen: capture.seen,
+          innerHTML: capture.innerHTML,
+          textContent: capture.textContent,
+          hostAttributes: capture.hostAttributes,
+          propsSeed: capture.propsSeed,
+          mutations: capture.mutations,
+        },
+        upgraded: hostEl !== null && hostEl.constructor !== HTMLElement,
+        sameTitleNode:
+          capture.titleNode !== null &&
+          shadow !== null &&
+          capture.titleNode === shadow.querySelector('#generated-page-live-title'),
+        hostAttributesAfter: hostEl
           ? {
-              title: host.getAttribute('title'),
-              dataNote: host.getAttribute('data-note'),
-              count: host.getAttribute('count'),
-              enabled: host.getAttribute('enabled'),
+              title: hostEl.getAttribute('title'),
+              dataNote: hostEl.getAttribute('data-note'),
+              count: hostEl.getAttribute('count'),
+              enabled: hostEl.getAttribute('enabled'),
             }
           : null,
-        propTitle: host?.title,
-        propDataNote: (host as unknown as { dataNote?: unknown })?.dataNote,
-        propCount: (host as unknown as { count?: unknown })?.count,
-        propEnabled: (host as unknown as { enabled?: unknown })?.enabled,
+        text: {
+          title: shadow?.querySelector('#generated-page-live-title')?.textContent ?? null,
+          note: shadow?.querySelector('#generated-page-live-note')?.textContent ?? null,
+          count: shadow?.querySelector('#generated-page-live-count')?.textContent ?? null,
+          enabled: shadow?.querySelector('#generated-page-live-enabled')?.textContent ?? null,
+        },
         linkCount: shadow ? shadow.querySelectorAll('link[data-oe-static-styles]').length : 0,
         styleColor:
           shadow && shadow.querySelector('.generated-page-live-title')
@@ -219,23 +230,28 @@ test.describe('generated element page consumers (M11-2)', () => {
 
     expect(result.capture.seen).toBe(true);
     expect(result.upgraded).toBe(true);
-    // Declared attribute-backed props are the client seed: both the host
-    // attribute wire and the claim-time property value must carry the SSR value.
+    expect(result.sameTitleNode).toBe(true);
     expect(result.capture.hostAttributes).toEqual({
       title: 'Generated page — request time',
       dataNote: 'served from dist/server',
       count: '3',
       enabled: '',
     });
-    expect(result.propTitle).toBe('Generated page — request time');
-    expect(result.propDataNote).toBe('served from dist/server');
-    expect(result.propCount).toBe(3);
-    expect(result.propEnabled).toBe(true);
-    // The page-root stylesheet stayed declarative and applied through claim.
+    expect(result.hostAttributesAfter).toEqual(result.capture.hostAttributes);
+    expect(JSON.parse(result.capture.propsSeed ?? '{}')).toEqual({
+      title: 'Generated page — request time',
+      dataNote: 'served from dist/server',
+      count: 3,
+      enabled: true,
+    });
+    expect(result.text).toEqual({
+      title: 'Generated page — request time',
+      note: 'served from dist/server',
+      count: '3',
+      enabled: 'true',
+    });
     expect(result.linkCount).toBe(1);
     expect(result.styleColor).toBe('rgb(12, 34, 56)');
-    // The claim adopts the server nodes in place and rewrites nothing: a
-    // node/mutation difference here is the props-seed gap, not a pass.
     expect(result.htmlAfter).toBe(result.capture.innerHTML);
     expect(result.textAfter).toBe(result.capture.textContent);
     expect(result.capture.mutations).toBe(0);

@@ -1,21 +1,21 @@
 /**
- * Enhancement-guard E2E (Beta.2.2 #1339 §5B): the application-level form/
- * platform contract rows that app-flow.spec.ts does not cover.
+ * Enhancement-guard E2E: the application-level form/platform contract rows
+ * that app-flow.spec.ts does not cover.
  *
- *   9. Submitter formaction='?/feature' override reaches the NAMED action on
- *      both the enhanced (JS) path and the native no-JS path — the ?via=feature
- *      marker on the PRG target proves the named action, not the default, ran.
+ *   9. Submitter formaction='/notes/feature' override reaches the overridden
+ *      route/action on both the enhanced (JS) path and the native no-JS path —
+ *      the ?via=feature marker on the PRG target proves the overridden action,
+ *      not the default, ran.
  *  10. target='_blank' / cross-origin actions must NOT be intercepted by the
- *      enhancement (the Beta.2.2 fix in form-enhance.ts: a target or origin
- *      guard returns before preventDefault, so the browser keeps its native
- *      submission — new tab / cross-origin document navigation).
+ *      enhancement (the client returns before preventDefault, so the browser
+ *      keeps its native submission — new tab / cross-origin document
+ *      navigation).
  *  11. Plain anchors (download attribute, fragment-only) keep browser
  *      behavior on an enhanced page: no interception channel exists for links.
- *  12. An enhanced GET form is deliberately skipped by the enhance client
- *      (form-enhance.ts) and performs a native navigation.
+ *  12. An enhanced GET form is deliberately skipped by the enhance client and
+ *      performs a native navigation.
  *
- * State assertions are relative (shared mutable store across projects), same
- * convention as app-flow.spec.ts.
+ * State assertions are relative (shared mutable store across projects).
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -38,13 +38,6 @@ async function markWindow(page: Page, name: string): Promise<void> {
   }, name);
 }
 
-async function markerCleared(page: Page, name: string): Promise<void> {
-  await page.waitForFunction(
-    (marker) => (window as never as Record<string, number | undefined>)[marker] === undefined,
-    name,
-  );
-}
-
 async function markerIntact(page: Page, name: string): Promise<void> {
   expect(
     await page.evaluate(
@@ -54,31 +47,27 @@ async function markerIntact(page: Page, name: string): Promise<void> {
   ).toBe(1);
 }
 
-test.describe('9. submitter formaction override -> named action', () => {
-  test('enhanced path: the override posts to ?/feature with the action header', async ({
+test.describe('9. submitter formaction override -> overridden route action', () => {
+  test('enhanced path: the override posts to /notes/feature with the enhancement header', async ({
     page,
     request,
   }, info) => {
     const countBefore = await actionCount(request);
     const title = `Feature enhanced ${info.project.name}`;
 
-    await page.goto('/notes/new');
+    await gotoEnhanceReady(page, '/notes/new');
     const namedPost = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('?/feature'),
+      (r) => r.request().method() === 'POST' && r.url().includes('/notes/feature'),
     );
     await page.fill('#title', title);
     await page.click('#feature');
     const response = await namedPost;
 
-    // The enhanced client resolved the submitter's formAction IDL and posted
-    // to the formaction URL with the enhancement header (#576 + ADR-0120).
-    expect(response.request().headers()['x-openelement-action']).toBe('enhance');
+    expect(response.request().headers()['x-openelement-enhance']).toBe('1');
     expect(response.status()).toBe(303);
     expect(response.headers()['location']).toMatch(/^\/notes\/note-\d+\?created=1&via=feature$/);
     expect(await actionCount(request)).toBe(countBefore + 1);
 
-    // The ?via=feature flash proves the NAMED action ran (the default action
-    // redirects without it); the named submitter value traveled too.
     await page.waitForURL(/\/notes\/note-\d+\?created=1&via=feature$/);
     await expect(page.locator('#note-title')).toHaveText(title);
     await expect(page.locator('#last-intent')).toHaveText('intent=feature');
@@ -106,64 +95,52 @@ test.describe('9. submitter formaction override -> named action', () => {
 
 test.describe('10. forms the enhancement must NOT intercept', () => {
   test('the enhance layer is live on /playground (control)', async ({ page }) => {
-    // Readiness barrier: the click below may only be observed through the
-    // enhancement once its ready-time scan has run. Without this, a click
-    // delivered early falls back to a native submission and the assertion
-    // would be describing a pre-enhance page.
     await gotoEnhanceReady(page, '/playground');
     await markWindow(page, '__prePlain');
     const enhancedPosts: string[] = [];
     page.on('request', (r) => {
-      if (r.method() === 'POST' && r.headers()['x-openelement-action'] === 'enhance') {
+      if (r.method() === 'POST' && r.headers()['x-openelement-enhance'] === '1') {
         enhancedPosts.push(r.url());
       }
     });
-    // Register the response wait BEFORE the click: a response that finishes
-    // before the listener exists would otherwise wait out the full timeout.
     const enhancedResponse = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().includes('/playground'),
     );
     await page.click('#plain-submit');
-    // A same-origin POST enhance form IS intercepted: action-header fetch to
-    // /playground, whose 404 status page is not morphable -> full navigation.
-    await enhancedResponse;
-    await markerCleared(page, '__prePlain');
+    const response = await enhancedResponse;
+    // A same-origin POST enhance form IS intercepted and morphs its 422 page.
+    expect(response.status()).toBe(422);
+    expect(response.request().headers()['x-openelement-enhance']).toBe('1');
+    await markerIntact(page, '__prePlain');
     expect(enhancedPosts.length).toBe(1);
     await expect(page.locator('h1')).toHaveText('playground');
+    await expect(page.locator('#playground-status')).toHaveText('playground form updated');
+    await expect(page.locator('#playground-plain')).toHaveText('plain=z');
   });
 
   test("a target='_blank' form keeps the browser's new-tab behavior", async ({ page }) => {
-    // Contract (#1339 §5.8): a form targeting another browsing context is not
-    // owned by the enhancement — form-enhance.ts returns before
-    // preventDefault(), so the browser opens the new tab with a native POST.
-    await page.goto('/playground');
+    await gotoEnhanceReady(page, '/playground');
     const actionHeaderRequests: string[] = [];
     page.on('request', (r) => {
-      if (r.headers()['x-openelement-action']) actionHeaderRequests.push(r.url());
+      if (r.headers()['x-openelement-enhance']) actionHeaderRequests.push(r.url());
     });
 
     const popupPromise = page.waitForEvent('popup', { timeout: 5000 });
     await page.click('#blank-submit');
     const popup = await popupPromise;
-    // Contract: the browser opened a new tab with a native POST; the
-    // enhancement fired nothing.
     expect(popup.url()).toContain('/playground');
     expect(actionHeaderRequests).toEqual([]);
     await popup.close();
   });
 
   test('a cross-origin action keeps the browser navigation', async ({ page }) => {
-    // Contract (#1339 §5.8): a cross-origin action is not owned by the
-    // enhancement — form-enhance.ts returns before preventDefault(), so the
-    // browser performs the plain cross-origin document navigation with no
-    // action header, no CORS preflight, no fallback reload.
-    const seen: { method: string; url: string; acrHeaders?: string; actionHeader?: string }[] = [];
+    const seen: { method: string; url: string; acrHeaders?: string; enhanceHeader?: string }[] = [];
     const sink = http.createServer((req, res) => {
       seen.push({
         method: req.method ?? '',
         url: req.url ?? '',
         acrHeaders: req.headers['access-control-request-headers'] as string | undefined,
-        actionHeader: req.headers['x-openelement-action'] as string | undefined,
+        enhanceHeader: req.headers['x-openelement-enhance'] as string | undefined,
       });
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<html><body>cross-origin sink</body></html>');
@@ -172,15 +149,14 @@ test.describe('10. forms the enhancement must NOT intercept', () => {
     const sinkOrigin = `http://127.0.0.1:${(sink.address() as AddressInfo).port}`;
 
     try {
-      await page.goto('/playground');
+      await gotoEnhanceReady(page, '/playground');
       await page.click('#cross-submit');
-      // Contract: plain cross-origin document navigation to the sink, with no
-      // enhancement header involved at all.
       await page.waitForURL(`${sinkOrigin}/sink`, { timeout: 5000 });
       await expect(page.locator('body')).toHaveText('cross-origin sink');
       const posts = seen.filter((r) => r.method === 'POST');
       expect(posts.length).toBe(1);
-      expect(posts[0].actionHeader).toBeUndefined();
+      expect(posts[0]!.enhanceHeader).toBeUndefined();
+      expect(posts[0]!.acrHeaders).toBeUndefined();
     } finally {
       await new Promise<void>((resolve) => sink.close(() => resolve()));
     }
@@ -189,25 +165,22 @@ test.describe('10. forms the enhancement must NOT intercept', () => {
 
 test.describe('11. plain links keep browser behavior', () => {
   test('fragment and download links are never intercepted', async ({ page }) => {
-    await page.goto('/playground');
+    await gotoEnhanceReady(page, '/playground');
     await markWindow(page, '__preLinks');
     const enhancedRequests: string[] = [];
     page.on('request', (r) => {
-      if (r.headers()['x-openelement-action']) enhancedRequests.push(r.url());
+      if (r.headers()['x-openelement-enhance']) enhancedRequests.push(r.url());
     });
 
-    // Fragment-only link: hash change in place — no reload, no request.
     await page.click('#frag-link');
     await expect(page).toHaveURL(/\/playground#frag-target$/);
     await markerIntact(page, '__preLinks');
 
-    // download attribute: the browser downloads instead of navigating.
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.click('#download-link'),
     ]);
     expect(download.url()).toContain('/notes');
-    // still on the playground page
     await expect(page).toHaveURL(/\/playground#frag-target$/);
     await markerIntact(page, '__preLinks');
 
@@ -234,15 +207,15 @@ test.describe('12. enhanced GET form', () => {
     await page.click('#get-submit');
     const request = (await navigation).request();
     expect(request.method()).toBe('GET');
-    expect(request.headers()['x-openelement-action']).toBeUndefined();
+    expect(request.headers()['x-openelement-enhance']).toBeUndefined();
     await expect(page).toHaveURL(/\/playground\?q=hello$/);
     await expect(page.locator('h1')).toHaveText('playground');
     expect(posts).toEqual([]);
   });
 });
 
-test('base target applies to a native renderer enhanced form', async ({ page }) => {
-  await page.goto('/notes/new');
+test('base target applies to an enhanced form', async ({ page }) => {
+  await gotoEnhanceReady(page, '/notes/new');
   await page.fill('#title', 'base target native');
   await page.evaluate(() => {
     const base = document.createElement('base');

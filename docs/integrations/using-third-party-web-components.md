@@ -54,46 +54,30 @@ This result applies to that snapshot technique and library version.
 ## Late Hosts
 
 An island activates only when the page actually carries a host for its tag, so
-a page never fetches an island it does not use. That check runs at page ready
-and is repeated on a bounded schedule afterwards, because a third-party
-component may create the host later:
+a page never fetches an island it does not use. The [island loader](../../packages/router/src/client/island-loader.ts)
+activates `[data-oe-activate]` hosts present when the document becomes ready
+and re-runs when the application dispatches `oe:islands-updated` after a DOM
+update. Third-party components can therefore carry OpenElement children:
 
-- inside its **own open shadow root**, after that component upgrades — the
-  common case when a library renders an OpenElement child from its template;
-- in the **light DOM** of one of its own elements, appended after upgrade —
-  the shape available for libraries that expose components but no way to
-  author their shadow content.
+- inside their **own open shadow root**, when the child host is present in the
+  rendered tree; or
+- in the **light DOM** of one of their elements.
 
-Either way the island activates once its host appears, and the activation is
-idempotent: one `open:ready` entry per tag, exactly one module fetch. A page
-that never hosts the tag still fetches nothing.
+Activation is idempotent: one module fetch per tag. A page that never hosts the
+tag still fetches nothing.
 
 If your own `onConnect` code appends children inside a region that
 openElement will claim again, restore the authored child list when the
-connection ends. Pass `{ signal: env.signal }` to event listeners, check
-`env.signal.aborted` after asynchronous imports, and remove only the
-nodes your callback inserted. The [late-host fixture](../../tests/fixtures/third-party-web-components/app/client/wc-late-hosts.ts)
+connection ends. Use the returned `onConnect` cleanup function and remove only
+the nodes your callback inserted. The [late-host fixture](../../tests/fixtures/third-party-web-components/app/client/wc-late-hosts.ts)
 keeps each temporary child for reuse when its parent reconnects.
 
 **Closed shadow roots are not supported.** `element.attachShadow({ mode:
 'closed' })` leaves `element.shadowRoot` null, and the platform exposes no API
 that enumerates a closed root, so a host inside one cannot be found.
 OpenElement does not patch `attachShadow` to work around that. The result is a
-documented gap rather than a silent failure: that island's chunk is not
-fetched, the rest of the page is unaffected, and the document receives one
-`open:island-host-timeout` event whose `detail.pending` names the tags the
-runtime could not reach.
-
-```ts
-document.addEventListener('open:island-host-timeout', (event) => {
-  console.warn('islands without a reachable host', event.detail.pending);
-});
-```
-
-That event is informational, and it fires at most once per page. An
-application may legitimately declare islands a page never hosts, so treat
-`detail.pending` as a hint to cross-check the page's island manifest, never as
-an error by itself.
+documented gap: that island's chunk is not fetched and the rest of the page is
+unaffected.
 
 ## SSR-Safe Imports
 
@@ -174,15 +158,14 @@ The qualification fixture verifies:
 - A real Stencil `dist-custom-elements` consumer (`ion-button`) requires an
   explicit `defineCustomElement()` registration, then upgrades, preserves light
   DOM, reflects a property, and participates in OpenElement event handling.
-- Six late-host creators each activate an OpenElement island whose host had no
-  place in the page at ready time: Lit, FAST, a real Stencil
+- Six late-host creators exercise OpenElement islands inside third-party open
+  shadow roots and light DOM: Lit, FAST, a real Stencil
   `dist-custom-elements` host built from this fixture's own source, and a bare
-  native element, each creating the island inside its own **open shadow root**
-  (one of them through a nested pair of shadow roots), plus a light-DOM append
-  into Shoelace, Material Web and Ionic hosts.
-- A host created inside a **closed** shadow root stays unreachable, without a
-  page error and without affecting any other island on the page, and is named
-  by the `open:island-host-timeout` event.
+  native element, each with the island inside its own **open shadow root**
+  (one of them through a nested pair of shadow roots), plus light-DOM children
+  in Shoelace, Material Web and Ionic hosts.
+- A host inside a **closed** shadow root stays unreachable, without a page
+  error and without affecting any other island on the page.
 - An island the page never hosts is registered nowhere and its chunk is
   requested zero times, while other island chunks on the same page are
   requested — the control that keeps the zero honest.
@@ -193,7 +176,7 @@ another library's shadow tree.
 
 | Package kind                        | Metadata observed                   | SSR form               | Browser evidence                                       |
 | ----------------------------------- | ----------------------------------- | ---------------------- | ------------------------------------------------------ |
-| OpenElement control                 | `openElement` island config         | DSD + client           | registered, upgraded, hydration-safe                   |
+| OpenElement control                 | compiled TSX component              | DSD + client           | registered, upgraded, hydration-safe                   |
 | Shoelace                            | Custom Elements Manifest            | light DOM, client-only | slots, properties, events, shadow upgrade, late light-DOM host |
 | Ionic / Stencil                     | Stencil collection manifest         | light DOM, client-only | explicit registration, property, event, shadow upgrade, late light-DOM host |
 | Lit, Material, FAST fixture, native | no package CEM used by this fixture | light DOM, client-only | per-tag probes recorded in the corpus, plus late open-shadow-root hosts |

@@ -8,17 +8,20 @@ vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro 
 ```
 
 Each command builds the request-time Router fixture, builds a pinned Nitro
-preset, and checks the packaged assets against the Router public manifest.
+preset, and checks the packaged assets against the clean Router publish record
+(`dist/publish-manifest.json` and `dist-public/`).
 The smoke exercises the emitted SSG HTML and client bundle, request-time SSR,
-hybrid GET and POST, native 422 and 303 responses, the enhanced 422 response,
-cookies and authorization isolation, both full-await positions, error pages,
-and private artifact URLs. Dedicated routes exercise Nitro's cache rule and
-Web stream transport. The final line says `runtime passed` after all checks.
+hybrid GET and POST, native and enhanced 422/303 HTML responses, cookies and
+authorization isolation, both full-await positions, error pages, and private
+artifact URLs. Dedicated routes exercise Nitro's cache rule and Web stream
+transport. The final line says `runtime passed` after all checks.
 
 The Node proof starts Nitro's emitted `node-server` entry on loopback. The
 Workers proof calls the emitted `cloudflare_module` entry under Node with a
 local `ASSETS` implementation and overlapping per-request env bindings. The
-two commands serialize builds because they share the Router output and Nitro
+local proof composes Cloudflare's asset-first GET/HEAD routing around the
+Worker, matching the generated Wrangler configuration. The two commands
+serialize builds because they share the Router output and Nitro
 staging directory. If an interrupted build leaves `.output-proof-lock/`, remove
 that empty directory once its build processes have exited.
 
@@ -39,9 +42,11 @@ Cloudflare asset router.
 vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro proof:workers --origin http://127.0.0.1:41910
 ```
 
-The fixture routes `/guestbook` to the Worker first. The catch-all sends GET
-and HEAD to `ASSETS` and lets Router handle POST. The Workers HTML policy
-uses the same canonical path as the action. [Cloudflare asset routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)
+The fixture routes `/guestbook` to the Worker first. The catch-all forwards
+GET and HEAD `/guestbook` to `ASSETS`; every other request goes to the clean
+`dist/server/entry.js` fetch handler (with the transport proof routes handled
+inline), so POST `/guestbook` reaches the Router action. The Workers HTML
+policy uses the same canonical path as the action. [Cloudflare asset routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)
 
 ## Workers preview
 

@@ -1,15 +1,18 @@
 /**
- * E2E: document-lifetime stylesheet cost (alpha15 S lane, S-C3/S-15).
+ * E2E: document-lifetime stylesheet cost (clean-slate).
  *
- * Measurement, not optimization: the delivered CSS is content-addressed and
- * every adoption is idempotent, so a long-lived document must NOT accumulate
- * stylesheet objects, adopted copies, or repeated resource requests as it
- * navigates and as island hosts disconnect and reconnect. The spec counts, per
- * cycle, on Chromium, Firefox and WebKit:
+ * Measurement, not optimization: light-root sheets are content-addressed
+ * document `<link>`s and shadow sheets are marked links declared inside their
+ * DSD templates, so a long-lived document must NOT accumulate stylesheet
+ * objects, adopted copies, or repeated resource requests as it navigates and
+ * as island hosts disconnect and reconnect. The spec counts, per cycle, on
+ * Chromium, Firefox and WebKit:
  *
  *   - `document.styleSheets` (the parsed document sheets);
+ *   - the marked `<link>` declarations across shadow roots;
  *   - the adopted `CSSStyleSheet` objects across every shadow root;
- *   - stylesheet response events (the number of resource requests);
+ *   - stylesheet response events (the number of resource requests and distinct
+ *     URLs).
  *
  * and asserts cycle N equals cycle 1. Multi-document isolation is measured by
  * opening a second page: each document owns its own counts.
@@ -21,20 +24,20 @@
  *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
-import { readFileSync } from 'node:fs';
+import '../setup-env.ts';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const DIST = new URL('../../dist/', import.meta.url);
+const DIST = new URL('../../dist-public/', import.meta.url);
+const BASE = '/sub';
 
 interface CycleCounts {
-  /** Parsed document stylesheets (the head links + adopted document sheets). */
+  /** Parsed document stylesheets (head links + any document adopted sheets). */
   documentSheets: number;
   /** Marked `<link>` declarations inside shadow roots (the shadow channel). */
   shadowLinks: number;
   /** Adopted sheet objects across every shadow root, deep. */
   adoptedSheets: number;
-  /** Stylesheet responses observed since the counter was reset. */
-  cssResponses: number;
   /** Distinct stylesheet URLs observed in the window. */
   cssUrls: number;
 }
@@ -54,6 +57,39 @@ const COUNTS_EXPRESSION = `(() => {
   return acc;
 })()`;
 
+const html = readFileSync(new URL('light-probe/index.html', DIST), 'utf8');
+/** Every stylesheet declared in this route's head or shadow templates. */
+const declaredAssets = new Set(
+  [...html.matchAll(/href="([^"]+\.css)"/g)].map((match) => match[1]!),
+);
+if (declaredAssets.size === 0) throw new Error('the probe route declared no component sheets');
+if (!declaredAssets.has('/sub/client/assets/oe-view-transition.css')) {
+  throw new Error('expected the emitted base-prefixed view-transition stylesheet link');
+}
+for (const href of declaredAssets) {
+  if (!href.startsWith(`${BASE}/`)) {
+    throw new Error(`declared stylesheet ${href} is not base-prefixed`);
+  }
+  if (!existsSync(new URL(href.slice(BASE.length + 1), DIST))) {
+    throw new Error(`declared stylesheet ${href} is missing from dist-public`);
+  }
+}
+
+let cssResponses: string[] = [];
+const observedUrls = new Set<string>();
+
+test.beforeEach(({ page }) => {
+  cssResponses = [];
+  observedUrls.clear();
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.endsWith('.css')) {
+      cssResponses.push(url.pathname);
+      observedUrls.add(url.pathname);
+    }
+  });
+});
+
 async function readCounts(page: import('@playwright/test').Page): Promise<CycleCounts> {
   const counts = (await page.evaluate(COUNTS_EXPRESSION)) as {
     adopted: number;
@@ -64,40 +100,9 @@ async function readCounts(page: import('@playwright/test').Page): Promise<CycleC
     documentSheets: counts.documentSheets,
     shadowLinks: counts.shadowLinks,
     adoptedSheets: counts.adopted,
-    cssResponses: cssResponses.length,
     cssUrls: new Set(cssResponses).size,
   };
 }
-
-const html = readFileSync(new URL('light-probe/index.html', DIST), 'utf8');
-/** The emitted sheets declared in this route's head and shadow templates. */
-const declaredAssets = new Set(
-  [...html.matchAll(/href="(\/sub\/client\/assets\/[a-f0-9]{12}\.css)"/g)].map(
-    (match) => match[1]!,
-  ),
-);
-if (declaredAssets.size === 0) throw new Error('the probe route declared no component sheets');
-const transitionLinks = [
-  ...html.matchAll(/href="(\/sub\/assets\/open-view-transition-[a-f0-9]{12}\.css)"/g),
-];
-if (transitionLinks.length !== 1)
-  throw new Error('expected one emitted view-transition stylesheet');
-declaredAssets.add(transitionLinks[0]![1]!);
-for (const href of declaredAssets) readFileSync(new URL(href.slice('/sub/'.length), DIST));
-
-let cssResponses: string[] = [];
-const observedUrls = new Set<string>();
-
-test.beforeEach(({ page }) => {
-  cssResponses = [];
-  page.on('response', (response) => {
-    const url = new URL(response.url());
-    if (url.pathname.endsWith('.css')) {
-      cssResponses.push(url.pathname);
-      observedUrls.add(url.pathname);
-    }
-  });
-});
 
 test('repeated navigation does not accumulate sheets or stylesheet requests', async ({ page }) => {
   const cycles: CycleCounts[] = [];
@@ -115,11 +120,10 @@ test('repeated navigation does not accumulate sheets or stylesheet requests', as
   const first = cycles[0]!;
   console.log(`[S-15 lifetime] ${JSON.stringify(cycles)}`);
   expect(first.documentSheets, 'the page delivers document sheets').toBeGreaterThan(0);
-  // The fixture's shadow components are LINK-delivered (the runtime keeps the
-  // declared link and never adopts a second copy while it exists), so the
-  // shadow channel is the marked links; adopted sheets stay 0 until a link is
-  // gone (pinned by the reconnect case in light-style-delivery.spec.ts).
-  expect(first.shadowLinks, 'shadow sheets are declared by marked links').toBeGreaterThan(0);
+  expect(
+    first.shadowLinks,
+    'shadow sheets are declared by marked links inside DSD templates',
+  ).toBeGreaterThan(0);
   for (const [index, cycle] of cycles.entries()) {
     // OBJECT counts are the leak question and must be identical every cycle.
     expect(cycle.documentSheets, `cycle ${index + 1} document sheets`).toEqual(
@@ -128,10 +132,7 @@ test('repeated navigation does not accumulate sheets or stylesheet requests', as
     expect(cycle.shadowLinks, `cycle ${index + 1} shadow links`).toEqual(first.shadowLinks);
     expect(cycle.adoptedSheets, `cycle ${index + 1} adopted sheets`).toEqual(first.adoptedSheets);
     // RESOURCE identity must not grow: every stylesheet URL a cycle requests is
-    // one of the declared emitted assets (per-cycle response COUNTS vary by
-    // cache state — one resource is declared once per rendered instance and the
-    // adapter's synchronous fetch adds a cache-served duplicate — so the count
-    // is reported, not asserted equal).
+    // one of the declared emitted assets.
     expect(cycle.cssUrls, `cycle ${index + 1} distinct stylesheet URLs`).toBeLessThanOrEqual(
       declaredAssets.size,
     );
@@ -159,13 +160,13 @@ test('disconnect/reconnect cycles do not accumulate sheets', async ({ page }) =>
     expect(after.documentSheets, `cycle ${cycle + 1} document sheets`).toEqual(
       baseline.documentSheets,
     );
+    expect(after.shadowLinks, `cycle ${cycle + 1} shadow links`).toEqual(baseline.shadowLinks);
     expect(after.adoptedSheets, `cycle ${cycle + 1} adopted sheets`).toEqual(
       baseline.adoptedSheets,
     );
-    // A re-appended host re-resolves its own DSD `<link>` (browser behavior),
-    // so request EVENTS may occur — but never for a resource identity outside
-    // the declared set, and the object counts above must not move. The
-    // duplicate is cache-served: the emitted assets are immutable (S-14).
+    // A re-appended host re-resolves browser-owned resources only; never a
+    // resource identity outside the declared set, and the object counts above
+    // must not move.
     for (const href of observedUrls) {
       expect(
         declaredAssets.has(href),
@@ -194,10 +195,12 @@ test('a second document owns its own counts (multi-document isolation)', async (
     expect(secondCounts.shadowLinks, 'the second document declares its own shadow links').toEqual(
       first.shadowLinks,
     );
+    expect(secondCounts.adoptedSheets).toEqual(first.adoptedSheets);
     // Both documents are still at their own counts: nothing is shared through a
-    // cross-document registry (a foreign-realm sheet would be rejected anyway).
+    // cross-document registry.
     const firstAgain = await readCounts(page);
     expect(firstAgain.documentSheets).toEqual(first.documentSheets);
+    expect(firstAgain.shadowLinks).toEqual(first.shadowLinks);
     expect(firstAgain.adoptedSheets).toEqual(first.adoptedSheets);
   } finally {
     await second.close();
